@@ -180,9 +180,6 @@ impl Store {
     /// The folders that hold nothing tracked go in too, as git keeps none, so a restore leaves
     /// them [C37]: on the store's index, all else being in it.
     pub(super) fn keep_modes(&self, entries: &[String]) -> io::Result<String> {
-        if cfg!(windows) {
-            return Ok(String::new());
-        }
         let args = ["ls-files", "-z", "-o", "--directory", "--exclude-standard"];
         let dirs = split(self.run(&self.git.join("index"), &args)?)?;
         self.keep_modes_with(entries, dirs)
@@ -193,13 +190,17 @@ impl Store {
         entries: &[String],
         dirs: Vec<String>,
     ) -> io::Result<String> {
-        if cfg!(windows) {
-            return Ok(String::new());
-        }
         let mut all = stand_out(self.cwd(), entries);
         for dir in dirs {
-            let mode = dir.ends_with('/').then(|| of(&self.cwd().join(&dir), true));
-            if let Some(mode) = mode.flatten() {
+            if !dir.ends_with('/') {
+                continue;
+            }
+            #[cfg(windows)]
+            if fs::symlink_metadata(self.cwd().join(&dir)).is_ok_and(|m| m.is_dir()) {
+                all.entry(dir).or_insert(0o755);
+            }
+            #[cfg(unix)]
+            if let Some(mode) = of(&self.cwd().join(&dir), true) {
                 all.entry(dir).or_insert(mode);
             }
         }

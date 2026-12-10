@@ -57,9 +57,9 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
     if (running?.replied && !runningPresent) setRunning(null);
   }, [running, runningPresent]);
   // A paused queue's messages stay queued through a rewind; one being edited, or a queue about to send, still waits.
-  const queued = !!row?.queue?.editing || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0);
+  const queued = !!row?.queue?.editing || !!row?.queue?.running || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0);
   const value = useMemo(() => {
-    const blocked = offline ? "Reconnecting…" : running || stopping ? "Rewinding…" : queued ? "Send or remove the queued messages first" : undefined;
+    const blocked = offline ? "Reconnecting…" : running || stopping ? "Rewinding…" : row?.queue?.running ? "Wait for the shell command to finish" : queued ? "Send or remove the queued messages first" : undefined;
     // Rust looks at the folder as the pointer or focus reaches the message, so by the click the dialog
     // opens whole, in one frame [D446, D480].
     const look = (cid: string) => {
@@ -87,7 +87,8 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
     };
     const session = running ? source.get() : null;
     const first = running && session?.items.find((item) => "cid" in item && item.cid === running.cid);
-    const turnsGone = new Set(running ? session?.turns.slice(session.turns.findIndex((turn) => turn.id === running.cid)).map((turn) => turn.id) : []);
+    const turnIdx = running && session ? session.turns.findIndex((turn) => turn.id === running.cid) : -1;
+    const turnsGone = new Set(turnIdx >= 0 && session ? session.turns.slice(turnIdx).map((turn) => turn.id) : []);
     return {
       offer: (cid: string, text: string) => (pointSet.has(cid) ? { blocked, open: () => open(cid, text), look: () => look(cid) } : undefined),
       gone: (n: number | undefined, turn: string | undefined) => !!running && ((first && n !== undefined && first.n !== undefined && n >= first.n) || (turn !== undefined && turnsGone.has(turn))),

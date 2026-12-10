@@ -64,6 +64,7 @@ mod install;
 mod lists;
 mod logging;
 mod ops;
+mod ops_run;
 mod prs;
 mod remote;
 mod reset;
@@ -166,6 +167,7 @@ fn main() -> io::Result<()> {
         },
         None => return Ok(()),
     };
+    brigadier_core::os::set_daemon_mode(true);
     #[cfg(unix)]
     let mut stderr = fs::File::from(std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?);
     // Its stderr is append-only there, so the log is cut through its own handle; a daemon started
@@ -195,6 +197,7 @@ fn main() -> io::Result<()> {
     }
     accounts::read_ahead(data.clone());
     git::auto_fetch(data.clone());
+    brigadier::clean::startup(data.clone());
     let mut index = Index::open(&data, false)?;
     let listener = wire::bind(&data.join("daemon.sock"))?;
     let state = Shared::default();
@@ -281,7 +284,16 @@ fn main() -> io::Result<()> {
                     }
                     let turn_ended = brigadier::browser::row_seen(row, was.as_ref(), &end, looked);
                     if turn_ended {
-                        let _ = ended.send(id.into());
+                        // On daemon startup (`was.is_none()`), skip already-archived sessions that
+                        // have no cached `thread/` folder to remove so we avoid a startup storm.
+                        let skip_archived = was.is_none()
+                            && at.is_some()
+                            && !brigadier_core::session_dir(&data, id)
+                                .join("thread")
+                                .exists();
+                        if !skip_archived {
+                            let _ = ended.send(id.into());
+                        }
                         // Not on a running row's first sight: a new worker may already hold the
                         // computer or a tab [D907].
                         if was.is_some() || !running {
@@ -296,7 +308,18 @@ fn main() -> io::Result<()> {
                     }
                 }
                 for id in &gone {
+                    let dir = brigadier_core::session_dir(&data, id);
                     ends.remove(id);
+                    seen.remove(id);
+                    finished.remove(id);
+                    store.evict(id);
+                    git::drop_under(&dir);
+                    switch::evict(id);
+                    prs::evict(id);
+                    brigadier_core::kept::evict(&dir);
+                    brigadier_core::fold::evict_history(&dir);
+                    brigadier::evict_freed(id);
+                    brigadier::computer::gone(id);
                     brigadier::browser::gone(id);
                     brigadier::sim::removed(&data, id);
                 }

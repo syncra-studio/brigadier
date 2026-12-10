@@ -49,17 +49,41 @@ pub const SCRIPT_FILES: [&str; 6] = [
     "background.log",
 ];
 
+/// POSIX shell used by `wrap`: `/bin/sh` on Unix; Git for Windows' `sh.exe` on Windows.
+fn sh_bin() -> Option<String> {
+    #[cfg(unix)]
+    {
+        Some("/bin/sh".into())
+    }
+    #[cfg(windows)]
+    {
+        // Git for Windows ships sh.exe beside git.exe (usually `Git\bin\sh.exe` or `Git\usr\bin\sh.exe`).
+        let candidates = [
+            r"C:\Program Files\Git\bin\sh.exe",
+            r"C:\Program Files\Git\usr\bin\sh.exe",
+            r"C:\Program Files (x86)\Git\bin\sh.exe",
+        ];
+        if let Some(found) = candidates.iter().find(|p| Path::new(p).is_file()) {
+            return Some((*found).into());
+        }
+        crate::adapters::setup::find("sh", &[]).map(|p| p.display().to_string())
+    }
+}
+
 /// The recorded wrapper launch anchors setup to its input, including after restore [D290].
 pub fn setup_launch(item: &serde_json::Value) -> bool {
+    let is_sh = item["argv"][0]
+        .as_str()
+        .is_some_and(|p| p == "/bin/sh" || p.ends_with("\\sh.exe") || p.ends_with("/sh.exe"));
+    let ends_marker = |v: &serde_json::Value, name: &str| {
+        v.as_str()
+            .is_some_and(|p| p.ends_with(&format!("/{name}")) || p.ends_with(&format!("\\{name}")))
+    };
     item["kind"] == "spawned"
-        && item["argv"][0] == "/bin/sh"
+        && is_sh
         && item["argv"][1] == "-c"
-        && (item["argv"][5]
-            .as_str()
-            .is_some_and(|p| p.ends_with("/setup.started"))
-            || item["argv"][10]
-                .as_str()
-                .is_some_and(|p| p.ends_with("/background.started")))
+        && (ends_marker(&item["argv"][5], "setup.started")
+            || ends_marker(&item["argv"][10], "background.started"))
 }
 
 /// The first launch of a worktree session in a trusted project with a setup script runs the
@@ -112,8 +136,11 @@ pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
     // shortcut: the raw log grows for as long as the script runs; rotate it if a long-lived one fills a disk.
     // Stopped itself, it ends the group within the host's 2 s before its KILL (runner/stop.rs),
     // so the group never outlives it; its waits are `wait`s, which a signal cuts short.
+    let Some(sh) = sh_bin() else {
+        return argv;
+    };
     let run = r#"s=$(command -v setsid) || set -m
-(cd "$4" && exec ${s:+"$s"} /bin/sh -c "$1") </dev/null >"$2.raw" 2>&1 &
+(cd "$4" && exec ${s:+"$s"} "$0" -c "$1") </dev/null >"$2.raw" 2>&1 &
 pid=$!
 set +m
 end() {
@@ -146,16 +173,16 @@ fi
 tidy
 printf '%s\n' "$code" >"$3.tmp" && mv -f "$3.tmp" "$3""#;
     let line = r#"if [ -n "$2" ] && (set -C; : >"$2") 2>/dev/null; then
-    /bin/sh -c "${11}" sh "$1" "$3" "$4" "$5" "${10}"
+    "$0" -c "${11}" "$0" "$1" "$3" "$4" "$5" "${10}"
 fi
 if [ -n "$7" ] && (set -C; : >"$7") 2>/dev/null; then
     s=$(command -v setsid) || set -m
-    ${s:+"$s"} /bin/sh -c "${11}" sh "$6" "$8" "$9" "$5" "" </dev/null >/dev/null 2>&1 &
+    ${s:+"$s"} "$0" -c "${11}" "$0" "$6" "$8" "$9" "$5" "" </dev/null >/dev/null 2>&1 &
     set +m
     printf '%s\n' "$!" >"$7"
 fi
 shift 11; exec "$@""#;
-    let head = ["/bin/sh", "-c", line, "sh"].map(String::from);
+    let head = [sh.clone(), "-c".into(), line.into(), sh];
     let files = [
         setup.to_string(),
         marker(setup, "setup.started"),

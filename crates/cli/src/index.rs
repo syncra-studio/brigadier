@@ -21,17 +21,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
-use store::{fold_into, reset};
+use store::{delete_text, fold_into, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
-/// whether `index.db` is still ours, or is deleted and rebuilt from the logs.
-/// 3: titles follow the short local rule [D186], so older indexes rebuild them.
-/// 4: `sessions.archived`, so search puts archived sessions last [D197].
-/// 5: every archive entry with its reference, sender, time and files, for agents' search [D103].
-/// 6: the user's answers to an agent's questions, so older ones are found too [D75].
-/// 7: Brigadier's own lines: what it told the agent, workers' starts and taken results.
-/// 8: a first message with no words typed is titled by its paste, file or images.
-const SCHEMA: i64 = 8;
+/// whether `index.db` is still ours, or is rebuilt from the logs.
+/// 9: indexed `text_ids` rowid map (O(session_rows) deletes instead of full FTS scans) and `sessions(archived)` index.
+const SCHEMA: i64 = 9;
 /// Longer than the watchdog's TERM, wait, KILL, wait (2 s), so it always goes first.
 const SWEEP_AFTER_MS: u64 = 3_000;
 /// A pass with sessions never folded returns after this much work, so their rows show as they come.
@@ -64,6 +59,10 @@ struct Entry {
     held: (Option<SystemTime>, Vec<Value>),
     /// At rest, what its row was worked out from: the log's length, its folder's time, its inbox's.
     rest: Option<(u64, Option<SystemTime>, Option<SystemTime>)>,
+    /// True once an archived session is settled at rest: skipped on 5s full passes until touched.
+    archived_settled: bool,
+    /// When `sessions.folded` BLOB was last persisted while streaming mid-turn.
+    blob_at: Option<Instant>,
 }
 
 type Row = (String, &'static str, u64, String, String);
@@ -104,33 +103,9 @@ pub struct Index {
 }
 
 impl Index {
-    /// Opens `index.db`, or deletes and recreates it when it's missing, `cold`, or another version.
+    /// Opens `index.db`, rebuilding in-place when missing, `cold`, or another schema version.
     pub fn open(data: &Path, cold: bool) -> io::Result<Index> {
-        let path = data.join("index.db");
-        let stale = cold
-            || Connection::open(&path)
-                .and_then(|db| db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
-                .map_or(true, |v| v != version());
-        if stale {
-            for ext in ["", "-wal", "-shm"] {
-                match fs::remove_file(format!("{}{ext}", path.display())) {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                    _ => {}
-                }
-            }
-        }
-        let db = Connection::open(&path).map_err(db_err)?;
-        // Rebuildable, so losing the last commits on power loss costs nothing [D67].
-        db.execute_batch(&format!(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
-             CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT, state TEXT,
-               backend TEXT, updated INTEGER, items INTEGER, folded BLOB, archived INTEGER NOT NULL DEFAULT 0);
-             CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(id UNINDEXED, at UNINDEXED, src UNINDEXED,
-               ts UNINDEXED, body, files, tokenize='unicode61');
-             PRAGMA user_version={};",
-            version()
-        ))
-        .map_err(db_err)?;
+        let db = open_db(data, cold, version())?;
         let entries = load(&db).map_err(db_err)?;
         Ok(Index {
             db,
@@ -154,7 +129,8 @@ impl Index {
         let mut all = None;
         let mut ids = core::sessions(&self.data);
         let projects = projects::list(&self.data).unwrap_or_default();
-        let full = full || projects != self.projects;
+        let projects_changed = projects != self.projects;
+        let full = full || projects_changed;
         self.looked.clear();
         let gone: Vec<String> = self
             .entries
@@ -200,7 +176,12 @@ impl Index {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
-            if !full && e.rest == Some(key) && !poked.contains(id) {
+            // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
+            // until their folder/log/inbox changes or the project list changes.
+            if e.rest == Some(key)
+                && !poked.contains(id)
+                && (!full || (e.archived_settled && !projects_changed))
+            {
                 continue;
             }
             self.looked.insert(id.clone());
@@ -271,6 +252,7 @@ impl Index {
                 && mark != Some("working")
                 && worker["kind"] != "working";
             e.rest = rests.then_some(key);
+            e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
             e.spec = e.spec.take().or_else(|| core::load(&self.data, id).ok());
             let project = e
                 .spec
@@ -418,6 +400,9 @@ impl Index {
             self.entries.remove(id);
             self.rows.remove(id);
         }
+        if projects_changed || !gone.is_empty() {
+            self.roots = projects::Roots::default();
+        }
         if let Err(e) = self.write(&changed, &gone) {
             return Err(self.recover(e));
         }
@@ -452,9 +437,11 @@ impl Index {
         }
         for id in gone {
             tx.execute("DELETE FROM sessions WHERE id=?1", params![id])?;
-            // shortcut: `id` isn't indexed in the FTS table, so this scans it; fine while deletes
-            // are rare, add a rowid map if they show up in a profile.
-            tx.execute("DELETE FROM text WHERE id=?1", params![id])?;
+            delete_text(&tx, id)?;
+        }
+        if gone.len() >= 5 {
+            // Incremental FTS5 segment merge after bulk deletes keeps search latency flat.
+            let _ = tx.execute("INSERT INTO text(text, rank) VALUES('merge', 64)", []);
         }
         tx.commit()
     }

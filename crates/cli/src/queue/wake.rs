@@ -32,3 +32,27 @@ pub fn changed(seen: u64, most: Duration) -> u64 {
         .unwrap()
         .0
 }
+
+/// Whether a `!` shell command is currently running in this session.
+pub fn running(dir: &Path) -> io::Result<bool> {
+    Ok(!super::read(dir)?.running.is_empty())
+}
+
+/// Drops queued/editing worker messages whose target worker was cut off by a rewind (caller holds `queue.lock`).
+pub fn drop_rewound(dir: &Path, cut: &[String]) -> io::Result<()> {
+    if cut.is_empty() {
+        return Ok(());
+    }
+    super::locked(dir, |q| {
+        q.items
+            .retain(|i| i.to.as_deref().is_none_or(|t| !cut.iter().any(|c| c == t)));
+        if q.editing
+            .as_ref()
+            .and_then(|e| e.to.as_deref())
+            .is_some_and(|t| cut.iter().any(|c| c == t))
+        {
+            q.editing = None;
+        }
+        Ok(())
+    })
+}

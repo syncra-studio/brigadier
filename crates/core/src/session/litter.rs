@@ -128,7 +128,7 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
                 if lost::repo_inside(&path, &[]) {
                     continue;
                 }
-                let _ = fs::remove_dir_all(&path);
+                let _ = crate::os::remove_tree(&path);
                 // The project's, once empty.
                 let _ = path.parent().map(fs::remove_dir);
             }
@@ -218,14 +218,18 @@ pub fn unbuild(spec: &Spec, built: &[PathBuf]) -> io::Result<()> {
     fs::create_dir_all(&to)?;
     let named = super::now_ms();
     for (i, path) in built.iter().enumerate() {
-        fs::rename(path, to.join(format!("{named}-{i}")))?;
+        crate::os::trash::rename_with_retry(path, &to.join(format!("{named}-{i}")))?;
     }
     Ok(())
 }
 
 /// Removes what it took out, one cut short too.
 pub fn unbuilt(dir: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(trash(dir)?) {
+    let t = trash(dir)?;
+    if let Some(data) = dir.parent().and_then(Path::parent) {
+        return crate::os::trash_aside(data, &t);
+    }
+    match crate::os::remove_tree(&t) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }

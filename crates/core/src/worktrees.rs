@@ -35,6 +35,7 @@ mod missing;
 mod modes;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
+pub mod prune;
 pub mod slot;
 pub mod update;
 pub use hand::{RETAINED, folder, handover};
@@ -87,7 +88,14 @@ fn err<T>(message: String) -> io::Result<T> {
 pub(crate) fn command(dir: &Path) -> Command {
     let mut command = with_hooks(dir);
     // No repository hooks before its trust gate [D166, D211]; checkouts by one worker a core.
-    command.args(["-c", "core.hooksPath=/dev/null", "-c", "checkout.workers=0"]);
+    command.args([
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "checkout.workers=0",
+    ]);
     command
 }
 
@@ -187,28 +195,7 @@ pub fn ensure(
 /// Home's branch pill [D388, D392]: the checked-out branch, the local branches, and the other worktrees a session
 /// can work in. A worktree Brigadier made for a session isn't offered: deleting that session would delete it.
 pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
-    let current = git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
-    let names = git(
-        repo,
-        &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
-    )?;
-    let listed = git(repo, &["worktree", "list", "--porcelain"])?;
-    let sessions = brigadier_frames::canonical(data)
-        .unwrap_or_else(|_| data.into())
-        .join("sessions");
-    // The first entry is the repository's own folder, which is Local checkout's.
-    let worktrees: Vec<_> = (listed.split("\n\n").skip(1))
-        .filter(|entry| !entry.lines().any(|line| line.starts_with("prunable")))
-        .filter_map(|entry| {
-            let field = |key: &str| entry.lines().find_map(|line| line.strip_prefix(key));
-            let path = field("worktree ")?;
-            let branch = field("branch refs/heads/");
-            (!Path::new(path).starts_with(&sessions))
-                .then(|| serde_json::json!({"path": path, "branch": branch}))
-        })
-        .collect();
-    let branches: Vec<_> = names.lines().collect();
-    Ok(serde_json::json!({"current": current, "branches": branches, "worktrees": worktrees}))
+    prune::branches(data, repo)
 }
 
 /// Makes the session's worktree from `base`, else the project's current branch, with its files to copy. A failure undoes what
@@ -263,7 +250,7 @@ pub fn create(
         )?,
         None => base_commit,
     };
-    let (_names, branch) = names::reserve(repo, project.branch_prefix.as_deref(), title, None)?;
+    let (names_lock, branch) = names::reserve(repo, project.branch_prefix.as_deref(), title, None)?;
     if has_branch(repo, &branch) {
         return err(format!("A branch {branch} already exists."));
     }
@@ -276,7 +263,7 @@ pub fn create(
         ..Default::default()
     };
     write(&spec.dir, &owned)?;
-    let made = make(spec, path, repo, &branch, picks, &mut owned).and_then(|()| {
+    let made = make(spec, path, repo, &branch, picks, &mut owned, names_lock).and_then(|()| {
         owned.failed = false;
         write(&spec.dir, &owned)
     });
@@ -304,6 +291,7 @@ fn make(
     branch: &str,
     picks: &[String],
     owned: &mut Owned,
+    names_lock: File,
 ) -> io::Result<()> {
     // Named before git makes it [D35].
     let made = made::token();
@@ -311,6 +299,8 @@ fn make(
     owned.made = Some(made.clone());
     write(&spec.dir, owned)?;
     made::make(repo, branch, &owned.base_commit, &made)?;
+    // Branch ref is atomically reserved; release the repo-wide lock before checkout & build sharing.
+    drop(names_lock);
     if path.exists() {
         return err(format!("{} already exists", path.display()));
     }
@@ -333,22 +323,7 @@ fn make(
 
 /// Removes the worktree and its registration, by their recorded paths only.
 fn unregister(owned: &Owned) -> io::Result<()> {
-    let repo = Path::new(&owned.repo);
-    let ours = registration(owned)?;
-    if let Some(path) = live(owned) {
-        git(
-            repo,
-            &["worktree", "remove", "--force", &path.to_string_lossy()],
-        )?;
-    }
-    if let Some(admin) = owned
-        .admin
-        .as_deref()
-        .filter(|a| ours && Path::new(a).exists())
-    {
-        fs::remove_dir_all(admin)?;
-    }
-    Ok(())
+    prune::unregister(owned)
 }
 
 /// Undoes a create: the worktree, its registration and the branch it made.
@@ -359,7 +334,7 @@ fn undo(owned: &Owned) -> io::Result<()> {
         && has_branch(repo, branch)
         && made::ours(repo, branch, owned.made.as_deref())?
     {
-        git(repo, &["branch", "-D", branch])?;
+        prune::git_ref(repo, &["branch", "-D", branch])?;
     }
     Ok(())
 }
@@ -409,7 +384,7 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     }
     // Only the branch this session made or was handed, as its record names it, renamed or not
     // [D181, D1080].
-    git(repo, &["branch", "-D", &branch])?;
+    prune::git_ref(repo, &["branch", "-D", &branch])?;
     Ok(None)
 }
 
@@ -441,7 +416,8 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
     modes::begin(dir)?;
     crate::worktree_setup::begin(dir, &branch, &owned.base)?;
     if let Err(e) = git(&repo, &["worktree", "add", "--quiet", &path, &branch]) {
-        // A folder may have reappeared since the check: a failed add owns nothing to remove.
+        // Clean any partial admin dir git may have created before failing.
+        let _ = prune::unregister_by_path(&repo, Path::new(&path));
         crate::worktree_setup::finish(dir, Some(e.to_string()))?;
         return Err(e);
     }
@@ -489,12 +465,25 @@ pub fn sweep(data: &Path) {
     crate::projects::sweep(data);
 }
 
-/// Under the session's lock `_one`, read again: a folder chat's claims first, the same way [D494].
-fn undo_failed(dir: &Path, _one: File) {
+/// Under the session's lock `one`, read again: a folder chat's claims first, the same way [D494].
+fn undo_failed(dir: &Path, one: File) {
     let _ = crate::worktree_setup::cut_build(dir); // A restore's clone cut short ends.
-    let undone = |dir: &Path| matches!(read(dir), Ok(Some(o)) if o.failed && undo(&o).is_ok());
-    let claims = crate::folder::claims(dir).into_iter().map(|(_, rec)| rec);
-    for dir in claims.chain([dir.to_path_buf()]).filter(|d| undone(d)) {
-        let _ = fs::remove_dir_all(&dir);
+    let undone = |d: &Path| matches!(read(d), Ok(Some(o)) if o.failed && undo(&o).is_ok());
+    let claims: Vec<PathBuf> = crate::folder::claims(dir)
+        .into_iter()
+        .map(|(_, rec)| rec)
+        .filter(|d| undone(d))
+        .collect();
+    for claim in claims {
+        let _ = crate::os::remove_tree(&claim);
+    }
+    let remove_root = undone(dir);
+    if remove_root {
+        let _ = crate::background::drop_temp(dir);
+    }
+    // Release worktree.lock before removing `dir`, or Windows refuses with ERROR_DIR_NOT_EMPTY.
+    drop(one);
+    if remove_root {
+        let _ = crate::os::remove_tree(dir);
     }
 }

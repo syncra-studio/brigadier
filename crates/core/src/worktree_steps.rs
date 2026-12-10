@@ -65,11 +65,12 @@ pub fn finish_build(dir: &Path, shared: usize) -> io::Result<()> {
 /// A build step left running by a start cut short, under the session's lock: failed, interrupted,
 /// and what it was cloning in removed [D56].
 pub fn cut_build(dir: &Path) -> io::Result<()> {
-    if !crate::worktree_setup::copying(dir) {
-        match fs::remove_dir_all(dir.join(crate::worktree_setup::COPY_STAGE)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+    if crate::worktree_setup::copying(dir) {
+        return Ok(());
+    }
+    match crate::os::remove_tree(&dir.join(crate::worktree_setup::COPY_STAGE)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
     let Some(mut setup) = read(dir) else {
         return Ok(());

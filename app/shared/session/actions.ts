@@ -87,7 +87,16 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
         if (failed.error) tell(`Couldn't archive ${named(row)}: ${failed.error}`, true);
         else if (failed.warning) tell(failed.warning, false);
       }
-      for (const id of queues.get().keys()) settle(id);
+      for (const id of [...queues.get().keys()]) {
+        if (list !== undefined && !rows.has(id) && (queues.get().get(id)?.length ?? 0) === 0) queues.get().delete(id);
+        else settle(id);
+      }
+      if (list !== undefined) {
+        for (const key of [...told]) {
+          const id = key.split(" ")[0] ?? "";
+          if (!rows.has(id)) told.delete(key);
+        }
+      }
     },
   };
 }

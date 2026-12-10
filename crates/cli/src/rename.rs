@@ -29,7 +29,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let _session = worktrees::lock(&spec.dir)?;
     let spec = core::load(data, id)?;
     // Never wait for a lock held by an operation that may need this session's lock.
-    let _fence = worktrees::names::turn_fence(data)?;
+    let _fence = worktrees::names::turn_fence(data, Path::new(&spec.cwd))?;
     let current = worktrees::lands(&spec.dir)?;
     let checkout = git::checkout(data, &Target::Session(id)).ok();
     let mut next = None;

@@ -79,6 +79,10 @@ impl Fold {
         let gone = self.turn.take().into_iter().chain(self.waiting.drain(..));
         self.closed_now.extend(gone.collect::<Vec<_>>());
         self.workers.clear(); // no block is held past a rewind [D521]
+        self.agents.clear();
+        self.calls.clear();
+        self.pending = Default::default();
+        self.hold = None;
         self.last = None;
         (self.limit, self.resets, self.sign_in, self.refused) = (None, None, None, None);
         let backend = item["backend"].as_str().unwrap_or("").to_string();
@@ -94,6 +98,50 @@ impl Fold {
             Some(pin) => self.pin.insert(backend, pin.into()),
             None => self.pin.remove(&backend),
         };
+    }
+
+    /// Replays turn-scoped state up to `seq` through `Active` after a rewind or fork so `Fold`
+    /// never diverges from `Thread` (stale cards, mockups, context/compactions, runs, unread dot).
+    /// Session-lifetime state (`convs`, `grants`, `accounts`, `models`, `efforts`, `fast`, `picked`,
+    /// `rewinds`, `child`, `groups`, `windows`, `cids`, `resume`, `pin`, `boundaries`) stays intact.
+    pub(crate) fn replay_active(&mut self, dir: &std::path::Path, seq: u64) -> std::io::Result<()> {
+        let mut active = Fold::default();
+        let mut push = |item: &Value| {
+            if item["kind"] == "note"
+                && matches!(
+                    item["event"].as_str(),
+                    Some("rewound" | "forked" | "unforked")
+                )
+            {
+                return;
+            }
+            active.push(item);
+        };
+        crate::fork::inherited(dir).iter().for_each(&mut push);
+        crate::rewind::read_active(dir, |item| {
+            if item["f"].as_u64().is_some_and(|f| f <= seq) {
+                push(item);
+            }
+        })?;
+        self.plan = active.plan;
+        self.mockups = active.mockups;
+        self.kept = active.kept;
+        self.hold = active.hold;
+        self.context = active.context;
+        self.cycle = active.cycle;
+        self.compactions = active.compactions;
+        self.runs = active.runs;
+        self.plans = active.plans;
+        self.finished = active.finished;
+        self.sent = active.sent;
+        self.heard = active.heard;
+        self.ends = active.ends;
+        self.images = active.images;
+        self.direct = active.direct;
+        self.outcomes = active.outcomes;
+        self.carried = active.carried;
+        self.last = active.last;
+        Ok(())
     }
 
     /// A fork's start [D1063]: the source's agent and account, and the conversation it holds of

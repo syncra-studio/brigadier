@@ -34,32 +34,41 @@ pub fn index_settled(dir: &Path) -> io::Result<()> {
     };
     // As `procs::cwd` resolves a process's folder.
     let path = brigadier_frames::canonical(&path).unwrap_or(path.into());
-    let inside = |pid: i32, argv: Vec<String>| {
+    let inside = |pid: i32, argv: Vec<String>| -> (bool, bool) {
         let mut to = (argv.windows(2).filter(|w| w[0] == "-C")).map(|w| PathBuf::from(&w[1]));
         match (to.next_back(), procs::cwd(pid)) {
             // Its own watcher never writes the index, and lives as long as the worktree.
-            _ if argv.iter().any(|a| a == "fsmonitor--daemon") => false,
-            (Some(to), _) if to.is_absolute() => to.starts_with(&path),
-            (to, Some(cwd)) => cwd.join(to.unwrap_or_default()).starts_with(&path),
-            // A folder that can't be read (another user's git) may be this one.
-            (_, None) => true,
+            _ if argv.iter().any(|a| a == "fsmonitor--daemon") => (false, false),
+            (Some(to), _) if to.is_absolute() => (crate::os::path_starts_with(&to, &path), true),
+            (to, Some(cwd)) => (
+                crate::os::path_starts_with(&cwd.join(to.unwrap_or_default()), &path),
+                true,
+            ),
+            // A folder that can't be read (another user's git) is treated conservatively briefly.
+            (_, None) => (true, false),
         }
     };
-    let holds = |p: &procs::Proc, age: Duration| {
+    let holds = |p: &procs::Proc, age: Duration, waited: u64| {
         let git =
             procs::exe(p.pid).is_some_and(|e| procs::program_name(&e.to_string_lossy()) == "git");
         // A second's slack for the clocks the two times come from.
-        git && procs::age_us(p.start_us) + 1_000_000 >= age.as_micros() as u64
-            && procs::args(p.pid).is_some_and(|(argv, _)| inside(p.pid, argv))
+        if !(git && procs::age_us(p.start_us) + 1_000_000 >= age.as_micros() as u64) {
+            return false;
+        }
+        procs::args(p.pid).is_some_and(|(argv, _)| {
+            let (matched, known) = inside(p.pid, argv);
+            // Never wait 15 minutes for an unrelated user's unreadable git process.
+            matched && (known || waited < 5)
+        })
     };
     // One check more than seconds waited: a git that ended in the last one lets its lock go.
-    for _ in 0..=ADD_SECS {
+    for waited in 0..=ADD_SECS {
         let Some(age) = (fs::metadata(&lock).and_then(|m| m.modified()).ok())
             .and_then(|m| SystemTime::now().duration_since(m).ok())
         else {
             return Ok(());
         };
-        if !procs::all().iter().any(|p| holds(p, age)) {
+        if !procs::all().iter().any(|p| holds(p, age, waited)) {
             let _ = fs::remove_file(&lock);
             return Ok(());
         }
@@ -104,9 +113,24 @@ impl Kept {
     /// Takes its index's ref; the commit stays where it is.
     pub(super) fn forget(&self, repo: &Path) -> io::Result<()> {
         self.name().map_or(Ok(()), |name| {
-            git(repo, &["update-ref", "-d", &name]).map(drop)
+            super::prune::git_ref(repo, &["update-ref", "-d", &name]).map(drop)
         })
     }
+}
+
+/// Unique ref namespace key for a session or folder-chat claim (`<session>--<repo>`), preventing
+/// two folder chats claiming the same repo from colliding under `refs/brigadier/index/<repo>/`.
+fn ref_key(dir: &Path) -> String {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    if dir.parent().and_then(Path::file_name) == Some("repos".as_ref())
+        && let Some(session) = dir
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+    {
+        return format!("{}--{name}", session.to_string_lossy());
+    }
+    name.into_owned()
 }
 
 /// Delete's part: every index the session's checkpoints kept in `repo`.
@@ -120,10 +144,10 @@ pub(super) fn forget_all(dir: &Path, repo: &Path, kept: Option<&Kept>) -> io::Re
     if gone(".git")? && gone("HEAD")? {
         return Ok(());
     }
-    let id = dir.file_name().unwrap_or_default().to_string_lossy();
+    let id = ref_key(dir);
     let mine = format!("{INDEX}{id}/");
     for name in git(repo, &["for-each-ref", "--format=%(refname)", &mine])?.lines() {
-        git(repo, &["update-ref", "-d", name])?;
+        super::prune::git_ref(repo, &["update-ref", "-d", name])?;
     }
     kept.map_or(Ok(()), |kept| kept.forget(repo))
 }
@@ -239,13 +263,13 @@ pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
         Some(kept) => kept,
         None => {
             let kept = Kept {
-                id: dir.file_name().unwrap_or_default().to_string_lossy().into(),
+                id: ref_key(dir),
                 base: git(path, &["rev-parse", "HEAD"])?,
                 commit: None,
                 index: git(path, &["write-tree"]).ok(),
             };
             if let (Some(name), Some(tree)) = (kept.name(), &kept.index) {
-                git(path, &["update-ref", &name, tree])?;
+                super::prune::git_ref(path, &["update-ref", &name, tree])?;
             }
             owned.checkpoint = Some(kept.clone());
             super::write(dir, owned)?;

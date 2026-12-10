@@ -90,7 +90,7 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
         worktrees::delete(&dir, true)?;
         crate::folder::delete(&dir, &crate::session::Chosen::All(true))?;
     }
-    fs::remove_dir_all(&dir)
+    crate::os::remove_tree(&dir)
 }
 
 /// Every conversation a session records: never removed as an unheard fork [D204].

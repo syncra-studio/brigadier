@@ -22,7 +22,8 @@ pub(crate) use asks::{bring_back, built_goes, relay, tell_lead, told_held, unbui
 pub(crate) use busy::at_work;
 use busy::busy_in;
 pub use busy::{busy, owes};
-pub use family::{delete, outside, tree};
+pub(crate) use family::git;
+pub use family::{below_ids, delete, outside, tree};
 pub(crate) use make::begin;
 pub(crate) use make::ours;
 pub(crate) use result::reported;
@@ -188,18 +189,6 @@ pub(crate) fn closing(data: &Path, id: &str) -> bool {
         at = link(data, &id).map(|l| l.parent);
     }
     false
-}
-
-pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = brigadier_frames::spawn::windowless("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
 pub(crate) fn refuse(message: &str) -> Value {

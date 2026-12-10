@@ -39,7 +39,7 @@ use offer::*;
 pub(crate) use review::{
     asked, asking, brief_line, drove, fixtures, mirror, taken, triage_line, unswitched,
 };
-pub(crate) use subtab::{end, phone_holds};
+pub(crate) use subtab::{dismiss_offered, end, phone_holds};
 pub(crate) use tab::{deleted, halted, run as app};
 use words::*;
 /// A round's letters: at most 6 variants a round [mockup-rebuild D16 flow 5].

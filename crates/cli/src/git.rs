@@ -281,7 +281,7 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             // No turn starts here meanwhile, and none is under way [D1021, D1082]: a turn starting
             // in a shared folder holds the fence until it's logged, so once it's held, who works
             // here is read whole.
-            let _fence = branch::fence(data)?;
+            let _fence = branch::fence(data, &checkout.root)?;
             let all = brigadier_frames::procs::all();
             let sharing = branch::sharing(data, &checkout);
             if (sharing.iter()).any(|id| super::sessions::working(data, id, &all)) {

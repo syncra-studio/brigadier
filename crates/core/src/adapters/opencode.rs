@@ -405,28 +405,19 @@ impl Adapter for OpenCode {
         files.retain(|p| {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let shell = p.parent().and_then(Path::parent).and_then(Path::file_name);
-            let plain =
-                (p.components()).all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+            let plain = (p.components()).all(|c| {
+                matches!(
+                    c,
+                    Component::Prefix(_) | Component::RootDir | Component::Normal(_)
+                )
+            });
             p.is_absolute()
                 && plain
                 && name.starts_with("sh_")
                 && name.ends_with(".out")
                 && shell == Some("shell".as_ref())
         });
-        // The worktree its record holds, its own or one handed on to it [D1080].
-        let made = (spec.dir.join("worktree.json").exists()).then(|| {
-            brigadier_frames::canonical(&spec.dir)
-                .unwrap_or(spec.dir.clone())
-                .join("worktree")
-        });
-        if let Some(worktree) = crate::worktrees::folder(&spec.dir).or(made) {
-            // Named by the SHA-1 of the worktree's real path, under each project's folder.
-            let name = sha1(worktree.to_string_lossy().as_bytes());
-            let projects = std::fs::read_dir(home_path(".local/share/opencode/snapshot"));
-            let snapshots =
-                (projects.into_iter().flatten().flatten()).map(|p| p.path().join(&name));
-            files.extend(snapshots);
-        }
+        files.extend(record::snapshot_dirs(spec));
         files
     }
 

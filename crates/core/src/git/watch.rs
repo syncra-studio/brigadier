@@ -65,7 +65,8 @@ impl Watch {
                     &rx,
                     &stopped,
                     &mut send,
-                ) {
+                ) || !checkout.root.exists()
+                {
                     break;
                 }
                 if began.elapsed() > Duration::from_secs(30) {
@@ -124,10 +125,7 @@ fn run(
     let mut watcher = notify::recommended_watcher(move |e| {
         let _ = events.send(Msg::Fs(e));
     })
-    .and_then(|mut w| {
-        w.watch(&checkout.root, RecursiveMode::Recursive)
-            .map(|()| w)
-    })
+    .and_then(|mut w| watch_root(&mut w, &checkout.root).map(|()| w))
     .inspect_err(|e| eprintln!("brigadier: watching {}: {e}", checkout.root.display()))
     .ok();
     let mut filter = Filter {
@@ -213,7 +211,19 @@ fn run(
                     due = Instant::now() + POLL;
                     pending = true;
                 }
-                Msg::Fs(Ok(event)) => pending |= filter.counts(&event),
+                Msg::Fs(Ok(event)) => {
+                    #[cfg(target_os = "linux")]
+                    if let Some(w) = watcher.as_mut()
+                        && matches!(event.kind, EventKind::Create(_))
+                    {
+                        for p in &event.paths {
+                            if p.is_dir() && filter.counts_path(p) {
+                                let _ = watch_linux_tree(w, p);
+                            }
+                        }
+                    }
+                    pending |= filter.counts(&event);
+                }
             }
         }
     }
@@ -249,11 +259,21 @@ impl Filter {
     }
 
     fn counts_path(&self, path: &Path) -> bool {
-        if self.refs.iter().any(|file| file == path) {
+        if self
+            .refs
+            .iter()
+            .any(|file| crate::os::same_path(file, path))
+        {
             return true;
         }
-        let Ok(relative) = path.strip_prefix(&self.root) else {
-            return false;
+        let relative = match path.strip_prefix(&self.root) {
+            Ok(r) => r.to_path_buf(),
+            Err(_) if crate::os::path_starts_with(path, &self.root) => {
+                // Case-insensitive match on macOS APFS / Windows NTFS where event path casing differs.
+                let root_n = self.root.components().count();
+                path.components().skip(root_n).collect()
+            }
+            Err(_) => return false,
         };
         !relative
             .components()
@@ -261,7 +281,7 @@ impl Filter {
             && !self
                 .ignored
                 .iter()
-                .any(|folder| relative.starts_with(folder))
+                .any(|folder| crate::os::path_starts_with(&relative, folder))
     }
 
     /// Lists the ignored folders again (a build's new output stops counting), and when the branch
@@ -344,23 +364,47 @@ impl Filter {
         let Some(watcher) = watcher else {
             return Ok(false);
         };
-        let mut added = false;
+        let mut desired = vec![];
         for dir in self.refs.iter().filter_map(|file| file.parent()) {
             // A branch's folder that isn't there yet (its ref only packed) is heard from the
             // nearest folder above it that is.
             let Some(existing) = dir.ancestors().find(|d| d.is_dir()) else {
                 continue;
             };
-            if existing.starts_with(&self.root) || self.watched.iter().any(|w| w == existing) {
+            if crate::os::path_starts_with(existing, &self.root) {
                 continue;
             }
-            let mode = match existing == dir {
-                true => RecursiveMode::NonRecursive,
-                false => RecursiveMode::Recursive,
-            };
-            match watcher.watch(existing, mode) {
+            if !desired
+                .iter()
+                .any(|(d, _): &(PathBuf, _)| crate::os::same_path(d, existing))
+            {
+                let mode = match existing == dir {
+                    true => RecursiveMode::NonRecursive,
+                    false => RecursiveMode::Recursive,
+                };
+                desired.push((existing.to_path_buf(), mode));
+            }
+        }
+        // Unwatch ref dirs that are no longer needed after branch switches.
+        self.watched.retain(|old| {
+            let keep = desired.iter().any(|(d, _)| crate::os::same_path(d, old));
+            if !keep {
+                let _ = watcher.unwatch(old);
+            }
+            keep
+        });
+        let mut added = false;
+        for (existing, mode) in desired {
+            if self
+                .watched
+                .iter()
+                .any(|w| crate::os::same_path(w, &existing))
+            {
+                continue;
+            }
+            match watcher.watch(&existing, mode) {
                 Ok(()) => {
-                    self.watched.push(existing.to_path_buf());
+                    self.watched.push(existing);
                     added = true;
                 }
                 Err(e) => eprintln!("brigadier: watching {}: {e}", existing.display()),
@@ -368,6 +412,62 @@ impl Filter {
         }
         Ok(added)
     }
+}
+
+/// Watches `root`: native recursive watch on macOS (FSEvents) and Windows (ReadDirectoryChangesW);
+/// on Linux, registers non-recursive inotify watches while skipping `.git`, `node_modules`,
+/// `target`, and other heavy build directories so we never exhaust `fs.inotify.max_user_watches`.
+fn watch_root(watcher: &mut RecommendedWatcher, root: &Path) -> notify::Result<()> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        watcher.watch(root, RecursiveMode::Recursive)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        watch_linux_tree(watcher, root)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn watch_linux_tree(watcher: &mut RecommendedWatcher, root: &Path) -> notify::Result<()> {
+    const SKIP: &[&str] = &[
+        ".git",
+        "node_modules",
+        "target",
+        "dist",
+        "build",
+        "out",
+        ".next",
+        ".nuxt",
+        ".svelte-kit",
+        ".turbo",
+        ".parcel-cache",
+        ".cache",
+        ".vite",
+        "coverage",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".venv",
+        "venv",
+        ".gradle",
+    ];
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        watcher.watch(&dir, RecursiveMode::NonRecursive)?;
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    let name = entry.file_name();
+                    if !name.to_str().is_some_and(|n| SKIP.contains(&n)) {
+                        stack.push(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A path as events name it, links resolved (`/private/tmp`, not `/tmp`), also when its last parts

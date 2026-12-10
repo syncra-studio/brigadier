@@ -273,7 +273,7 @@ pub fn remove(a: &dyn Adapter, run: &Spec, id: &str, named: &[String]) -> Result
     let paths = (a.external(run, id).into_iter()).chain(named.iter().map(PathBuf::from));
     for path in paths {
         let gone = match path.is_dir() {
-            true => fs::remove_dir_all(&path),
+            true => crate::os::remove_tree(&path),
             false => fs::remove_file(&path),
         };
         match gone {

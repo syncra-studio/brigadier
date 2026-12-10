@@ -136,6 +136,11 @@ fn key(row: &Value, settings: &Value) -> Value {
 /// Each session's latest automatic switch: its number, its key, and once it settled whether it
 /// moved on.
 static SETTLED: Mutex<BTreeMap<String, Attempt>> = Mutex::new(BTreeMap::new());
+
+/// Evicts a deleted session from the switch retry tracker.
+pub(super) fn evict(id: &str) {
+    SETTLED.lock().unwrap().remove(id);
+}
 type Attempt = (u64, Value, Option<bool>);
 static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
 /// Quiet tries again of a switch that may go another time, 15 s, 30 s, then 60 s apart (proposed).

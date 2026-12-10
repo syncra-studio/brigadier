@@ -24,13 +24,16 @@ pub fn search(data: &Path, q: &str) -> io::Result<Vec<Value>> {
     let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(db_err)?;
     let _ = db.busy_timeout(std::time::Duration::from_secs(5));
+    let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
     // Each word may sit in a different message of the same session; the snippet comes from the message
-    // holding the most of them.
+    // holding the most of them. LIMIT 400 lets SQLite use a bounded top-K heap instead of sorting
+    // the entire corpus on short prefix queries.
     let one = "SELECT id FROM text WHERE text MATCH ? AND src IN ('user', 'agent')";
     let every = vec![one; terms.len()].join(" INTERSECT ");
     let sql = format!(
         "SELECT text.id, snippet(text, 4, char(2), char(3), '…', 12) FROM text JOIN sessions ON sessions.id = text.id
-         WHERE text MATCH ? AND text.src IN ('user', 'agent') AND text.id IN ({every}) ORDER BY sessions.archived, text.rank"
+         WHERE text MATCH ? AND text.src IN ('user', 'agent') AND text.id IN ({every})
+         ORDER BY sessions.archived, text.rank LIMIT 400"
     );
     let any = format!("body : ({})", terms.join(" OR "));
     let terms: Vec<String> = terms.iter().map(|t| format!("body : {t}")).collect();

@@ -13,7 +13,7 @@ pub(super) mod own;
 pub use copy::in_copy;
 use copy::{copy_of, data_env};
 use history::note_jobs;
-pub use history::{HISTORY, history, note_stop};
+pub use history::{HISTORY, evict as evict_history, history, note_stop};
 use own::{mcp_lines, runs, server};
 
 #[derive(Default, Serialize, Deserialize, Clone)]

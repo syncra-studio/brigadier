@@ -107,6 +107,23 @@ pub(crate) fn removal(
         // project, so Remove again retries it [D35, D166].
         match core::trust::restore(data, id).and_then(|()| projects::remove(data, id)) {
             Ok(()) => {
+                // Remove project home drafts and prune any dead Brigadier worktree metadata.
+                let _ = fs::remove_file(data.join(format!("home-draft-{id}")));
+                let _ = fs::remove_file(data.join(format!("home-tabs-{id}.json")));
+                for entry in fs::read_dir(data.join("drafts"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
+                    if entry
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(&format!("-{id}"))
+                    {
+                        let _ = fs::remove_file(entry.path());
+                    }
+                }
+                let _ = core::worktrees::prune::prune_brigadier(data, Path::new(&project.folder));
                 // Each adapter's own empty per-project folders (Claude's memory, its project
                 // folder), by the main checkout's path, not any session's worktree [D212].
                 let spec = core::Spec {

@@ -9,10 +9,6 @@ use std::path::{Path, PathBuf};
 /// dev server breaks it, and it isn't ours to end [D180]. One pass over every process; the
 /// session's own, still ending, don't count.
 pub fn in_use(dir: &Path, recs: &[&Path]) -> io::Result<()> {
-    // shortcut: Windows tells no process's folder cheaply (`procs::cwd`): nothing is checked there.
-    if cfg!(windows) {
-        return Ok(());
-    }
     // Its folder, and where a free cut short set it aside, which the next free removes.
     let tops: Vec<PathBuf> = (recs.iter())
         .filter_map(|rec| super::folder(rec))
@@ -34,7 +30,10 @@ pub fn in_use(dir: &Path, recs: &[&Path]) -> io::Result<()> {
         crate::fold(dir, true).map_or(vec![], |f| crate::background::proven(dir, &f.fold, &all));
     let found: Vec<String> = (all.iter())
         .filter(|p| !mine.contains(&p.pid) && !own.iter().any(|o| o.pid == p.pid))
-        .filter(|p| procs::cwd(p.pid).is_some_and(|c| tops.iter().any(|t| c.starts_with(t))))
+        .filter(|p| {
+            procs::cwd(p.pid)
+                .is_some_and(|c| tops.iter().any(|t| crate::os::path_starts_with(&c, t)))
+        })
         .map(|p| {
             let exe = procs::exe(p.pid).map(|e| e.display().to_string());
             let name = exe.as_deref().map_or("A process", procs::program_name);

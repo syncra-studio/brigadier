@@ -5,7 +5,74 @@ use super::snap::Store;
 use crate::fold::{Boundary, Fold, Live};
 use crate::{Spec, session};
 use brigadier_frames::log::now_ms;
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// One or more per-folder checkout locks held in deterministic sorted order (deadlock-free).
+pub struct CheckoutLocks(#[allow(dead_code)] Vec<File>);
+
+/// Lock file path scoped to `folder`'s canonical share key so unrelated projects/worktrees never
+/// contend on a single global `checkout.lock`.
+pub(crate) fn checkout_lock_path(data: &Path, folder: &Path) -> io::Result<PathBuf> {
+    let dir = data.join("locks");
+    fs::create_dir_all(&dir)?;
+    let key = crate::share::key(folder).to_string_lossy().into_owned();
+    #[cfg(any(windows, target_os = "macos"))]
+    let key = key.to_lowercase();
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
+    }
+    Ok(dir.join(format!("checkout-{h:016x}.lock")))
+}
+
+/// Acquires a shared or exclusive checkout lock for a single `folder`.
+pub(crate) fn checkout_lock_for(data: &Path, folder: &Path, exclusive: bool) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(checkout_lock_path(data, folder)?)?;
+    if exclusive {
+        file.lock()?;
+    } else {
+        file.lock_shared()?;
+    }
+    Ok(file)
+}
+
+/// Acquires shared or exclusive checkout locks for `spec`'s folder and any claimed repo worktrees
+/// in deterministic sorted path order so concurrent folder-chat restores cannot deadlock.
+pub(crate) fn checkout_locks(
+    data: &Path,
+    spec: &Spec,
+    exclusive: bool,
+) -> io::Result<CheckoutLocks> {
+    let mut paths = BTreeSet::new();
+    paths.insert(checkout_lock_path(data, Path::new(&spec.cwd))?);
+    for (_, rec) in crate::folder::claims(&spec.dir) {
+        if let Some(folder) = crate::worktrees::folder(&rec) {
+            paths.insert(checkout_lock_path(data, &folder)?);
+        }
+    }
+    let mut held = Vec::with_capacity(paths.len());
+    for p in paths {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(p)?;
+        if exclusive {
+            file.lock()?;
+        } else {
+            file.lock_shared()?;
+        }
+        held.push(file);
+    }
+    Ok(CheckoutLocks(held))
+}
 
 /// Reads a session's host and its background work [D172].
 pub(super) type Lives<'a> = &'a dyn Fn(&Spec, &Fold) -> Live;

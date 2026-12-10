@@ -244,7 +244,7 @@ impl Store {
         let mut at = self.cwd().to_path_buf();
         for (is, named) in there.split('/').zip(path.split('/')) {
             if is != named {
-                fs::rename(at.join(is), at.join(named))?;
+                crate::os::trash::rename_with_retry(&at.join(is), &at.join(named))?;
             }
             at.push(named);
         }

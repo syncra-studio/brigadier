@@ -15,6 +15,7 @@ pub fn folder(dir: &Path) -> Option<PathBuf> {
 pub(super) fn plain(mut owned: Owned) -> Owned {
     owned.repo = brigadier_frames::plain(&owned.repo);
     owned.path = owned.path.as_deref().map(brigadier_frames::plain);
+    owned.admin = owned.admin.as_deref().map(brigadier_frames::plain);
     owned
 }
 
@@ -44,7 +45,8 @@ pub fn handover(from: &Path, to: &Path) -> io::Result<()> {
         .as_deref()
         // The record's path is canonical; the session's folder may not be.
         .is_some_and(|p| {
-            Path::new(p).starts_with(brigadier_frames::canonical(made).unwrap_or(made.into()))
+            let base = brigadier_frames::canonical(made).unwrap_or_else(|_| made.into());
+            crate::os::path_starts_with(Path::new(p), &base)
         })
     {
         fs::write(made.join(RETAINED), b"")?;
@@ -60,10 +62,12 @@ pub(super) fn drop_maker(dir: &Path, owned: &Owned) -> io::Result<()> {
     if let Some(maker) = path.ancestors().find(|d| d.join(RETAINED).exists())
         && owned.inherited.is_some()
         && !maker.join("session.json").exists()
-        && !(super::kept::others(dir))
-            .any(|o| o.path.is_some_and(|p| Path::new(&p).starts_with(maker)))
+        && !(super::kept::others(dir)).any(|o| {
+            o.path
+                .is_some_and(|p| crate::os::path_starts_with(Path::new(&p), maker))
+        })
     {
-        fs::remove_dir_all(maker)?;
+        crate::os::remove_tree(maker)?;
     }
     Ok(())
 }

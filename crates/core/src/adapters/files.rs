@@ -123,10 +123,32 @@ fn dashed(h: &str) -> String {
     )
 }
 
+/// Fast substring check on raw bytes so `drop_lines` skips JSON parsing & rewriting whenever
+/// `id` doesn't appear anywhere in a multi-megabyte JSONL file (e.g. `~/.claude/history.jsonl`).
+fn has_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Per-file in-process mutex so concurrent multi-deletes never race on `history.jsonl`.
+fn file_lock(path: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+    static LOCKS: Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let key = brigadier_frames::canonical(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut map = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(map.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
+}
+
 /// Removes the lines of a CLI's shared JSON-lines file whose `key` is `id` [D35]. Other lines,
 /// also ones the CLI appends meanwhile, stay: the swap happens only if the file didn't change
 /// since it was read, else it reads again.
 pub fn drop_lines(path: &Path, key: &str, id: &str) -> std::io::Result<usize> {
+    let lock = file_lock(path);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let needle = id.as_bytes();
     for _ in 0..20 {
         let (before, perms) = match std::fs::metadata(path) {
             Ok(m) => ((m.len(), m.modified()?), m.permissions()),
@@ -134,18 +156,23 @@ pub fn drop_lines(path: &Path, key: &str, id: &str) -> std::io::Result<usize> {
             Err(e) => return Err(e),
         };
         let text = std::fs::read(path)?;
-        let mine = |l: &[u8]| serde_json::from_slice::<Value>(l).is_ok_and(|v| v[key] == id);
-        let lines: Vec<&[u8]> = text.split_inclusive(|&b| b == b'\n').collect();
-        let gone = lines.iter().filter(|l| mine(l)).count();
+        if !has_bytes(&text, needle) {
+            return Ok(0);
+        }
+        let mut gone = 0usize;
+        let mut kept = Vec::with_capacity(text.len());
+        for line in text.split_inclusive(|&b| b == b'\n') {
+            if has_bytes(line, needle)
+                && serde_json::from_slice::<Value>(line).is_ok_and(|v| v[key] == id)
+            {
+                gone += 1;
+            } else {
+                kept.extend_from_slice(line);
+            }
+        }
         if gone == 0 {
             return Ok(0);
         }
-        let kept: Vec<u8> = lines
-            .into_iter()
-            .filter(|l| !mine(l))
-            .flatten()
-            .copied()
-            .collect();
         // Its own name per call, so two deletes at once never write the same temp file.
         let tmp = path.with_extension(format!("brigadier-{}", uuid()));
         std::fs::write(&tmp, kept)?;
@@ -154,10 +181,10 @@ pub fn drop_lines(path: &Path, key: &str, id: &str) -> std::io::Result<usize> {
         // shortcut: an append landing between this check and the rename is lost; a lock the CLIs
         // share would close that, if they ever publish one.
         if (now.len(), now.modified()?) == before {
-            std::fs::rename(&tmp, path)?;
+            crate::os::trash::rename_with_retry(&tmp, path)?;
             return Ok(gone);
         }
-        std::fs::remove_file(&tmp)?;
+        let _ = std::fs::remove_file(&tmp);
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     Err(std::io::Error::other(format!(

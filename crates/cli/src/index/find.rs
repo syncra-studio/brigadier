@@ -14,28 +14,28 @@ const FOUND: usize = 30;
 /// session (`within`), one sender (`from`), and touching a file (`file`, a path's words in order),
 /// as any of these asks. Each as `{id, at, from, ts, snippet}`. With none and two words or more,
 /// the closest by any of the words, best first by bm25, and `true` [H-1, D14].
+fn open_ro(data: &Path) -> io::Result<Connection> {
+    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(db_err)?;
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
+    let _ = db.execute_batch("PRAGMA temp_store=MEMORY;");
+    Ok(db)
+}
+
 fn find(
-    data: &Path,
+    db: &Connection,
     q: &str,
     within: Option<&str>,
     from: Option<&str>,
     file: Option<&str>,
     only: Option<&[String]>,
 ) -> io::Result<(Vec<Value>, bool)> {
-    let all = query(
-        data,
-        &words(q).join(" "),
-        within,
-        from,
-        file,
-        only,
-        "ts DESC",
-    )?;
+    let all = query(db, &words(q).join(" "), within, from, file, only, "ts DESC")?;
     if !all.is_empty() || words(q).len() < 2 {
         return Ok((all, false));
     }
     let any = query(
-        data,
+        db,
         &words(q).join(" OR "),
         within,
         from,
@@ -78,8 +78,12 @@ pub fn found(
     {
         return no;
     }
+    let db = match open_ro(data) {
+        Ok(db) => db,
+        Err(e) => return json!({"ok": false, "error": e.to_string()}),
+    };
     let found = find(
-        data,
+        &db,
         words,
         within.as_deref(),
         from.as_deref(),
@@ -90,13 +94,20 @@ pub fn found(
         Ok(h) => h,
         Err(e) => return json!({"ok": false, "error": e.to_string()}),
     };
-    if let Err(e) = newer(data, &mut hits) {
+    if let Err(e) = newer_with(&db, &mut hits) {
         return json!({"ok": false, "error": e.to_string()});
     }
+    let titles: std::collections::HashMap<&str, &str> = rows
+        .iter()
+        .filter_map(|r| {
+            let id = r["id"].as_str()?;
+            let t = r["title"].as_str().filter(|t| !t.is_empty())?;
+            Some((id, t))
+        })
+        .collect();
     let title = |id: &Value| {
-        let row = rows.iter().find(|r| r["id"] == *id);
-        row.and_then(|r| r["title"].as_str())
-            .filter(|t| !t.is_empty())
+        id.as_str()
+            .and_then(|s| titles.get(s).copied())
             .unwrap_or("Untitled")
             .to_string()
     };
@@ -112,7 +123,7 @@ pub fn found(
 }
 
 fn query(
-    data: &Path,
+    db: &Connection,
     q: &str,
     within: Option<&str>,
     from: Option<&str>,
@@ -130,9 +141,6 @@ fn query(
     if parts.is_empty() {
         return Ok(vec![]);
     }
-    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(db_err)?;
-    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     let sql = format!(
         "SELECT id, at, src, ts, snippet(text, 4, char(2), char(3), '…', 16), files, body FROM text
                WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
@@ -158,10 +166,33 @@ fn query(
 /// Each hit naming a worker (`w` and 8 hex digits) gets, under `newer`, the newest entry from or
 /// on that worker in the same session when it's newer than the hit: a later result or Brigadier's
 /// line on it, which may supersede what the hit says.
-pub fn newer(data: &Path, hits: &mut [Value]) -> io::Result<()> {
-    let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(db_err)?;
-    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
+fn newer_with(db: &Connection, hits: &mut [Value]) -> io::Result<()> {
+    // Extract worker ids first so we avoid preparing/running SQLite queries when none appear.
+    let mut per_hit: Vec<Vec<String>> = Vec::with_capacity(hits.len());
+    let mut any = false;
+    for h in hits.iter() {
+        let body = h["body"].as_str().unwrap_or("");
+        let mut wids: Vec<String> = (body.split(|c: char| !c.is_ascii_alphanumeric()))
+            .filter(|w| w.len() == 9 && w.starts_with('w'))
+            .filter(|w| {
+                w[1..]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+            .map(String::from)
+            .collect();
+        wids.sort();
+        wids.dedup();
+        any |= !wids.is_empty();
+        per_hit.push(wids);
+    }
+    if !any {
+        for h in hits.iter_mut() {
+            h["newer"] = json!([]);
+            h.as_object_mut().map(|o| o.remove("body"));
+        }
+        return Ok(());
+    }
     let mut q = db
         .prepare(
             "SELECT at, ts FROM text WHERE text MATCH ?1 AND id = ?2
@@ -169,18 +200,7 @@ pub fn newer(data: &Path, hits: &mut [Value]) -> io::Result<()> {
              ORDER BY ts DESC, at NOT LIKE 'i%' DESC, CAST(ltrim(at, 'i') AS INTEGER) DESC LIMIT 1",
         )
         .map_err(db_err)?;
-    for h in hits.iter_mut() {
-        let body = h["body"].as_str().unwrap_or("").to_string();
-        let mut wids: Vec<&str> = (body.split(|c: char| !c.is_ascii_alphanumeric()))
-            .filter(|w| w.len() == 9 && w.starts_with('w'))
-            .filter(|w| {
-                w[1..]
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            })
-            .collect();
-        wids.sort();
-        wids.dedup();
+    for (h, wids) in hits.iter_mut().zip(per_hit) {
         // Frames of one millisecond go by the archive's order: a fork's inherited lines, then its own.
         let place = |at: &str| match at.strip_prefix('i') {
             Some(n) => (0, n.parse().unwrap_or(0u64)),

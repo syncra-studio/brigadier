@@ -16,6 +16,38 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Runs read-only git in `dir` with sanitized env, no hooks/fsmonitor, and a 30s timeout.
+pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
+    let mut cmd = brigadier_frames::spawn::windowless("git");
+    for k in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+    ] {
+        cmd.env_remove(k);
+    }
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
+        .arg("-C")
+        .arg(dir)
+        .args(args);
+    let out = core::adapters::setup::run(&mut cmd, 30).ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+}
+
+/// Every worker id below `id` in its family tree.
+pub fn below_ids(data: &Path, id: &str) -> Vec<String> {
+    below(data, id).into_iter().map(|r| r.wid).collect()
+}
+
 /// What a worker reads and searches: its own session tree, the session the user started and every
 /// worker under it. None for that session itself, which reaches every session [D65 Q6].
 pub fn tree(data: &Path, me: &str) -> Option<Vec<String>> {
@@ -111,16 +143,31 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
     Ok(reply)
 }
 
-/// Retries family deletes on the daemon's passes; archive recovery runs once at startup.
+/// Retries family deletes on the daemon's passes with exponential backoff; archive recovery runs once at startup.
 pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
     static DONE: AtomicBool = AtomicBool::new(false);
     static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    static BACKOFF: Mutex<Option<std::collections::HashMap<String, (u32, Instant)>>> =
+        Mutex::new(None);
     if !DONE.swap(true, Ordering::SeqCst) {
         let all = data.to_path_buf();
         thread::spawn(move || sessions::freed::sweep(&all));
     }
+    let now = Instant::now();
     for id in looked {
-        if core::session_dir(data, id).join(CLOSING).exists()
+        if !core::session_dir(data, id).join(CLOSING).exists() {
+            if let Some(b) = BACKOFF.lock().unwrap().as_mut() {
+                b.remove(id);
+            }
+            continue;
+        }
+        let ready = BACKOFF
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|b| b.get(id))
+            .is_none_or(|(_, next)| now >= *next);
+        if ready
             && RUNNING
                 .lock()
                 .unwrap()
@@ -130,8 +177,30 @@ pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
             let data = data.to_path_buf();
             let id = id.clone();
             thread::spawn(move || {
-                if let Err(e) = delete(&data, &id, &Chosen::All(false)) {
-                    eprintln!("brigadierd: family delete {id}: {e}");
+                let failed = match delete(&data, &id, &Chosen::All(false)) {
+                    Ok(reply) => reply["ok"] != true,
+                    Err(e) => {
+                        eprintln!("brigadierd: family delete {id}: {e}");
+                        true
+                    }
+                };
+                if failed {
+                    let mut b = BACKOFF.lock().unwrap();
+                    let entry = b
+                        .get_or_insert_with(std::collections::HashMap::new)
+                        .entry(id.clone())
+                        .or_insert((0, Instant::now()));
+                    entry.0 = entry.0.saturating_add(1);
+                    let secs = match entry.0 {
+                        1 => 5,
+                        2 => 15,
+                        3 => 45,
+                        4 => 120,
+                        _ => 300,
+                    };
+                    entry.1 = Instant::now() + Duration::from_secs(secs);
+                } else if let Some(b) = BACKOFF.lock().unwrap().as_mut() {
+                    b.remove(&id);
                 }
                 RUNNING.lock().unwrap().as_mut().map(|r| r.remove(&id));
             });

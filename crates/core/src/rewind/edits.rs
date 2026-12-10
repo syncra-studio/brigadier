@@ -42,21 +42,38 @@ impl Store {
     ) -> io::Result<(Shot, BTreeSet<String>)> {
         let (mut put, mut lines) = (BTreeSet::new(), String::new());
         let mut modes = self.modes(target)?;
+        // Group paths by source shot tree so `ls-tree` and `modes` run once per shot, not per path.
+        let mut by_shot: BTreeMap<&str, (&Shot, Vec<&str>)> = BTreeMap::new();
         for (path, shot) in theirs {
-            let entry = split(self.read(&["ls-tree", "-z", &shot.tree, "--", path.as_str()])?)?;
-            let Some(entry) = entry.first().filter(|e| e.contains(" blob ")) else {
-                continue;
-            };
-            lines += &format!("{entry}\0");
-            put.insert(path.to_string());
+            by_shot
+                .entry(shot.tree.as_str())
+                .or_insert_with(|| (*shot, vec![]))
+                .1
+                .push(path.as_str());
+        }
+        for (tree, (shot, paths)) in by_shot {
             let own = self.modes(shot)?.unwrap_or_default();
-            match &mut modes {
-                Some(modes) => theirs_on(modes, &own, path),
-                // The target's own are unknown, and only those that are would be put back.
-                None if own.contains_key(*path) => {
-                    return Err(io::Error::other("its permissions would be lost"));
+            for chunk in paths.chunks(super::snap::CHUNK) {
+                let mut args = vec!["ls-tree", "-r", "-z", tree, "--"];
+                args.extend_from_slice(chunk);
+                for entry in split(self.read(&args)?)? {
+                    let Some((meta, path)) = entry.split_once('\t') else {
+                        continue;
+                    };
+                    if !meta.contains(" blob ") {
+                        continue;
+                    }
+                    lines += &format!("{entry}\0");
+                    put.insert(path.to_string());
+                    match &mut modes {
+                        Some(modes) => theirs_on(modes, &own, path),
+                        // The target's own are unknown, and only those that are would be put back.
+                        None if own.contains_key(path) => {
+                            return Err(io::Error::other("its permissions would be lost"));
+                        }
+                        None => {}
+                    }
                 }
-                None => {}
             }
         }
         if put.is_empty() {

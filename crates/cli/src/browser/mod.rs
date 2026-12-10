@@ -18,7 +18,7 @@ use std::{fs, io};
 use store::Store;
 
 pub(crate) use hub::{HELP, answered, check, ours};
-pub use hub::{agent, gone, leave, page, row_seen, screen, turn_ended, unless_acting};
+pub use hub::{agent, gone, leave, page, rewound, row_seen, screen, turn_ended, unless_acting};
 
 const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|record|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
 

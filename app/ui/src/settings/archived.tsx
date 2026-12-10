@@ -158,7 +158,7 @@ export function ArchivedPage() {
                   <SearchField label="Search archived chats" value={typed} onChange={setTyped} />
                   <KindMenu filter={filter} onChange={(next) => setFilter((now) => ({ ...now, ...next }))} />
                   <ProjectMenu value={project} choices={reply.projects} onChange={(next) => setFilter((now) => ({ ...now, project: next }))} />
-                  <MoreMenu count={shown.length} narrowed={reply.narrowed} onDeleteAll={() => askDelete(shown)} />
+                  <MoreMenu count={shown.length} narrowed={reply.narrowed} onDeleteAll={() => askDelete(shown.filter((row) => !pending(row.id)))} />
                 </div>
                 {pick.length > 0 && (
                   <div role="toolbar" aria-label="Picked chats" className="flex items-center gap-2">

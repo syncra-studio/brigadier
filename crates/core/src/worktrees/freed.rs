@@ -82,7 +82,7 @@ impl Freed {
     /// Takes the ref; one gone, its repository too, is done.
     pub(super) fn forget(&self, repo: &Path) -> io::Result<()> {
         match git(repo, &["rev-parse", "--verify", "--quiet", &self.name()]) {
-            Ok(_) => git(repo, &["update-ref", "-d", &self.name()]).map(drop),
+            Ok(_) => super::prune::git_ref(repo, &["update-ref", "-d", &self.name()]).map(drop),
             Err(_) => Ok(()),
         }
     }
@@ -136,11 +136,11 @@ pub fn shed(dir: &Path) -> io::Result<()> {
             commit,
             upstream,
         };
-        git(&repo, &["update-ref", &freed.name(), &freed.commit])?;
+        super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit])?;
         owned.freed = Some(freed.clone());
         write(dir, &owned)?;
         // Not one checked out anywhere, which git refuses.
-        if let Err(e) = git(&repo, &["branch", "-D", &freed.branch]) {
+        if let Err(e) = super::prune::git_ref(&repo, &["branch", "-D", &freed.branch]) {
             if freed.forget(&repo).is_ok() {
                 owned.freed = None;
                 write(dir, &owned)?;

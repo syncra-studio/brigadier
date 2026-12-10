@@ -2,7 +2,7 @@
 //! (`sessions/<id>/rewind.git`) [D35]. Never the project's repository: its history, index and
 //! hooks are untouched. Files the project ignores stay out, git's own data too (proposed).
 
-use super::modes::{Modes, plain, same};
+use super::modes::plain;
 use super::names::rule;
 use crate::adapters::setup;
 use crate::worktrees::inner;
@@ -148,19 +148,10 @@ impl Store {
         Ok(file)
     }
 
-    /// Git on the project's own repository, read only.
+    /// Git on the project's own repository, read only (sanitized env, no hooks/fsmonitor).
     pub(super) fn source(&self, args: &[&str]) -> io::Result<Vec<u8>> {
-        let mut command = Command::new("git");
-        command
-            .args([
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.fsmonitor=false",
-            ])
-            .arg("-C")
-            .arg(&self.cwd)
-            .args(args);
+        let mut command = crate::worktrees::command(&self.cwd);
+        command.args(args);
         done(command, args[0])
     }
 
@@ -217,8 +208,17 @@ impl Store {
         if self.git.join("info/attributes").exists() {
             return Ok(());
         }
-        let mut command = Command::new("git");
+        let mut command = brigadier_frames::spawn::windowless("git");
+        for key in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+            "GIT_INDEX_FILE",
+        ] {
+            command.env_remove(key);
+        }
         command
+            .env("GIT_TERMINAL_PROMPT", "0")
             .args(["init", "-q", "--bare", "--template="])
             .arg(&self.git);
         done(command, "init")?;
@@ -282,7 +282,12 @@ impl Store {
             };
             done(self.store(&index, add), "add")?;
         }
-        let tracked = split(tracked?)?;
+        // Only re-add tracked-and-ignored files that still exist on disk; deleted ones would
+        // otherwise make `git add -f` fail and break all subsequent snapshots.
+        let tracked: Vec<String> = split(tracked?)?
+            .into_iter()
+            .filter(|p| self.cwd.join(p).symlink_metadata().is_ok())
+            .collect();
         self.each(&index, &["add", "-f"], &tracked.iter().collect::<Vec<_>>())?;
         let (entries, tree_bytes, empty_dirs) = self.finalize_capture(&index)?;
         for line in &entries {
@@ -321,32 +326,52 @@ impl Store {
         if packs.flatten().filter(pack).count() <= PACKS {
             return;
         }
-        // One at a time: a second would only redo the first's work.
-        let one = File::create(self.dir.join("repack.lock"));
-        let Some(one) = one.ok().filter(|f| f.try_lock().is_ok()) else {
+        // One at a time, never truncating the lock file. Hold `rewind.lock` while repacking so
+        // Windows `repack -d` never unlinks packfiles while another capture/write_back reads them.
+        let open = |name| {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(self.dir.join(name))
+        };
+        let Some(one) = open("repack.lock").ok().filter(|f| f.try_lock().is_ok()) else {
             return;
         };
-        let args = [
-            "-c",
-            "core.bigFileThreshold=1",
-            "repack",
-            "--geometric=2",
-            "-d",
-            "-q",
-        ];
-        let mut command = brigadier_frames::spawn::windowless("git");
-        command
-            .args(args)
-            .env("GIT_DIR", &self.git)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        if let Ok(mut child) = command.spawn() {
-            std::thread::spawn(move || {
+        let (git_dir, dir) = (self.git.clone(), self.dir.clone());
+        std::thread::spawn(move || {
+            let _one = one;
+            let Ok(rw) = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(dir.join("rewind.lock"))
+            else {
+                return;
+            };
+            if rw.try_lock().is_err() {
+                return;
+            }
+            let args = [
+                "-c",
+                "core.bigFileThreshold=1",
+                "repack",
+                "--geometric=2",
+                "-d",
+                "-q",
+            ];
+            let mut cmd = brigadier_frames::spawn::windowless("git");
+            cmd.args(args)
+                .env("GIT_DIR", &git_dir)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if let Ok(mut child) = cmd.spawn() {
                 let _ = child.wait();
-                drop(one);
-            });
-        }
+            }
+            drop(rw);
+        });
     }
 
     /// The paths that differ between two moments, as git has them.
@@ -360,66 +385,6 @@ impl Store {
     /// Whether the folder is a git repository: snapshots are taken only of one.
     pub fn is_repo(&self) -> bool {
         self.source(&["rev-parse", "--git-dir"]).is_ok()
-    }
-
-    /// Whether `path` is now exactly as `tree` has it, by type, mode and bytes; absent where it
-    /// has none. Anything that can't be read, or a nested repository, isn't. `modes`: the tree's;
-    /// `cut`: as `same` takes it.
-    pub(super) fn holds(
-        &self,
-        tree: &str,
-        modes: Option<&Modes>,
-        path: &str,
-        cut: Option<u32>,
-    ) -> bool {
-        let index = self.git.join("index");
-        let Ok(entry) = self.run(&index, &["ls-tree", "-z", tree, "--", path]) else {
-            return false;
-        };
-        let entry = String::from_utf8_lossy(&entry);
-        // Under another letter case it's some other path's file.
-        let disk = match self.spelled(path).is_some_and(|there| there != path) {
-            true => Err(io::ErrorKind::NotFound.into()),
-            false => fs::symlink_metadata(self.cwd.join(path)),
-        };
-        // A file the turn put in a folder's place, or the other way round, leaves its path absent.
-        let gone = |e: io::Error| {
-            matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            )
-        };
-        let Some((meta, _)) = entry.split_once('\t') else {
-            return disk.is_err_and(gone);
-        };
-        let meta: Vec<&str> = meta.split(' ').collect();
-        if meta.get(1) == Some(&"tree") {
-            return disk.map_or_else(gone, |m| m.is_dir());
-        }
-        let (Ok(disk), &[mode, "blob", blob]) = (disk, &meta[..]) else {
-            return false;
-        };
-        let bytes = match mode {
-            "120000" if disk.is_symlink() => {
-                fs::read_link(self.cwd.join(path)).map(|l| l.into_os_string().into_encoded_bytes())
-            }
-            // Git on Windows with no symlinks checks a link out as a file of its text.
-            "120000" if cfg!(windows) && disk.is_file() => fs::read(self.cwd.join(path)),
-            "100644" | "100755" if disk.is_file() => {
-                // Windows keeps no modes: the file is as its entry says.
-                #[cfg(unix)]
-                let now = disk.mode() & 0o777;
-                #[cfg(windows)]
-                let now = plain(mode).unwrap_or(0o644);
-                if !plain(mode).is_some_and(|plain| same(modes, path, plain, now, cut)) {
-                    return false;
-                }
-                fs::read(self.cwd.join(path))
-            }
-            _ => return false,
-        };
-        let stored = self.run(&index, &["cat-file", "blob", blob]);
-        matches!((bytes, stored), (Ok(a), Ok(b)) if a == b)
     }
 
     /// Puts `paths` back as `to` has them, their permissions too; those it doesn't have are removed,
@@ -443,14 +408,15 @@ impl Store {
             d.strip_prefix(&self.cwd)
                 .unwrap_or(d)
                 .to_string_lossy()
-                .into_owned()
+                .replace('\\', "/")
         };
         let folds = self.folds();
         for path in paths.iter().filter(|p| !there.contains_key(p.as_str())) {
             let file = self.cwd.join(path);
-            match fs::remove_file(&file) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
+            if fs::symlink_metadata(&file).is_ok_and(|m| m.is_dir()) {
+                crate::os::remove_tree(&file)?;
+            } else {
+                crate::os::trash::remove_file_resilient(&file)?;
             }
             let mut up = file.parent();
             // A folder a file goes back in stays, with its permissions, and so does one that was
@@ -460,6 +426,14 @@ impl Store {
                 up.filter(|d| *d != self.cwd && mine(d) && fs::remove_dir(d).is_ok())
             {
                 up = dir.parent();
+            }
+        }
+        // Clear any empty directory trees where a restored file will be written (`foreign()` already
+        // ensured no files live inside them).
+        for (path, _) in &files {
+            let at = self.cwd.join(path);
+            if fs::symlink_metadata(&at).is_ok_and(|m| m.is_dir()) {
+                crate::os::remove_tree(&at)?;
             }
         }
         self.check_out(&index, &files, &back)?;

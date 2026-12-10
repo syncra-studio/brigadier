@@ -2,7 +2,7 @@
 
 use super::caller;
 use super::git;
-use super::lists::{publish, snapshot};
+use super::lists::snapshot;
 use super::store::Store;
 use super::watch::{self, Shown};
 use super::{PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, term};
@@ -349,6 +349,11 @@ pub(super) fn serve(
                 let (out, data, gitting) = (out.clone(), PathBuf::from(data), gitting.clone());
                 thread::spawn(move || git::subscribe(&data, conn, &req, &out, mine, &gitting));
             }
+            "git_unwatch" => {
+                gitting.fetch_add(1, Ordering::SeqCst);
+                git::leave(conn);
+                let _ = out.send(json!({"re": re, "ok": true}).to_string());
+            }
             // This connection's page runs the agents' browser calls, pushed as `{"browser": …}` [D516].
             "browser" => {
                 brigadier::browser::page(conn, out.clone());
@@ -428,12 +433,16 @@ pub(super) fn serve(
                 });
             }
             "search" => {
-                let q = req["q"].as_str().unwrap_or("");
-                let reply = match index::search(data, q) {
-                    Ok(hits) => json!({"re": re, "ok": true, "hits": hits}),
-                    Err(e) => json!({"re": re, "ok": false, "error": e.to_string()}),
-                };
-                let _ = out.send(reply.to_string());
+                let q = req["q"].as_str().unwrap_or("").to_string();
+                let (out, data) = (out.clone(), PathBuf::from(data));
+                // Off the connection read loop so rapid Cmd+K typing never stalls other ops.
+                thread::spawn(move || {
+                    let reply = match index::search(&data, &q) {
+                        Ok(hits) => json!({"re": re, "ok": true, "hits": hits}),
+                        Err(e) => json!({"re": re, "ok": false, "error": e.to_string()}),
+                    };
+                    let _ = out.send(reply.to_string());
+                });
             }
             "run" => {
                 let args: Vec<String> = req["args"]
@@ -446,32 +455,7 @@ pub(super) fn serve(
                 let store = store.clone();
                 // A start waits for its host to answer: never hold up this connection's reads.
                 thread::spawn(move || {
-                    let run = || {
-                        brigadier::run(&data, &args)
-                            .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
-                    };
-                    let mut reply = match args.first().map(String::as_str) {
-                        // Holding its saved thread, so no save lands in what it removes [D35].
-                        Some("delete") => store.deleting(args.get(1).map_or("", |s| s), run),
-                        Some("archive") => {
-                            store.archiving(&data, args.get(1).map_or("", |s| s), run)
-                        }
-                        // Test screen access reads who holds the computer from the rows [C91].
-                        Some("computer") if args.get(1).is_some_and(|a| a == "test") => {
-                            let rows = || state.lock().unwrap().rows.values().cloned().collect();
-                            brigadier::computer::test(&data, &args, &rows)
-                                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
-                        }
-                        Some("remote") => super::remote::cli(&data, &args),
-                        Some(cmd) if ROUTED.contains(&cmd) => run(),
-                        _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),
-                    };
-                    // A project change goes out before its reply, so the app's pending row can
-                    // leave as the reply lands [D30]. Before the first pass, that pass sends it.
-                    let ready = state.lock().unwrap().ready;
-                    if ready && args.first().is_some_and(|c| c == "projects") {
-                        publish(&state, &data, vec![], vec![], None, None);
-                    }
+                    let mut reply = super::ops_run::execute(&data, &args, &state, &store, &ROUTED);
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });
