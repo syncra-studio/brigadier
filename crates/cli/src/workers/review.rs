@@ -110,9 +110,7 @@ pub(crate) fn hold(
 }
 
 fn save(data: &Path, id: &str, l: &Link) -> io::Result<()> {
-    write_json(&core::session_dir(data, id).join("worker.json"), l)?;
-    crate::relay::mockup::mirror(data, id, l);
-    Ok(())
+    write_json(&core::session_dir(data, id).join("worker.json"), l)
 }
 
 /// Held while a review moves on, across the daemon's pass and a parent's `wait`; a review's
@@ -195,7 +193,6 @@ pub(super) fn holds(
 ) -> Option<&'static str> {
     let on = how == "finished" && routing::review_on(data);
     if l.review.is_null() && !on {
-        crate::relay::mockup::unswitched(data, wid, l, how);
         return Some(how);
     }
     let _one = lock(data).ok()?;
@@ -438,7 +435,6 @@ fn own(data: &Path, l: &Link, wid: &str, turn: &str, findings: Option<u64>, why:
     if !super::outcomes(data, into).iter().any(same) {
         note(data, into, &r, [findings, None, None, None], why);
     }
-    crate::relay::mockup::asked(data, of, wid, findings, why);
 }
 
 /// A reviewer heard again finished: it ran after all; noted before its result, so a kill never loses it.

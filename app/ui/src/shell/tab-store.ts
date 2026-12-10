@@ -237,7 +237,7 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents"];
+const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup"];
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const isSame = (tab: Tab, kind: TabKind, target?: string) => tab.kind === kind && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));

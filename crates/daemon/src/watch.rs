@@ -110,11 +110,10 @@ pub(super) fn watch(
             *shown = Some((id.to_string(), shared.clone()));
         }
     }
-    // The mockups it shows go with its thread, then again on each write [mockup-rebuild D7].
+    // The session's visual mockups go with its thread, then again when updated.
     let mut mockups = brigadier::MockupWatch::default();
-    let opened = thread.thread.status_fold().mockups.opened.clone();
     let mut session = session;
-    session["mockups"] = json!(mockups.changed(data, id, &opened, true).unwrap_or_default());
+    session["mockups"] = json!(mockups.changed(data, id, true).unwrap_or_default());
     // Its tabs on the computer go too, then again on each write of its strip, for the phone's Tabs sheet.
     let strip = dir.join("tabs.json");
     let stamp = || fs::metadata(&strip).and_then(|m| m.modified()).ok();
@@ -166,8 +165,7 @@ pub(super) fn watch(
         if tick % 10 == 0 {
             interrupted(thread);
         }
-        let opened = &thread.status_fold().mockups.opened;
-        let shown = mockups.changed(data, id, opened, tick % 10 == 0);
+        let shown = mockups.changed(data, id, tick % 10 == 0);
         let at = stamp();
         let tabs = (at != tabs_at).then(|| brigadier::phone_tabs(data, id));
         tabs_at = at;

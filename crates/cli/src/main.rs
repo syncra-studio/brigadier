@@ -367,7 +367,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
                 .is_some_and(|k| k == brigadier::computer::SETTING)
         || args.first().is_some_and(|a| a == "answer")
             && (args.get(2)).is_some_and(|r| {
-                ["computer-", "browser-", "mockup-", "simulator-"]
+                ["computer-", "browser-", "simulator-"]
                     .iter()
                     .any(|p| r.starts_with(p))
             });

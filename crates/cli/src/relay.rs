@@ -92,35 +92,17 @@ into the folder since this chat started is on the map from its next start.",
             &[],
         ),
         "mockup" => (
-            "brigadier mockup \"<what>\" --title \"<two or three words>\" [--count N] [--direction] [--ref <link|image>]… [--another] [--reuse <session>] [--json]
-
-Before a big UI change (a new screen, a redesign, a layout across screens), before you build it or ask
-design questions about it, and never for a small fix, offer the user a mockup on a card: \"Want a
-mockup first?\" 3 variants / 2 variants / 1 variant and an open free text field for a count, directions, or asking to skip mockups and just build.
-<what> is the change, in a line the user reads; --title, the feature's short name (\"Notes empty state\"), names its tab, card and worker. It waits up to 5 minutes and prints
-what the pick did. On a count, a mockup worker draws that many variants and the user compares them in its own tab;
-the variant they pick there is wired in by that worker, so don't build the change yourself. Brigadier gives that worker
-the user's latest message about it as they wrote it, apart from your line, so keep <what> short and never rewrite their words into a spec.
---direction: only when the user's own words ask for a new look, style, direction or redesign. Each variant is then
-a different direction free of the repo's components, one key screen each; the one they go with is drawn as the whole flow
-next, and only that is wired in. Without it, the variants are drawn from the app's own components.
---ref <link|image file>, once for each link or image the user gave: the worker anchors the variants on it.
-The field's words come back: if they ask to skip mockups, build it; otherwise start the mockup from them
-with the --answer <id> and --count (their number, else 3) that message gives. Outside that field, --count N (1 to 6) only when the user's own message names how many
-variants (\"show me 3 options\"): no card, it starts at once. \"A mockup\" names none: offer the card. --reuse <session>: another session already drew this
-change; the card offers its mockup.
-One mockup per change: while one of yours is open (starting, drawing, ready or waiting on notes), another is refused.
-Everything the user says about it goes to the open one: when they name their pick in your chat, pass it on with
---use A [--note \"<their changes>\"], never as a message, so its tab follows; anything else they say about it, a change, a
-new look, \"none of these\", with --note \"<their words>\" [--ref <link|image>]… alone: it draws the next round, and you never
-build it. Only for a different change, pass --another. --of <worker> says which mockup when several wait, and which of the session's with --reuse.
-`brigadier mockup status [--of <id|worker>] --json`: the mockup as the user sees it now, its one
-record: status, kind, rounds (a new direction's each a direction or a flow round) and variants, pick, review, the sessions that show it and its cards.
-A mockup worker reports each variant: --round N --variant A…F --name \"<name>\" --why \"<line>\"
---url <page> (or --file <one html file>) [--shot <png>], each step it starts with
---doing \"<a few words>\", and --real <url> once the pick is wired in. Brigadier loads each page itself before the user sees it.",
-            &["--title", "--count", "--answer", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--file", "--shot", "--real", "--doing", "--use", "--note", "--ref"],
-            &["--direction", "--another"],
+            mockup::HELP,
+            &[
+                "--title",
+                "--option",
+                "--file",
+                "--name",
+                "--why",
+                "--viewport",
+                "--recommended",
+            ],
+            &[],
         ),
         "instructions" => (
             "brigadier instructions [--json]\n\nThe user's global rule files (Claude Code's CLAUDE.md, Codex's AGENTS.md, and OpenCode's for an OpenCode agent) and this project's CLAUDE.md and AGENTS.md from its repo root down to your folder, each whole with the files it names by @path. Run it before your first step on a task and follow them as if written in your instructions.",
@@ -168,10 +150,10 @@ pub fn run(
     arg: Option<&str>,
     value: &dyn Fn(&str) -> Option<String>,
     rows: &[Value],
-    here: &dyn Fn() -> bool,
+    _here: &dyn Fn() -> bool,
 ) -> Option<Value> {
     match cmd {
-        "mockup" => Some(mockup::run(data, me, arg, value, here)),
+        "mockup" => Some(mockup::run(data, me, arg, value)),
         "skill" => Some(skill(data, me, arg)),
         "notes" => Some(notes(data, me, arg)),
         "search" => Some(crate::index::found(

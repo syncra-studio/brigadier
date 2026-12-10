@@ -47,6 +47,7 @@ export type PickedElement = {
   text: string;
   password: boolean;
   component: string | null;
+  source?: string | null;
   rect: { x: number; y: number; width: number; height: number };
   styles: Record<string, string>;
 };
@@ -101,7 +102,7 @@ export function elementText(picked: PickedElement): string {
     `- selector: ${picked.selector}`,
     `- element: <${picked.tag}${attrs ? ` ${attrs}` : ""}>`,
     picked.password ? "- a password field" : "",
-    picked.component ? `- React component: ${picked.component}` : "",
+    picked.component || picked.source ? `- component: ${[picked.component, picked.source].filter(Boolean).join(" · ")}` : "",
     picked.text ? `- text: ${picked.text}` : "",
     `- size: ${Math.round(picked.rect.width)}×${Math.round(picked.rect.height)}`,
     `- styles: ${Object.entries(picked.styles).map(([name, value]) => `${name}: ${value}`).join("; ")}`,

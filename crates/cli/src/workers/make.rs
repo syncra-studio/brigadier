@@ -116,10 +116,6 @@ pub(crate) fn ours(
         .map_or_else(String::new, |t| core::title::worker(&t));
     let mut asked = json!({"job": flags("--job"), "agent": flags("--agent"), "model": flags("--model"),
         "effort": flags("--effort")});
-    // A mockup worker's variant count, from its offer's Yes [D2067]; agents can't pass --mockup.
-    if let Some(n) = flags("--mockup").and_then(|n| n.parse::<u64>().ok()) {
-        asked["mockup"] = n.into();
-    }
     if let Some(mut s) = skill {
         // No worktree, but its caller's project still scopes its library [D62].
         s["project"] = parent.project.clone().into();
@@ -378,11 +374,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
             title: r.title.clone(),
             brief: r.brief.clone(),
             at: r.at,
-            // A mockup worker reports only once the user's pick is wired in [D560].
-            report: match r.asked["mockup"].is_null() {
-                true => vec![r.cid.clone()],
-                false => vec![],
-            },
+            report: vec![r.cid.clone()],
             ran: ran.clone(),
             asked: r.asked.clone(),
             last: Value::Null,
@@ -437,17 +429,11 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     // Why it isn't on its Use pick, before its brief; made again after a restart, drawn once [C38].
     let key = format!("start:{}", r.cid);
     crate::accounts::told(data, &r.wid, ran["fell_back"].as_str(), &key)?;
-    // A mockup's rounds stay on its branch: it merges only after Use wires the pick in [D560].
-    let merge = (branch.as_deref().zip(r.base.as_deref()))
-        .filter(|_| r.asked["mockup"].is_null())
-        .map(|(b, base)| (parent.cwd.as_str(), b, base));
+    let merge =
+        (branch.as_deref().zip(r.base.as_deref())).map(|(b, base)| (parent.cwd.as_str(), b, base));
     let into = r.project.is_none().then(|| edits(data, &r.root)).flatten();
     let folder = into.as_ref().map(|(dir, of)| (dir.as_str(), of.as_str()));
-    let land = match folder {
-        // Nothing lands before Use, which says where it goes [D560].
-        Some(_) if !r.asked["mockup"].is_null() && r.review.is_null() => "Keep your work in your own folder until the user picks a variant; Use then tells you where it goes.".into(),
-        _ => land_line(merge, !r.review.is_null(), folder),
-    };
+    let land = land_line(merge, !r.review.is_null(), folder);
     let line = fixed_line(&core::share::title(&parent), pid, &r.root, &land);
     let text = format!("{}\n\n{line}", r.brief.trim_end());
     if record(data, pid, &r.wid).is_some_and(|now| now.state == "stopped") {

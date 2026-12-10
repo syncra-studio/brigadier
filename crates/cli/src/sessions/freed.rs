@@ -227,7 +227,7 @@ pub(crate) fn reviewed(data: &Path, wid: &str) {
     if l.last.is_null() || !dir.join("session.json").exists() {
         return;
     }
-    let Ok(family) = workers::family_lock(data, &l.root) else {
+    let Ok(_family) = workers::family_lock(data, &l.root) else {
         return;
     };
     if unarchived(&dir)
@@ -235,12 +235,6 @@ pub(crate) fn reviewed(data: &Path, wid: &str) {
         && let Err(e) = one(data, wid, Guard::Lossless, false)
     {
         eprintln!("brigadierd: reviewer {wid}'s folder: {e}");
-    }
-    // Outside the family's lock, as the tabs take the session's own; one archived before, by a
-    // past version too, at each start.
-    drop(family);
-    if !unarchived(&dir) {
-        crate::relay::mockup::close_tabs(data, wid, &l);
     }
 }
 

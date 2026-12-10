@@ -25,14 +25,11 @@ pub use busy::{busy, owes};
 pub(crate) use family::git;
 pub use family::{below_ids, delete, outside, tree};
 pub(crate) use make::begin;
-pub(crate) use make::ours;
 pub(crate) use result::reported;
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, with_next,
 };
-pub(crate) use result::{
-    hop as result_hop, settled, standing, take_shell, told_notice, told_shell, unrun,
-};
+pub(crate) use result::{hop as result_hop, settled, standing, take_shell, told_shell, unrun};
 pub(crate) use review::record as review_record;
 pub(crate) use review::{at, fix_ended, last_of_turn, moves, prune_reviews};
 pub use row::{holding, holds, row};
@@ -305,7 +302,6 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
         write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
     }
     halt(data, top, wid, if by == "agent" { "lead" } else { "user" })?; // its line names it [C76]
-    crate::relay::mockup::halted(data, wid);
     review::stop(data, top, wid, by);
     let mine: Vec<String> = (records(data, wid).into_iter())
         .filter(|r| {

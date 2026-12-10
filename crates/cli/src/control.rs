@@ -131,11 +131,8 @@ pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
         Some(given) => answers_of(data, &core::load(data, id)?, given)?,
         None => Answers::default(),
     };
-    // A worker's routing hold or a mockup offer: Rust's own question, the user's call [D2028, D2058].
+    // A worker's routing hold: Rust's own question, the user's call [D2028].
     let choice = given.said.iter().find_map(Value::as_str);
-    if request.starts_with("mockup-") {
-        return crate::relay::mockup::answered(data, id, request, &given, answers.as_deref());
-    }
     if request.starts_with("hold-") {
         let args = ["routing", "answer", id, request, choice.unwrap_or("")].map(String::from);
         return crate::routing::run(data, &args);

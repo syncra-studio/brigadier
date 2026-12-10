@@ -5,7 +5,14 @@ use super::{CHAT, Closed, Tab};
 
 const CLOSED_KEPT: usize = 20;
 /// Kinds a session has one of: opening one again brings it to the front, on its new target [D478, D1114].
-const ONE: [&str; 5] = ["review", "background", "actions", "workers", "subagents"];
+const ONE: [&str; 6] = [
+    "review",
+    "background",
+    "actions",
+    "workers",
+    "subagents",
+    "mockup",
+];
 
 impl super::Tabs {
     pub(super) fn at(&self, id: &str) -> Option<usize> {

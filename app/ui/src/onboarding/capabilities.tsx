@@ -23,8 +23,8 @@ const BUILT_IN = [
   {
     icon: Sparkle,
     tone: "bg-group-purple",
-    title: "Live UI mockups",
-    line: "Type /mockup to build and iterate interactive prototypes right beside your chat.",
+    title: "Quick UI mockups",
+    line: "Type /mockup to compare fast HTML or image options right in chat, then build the one you like.",
   },
   {
     icon: Globe,

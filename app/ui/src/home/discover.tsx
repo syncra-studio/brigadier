@@ -37,9 +37,9 @@ const CARDS = [
     id: "mockup",
     icon: Sparkle,
     tone: "bg-group-purple",
-    title: "Live UI mockups",
-    line: "Build interactive prototypes beside chat.",
-    prompt: "/mockup Design an interactive prototype for ",
+    title: "Quick UI mockups",
+    line: "Compare visual HTML or image options inline.",
+    prompt: "/mockup Show me 3 quick visual options for ",
   },
   {
     id: "workers",

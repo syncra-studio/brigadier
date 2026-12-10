@@ -48,10 +48,9 @@ declare global {
       onAgentEvent(listener: (details: { from: number; event: "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used" }) => void): void;
       /** An agent's verbs on a guest (main's browser/browserAgent.ts). */
       agent(call: Record<string, unknown>): Promise<unknown>;
-      /** Brigadier's check of a mockup variant's page (mockupCheck.ts). */
-      checkMockup(url: string): Promise<{ ok: boolean; errors: string[]; png: string | null }>;
-      /** A one-file mockup frame's error or failed load in the app's page (mockupCheck.ts). */
-      onMockupFrame(listener: (details: { url: string; failed: boolean; error: string }) => void): () => void;
+      /** Offscreen thumbnail capture for a lightweight HTML mockup (mockupCheck.ts). */
+      checkMockup(url: string, viewport?: "desktop" | "mobile"): Promise<{ ok: boolean; blank: boolean; errors: string[]; png: string | null }>;
+      captureRect?(rect: { x: number; y: number; width: number; height: number }): Promise<string | null>;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;
     };
@@ -401,12 +400,6 @@ function size(element: Webview, bounds: BrowserBounds): void {
   element.dataset.top = String(bounds.y);
   element.dataset.width = String(bounds.width);
   element.dataset.height = String(bounds.height);
-}
-
-/** Lays the tab's hidden page out at `bounds`, so it's drawn at that size before it shows (a mockup's next variant). */
-export function sizePage(id: string, bounds: BrowserBounds): void {
-  const page = pages.get(id);
-  if (page && !page.shown) size(page.element, bounds);
 }
 
 /** Shows the tab's page at `bounds`, or hides it (null). */

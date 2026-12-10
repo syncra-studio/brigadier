@@ -212,7 +212,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
               ) : tab.kind === "device" ? (
                 <LazyDeviceView owner={owner} id={tab.target} active={tab.id === active && !expanded} />
               ) : tab.kind === "mockup" ? (
-                <LazyMockupTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
+                <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
               ) : (
                 // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                 <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>

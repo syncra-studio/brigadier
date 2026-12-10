@@ -97,8 +97,8 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // A mockup's moments, each a row of its own, never changed; the strip has its live state.
-        if item["event"] == "mockup" && item["phase"] != "asked" && item["phase"] != "answered" {
+        // Inline visual mockups (and legacy mockup log rows) stay visible outside the work fold.
+        if item["event"] == "mockup" {
             return self.mockup_row(item);
         }
         let r = &item["request"];
@@ -108,7 +108,7 @@ impl Thread {
             let left = item["event"] == "left";
             let row = json!({"kind": "question", "question": q["text"],
                 "options": q["options"].as_array().cloned().unwrap_or_default(),
-                "answer": left.then_some("It ended"), "request": r, "held": true, "offer": item["event"] == "mockup"});
+                "answer": left.then_some("It ended"), "request": r, "held": true});
             if left {
                 self.kept_row(row);
                 return;
@@ -137,16 +137,9 @@ impl Thread {
         };
         if let Some(at) = at {
             self.items[at]["answer"] = item["choice"].clone();
-            if item["event"] == "mockup" {
-                self.mockup_answered(at, item);
-            }
             self.changed_items.insert(at);
             self.end_wait(ts);
         }
-    }
-
-    pub(super) fn hide(&mut self, at: usize) {
-        self.items[at]["hidden"] = true.into();
     }
 
     /// The turn's wait on the user ends once nothing waits on them any more [D128]; so does a held

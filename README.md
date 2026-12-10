@@ -57,8 +57,8 @@ Agents boot real iOS simulators and Android emulators, install your build, tap, 
 ### 6. Background computer use that never steals your mouse
 Need an agent to test a native Mac or Windows app? Brigadier drives apps through **background lanes and accessibility trees** (~370 tokens vs. 1.9k–4.2k for screenshots; 8 clicks + read in 1.3 s). Your cursor stays yours, your own typing pauses the agent automatically, one session drives at a time, and password fields stay off limits.
 
-### 7. Interactive replies (A2UI) & clickable live mockups
-Agents don't just dump walls of markdown. When structured input or data exploration beats plain text, agents embed **interactive forms, searchable/sortable tables, SVG charts, stat grids, and sliders** directly inside chat threads on desktop and iPhone. Before big UI changes, leads propose clickable **A, B, and C mockups** built from your project's own components—pin notes on a variant, pick the winner, and let it build and review.
+### 7. Interactive replies (A2UI) & quick inline mockups
+Agents don't just dump walls of markdown. When structured input or data exploration beats plain text, agents embed **interactive forms, searchable/sortable tables, SVG charts, stat grids, and sliders** directly inside chat threads on desktop and iPhone. When exploring a new screen or redesign, type `/mockup` to compare **1 to 6 fast HTML or image options inline**—open them live in a Compare tab, drop numbered annotations directly on any option, and click **Build** to hand the winner to your agent.
 
 ### 8. Quota-aware routing & multi-account failover
 Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with live 5-hour and weekly usage bars at the foot of the sidebar. Configure ordered model lists per job (*Write code, Look into the codebase, Research, Review, Images*, plus your own custom jobs) so workers automatically pick the first model and account with room—and opt in to **Auto-continue at limit** so running chats move to another account or agent instead of stalling.

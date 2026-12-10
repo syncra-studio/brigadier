@@ -6,25 +6,13 @@ use crate::adapters;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// A session's mockup cards and the mockups it shows, as its log says [D2067]: the turn bookkeeping
-/// status needs and the index to reused records. No mockup state: that is the record's alone [D34].
+/// Every reviewer started by this session (kept under `mockups` for backwards-compatible fold cache).
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Mockups {
-    /// The cards waiting on the user's pick, each turn over or not, with its turn's id.
-    pub cards: Vec<(String, String)>,
-    /// The workers whose mockup it opened: its own, and the ones it reuses.
-    pub opened: Vec<String>,
-    /// Every reviewer it started, a mockup's or a worker's: the reviewed one's line tells the review,
-    /// in the chat they get none of a worker's rows (D48, D77, amends mockup-rebuild D46).
+    /// Every reviewer it started: the reviewed one's line tells the review,
+    /// in the chat they get none of a worker's rows (D48, D77).
     #[serde(default)]
     pub reviewers: Vec<String>,
-    /// When the user last answered a pick card, after which the turn's end before it isn't told [C78].
-    #[serde(default)]
-    pub picked: u64,
-    /// Mockup workers the user picked a variant of: the lead's next turn, its wake, is held by
-    /// each as by a worker it started, till its result [mockup-rebuild D43].
-    #[serde(default)]
-    pub building: Vec<String>,
 }
 
 /// Brigadier's own approval cards, a browser action's and an app's [D518, D31], raised with
@@ -124,42 +112,6 @@ impl Fold {
                 json!({"child_exited": {"code": item["code"], "signal": item["signal"]}}),
                 ts,
             );
-        }
-    }
-
-    /// A mockup card shown, or picked [D2067]; a mockup opened.
-    pub(super) fn offered(&mut self, item: &Value) {
-        let id = item["id"].as_str().unwrap_or("").to_string();
-        match item["phase"].as_str() {
-            Some("asked") => {
-                // A pick (`mockup` set) is no turn's: no call waits on it, only an offer's [C78].
-                let turn = (self.turn.as_ref()).filter(|_| item["request"]["mockup"].is_null());
-                let turn = turn.map(|t| t.id.clone());
-                // A pick card drawn again over its row is still the one card.
-                if !self.mockups.cards.iter().any(|c| c.0 == id) {
-                    self.mockups.cards.push((id, turn.unwrap_or_default()));
-                }
-            }
-            Some("answered") => {
-                if (self.mockups.cards.iter()).any(|c| c.0 == id && c.1.is_empty()) {
-                    self.mockups.picked = item["ts"].as_u64().unwrap_or(0);
-                }
-                self.mockups.cards.retain(|c| c.0 != id)
-            }
-            // Its worker lives till Use and holds no block of its lead's: the lead's turn ends
-            // on its one line, and what comes later is its own [D560, mockup-rebuild D16 flow 8].
-            Some("started") if !self.mockups.opened.contains(&id) => {
-                self.workers.remove(&id);
-                self.mockups.opened.push(id)
-            }
-            // Picked mid-turn, the pick's steer starts no turn: this one is held by it now.
-            Some("picked") if !self.turn.is_none() => {
-                self.workers.insert(id);
-            }
-            Some("picked") if !self.mockups.building.contains(&id) => {
-                self.mockups.building.push(id)
-            }
-            _ => {}
         }
     }
 

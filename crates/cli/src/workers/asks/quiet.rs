@@ -96,7 +96,6 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || f.pending.wakes()
         || !f.agents.is_empty()
         || f.workers.iter().any(|w| busy(data, w))
-        || !f.mockups.cards.is_empty()
         || (live.jobs, live.left.len()) != (0, 0)
         || !queue::row(&dir).is_null()
         || records(data, id).iter().any(|r| busy(data, &r.wid))

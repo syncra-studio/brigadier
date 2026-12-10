@@ -46,7 +46,14 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
         ("attachment", Some(target)) => target.split_once('/').is_some_and(|(id, name)| {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
-        ("note" | "mockup" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
+        ("note" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
+        ("mockup", Some(target)) => {
+            let (id, key) = target
+                .split_once(':')
+                .map_or((target, None), |(a, b)| (a, Some(b)));
+            core::check_id(id).is_ok()
+                && key.is_none_or(|k| k.len() == 1 && matches!(k.as_bytes()[0], b'A'..=b'F'))
+        }
         // A simulator's UDID or an emulator's AVD name; none, before D77, the session's own device.
         ("device", Some(id)) => {
             !id.is_empty() && id.len() <= 256 && !id.contains(|c: char| c.is_control() || c == '/')

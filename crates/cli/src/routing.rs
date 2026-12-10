@@ -25,7 +25,7 @@ mod retry;
 mod rules;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
-pub(crate) use jobs::{REVIEW, mockup_job, picked, said, updated as jobs_updated};
+pub(crate) use jobs::{REVIEW, picked, said, updated as jobs_updated};
 pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
