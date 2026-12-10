@@ -9,7 +9,6 @@ import { modelScope } from "../../../app/shared/session/model";
 import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
-import * as Haptics from "expo-haptics";
 import { Check, Code, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal } from "../../../app/ui/src/icons";
 import { forMac, newId } from "../compose/state";
 import { Card, ListRow } from "../sheets/group";
@@ -55,7 +54,6 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
     else setError(refusal(reply));
   };
   const pick = (level: Level) => {
-    void Haptics.selectionAsync();
     if (level === value && !row?.level_refused) return;
     setError(null);
     const asked = { op: newId(), level };
@@ -97,6 +95,7 @@ export function LevelList({ level, onPick }: { level: LevelState; onPick: () => 
               label={`${each.label}${on ? ", chosen" : ""}`}
               disabled={level.held && each.level !== "ask"}
               end={on ? <Check width={17} height={17} color={color.link} /> : null}
+              tap="select"
               onPress={() => (level.pick(each.level), onPick())}
             />
           );

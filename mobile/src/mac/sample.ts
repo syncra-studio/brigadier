@@ -265,5 +265,6 @@ export function sampleAt(): At {
   if (sample === "scan" || sample === "code") return { at: sample };
   if (sample === "help") return { at: "help", back: { at: "connect" } };
   if (sample === "loading") return { at: "loading" };
-  return { at: "connect" };
+  if (sample === "connect") return { at: "connect" };
+  return { at: "welcome" };
 }

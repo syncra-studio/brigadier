@@ -94,17 +94,19 @@ fn in_line(line: &str, start: usize, found: &mut Vec<Found>) {
 
 /// The image at `from` in `line`: where it ends, its alt, its note and its name.
 fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
-    let (mut alt, mut i) = (String::new(), from + 2);
+    let (mut alt, mut i, mut pipes) = (String::new(), from + 2, [None, None]);
     let mut chars = line[i..].chars();
     loop {
         let c = chars.next()?;
         i += c.len_utf8();
+        pipes[0] = (c == '|').then_some(alt.len()).or(pipes[0]);
         match c {
             ']' => break,
             '[' => return None,
             '\\' => {
                 let next = chars.next()?;
                 i += next.len_utf8();
+                pipes[1] = (next == '|').then_some(alt.len()).or(pipes[1]);
                 if !next.is_ascii_punctuation() {
                     alt.push('\\');
                 }
@@ -113,26 +115,28 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
             _ => alt.push(c),
         }
     }
+    // A width or chip mark kept after it (`alt|320`, `alt|chip`) isn't part of it; a table row escapes its `|` once more.
+    if let Some(at) = pipes[usize::from(line.trim_start().starts_with('|'))] {
+        let w = &alt[at + 1..];
+        if w == "chip" || ((1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit())) {
+            alt.truncate(at);
+        }
+    }
     let inside = line[i..].strip_prefix('(')?;
     // Its path, in `<>` where it holds spaces, then a title, which is kept as written.
     let (dest, rest) = match inside.strip_prefix('<') {
         Some(angled) => angled.split_once('>').filter(|(d, _)| !d.contains('<'))?,
         None => inside.split_at(inside.find([' ', '\t', '(', ')'])?),
     };
-    let len = rest.find(['(', ')'])?;
-    if rest.as_bytes()[len] != b')' {
-        return None;
-    }
+    let len = rest.find(')').filter(|&l| !rest[..l].contains('('))?;
     let title = rest[..len].trim();
     let quoted = title.len() > 1 && title.starts_with('"') && title.ends_with('"');
     if !title.is_empty() && !(quoted && rest.starts_with([' ', '\t'])) {
         return None;
     }
     let end = line.len() - rest.len() + len + 1;
-    let (note, name) = dest
-        .strip_prefix("./")
-        .unwrap_or(dest)
-        .split_once(".images/")?;
+    let path = dest.strip_prefix("./").unwrap_or(dest);
+    let (note, name) = path.split_once(".images/")?;
     let name = unescaped(name)?;
     (check_id(note).is_ok() && plain_name(&name)).then(|| (end, alt, note.to_string(), name))
 }

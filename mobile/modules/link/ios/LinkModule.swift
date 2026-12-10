@@ -18,24 +18,33 @@ public class LinkModule: Module {
     private var serial = 0
     private let lock = NSLock()
     private let monitor = NWPathMonitor()
-    /// The network interfaces last seen, only on the monitor's queue: a set, as iOS reorders them (Wi-Fi Assist) with no change.
-    private var interfaces: Set<String>?
+    /// Meaningful path fingerprint (satisfied + primary interface types + expensive/constrained), ignoring AWDL/utun churn.
+    private var pathSignature: String?
 
     public func definition() -> ModuleDefinition {
         Name("Link")
-        Events("data", "closed", "path", "unlockTap")
+        Events("data", "closed", "path", "unlockTap", "speech", "pastedImage")
 
         // A network change (joining Wi-Fi, leaving it): JS then tries the Mac again, the direct path first.
         OnCreate {
             self.monitor.pathUpdateHandler = { path in
-                let now: Set<String> = path.status == .satisfied ? Set(path.availableInterfaces.map(\.name)) : []
-                if let was = self.interfaces, was != now, !now.isEmpty { self.sendEvent("path", [:]) }
-                self.interfaces = now
+                let types = path.availableInterfaces
+                    .filter { $0.type != .loopback }
+                    .map { "\($0.type)" }
+                let unique = Set(types).sorted().joined(separator: ",")
+                let sig = path.status == .satisfied ? "\(unique)|\(path.isExpensive)|\(path.isConstrained)" : ""
+                if let was = self.pathSignature, was != sig, !sig.isEmpty { self.sendEvent("path", [:]) }
+                self.pathSignature = sig
             }
             self.monitor.start(queue: DispatchQueue(label: "sh.brigadier.path"))
             Cover.watch()
             Away.watch()
             Cover.onUnlock = { self.sendEvent("unlockTap", [:]) }
+            SpeechEngine.shared.emit = { [weak self] name, body in self?.sendEvent(name, body) }
+            ImagePaste.onImage = { [weak self] uri, mime, name, size in
+                self?.sendEvent("pastedImage", ["uri": uri, "mime": mime, "name": name, "size": size])
+            }
+            DispatchQueue.main.async { ImagePaste.install() }
         }
         OnDestroy { self.monitor.cancel() }
 
@@ -130,7 +139,14 @@ public class LinkModule: Module {
             guard let channel = self.lock.withLock({ self.candidates[mac] }), let plain = Data(base64Encoded: b64) else {
                 throw Exception(name: "Mac", description: "no candidate")
             }
-            try channel.write(Array(plain))
+            try channel.write(plain)
+        }
+
+        Function("probeWriteBytes") { (mac: String, plain: Data) in
+            guard let channel = self.lock.withLock({ self.candidates[mac] }) else {
+                throw Exception(name: "Mac", description: "no candidate")
+            }
+            try channel.write(plain)
         }
 
         // The candidate becomes `mac`'s open stream, and the one it replaces closes; false with no candidate.
@@ -148,7 +164,12 @@ public class LinkModule: Module {
         // Synchronous, so writes keep the order JS made them in.
         Function("write") { (mac: String, b64: String) in
             guard let channel = self.current(mac), let plain = Data(base64Encoded: b64) else { throw Exception(name: "Mac", description: "not connected") }
-            try channel.write(Array(plain))
+            try channel.write(plain)
+        }
+
+        Function("writeBytes") { (mac: String, plain: Data) in
+            guard let channel = self.current(mac) else { throw Exception(name: "Mac", description: "not connected") }
+            try channel.write(plain)
         }
 
         Function("close") { (mac: String) in _ = self.drop(mac) }
@@ -203,6 +224,29 @@ public class LinkModule: Module {
             try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk })
             Keys.drop("psk:" + pk)
         }
+
+        // Simulator hardware video decoder (VideoToolbox AVSampleBufferDisplayLayer + PNG fallback).
+        Function("simFrame") { (watch: String, codec: String, b64: String, rot: Int, turn: Int) in
+            guard let data = Data(base64Encoded: b64) else { return }
+            SimRegistry.shared.push(watch: watch, codec: codec, data: data, rot: rot, turn: turn)
+        }
+        Function("simReset") { (watch: String) in
+            SimRegistry.shared.reset(watch: watch)
+        }
+
+        // Native on-device Apple Speech dictation.
+        Function("speechSupported") { () -> Bool in SpeechEngine.shared.supported() }
+        AsyncFunction("speechStart") { () -> [String: Any] in await SpeechEngine.shared.start() }
+        Function("speechStop") { () in SpeechEngine.shared.stop() }
+        Function("speechCancel") { () in SpeechEngine.shared.cancel() }
+        Function("setImagePasteEnabled") { (enabled: Bool) in
+            DispatchQueue.main.async { ImagePaste.enabled = enabled }
+        }
+
+        View(SimView.self) {
+            Events("onNeedKeyframe")
+            Prop("watch") { (view: SimView, watch: String) in view.watch = watch }
+        }
     }
 
     /// Ends `mac`'s open stream and voids any `connect` to it still running; returns its next stream's number. The
@@ -224,9 +268,9 @@ public class LinkModule: Module {
     }
 
     /// Sends a stream's bytes and its end to JS with its number `n` and its computer `mac`. Strong: the stream's read
-    /// task ends when it closes, and nothing else keeps the stream.
+    /// task ends when it closes, and nothing else keeps the stream. Passes raw `Data` over JSI (no base64).
     private func wire(_ channel: Channel, _ n: Int, _ mac: String) {
-        channel.onData = { data in self.sendEvent("data", ["b": data.base64EncodedString(), "n": n, "mac": mac]) }
+        channel.onData = { data in self.sendEvent("data", ["d": data, "n": n, "mac": mac]) }
         channel.onClosed = { paused in
             self.lock.withLock {
                 if self.streams[mac] == n { self.channels[mac] = nil }
@@ -270,6 +314,8 @@ public class LinkModule: Module {
         } catch Channel.Failure.removed {
             // Pairing's refusals (an invite the relay doesn't hold) stay what they were.
             return (nil, ["error": mode == "device" ? "removed" : "refused"])
+        } catch Channel.Failure.limited {
+            return (nil, ["error": "limited"])
         } catch Channel.Failure.unreachable {
             return (nil, ["error": "unreachable"])
         } catch let Channel.Failure.offline(seen) {
@@ -318,8 +364,11 @@ public class LinkModule: Module {
 /// iOS cuts their sockets and JS signs in again quietly on the way back. No background mode, which this app isn't.
 enum Away {
     private static var task = UIBackgroundTaskIdentifier.invalid
+    private static var watching = false
 
     static func watch() {
+        guard !watching else { return }
+        watching = true
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             guard task == .invalid else { return }
             task = UIApplication.shared.beginBackgroundTask(withName: "streams") { end() }

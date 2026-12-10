@@ -52,6 +52,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             {
                 return crate::mcp::through::sign_in(data, item, agent);
             }
+            // `--cancel <agent>`: stops that sign-in's CLI, from the page's Cancel.
+            if let Some(agent) =
+                (args.iter().position(|a| a == "--cancel")).and_then(|i| args.get(i + 1))
+            {
+                return crate::mcp::through::cancel(data, agent);
+            }
             let mut page = crate::mcp::through::page(data, item);
             page["ok"] = true.into();
             return Ok(page);

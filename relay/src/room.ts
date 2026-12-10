@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { COST_STEP, month, nextMonth, prices } from "./budget";
-import { apns, configured } from "./push";
+import { type ActivityPush, apns, apnsActivity, configured } from "./push";
 import {
   CLOSE,
   DATA,
@@ -134,11 +134,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * One sealed notification from the computer's push socket (rev 4): 500 a day per computer, by UTC day, each counted
-   * in the budget as a request and its fetch to APNs, never in the ceiling. A room made by a push is a new room too,
-   * so the address's daily quota applies. APNs' status; 0 while this deploy has no push secrets; 429 past the day's.
+   * One sealed notification or Live Activity update from the computer's push socket (rev 4): 500 a day per computer,
+   * by UTC day, each counted in the budget as a request and its fetch to APNs, never in the ceiling.
    */
-  async push(addr: string, key: string, device: string, sealed: string): Promise<number> {
+  private async sendPush(addr: string, key: string, send: () => Promise<number>): Promise<number> {
     if (!configured(this.env)) return 0;
     if (!(await this.claim(addr, key))) return LIMITED;
     const store = this.ctx.storage;
@@ -148,12 +147,20 @@ export class Room extends DurableObject<Env> {
     if (n >= PUSHES_A_DAY) return 429;
     // Counted before the fetch, so pushes arriving meanwhile can't pass the day's limit.
     await store.put("pushes", { day, n: n + 1 });
-    const status = await apns(this.env, device, sealed);
+    const status = await send();
     const cost = 2 * this.price.request;
     const mac = this.mac();
     if (mac) await this.settle(mac, 0, cost);
     else if (this.env.BUDGET_USD) await this.env.BUDGET.get(this.env.BUDGET.idFromName("all")).add(cost);
     return status;
+  }
+
+  async push(addr: string, key: string, device: string, sealed: string): Promise<number> {
+    return this.sendPush(addr, key, () => apns(this.env, device, sealed));
+  }
+
+  async activity(addr: string, key: string, device: string, payload: ActivityPush): Promise<number> {
+    return this.sendPush(addr, key, () => apnsActivity(this.env, device, payload));
   }
 
   // A new room takes one of its address's daily rooms, once though its first opens and pushes come together: the

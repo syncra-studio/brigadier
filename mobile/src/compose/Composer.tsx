@@ -6,9 +6,8 @@
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import * as DocumentPicker from "expo-document-picker";
-import * as ImagePicker from "expo-image-picker";
 import { type HostInstance, Pressable, Text, View } from "react-native";
+import { pickCamera, pickDocuments, pickPhotos, useImagePaste } from "./image-prep";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
@@ -29,7 +28,7 @@ import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
 import { Shimmer } from "./motion";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import { Glass, useUnderSheet } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands } from "./Menus";
 import { useOwn } from "./own";
@@ -324,23 +323,20 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
 
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
-  const photos = () => {
-    void withSheetHold(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible })).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
-  };
-  const documents = () => {
-    void withSheetHold(() => DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true })).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
-  };
+  const camera = () => void pickCamera().then((got) => got && add(got), () => setError("Couldn't open the camera"));
+  const photos = () => void pickPhotos().then((got) => got && add(got), () => setError("Couldn't open your photos"));
+  const documents = () => void pickDocuments().then((got) => got && add(got), () => setError("Couldn't open Files"));
 
   // Nothing to send: no words, no files, and nothing waiting above the field but page picks, which only the Mac sends (send.ts).
   const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   /** The light tap Send, Queue and Steer give as they go. */
-  const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  const press = () => (state === "stop" ? (void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning), stop()) : state === "resume" ? resume() : (tap(), submit(false)));
+  const tap = () => haptic.light();
+  const press = () => (state === "stop" ? (haptic.warning(), stop()) : state === "resume" ? (haptic.light(), resume()) : (tap(), submit(false)));
   // Held, Send steers, into the running turn or a To: worker's; always set, so the release after a long press isn't
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
-  const hold = () => (steers ? (tap(), submit(true)) : press());
+  const hold = () => (steers ? (haptic.medium(), submit(true)) : press());
   const verb = running && !blank ? W.queue : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does, but for a message to this session, which is
   // kept and delivered in turn once its computer is back [D98].
@@ -377,7 +373,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       />
     ) : null;
   // The rail's items, in the desktop's order, each after the first ruled off from the one above; a question or an approval in the card's place.
-  const { rail, cards, cap } = useRail({ id, session, night, connected, asked, queue, style: st.card });
+  const { rail, cards, cap } = useRail({ id, session, night, connected, asked, queue });
   // The night's look, but not on a command [D316].
   const look = shell ? st.shell : night.now ? st.night : null;
   const level = useLevel(id, row);
@@ -385,12 +381,14 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");
+  useImagePaste(focused, (picked) => add([picked]));
   const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
   const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
   const plusSheet = plusOpen ? (
     <PlusSheet
       onClose={() => setPlusOpen(false)}
+      onCamera={camera}
       onPhotos={photos}
       onPhoto={(picked) => add([picked])}
       onFiles={documents}

@@ -5,10 +5,11 @@
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
 import { COMPOSER_WORDS, KIND_HEADINGS, NIGHT_WORDS } from "../../../app/shared/session/composer";
 import { Chat, Copy, Desktop, Moon, Paperclip, Plus } from "../../../app/ui/src/icons";
+import { Camera } from "../../../app/ui/src/icons/browser";
 import { ImageSquare } from "../../../app/ui/src/icons/tab";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Switch } from "../kit";
@@ -17,6 +18,7 @@ import { SheetBar } from "../settings/parts";
 import { MacFiles } from "../sheets/Files";
 import { Card, chevron, icon, ListRow } from "../sheets/group";
 import { glass } from "../Glass";
+import { haptic } from "../haptics";
 import { BAR, Native, st as sheet, useReduceTransparency } from "../sheets/Sheet";
 import { color, space, touch } from "../theme";
 import { CommandSymbol } from "./KindIcons";
@@ -35,7 +37,7 @@ export function PlusButton({ onPress }: { onPress: () => void }) {
   // Its composer's photos are read as it shows, so the sheet's strip is there when it opens [D65].
   useEffect(() => void readRecent(false), []);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={COMPOSER_WORDS.add} onPress={onPress} hitSlop={(touch - 36) / 2} style={({ pressed }) => [st.plus, pressed && { opacity: 0.7 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={COMPOSER_WORDS.add} onPress={() => (haptic.light(), onPress())} hitSlop={(touch - 36) / 2} style={({ pressed }) => [st.plus, pressed && { opacity: 0.7 }]}>
       <Plus width={20} height={20} color={color.foreground} />
     </Pressable>
   );
@@ -49,6 +51,7 @@ export function PlusButton({ onPress }: { onPress: () => void }) {
  */
 export function PlusSheet(props: {
   onClose: () => void;
+  onCamera?: () => void;
   onPhotos: () => void;
   /** One of the recent photos in the strip on top, as Claude's app has it [D84]. */
   onPhoto: (picked: Picked) => void;
@@ -102,6 +105,7 @@ export function PlusSheet(props: {
       <>
         <Recent onPick={(picked) => after(() => props.onPhoto(picked))} />
         <Card>
+          {props.onCamera ? <ListRow icon={icon(Camera)} title="Take photo" onPress={() => after(props.onCamera!)} /> : null}
           <ListRow icon={icon(ImageSquare)} title="Photos" onPress={() => after(props.onPhotos)} />
           <ListRow icon={icon(Paperclip)} title="Files" onPress={() => after(props.onFiles)} />
           {props.onPaste ? <ListRow icon={icon(Copy)} title="Paste" onPress={() => after(props.onPaste!)} /> : null}
@@ -174,28 +178,40 @@ function Sliding({ x, top, glassy, onEntered, onTall, children }: { x: Animated.
 /** The newest photos, a row scrolled sideways; none (or no access to them) and it isn't there. iOS asks once. */
 function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
   const [shown, setShown] = useState(recent);
+  const [busyId, setBusyId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void readRecent(true).then((assets) => live && setShown(assets));
     return () => void (live = false);
   }, []);
-  // The file itself (`ph://` is only for showing it); what the agents can't read (HEIC, a camera's photos) goes as JPEG.
-  const pick = (asset: MediaLibrary.Asset) =>
-    void MediaLibrary.getAssetInfoAsync(asset)
+  // Downloads iCloud-optimized photos when needed, shows an inline spinner, and reports failure instead of silently closing.
+  const pick = (asset: MediaLibrary.Asset) => {
+    if (busyId) return;
+    haptic.light();
+    setBusyId(asset.id);
+    void MediaLibrary.getAssetInfoAsync(asset, { shouldDownloadFromNetwork: true })
       .then(async (info) => {
-        if (!info.localUri) return;
+        if (!info.localUri) {
+          Alert.alert("Couldn't load photo", "This photo is still in iCloud and couldn't be downloaded right now.");
+          return;
+        }
         const ext = asset.filename.split(".").pop()?.toLowerCase() ?? "";
         if (READABLE.includes(ext)) return onPick({ uri: info.localUri, name: asset.filename, mime: `image/${ext === "jpg" ? "jpeg" : ext}` });
         const saved = await (await ImageManipulator.manipulate(info.localUri).renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.9 });
         onPick({ uri: saved.uri, name: `${asset.filename.replace(/\.[^.]*$/, "")}.jpg`, mime: "image/jpeg" });
       })
-      .catch(() => {});
+      .catch(() => Alert.alert("Couldn't load photo", "Try picking it from Photos instead."))
+      .finally(() => setBusyId(null));
+  };
   if (shown.length === 0) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={st.stripIn}>
       {shown.map((asset) => (
-        <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={`Attach ${asset.filename}`} onPress={() => pick(asset)} style={({ pressed }) => pressed && { opacity: 0.7 }}>
-          <Image source={{ uri: asset.uri }} style={st.thumb} />
+        <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={`Attach ${asset.filename}`} disabled={busyId !== null} onPress={() => pick(asset)} style={({ pressed }) => pressed && { opacity: 0.7 }}>
+          <View style={st.thumb}>
+            <Image source={{ uri: asset.uri }} style={[StyleSheet.absoluteFill, busyId === asset.id && { opacity: 0.5 }]} />
+            {busyId === asset.id ? <View style={st.busy}><ActivityIndicator color={color.foreground} /></View> : null}
+          </View>
         </Pressable>
       ))}
     </ScrollView>
@@ -234,5 +250,6 @@ const st = StyleSheet.create({
   // Edge to edge past the column's 16, its first photo in line with the cards.
   strip: { marginHorizontal: -16 },
   stripIn: { paddingHorizontal: 16, gap: 8 },
-  thumb: { width: 104, height: 104, borderRadius: 16, backgroundColor: color.fill },
+  thumb: { width: 104, height: 104, borderRadius: 16, overflow: "hidden", backgroundColor: color.fill },
+  busy: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
 });

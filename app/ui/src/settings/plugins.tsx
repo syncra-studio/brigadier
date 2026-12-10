@@ -56,6 +56,7 @@ export type PluginActions = {
   show: (key: string) => Promise<Shown[]>;
   through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[]; failed?: string | null }>;
   signInThrough: (key: string, agent: string) => Promise<{ open?: string }>;
+  cancelThrough: (key: string, agent: string) => Promise<unknown>;
   reveal: (key: string) => Promise<unknown>;
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
@@ -384,6 +385,7 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
     through: (key) => run(["plugins", "through", key]),
     signInThrough: (key, agent) => run(["plugins", "through", key, "--sign-in", agent]),
+    cancelThrough: (key, agent) => run(["plugins", "through", key, "--cancel", agent]),
     reveal: (key) => run(["plugins", "reveal", key]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
     browse: async (kind, query) => (await run(["plugins", "browse", kind, query])).found as Found[],

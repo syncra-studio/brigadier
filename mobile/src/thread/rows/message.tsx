@@ -14,6 +14,7 @@ import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../../Button";
+import { haptic } from "../../haptics";
 import { Card, type Named, named, OnItsWay } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
 import { lists, thread } from "../../mac/mac";
@@ -162,7 +163,7 @@ function Bubble({ keep, text: words, chips, time, files, action, actions, under 
             {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
             <Markdown bubble chips={chips} keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} hitSlop={6} style={st.more}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => (haptic.soft(), setMore(!more))} hitSlop={6} style={st.more}>
                 <Text style={st.time}>{more ? "Show less" : "Show more"}</Text>
                 <View style={{ transform: [{ rotate: more ? "-90deg" : "90deg" }] }}><RowIcon icon={ChevronRightAlt} size={11} /></View>
               </Pressable>
@@ -301,10 +302,10 @@ const st = StyleSheet.create({
   image: { width: spacing.attachmentSent, height: spacing.attachmentSent, overflow: "hidden", borderRadius: radius.surface, backgroundColor: color.muted },
   ring: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   more: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(0.5), paddingTop: space(1) },
-  actions: { flexDirection: "row", alignItems: "center", marginBottom: space(1) },
+  actions: { flexDirection: "row", alignItems: "center", gap: space(3), marginBottom: space(1) },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   stamp: { paddingRight: space(1.5) },
-  marks: { flexDirection: "row", alignItems: "center", marginLeft: -space(1), paddingLeft: space(1.5) },
+  marks: { flexDirection: "row", alignItems: "center", gap: space(3), marginLeft: -space(1), paddingLeft: space(1.5) },
   caption: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "100%" },
   captionText: { flexShrink: 1, color: color.mutedForeground },
 });

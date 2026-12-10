@@ -8,7 +8,7 @@
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
@@ -43,7 +43,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   // The ring moves on the tap's frame; the grown line shuts on the row it leaves as it opens on the new front row
   // (ComputerCard's Grow).
   const pick = (key: string) => {
-    if (key !== pc) void Haptics.selectionAsync();
+    if (key !== pc) haptic.select();
     if (key !== "all") focus(key);
     showing.set(key);
   };
@@ -72,8 +72,8 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
                 width={w - 28}
                 lit={lit}
                 again={again}
-                onPress={() => (s === "connected" ? pick(mac.pk) : again ? onConnect(mac) : undefined)}
-                onConnect={() => onConnect(mac)}
+                onPress={() => (s === "connected" ? pick(mac.pk) : again ? (haptic.light(), onConnect(mac)) : undefined)}
+                onConnect={() => (haptic.light(), onConnect(mac))}
                 onRename={() => renameComputer(mac.pk, names[mac.pk]!)}
                 onForget={() => onForget(mac)}
                 grown={mac.pk === front?.pk ? <Foot pk={mac.pk} open={open} away={away} /> : undefined}
@@ -82,7 +82,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
           })}
         </View>
         {/* The sheet opens over the drawer, which is still there once it shuts [D60]. */}
-        <Pressable accessibilityRole="button" onPress={onAdd} style={({ pressed }) => [st.add, pressed && st.addOn]}>
+        <Pressable accessibilityRole="button" onPress={() => (haptic.light(), onAdd())} style={({ pressed }) => [st.add, pressed && st.addOn]}>
           <Plus width={20} height={20} color={color.link} />
           <Text style={st.addText} maxFontSizeMultiplier={ROW_TEXT}>Add a computer</Text>
         </Pressable>
@@ -101,7 +101,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
 /** One of the dock's round buttons at the drawer's foot, its name under it. */
 function Dock({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={st.dockItem}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} style={st.dockItem}>
       {({ pressed }) => (
         <>
           <View style={[st.dockRound, pressed && st.addOn]}><Icon width={22} height={22} color={color.foreground} /></View>

@@ -368,7 +368,7 @@ impl Fold {
                 }
                 if item["parent"].is_null() && item["step"].as_str().is_some_and(|s| !s.is_empty())
                 {
-                    self.calls.push(json!({"id": item["id"], "step": item["step"], "name": item["name"], "input": item["input"], "description": item["description"]}));
+                    self.calls.push(json!({"id": item["id"], "step": item["step"], "name": item["name"], "input": item["input"], "description": item["description"], "at": ts}));
                 }
                 self.run_started(item, ts);
                 let again = str_of("step").is_empty() || !self.new_call(item);

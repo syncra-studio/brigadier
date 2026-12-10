@@ -5,6 +5,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
+import { useFilesOver } from "../shell/folder-drop";
 import { Spinner } from "../icons";
 import { DEVICE_TOOL_WORDS as T } from "../../../shared/device-tools";
 import { useViews } from "./views";
@@ -24,7 +25,8 @@ const isApp = (name: string) => /\.(app|apk)$/i.test(name);
 
 export function useDeviceDrop(device: { id: string; platform: string }, enabled: boolean) {
   const { project } = useViews();
-  const [over, setOver] = useState(false);
+  const zone = useRef<HTMLDivElement>(null);
+  const over = useFilesOver(zone) && enabled;
   const [work, setWork] = useState<Work | null>(null);
   const [failed, setFailed] = useState<Failed[]>([]);
   const queue = useRef<string[]>([]);
@@ -46,18 +48,16 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
 
   const handlers = enabled
     ? {
+        ref: zone,
         "data-drop": "device",
         onDragOver: (event: DragEvent) => {
           if (!files(event)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
-          setOver(true);
         },
-        onDragLeave: (event: DragEvent) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false),
         onDrop: (event: DragEvent) => {
           if (!files(event)) return;
           event.preventDefault();
-          setOver(false);
           const paths = [...event.dataTransfer.files].map((file) => window.brigadier?.pathForFile(file) ?? "").filter(Boolean);
           queue.current.push(...paths);
           if (!busy.current) next();

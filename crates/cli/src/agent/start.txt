@@ -1,5 +1,5 @@
-brigadier start --job "<job>" --title "<two to four words>" "<brief>" [--brief "…"] [--agent A] [--effort E] [--json]
-brigadier start --model M --title "<two to four words>" "<brief>" [--agent A] [--effort E] [--json]
+brigadier start --job "<job>" --title "<up to three words>" "<brief>" [--brief "…"] [--agent A] [--effort E] [--json]
+brigadier start --model M --title "<up to three words>" "<brief>" [--agent A] [--effort E] [--json]
 brigadier start --retry <id> "<what failed>" [--title T] [--json]
 brigadier start --reviewing <id>|session ["<brief>"] [--again] [--title T] [--json]
 
@@ -27,7 +27,7 @@ you hear once, after it. session reviews your own plan or merged work, given in 
 at most five, or "no findings", or "incomplete" and why. It commits nothing. A change under review or reviewed
 already isn't reviewed twice. Only when the user asks for it again, add --again. `brigadier help reviews` says more.
 
---title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
+--title, required, names the worker in the user's team list and in its result: up to three words on what this one does that its siblings don't ("Fix account labels"), never the tool it uses. The full task goes in its brief.
 Write each worker's brief for someone new, a line each:
 Goal: the outcome for the user, one sentence. Not the steps.
 Acceptance: how you and it will know it's done: a command that passes, a screen that shows it, a review.

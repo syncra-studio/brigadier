@@ -1,7 +1,7 @@
 //! A worktree starts from a build of its project, not from nothing: made or restored, it takes the
 //! build output of the checkout on its base (a worker's lead), then of the repository's own.
 
-use super::{cow, exact, found, found_missing, git, links_into};
+use super::{cow, exact, foreign, found_missing, git};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -230,7 +230,7 @@ fn clone_built(
             },
         };
         let at = to.join(rel);
-        if !fits || at.symlink_metadata().is_ok() || links_into(&dir, &[&top, src]) {
+        if !fits || at.symlink_metadata().is_ok() || foreign(&dir, &[&top, src]) {
             continue;
         }
         // A link on the way (a tracked `pkg` linking out) would take the clone outside the session.
@@ -381,7 +381,7 @@ pub(in crate::worktrees) fn kept(
     let exact = tree("HEAD")? == tree(to)?;
     let top = brigadier_frames::canonical(from)?;
     let mut kept = vec![];
-    for dir in found(from, repo, picks, REBUILT)? {
+    for dir in found_missing(from, repo, picks, REBUILT, None)? {
         let Ok(rel) = dir.strip_prefix(from) else {
             continue;
         };
@@ -391,7 +391,7 @@ pub(in crate::worktrees) fn kept(
             "node_modules" => locks_stay(from, to, rel.parent().unwrap_or(Path::new(""))),
             _ => exact || name == "target" || CHECKED.contains(&name),
         };
-        if fits && !links_into(&dir, &[&top, from]) {
+        if fits && !foreign(&dir, &[&top, from]) {
             kept.push(rel.to_path_buf());
         }
     }

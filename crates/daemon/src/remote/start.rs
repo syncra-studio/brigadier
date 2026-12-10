@@ -222,3 +222,11 @@ pub(super) fn valid_default_agent(value: &str) -> bool {
         })
     })
 }
+
+pub(super) fn valid_default_model(value: &str) -> bool {
+    serde_json::from_str::<Option<(String, Option<String>)>>(value).is_ok_and(|pick| {
+        pick.is_none_or(|(model, effort)| {
+            reference(&model).is_ok() && effort.as_deref().is_none_or(|e| plain(e).is_ok())
+        })
+    })
+}

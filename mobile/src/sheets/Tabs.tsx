@@ -1,18 +1,20 @@
-// The session's tabs on the computer, as Rust pushes them with its thread: each opens in what the phone has for it
-// (a page live, its terminal, file, note, PR, mockup, workers), or says to open it on the computer [w08].
+// Safari/Arc-style visual workspace tab switcher for the active session: 2-column visual tab cards with live dots,
+// one-tap close, quick-create actions (+ Terminal, + Device, Changes, Files, Notes, Workers), and restorable closed tabs.
 import * as Haptics from "expo-haptics";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
-import { Alert, Dimensions, StyleSheet, Text, View } from "react-native";
+import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ago } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
-import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, type IconProps, Phone, PlayCircle, PullRequestOpen, RobotHead, StickyNote } from "../../../app/ui/src/icons";
+import { Compare, Dock, Document, FileDocument, Folder, Globe, ImageSquare, type IconProps, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, StickyNote, X } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
+import { confirm } from "../ask";
 import { signed } from "../act/act";
+import { forMac, newId } from "../compose/state";
 import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
-import { color } from "../theme";
+import { color, fontWeight, radius, space, touch } from "../theme";
 import { chevron, Card, group, icon } from "./group";
 import { type Open, sheet } from "./open";
 import { Line, Sheet, st } from "./Sheet";
@@ -22,113 +24,257 @@ const ICONS: Record<string, ComponentType<IconProps>> = {
   browser: Globe, terminal: Dock, file: Document, attachment: FileDocument, pr: PullRequestOpen, review: Compare, background: Clock,
   note: StickyNote, actions: PlayCircle, mockup: ImageSquare, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
 };
-const NAMES: Record<string, string> = { review: "Review", background: "Background history", note: "Note", actions: "Actions", mockup: "Mockup", device: "Device", workers: "Workers", subagents: "Subagents" };
+const NAMES: Record<string, string> = {
+  browser: "Browser", terminal: TERMINAL_WORDS.name, file: "File", attachment: "Attachment", pr: "Pull request",
+  review: "Review", background: "Background", note: "Note", actions: "Actions", mockup: "Mockup",
+  device: "Simulator", workers: "Workers", subagents: "Subagents",
+};
 const base = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
-/** Its words: a page's address (host, then the rest grey), a terminal by its order, a file's name, a PR's number. */
+/** Title and optional muted detail line for a session tab. */
 function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
   const target = tab.target ?? "";
   if (tab.kind === "browser") {
     const bare = target.replace(/^https?:\/\//, "");
     const at = bare.indexOf("/");
-    return at < 0 ? [bare] : [bare.slice(0, at), bare.slice(at).replace(/^\/$/, "")];
+    return at < 0 ? [bare || "Browser"] : [bare.slice(0, at), bare.slice(at).replace(/^\/$/, "")];
   }
   if (tab.kind === "terminal") {
     const terminals = all.filter((each) => each.kind === "terminal");
     return [terminals.length > 1 ? `${TERMINAL_WORDS.name} ${terminals.indexOf(tab) + 1}` : TERMINAL_WORDS.name];
   }
-  if (tab.kind === "file" || tab.kind === "attachment") return [base(target)];
+  if (tab.kind === "file" || tab.kind === "attachment") return [base(target), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
   if (tab.kind === "pr") return [target === "list" || !target ? "Pull requests" : target.includes("#") ? target.slice(target.indexOf("/") + 1).replace("#", " #") : `#${target}`];
   if (tab.kind === "mockup") return [thread.get()?.session?.mockups?.find((each) => each.worker === target)?.title || NAMES.mockup];
+  if (tab.kind === "device") return [target || NAMES.device, "Live simulator"];
   return [NAMES[tab.kind] ?? tab.kind];
 }
 
-/** Where it opens on the phone; none: only on the computer. */
+/** Where a tab opens on iPhone; null means desktop-only. */
 function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | null {
   const target = tab.target ?? undefined;
   switch (tab.kind) {
     case "browser": return "live";
     case "terminal": return "terminal";
-    case "file": return target ? { kind: "file", path: target } : null;
-    case "note": return { kind: "notes", note: target };
-    case "review": return { kind: "changes" };
+    case "device": return { kind: "device", device: target, tab: tab.id, fromTabs: true };
+    case "file": return target ? { kind: "file", path: target, fromTabs: true } : null;
+    case "note": return { kind: "notes", note: target, fromTabs: true };
+    case "review": return { kind: "changes", fromTabs: true };
     case "background": return { kind: "background" };
-    case "mockup": return target ? { kind: "mockup", worker: target } : null;
-    case "workers": return { kind: "workers", worker: target };
-    case "subagents": return { kind: "workers", agent: target };
+    case "mockup": return target ? { kind: "mockup", worker: target, fromTabs: true } : null;
+    case "workers": return { kind: "workers", worker: target, fromTabs: true };
+    case "subagents": return { kind: "workers", agent: target, fromTabs: true };
     case "pr": {
       const pr = lists.get().rows.find((row) => row.id === id)?.prs?.prs.find((each) => String(each.number) === target?.replace(/^.*#/, ""));
-      return pr ? { kind: "pr", pr } : { kind: "prs" };
+      return pr ? { kind: "pr", pr, fromTabs: true } : { kind: "prs" };
     }
     default: return null;
   }
 }
 
-/** Terminal tab `tab` of session `id` in its sheet, once signed for: a new tab is granted as it is made, its shell then
- *  starting unsigned in the sheet, which gives the grant up if left first. */
-export function openTerminal(id: string, tab: { id: string; name: string; fresh?: boolean }) {
+/** Terminal tab `tab` of session `id` in its full-screen workspace, once signed for. */
+export function openTerminal(id: string, tab: { id: string; name: string; fresh?: boolean; fromTabs?: boolean }) {
   const size = phoneSize(Dimensions.get("window"));
   void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
     if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-    sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined });
+    sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
   });
 }
 
 export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const open = useSyncExternalStore(thread.subscribe, thread.get);
   const tabs = open?.id === id ? open.session?.tabs : undefined;
-  // A computer from before the Tabs sheet sends no tabs with its snapshot; today's always sends them, empty or not.
   const older = open?.id === id && open.status === "ready" && !open.session.tabs;
-  // A tab's page or sheet opens once this one has slid down: iOS shows a full-screen one only then [D86].
   const [then, setThen] = useState<() => void>();
+  const [closing, setClosing] = useState<ReadonlySet<string>>(new Set());
+  const [busyTerminal, setBusyTerminal] = useState(false);
+
+  const launch = (next: () => void) => {
+    void Haptics.selectionAsync();
+    setThen(() => next);
+  };
+
   const pick = (tab: SessionTab, all: SessionTab[]) => {
     const to = destination(id, tab);
-    if (!to) return Alert.alert("Open it on your computer", "This tab shows only in Brigadier on your computer.");
-    void Haptics.selectionAsync();
-    setThen(() => () => {
+    if (!to) return Alert.alert("Open on your computer", "This tab kind is currently desktop-only.");
+    if (to === "terminal") {
+      setBusyTerminal(true);
+      const size = phoneSize(Dimensions.get("window"));
+      void signed(terminalArgs(id, tab.id, size, false)).then((reply) => {
+        setBusyTerminal(false);
+        if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
+        launch(() => sheet.set({ id, kind: "terminal", tab: tab.id, name: title(tab, all)[0], fromTabs: true }));
+      });
+      return;
+    }
+    launch(() => {
       if (to === "live") return sheet.set({ id, kind: "screen", tab: tab.id });
-      if (to === "terminal") return openTerminal(id, { id: tab.id, name: title(tab, all)[0] });
       sheet.set({ ...to, id });
     });
   };
-  const row = (tab: SessionTab, all: SessionTab[], closed: boolean) => {
-    const [name, rest] = title(tab, all);
-    const live = !closed && (tab.kind === "browser" || tab.kind === "terminal");
-    const end = (
-      <View style={styles.end}>
-        {closed && tab.at ? <Text style={styles.detail} numberOfLines={1}>{ago(tab.at, Date.now())}</Text> : null}
-        {!closed && tab.driver ? <Text style={styles.tag}>Agent</Text> : null}
-        {live ? <View style={styles.dot} /> : null}
-        {closed ? null : chevron}
-      </View>
-    );
-    return (
-      <Line key={`${closed ? "c" : "o"}-${tab.id}-${tab.at ?? 0}`} icon={icon(ICONS[tab.kind] ?? Globe)} end={end} onPress={closed ? undefined : () => pick(tab, all)} label={[name, rest].filter(Boolean).join("")}>
-        <Text style={[st.lineText, closed && { color: color.mutedForeground }]} numberOfLines={1}>
-          {name}
-          {rest ? <Text style={group.detail}>{rest}</Text> : null}
-        </Text>
-      </Line>
-    );
+
+  const newTerminal = () => {
+    if (busyTerminal) return;
+    setBusyTerminal(true);
+    const tabId = `t-${newId()}`;
+    const existing = (tabs?.open ?? []).filter((each) => each.kind === "terminal").length;
+    const name = existing > 0 ? `${TERMINAL_WORDS.name} ${existing + 1}` : TERMINAL_WORDS.name;
+    const size = phoneSize(Dimensions.get("window"));
+    void signed(terminalArgs(id, tabId, size, true)).then((reply) => {
+      setBusyTerminal(false);
+      if (!reply.ok) return Alert.alert("Couldn't open a new terminal", refusal(reply));
+      launch(() => sheet.set({ id, kind: "terminal", tab: tabId, name, start: terminalStart(id, tabId, size), fromTabs: true }));
+    });
   };
-  const shown = tabs?.open ?? [];
+
+  const closeTab = async (tab: SessionTab) => {
+    if (tab.kind === "terminal") {
+      const ok = await confirm({ title: `Close ${TERMINAL_WORDS.name}?`, body: "Its shell stops on your computer.", confirm: "Close", destructive: true });
+      if (!ok) return;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setClosing((was) => new Set(was).add(tab.id));
+    const reply = await forMac().run(["tabs", id, "close", tab.id]);
+    if (!reply.ok) {
+      setClosing((was) => new Set([...was].filter((each) => each !== tab.id)));
+      Alert.alert("Couldn't close tab", refusal(reply));
+    }
+  };
+
+  const shown = (tabs?.open ?? []).filter((tab) => !closing.has(tab.id));
   const closed = (tabs?.closed ?? []).slice(0, 5);
+
   return (
-    <Sheet title="Tabs" description="Live from your computer, as they are there." shut={then !== undefined} onClose={then ?? onClose}>
-      {shown.length === 0 ? <Text style={group.empty}>{older ? "Update Brigadier on your computer to see its tabs here." : "No tabs are open in this chat on your computer."}</Text> : <Card>{shown.map((tab) => row(tab, shown, false))}</Card>}
+    <Sheet title={shown.length ? `Tabs · ${shown.length}` : "Tabs"} start="large" shut={then !== undefined} onClose={then ?? onClose}>
+      {/* Quick-launch strip for creating/opening workspace views right from Tabs. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickStrip} contentContainerStyle={styles.quickRow}>
+        <QuickChip Icon={Plus} label={busyTerminal ? "Opening…" : "Terminal"} disabled={busyTerminal} onPress={newTerminal} />
+        <QuickChip Icon={Phone} label="Simulator" onPress={() => launch(() => sheet.set({ id, kind: "device", fromTabs: true }))} />
+        <QuickChip Icon={Compare} label="Changes" onPress={() => launch(() => sheet.set({ id, kind: "changes", fromTabs: true }))} />
+        <QuickChip Icon={Folder} label="Files" onPress={() => launch(() => sheet.set({ id, kind: "files", fromTabs: true }))} />
+        <QuickChip Icon={StickyNote} label="Notes" onPress={() => launch(() => sheet.set({ id, kind: "notes", fromTabs: true }))} />
+        <QuickChip Icon={TeamGlyph as ComponentType<IconProps>} label="Workers" onPress={() => launch(() => sheet.set({ id, kind: "workers", fromTabs: true }))} />
+      </ScrollView>
+
+      {shown.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>{older ? "Update Brigadier on your computer" : "No open tabs"}</Text>
+          <Text style={group.empty}>{older ? "Update your desktop app to sync live tabs here." : "Open a Terminal, Simulator, or workspace view above, or open tabs on your computer."}</Text>
+        </View>
+      ) : (
+        <View style={styles.grid}>
+          {shown.map((tab) => {
+            const [name, rest] = title(tab, shown);
+            const Icon = ICONS[tab.kind] ?? Globe;
+            const live = tab.kind === "browser" || tab.kind === "terminal" || tab.kind === "device";
+            const supported = destination(id, tab) !== null;
+            return (
+              <Pressable
+                key={`o-${tab.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${NAMES[tab.kind] ?? tab.kind}: ${name}`}
+                onPress={() => pick(tab, shown)}
+                style={({ pressed }) => [styles.tile, pressed && styles.tilePressed, !supported && styles.tileMuted]}
+              >
+                <View style={styles.tileTop}>
+                  <View style={styles.tileBadge}>
+                    <Icon width={15} height={15} color={color.foreground} />
+                    <Text style={styles.tileKind} numberOfLines={1}>{NAMES[tab.kind] ?? tab.kind}</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Close ${name}`}
+                    hitSlop={10}
+                    onPress={(e) => { e.stopPropagation(); void closeTab(tab); }}
+                    style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }]}
+                  >
+                    <X width={13} height={13} color={color.mutedForeground} />
+                  </Pressable>
+                </View>
+                <Text style={styles.tileTitle} numberOfLines={2}>{name}</Text>
+                {rest ? <Text style={styles.tileDetail} numberOfLines={1}>{rest}</Text> : null}
+                <View style={styles.tileFoot}>
+                  {live ? <View style={styles.liveRow}><View style={styles.dot} /><Text style={styles.liveText}>Live</Text></View> : null}
+                  {tab.driver ? <Text style={styles.tag}>Agent</Text> : null}
+                  {!supported ? <Text style={styles.tag}>Desktop</Text> : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
       {closed.length > 0 && (
         <>
-          <Text style={group.heading}>Closed</Text>
-          <Card>{closed.map((tab) => row(tab, closed, true))}</Card>
+          <Text style={group.heading}>Recently closed</Text>
+          <Card>
+            {closed.map((tab) => {
+              const [name, rest] = title(tab, closed);
+              const canReopen = tab.kind !== "browser" && tab.kind !== "terminal" && destination(id, tab) !== null;
+              return (
+                <Line
+                  key={`c-${tab.id}-${tab.at ?? 0}`}
+                  icon={icon(ICONS[tab.kind] ?? Globe)}
+                  onPress={canReopen ? () => pick(tab, closed) : undefined}
+                  label={[name, rest].filter(Boolean).join(" ")}
+                  end={
+                    <View style={styles.end}>
+                      {tab.at ? <Text style={styles.detail} numberOfLines={1}>{ago(tab.at, Date.now())}</Text> : null}
+                      {canReopen ? chevron : null}
+                    </View>
+                  }
+                >
+                  <Text style={[st.lineText, !canReopen && { color: color.mutedForeground }]} numberOfLines={1}>
+                    {name}
+                    {rest ? <Text style={group.detail}>{` ${rest}`}</Text> : null}
+                  </Text>
+                </Line>
+              );
+            })}
+          </Card>
         </>
       )}
     </Sheet>
   );
 }
 
+function QuickChip({ Icon, label, disabled, onPress }: { Icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.chip, pressed && styles.tilePressed, disabled && { opacity: 0.5 }]}
+    >
+      <Icon width={15} height={15} color={color.foreground} />
+      <Text style={styles.chipText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  quickStrip: { marginHorizontal: -16 },
+  quickRow: { paddingHorizontal: 16, gap: space(2) },
+  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 38, paddingHorizontal: 14, borderRadius: radius.capsule, backgroundColor: color.fill },
+  chipText: { fontSize: 14, fontWeight: fontWeight.medium, color: color.foreground },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: space(2.5) },
+  tile: { width: "48%", flexGrow: 1, minHeight: 118, padding: space(3), borderRadius: 16, backgroundColor: color.card, borderWidth: 1, borderColor: color.border, justifyContent: "space-between", gap: space(1.5) },
+  tilePressed: { backgroundColor: color.fillHover },
+  tileMuted: { opacity: 0.65 },
+  tileTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  tileBadge: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  tileKind: { fontSize: 12, fontWeight: fontWeight.medium, color: color.mutedForeground, flexShrink: 1 },
+  closeBtn: { width: 24, height: 24, borderRadius: 12, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
+  tileTitle: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.foreground },
+  tileDetail: { fontSize: 12, color: color.mutedForeground },
+  tileFoot: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: "auto" },
+  liveRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  liveText: { fontSize: 12, fontWeight: fontWeight.medium, color: color.success },
+  emptyCard: { padding: space(5), borderRadius: 16, backgroundColor: color.card, borderWidth: 1, borderColor: color.border, alignItems: "center", gap: space(1.5) },
+  emptyTitle: { fontSize: 16, fontWeight: fontWeight.semibold, color: color.foreground },
   end: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 },
-  detail: { fontSize: 15, color: color.mutedForeground },
-  tag: { fontSize: 13, color: color.mutedForeground },
+  detail: { fontSize: 14, color: color.mutedForeground },
+  tag: { fontSize: 12, color: color.mutedForeground },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: color.success },
 });

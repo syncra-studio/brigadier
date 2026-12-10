@@ -17,6 +17,7 @@ import { CodeBlock } from "../thread/Code";
 import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, opacity, touch } from "../theme";
 import { Diff } from "../prs/Diff";
+import { haptic } from "../haptics";
 import { Card, chevron, group, icon, ListRow } from "./group";
 import { Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
@@ -94,7 +95,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
       <Update id={id} onAsked={onClose} onUpdated={() => setReads((n) => n + 1)} />
       <View style={st.tab}>
         {open ? (
-          <Pressable accessibilityRole="button" onPress={() => setFile(null)} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+          <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), setFile(null))} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
             <ChevronLeft width={17} height={17} color={color.link} />
             <Text style={group.backText}>All files</Text>
           </Pressable>
@@ -144,7 +145,7 @@ function Counts({ insertions, deletions }: { insertions: number; deletions: numb
 function FileHeader({ file, open, onPress }: { file: File; open: boolean; onPress: () => void }) {
   const folder = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress} style={({ pressed }) => [st.file, pressed && { backgroundColor: color.fill }]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [st.file, pressed && { backgroundColor: color.fill }]}>
       <FileIcon name={file.path} />
       <View style={st.words}>
         <Text style={st.path} numberOfLines={1}>{file.from ? `${baseName(file.from)} → ${baseName(file.path)}` : baseName(file.path)}</Text>

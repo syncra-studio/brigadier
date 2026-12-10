@@ -9,6 +9,18 @@ const MAX = 4096;
 // Apple wants a provider token renewed no more often than every 20 minutes and at least every 60.
 const RENEW_MS = 40 * 60_000;
 
+export type ActivityPush = {
+  event: "update" | "end";
+  ts: number;
+  dismiss?: number;
+  cs: {
+    state: "working" | "needs" | "done" | "error";
+    detail: string;
+    startedAt: number;
+    pendingCount: number;
+  };
+};
+
 const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
 // shortcut: kept per isolate, so each isolate signs its own; keep one in a Durable Object if APNs answers TooManyProviderTokenUpdates.
@@ -29,16 +41,43 @@ async function token(env: Env) {
 // Whether this deploy can push: until the owner sets the three secrets, push answers "off" (status 0).
 export const configured = (env: Env) => Boolean(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID);
 
-// One sealed notification to APNs, kept nowhere: the extension replaces the fixed text with what `e` opens to.
-// APNs' status, or 413 when it wouldn't fit.
-export async function apns(env: Env, device: string, sealed: string) {
-  const body = JSON.stringify({ aps: { alert: { body: FALLBACK }, "mutable-content": 1, sound: "default" }, e: sealed });
+async function postApns(env: Env, device: string, headers: Record<string, string>, payload: object) {
+  const body = JSON.stringify(payload);
   if (body.length > MAX) return 413;
   const r = await fetch(`${env.APNS_URL ?? "https://api.push.apple.com"}/3/device/${device}`, {
     method: "POST",
-    headers: { authorization: `bearer ${await token(env)}`, "apns-push-type": "alert", "apns-topic": TOPIC, "apns-priority": "10" },
+    headers: { authorization: `bearer ${await token(env)}`, ...headers },
     body,
   });
   await r.body?.cancel();
   return r.status;
+}
+
+// One sealed notification to APNs, kept nowhere: the extension replaces the fixed text with what `e` opens to.
+// APNs' status, or 413 when it wouldn't fit.
+export async function apns(env: Env, device: string, sealed: string) {
+  return postApns(
+    env,
+    device,
+    { "apns-push-type": "alert", "apns-topic": TOPIC, "apns-priority": "10" },
+    { aps: { alert: { body: FALLBACK }, "mutable-content": 1, sound: "default" }, e: sealed },
+  );
+}
+
+// Remote Live Activity content-state update or end via APNs liveactivity push type.
+export async function apnsActivity(env: Env, device: string, payload: ActivityPush) {
+  const aps: Record<string, unknown> = {
+    timestamp: payload.ts,
+    event: payload.event,
+    "content-state": payload.cs,
+  };
+  if (payload.event === "end" && payload.dismiss !== undefined) {
+    aps["dismissal-date"] = payload.dismiss;
+  }
+  return postApns(
+    env,
+    device,
+    { "apns-push-type": "liveactivity", "apns-topic": `${TOPIC}.push-type.liveactivity`, "apns-priority": "10" },
+    { aps },
+  );
 }

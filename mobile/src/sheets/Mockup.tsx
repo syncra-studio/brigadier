@@ -1,43 +1,51 @@
-// A mockup's tab on the phone (desktop mockup/mockup.tsx, live.tsx), driving the computer's [phone-polish D66, D79]: iOS's
-// glass sheet [D103], Gallery · Single as the desktop's switch, a line saying where you are, More like and Use
-// in Single. The Gallery holds every round; Single is one variant's live page at the Mac's width, swiped across to
-// the next, with Annotate (a tap pins a note) and Try (the page takes touches; after the build, the real screen,
-// mockup-rebuild D63). Notes, Send, Use, Ask again, Dismiss and End go to the computer as the desktop's do (mockup/act.ts).
-import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+// Full-screen native iOS Mockup workspace with landscape support, proper Close/Back/Reload top bar, mounted asks.Host
+// (so Build/Dismiss/End confirms always appear in front), keyboard-aware note composer, interactive pinch-zoom by
+// default, one-tap variant pill switching, and a single proxy lifetime (site_stop only when leaving Mockup).
+import * as Haptics from "expo-haptics";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
 import { drawingNow, drawn, isDirection, listed, type MockupNote, ready as allIn, reviewRuns, shown as stays, stateWord, statusOf, stopped, type Variant, wentOn } from "../../../app/shared/mockup";
-import { Check } from "../../../app/ui/src/icons";
+import { ArrowLeft, Check, Reload, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { newId } from "../compose/state";
-import { glass } from "../Glass";
+import { Glass } from "../Glass";
 import { Input, Segmented } from "../kit";
+import { send } from "../link";
 import { thread } from "../mac/mac";
-import { color, fontWeight, radius, space, text } from "../theme";
+import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { NO_NOTES, noteCount, useMockupTab } from "../mockup/act";
-import { Frame, Picture, ASPECT } from "../mockup/Frame";
+import { Frame } from "../mockup/Frame";
 import { Gallery, type Rules } from "../mockup/Gallery";
-import { Native, useReduceTransparency } from "./Sheet";
+import { asks } from "./Sheet";
 
 type View_ = { kind: "gallery" } | { kind: "one"; round: number; letter: string };
-type Mode = "annotate" | "try" | "none";
+type Mode = "try" | "annotate";
 
-export function Mockup({ worker, onClose }: { worker: string; onClose: () => void }) {
+export function Mockup({ worker, onBack, onClose }: { worker: string; onBack?: () => void; onClose: () => void }) {
   const { width, height } = useWindowDimensions();
-  const glassy = glass && !useReduceTransparency();
+  const landscape = width > height;
   const known = useSyncExternalStore(thread.subscribe, () => Boolean(thread.get()?.session?.mockups));
   const tab = useMockupTab(worker);
   const { mockup, notes } = tab;
   const [chosen, setChosen] = useState<View_ | null>(null);
-  /** The direction round gone on from: its flow opens by itself once drawn, unless the user picked a view since. */
   const [going, setGoing] = useState<number | null>(null);
-  const [mode, setMode] = useState<Mode>("none");
+  const [mode, setMode] = useState<Mode>("try");
   const [selected, setSelected] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const page = width - space(8);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const rounds = (mockup?.rounds ?? []).map((r, i) => ({ ...r, variants: r.variants.map((v) => (dismissed.has(`${i}:${v.letter}`) ? { ...v, dismissed: true, closed: true } : v)) }));
+  // Release site proxy grants once when exiting the Mockup workspace, never on variant switches.
+  useEffect(() => () => {
+    try { send({ op: "site_stop" }); } catch {}
+  }, []);
+
+  const rounds = (mockup?.rounds ?? []).map((r, i) => ({
+    ...r,
+    variants: r.variants.map((v) => (dismissed.has(`${i}:${v.letter}`) ? { ...v, dismissed: true, closed: true } : v)),
+  }));
   const newest = Math.max(0, rounds.length - 1);
   const lastDrawn = Math.max(0, rounds.findLastIndex((r) => r.variants.some(drawn)));
   const picked = mockup?.pick ?? null;
@@ -49,6 +57,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   const working = Boolean(mockup && !mockup.real && !picked && !ended);
   const canNote = Boolean(mockup) && !isStopped && !ended && tab.sending !== "sending";
   const changePins = (change: (pins: MockupNote[]) => MockupNote[]) => tab.onNotes({ ...notes, pins: change(notes.pins), round: noteRound + 1 });
+
   const rules: Rules = {
     picked: (r) => (picked ? { letter: r === picked.round - 1 ? picked.letter : "", built: Boolean(picked.built) || mockup?.status.kind === "built" } : null),
     stopped: isStopped,
@@ -62,7 +71,6 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   };
   const takes = (r: number, v: Variant) => canNote && r === noteRound && drawn(v) && !v.dismissed && (!picked || v.letter === picked.letter);
 
-  // One variant opens in Single, several in the Gallery, as the desktop's [mockup-rebuild D78].
   const settled = Math.max(0, rounds.findLastIndex((r) => r.variants.some((v) => drawn(v) || v.state === "failed")));
   const flowAt = going === null ? -1 : rounds.findLastIndex((r) => r.step === "flow" && r.from?.round === going + 1 && r.variants.some(drawn));
   const flowLetter = rounds[flowAt]?.variants.find(drawn)?.letter;
@@ -77,13 +85,11 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   const open = rounds[one.round]?.variants.find((v) => v.letter === one.letter && stays(v));
   const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && one.round === lastDrawn && !wentOn(mockup, one.round));
   const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && tab.sending !== "sending";
+
   const show = (next: View_) => {
     setChosen(next);
     setSelected(null);
-    if (next.kind !== "one" && mode === "try") setMode("none");
   };
-
-  /** A pin left empty goes as another is picked or the sheet moves on, as the desktop's note box closing. */
   const pick = (id: string | null) => {
     if (selected && selected !== id && !notes.pins.find((p) => p.id === selected)?.text.trim()) changePins((pins) => pins.filter((p) => p.id !== selected));
     setSelected(id);
@@ -108,40 +114,25 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   };
   const use = (letter: string, round: number) => {
     const others = (rounds[round]?.variants ?? []).filter((v) => v.letter !== letter && drawn(v) && !v.dismissed).map((v) => v.letter);
-    // A direction draws its whole flow first, the others kept.
     const direction = isDirection(mockup, round);
     const words = [direction ? "Its worker draws the whole flow in it next; nothing is built yet." : others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "", unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : ""].filter(Boolean).join(" ");
     void confirm({ title: direction ? `Go with ${letter}'s direction?` : `Build ${letter} into the app?`, body: words || undefined, confirm: direction ? "Draw the flow" : `Build ${letter}` }).then((ok) => {
       if (!ok) return;
-      // A direction's view goes on to its flow once drawn; a build's stays on the pick.
-      if (direction) {
-        setChosen(null);
-        setSelected(null);
-        setGoing(round);
-      } else show({ kind: "one", round, letter });
+      if (direction) { setChosen(null); setSelected(null); setGoing(round); } else show({ kind: "one", round, letter });
       void tab.use(letter, round + 1);
     });
   };
-  const end = () =>
-    void confirm({ title: "End this mockup?", body: "Its worker stops drawing.", confirm: "End mockup", destructive: true }).then((ok) => ok && void tab.end().then((failed) => failed || onClose()));
-  const discard = () =>
-    void confirm({ title: unsent === 1 ? "Discard this note?" : `Discard ${unsent} notes?`, body: "They go without being sent.", confirm: "Discard", destructive: true }).then((ok) => ok && (setSelected(null), tab.onNotes({ ...NO_NOTES, round: noteRound + 1 })));
+  const end = () => void confirm({ title: "End this mockup?", body: "Its worker stops drawing.", confirm: "End mockup", destructive: true }).then((ok) => ok && void tab.end().then((failed) => failed || onClose()));
+  const discard = () => void confirm({ title: unsent === 1 ? "Discard this note?" : `Discard ${unsent} notes?`, body: "They go without being sent.", confirm: "Discard", destructive: true }).then((ok) => ok && (setSelected(null), tab.onNotes({ ...NO_NOTES, round: noteRound + 1 })));
 
   const real = mode === "try" && open && picked && one.round === picked.round - 1 && open.letter === picked.letter && !building ? mockup?.real : null;
   const reviewing = mockup?.status.kind === "reviewing" && reviewRuns(mockup.review);
   const running = building || reviewing;
-  // Ended (End, or a rewind to before it started, mockup-rebuild D107): its pictures stay to look back at, nothing more is asked.
-  const where = !mockup
-    ? null
-    : running || ended
-      ? statusOf(mockup)
-      : view.kind === "one" && open
-        ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${one.round + 1}`, stateWord(open, rules.picked(one.round), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ")
-        : statusOf(mockup);
+  const where = !mockup ? null : running || ended ? statusOf(mockup) : view.kind === "one" && open ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${one.round + 1}`, stateWord(open, rules.picked(one.round), isStopped)].filter(Boolean).join(" · ") : statusOf(mockup);
   const pinned = notes.pins.find((p) => p.id === selected);
   const pins = rules.pins(one.round);
   const variants = (rounds[one.round]?.variants ?? []).filter(stays);
-  const modes: Mode[] = view.kind === "one" && (!open || open.dismissed || ended) ? [] : [...(canNote && (view.kind === "one" ? open && takes(one.round, open) : false) ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])];
+  const canAnnotate = Boolean(view.kind === "one" && open && takes(one.round, open));
 
   let body;
   if (!mockup) {
@@ -150,106 +141,137 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
     body = <Middle words="This mockup is from an older build. Ask Brigadier for a new one." />;
   } else if (isStopped && !rounds.some((r) => r.variants.some(drawn))) {
     body = <Middle words="The mockup worker stopped before drawing anything." action={<DialogButton title="Ask again" variant="secondary" size="sm" onPress={onClose} />} />;
-  } else if (view.kind === "one") {
+  } else if (view.kind === "one" && open) {
     body = (
-      <ScrollView
-        key={one.round}
-        horizontal
-        pagingEnabled
-        scrollEnabled={mode === "none"}
-        showsHorizontalScrollIndicator={false}
-        contentOffset={{ x: Math.max(0, variants.findIndex((v) => v.letter === one.letter)) * width, y: 0 }}
-        onMomentumScrollEnd={(e) => {
-          const next = variants[Math.round(e.nativeEvent.contentOffset.x / width)];
-          if (next && next.letter !== one.letter) show({ kind: "one", round: one.round, letter: next.letter });
-        }}
-      >
-        {variants.map((v) => (
-          <View key={v.letter} style={{ width, paddingHorizontal: space(4) }}>
-            {v.letter === open?.letter ? (
-              <Frame
-                worker={worker}
-                url={v.dismissed || ended ? null : (real ?? v.url ?? null)}
-                picture={v.state === "failed" ? null : (v.checked?.shot ?? v.shot ?? null)}
-                label={v.name ? `${v.letter} · ${v.name}` : v.letter}
-                pins={pins.filter((p) => p.variant === v.letter)}
-                number={(p) => pins.indexOf(p) + 1}
-                pointing={mode === "annotate" && takes(one.round, v)}
-                trying={mode === "try"}
-                selected={selected}
-                onDrop={(at) => {
-                  const id = newId();
-                  changePins((all) => [...all.filter((p) => p.id !== selected || p.text.trim()), { id, variant: v.letter, x: at.x, y: at.y, text: "" }]);
-                  setSelected(id);
-                }}
-                onSelect={pick}
-                onRetry={() => tab.recheck(v.letter, one.round + 1)}
-              />
-            ) : (
-              <Picture shot={v.checked?.shot ?? v.shot ?? null} label={v.letter} style={{ width: page, height: page * ASPECT, borderRadius: radius.control }} />
-            )}
-          </View>
-        ))}
-      </ScrollView>
+      <View style={st.singleWrap}>
+        {/* One-tap variant pills + Interact / Pin Note toggle right over the canvas */}
+        <View style={st.controlRow}>
+          {variants.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.variantPills}>
+              {variants.map((v) => {
+                const active = v.letter === open.letter;
+                const pinCount = pins.filter((p) => p.variant === v.letter).length;
+                return (
+                  <Pressable key={v.letter} accessibilityRole="button" onPress={() => { void Haptics.selectionAsync(); show({ kind: "one", round: one.round, letter: v.letter }); }} style={[st.vPill, active && st.vPillActive]}>
+                    <Text style={[st.vPillText, active && st.vPillTextActive]}>{pinCount ? `${v.letter} · ${pinCount}` : v.letter}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : <View style={{ flex: 1 }} />}
+          {canAnnotate ? (
+            <View style={st.modeWrap}>
+              <Segmented label="Mode" value={mode} options={[{ value: "try", label: "Interact" }, { value: "annotate", label: "Pin note" }]} onChange={(m) => (pick(null), setMode(m))} />
+            </View>
+          ) : null}
+        </View>
+        <View style={{ paddingHorizontal: space(3) }}>
+          <Frame
+            worker={worker}
+            url={open.dismissed || ended ? null : (real ?? open.url ?? null)}
+            picture={open.state === "failed" ? null : (open.checked?.shot ?? open.shot ?? null)}
+            label={open.name ? `${open.letter} · ${open.name}` : open.letter}
+            pins={pins.filter((p) => p.variant === open.letter)}
+            number={(p) => pins.indexOf(p) + 1}
+            pointing={mode === "annotate" && canAnnotate}
+            trying={mode === "try"}
+            selected={selected}
+            reloadKey={reloadKey}
+            maxHeight={landscape ? height * 0.68 : undefined}
+            onDrop={(at) => {
+              const id = newId();
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              changePins((all) => [...all.filter((p) => p.id !== selected || p.text.trim()), { id, variant: open.letter, x: at.x, y: at.y, text: "" }]);
+              setSelected(id);
+            }}
+            onSelect={pick}
+            onRetry={() => tab.recheck(open.letter, one.round + 1)}
+          />
+        </View>
+      </View>
     );
   } else {
     body = <Gallery rounds={rounds} rules={rules} onOpen={(round, letter) => show({ kind: "one", round, letter })} />;
   }
 
   return (
-    <Native fade fill={glassy ? undefined : color.background} rest={height * 0.92} onClose={onClose}>
-      <ScrollView contentContainerStyle={st.page} keyboardShouldPersistTaps="handled">
-        <View style={st.head}>
-          <Text accessibilityRole="header" style={st.title} numberOfLines={2}>{mockup?.title ?? "Mockup"}</Text>
-          {where ? <Text accessibilityRole="text" style={st.muted} numberOfLines={2}>{where}</Text> : null}
+    <Modal visible animationType="slide" presentationStyle="fullScreen" supportedOrientations={["portrait", "landscape"]} onRequestClose={onBack ?? onClose}>
+      <SafeAreaView style={st.modal} edges={["top", "bottom", "left", "right"]}>
+        <KeyboardAvoidingView style={st.modal} behavior="padding">
+          {/* Native Liquid Glass Top Bar */}
+          <View style={st.topBar}>
+            {onBack ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to Tabs" onPressIn={Keyboard.dismiss} onPress={onBack}>
+                <Glass interactive style={st.round}><ArrowLeft width={17} height={17} color={color.foreground} /></Glass>
+              </Pressable>
+            ) : <View style={st.spacer} />}
+            <View style={st.titleBox}>
+              <Text accessibilityRole="header" style={st.title} numberOfLines={1}>{mockup?.title ?? "Mockup"}</Text>
+              {where ? <Text style={st.sub} numberOfLines={1}>{where}</Text> : null}
+            </View>
+            <View style={st.topRight}>
+              {view.kind === "one" ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Reload mockup" onPress={() => { void Haptics.selectionAsync(); setReloadKey((k) => k + 1); }}>
+                  <Glass interactive style={st.round}><Reload width={16} height={16} color={color.foreground} /></Glass>
+                </Pressable>
+              ) : null}
+              <Pressable accessibilityRole="button" accessibilityLabel="Close mockup" onPressIn={Keyboard.dismiss} onPress={onClose}>
+                <Glass interactive style={st.round}><X width={17} height={17} color={color.foreground} /></Glass>
+              </Pressable>
+            </View>
+          </View>
+
           {mockup && !mockup.older ? (
-            <Segmented
-              label="View"
-              value={view.kind}
-              options={[{ value: "gallery", label: "Gallery" }, { value: "one", label: "Single" }]}
-              onChange={(kind) => show(kind === "one" ? single() : { kind })}
-            />
+            <View style={st.segWrap}>
+              <Segmented
+                label="View"
+                value={view.kind}
+                options={[{ value: "gallery", label: "Gallery" }, { value: "one", label: "Single" }]}
+                onChange={(kind) => show(kind === "one" ? single() : { kind })}
+              />
+            </View>
           ) : null}
-          <View style={st.actions}>
-            {mockup?.status.kind === "built" ? <Text style={[st.muted, { color: color.success }]}>Built into the app</Text> : null}
-            {isStopped ? <DialogButton title="Ask again" variant="secondary" size="sm" onPress={onClose} /> : null}
-            {open && more ? <DialogButton title={`More like ${open.letter}`} variant="soft" size="sm" onPress={() => (void tab.send(one.round + 1, { from: open.letter }), show({ kind: "gallery" }))} /> : null}
-            {open && canPick ? <DialogButton title={`${isDirection(mockup, one.round) ? "Go with" : "Build"} ${open.letter}`} size="sm" Icon={Check} onPress={() => use(open.letter, one.round)} /> : null}
-            {building ? <DialogButton title={statusOf(mockup!) ?? "Building…"} size="sm" busy /> : null}
-          </View>
-        </View>
-        {body}
-        {tab.error ? <View style={{ paddingHorizontal: space(4) }}><ErrorLine error={tab.error} /></View> : null}
-        {mockup && !mockup.older ? (
-          <View style={st.bar}>
-            {modes.length ? (
-              <Segmented label="Mode" value={mode} options={[{ value: "none", label: "View" }, ...modes.map((m) => ({ value: m, label: m === "annotate" ? "Annotate" : "Try" }))]} onChange={(m) => (pick(null), setMode(m))} />
-            ) : null}
-            {pinned ? (
-              <View style={{ gap: space(2) }}>
-                <Input label={`Note ${notes.pins.indexOf(pinned) + 1} on ${pinned.variant}`} placeholder="Add a comment…" value={pinned.text} autoFocus onChange={(t) => changePins((all) => all.map((p) => (p.id === pinned.id ? { ...p, text: t } : p)))} />
-                <View style={st.actions}>
-                  <DialogButton title="Done" variant="secondary" size="sm" onPress={() => pick(null)} />
-                  <DialogButton title="Delete note" variant="secondary-destructive" size="sm" onPress={() => (changePins((all) => all.filter((p) => p.id !== pinned.id)), setSelected(null))} />
-                </View>
+
+          <ScrollView style={st.fill} contentContainerStyle={st.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {body}
+            {tab.error ? <View style={{ paddingHorizontal: space(4) }}><ErrorLine error={tab.error} /></View> : null}
+            {mockup && !mockup.older ? (
+              <View style={st.bar}>
+                {pinned ? (
+                  <View style={st.pinCard}>
+                    <Input label={`Pin #${notes.pins.indexOf(pinned) + 1} on ${pinned.variant}`} placeholder="Add a comment…" value={pinned.text} autoFocus onChange={(t) => changePins((all) => all.map((p) => (p.id === pinned.id ? { ...p, text: t } : p)))} />
+                    <View style={st.actions}>
+                      <DialogButton title="Done" variant="secondary" size="sm" onPress={() => pick(null)} />
+                      <DialogButton title="Delete pin" variant="secondary-destructive" size="sm" onPress={() => (changePins((all) => all.filter((p) => p.id !== pinned.id)), setSelected(null))} />
+                    </View>
+                  </View>
+                ) : null}
+                {canNote ? <Input label="Note for all variants" placeholder="Feedback across variants…" value={notes.all} multiline onChange={(t) => tab.onNotes({ ...notes, all: t, round: noteRound + 1 })} /> : null}
+                {view.kind === "gallery" && !ended ? <DialogButton title="End mockup" variant="secondary-destructive" size="sm" onPress={end} /> : null}
               </View>
             ) : null}
-            {canNote ? <Input label="Note for all variants" value={notes.all} multiline onChange={(t) => tab.onNotes({ ...notes, all: t, round: noteRound + 1 })} /> : null}
-            {!isStopped && !ended && (unsent || tab.sending !== "idle") ? (
-              <View style={st.actions}>
-                <DialogButton
-                  title={tab.sending === "sending" ? "Sending…" : tab.sending === "failed" ? "Couldn’t send · Retry" : `Send ${unsent === 1 ? "1 note" : `${unsent} notes`}`}
-                  busy={tab.sending === "sending"}
-                  onPress={() => (pick(null), void tab.send(noteRound + 1))}
-                />
-                {unsent && tab.sending !== "sending" ? <DialogButton title="Discard" variant="ghost" size="sm" onPress={discard} /> : null}
-              </View>
-            ) : null}
-            {view.kind === "gallery" && !ended ? <DialogButton title="End mockup" variant="secondary-destructive" size="sm" onPress={end} /> : null}
-          </View>
-        ) : null}
-      </ScrollView>
-    </Native>
+          </ScrollView>
+
+          {/* Sticky bottom one-thumb action dock */}
+          {mockup && !mockup.older && (canPick || more || building || unsent > 0 || tab.sending !== "idle" || mockup.status.kind === "built") ? (
+            <View style={st.dock}>
+              {mockup.status.kind === "built" ? <Text style={[st.muted, { color: color.success }]}>Built into the app</Text> : null}
+              {!isStopped && !ended && (unsent > 0 || tab.sending !== "idle") ? (
+                <>
+                  <DialogButton title={tab.sending === "sending" ? "Sending…" : tab.sending === "failed" ? "Retry notes" : `Send ${unsent === 1 ? "1 note" : `${unsent} notes`}`} size="sm" busy={tab.sending === "sending"} onPress={() => (pick(null), void tab.send(noteRound + 1))} />
+                  {unsent > 0 && tab.sending !== "sending" ? <DialogButton title="Discard" variant="ghost" size="sm" onPress={discard} /> : null}
+                </>
+              ) : null}
+              {open && more ? <DialogButton title={`More like ${open.letter}`} variant="soft" size="sm" onPress={() => (void tab.send(one.round + 1, { from: open.letter }), show({ kind: "gallery" }))} /> : null}
+              {open && canPick ? <DialogButton title={`${isDirection(mockup, one.round) ? "Go with" : "Build"} ${open.letter}`} size="sm" Icon={Check} onPress={() => use(open.letter, one.round)} /> : null}
+              {building ? <DialogButton title={statusOf(mockup) ?? "Building…"} size="sm" busy /> : null}
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+      {/* Mount asks.Host inside the full-screen modal so confirm() dialogs always appear on top. */}
+      {asks.Host ? <asks.Host /> : null}
+    </Modal>
   );
 }
 
@@ -261,11 +283,29 @@ const Middle = ({ words, action }: { words: string; action?: ReactNode }) => (
 );
 
 const st = StyleSheet.create({
-  page: { gap: space(4), paddingTop: space(5), paddingBottom: space(10) },
-  head: { gap: space(2.5), paddingHorizontal: space(4) },
-  title: { ...text.lg, fontWeight: fontWeight.semibold, color: color.foreground },
+  modal: { flex: 1, backgroundColor: color.background },
+  fill: { flex: 1 },
+  topBar: { flexDirection: "row", alignItems: "center", paddingHorizontal: space(3), paddingVertical: space(1.5), gap: space(2) },
+  topRight: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
+  spacer: { width: touch },
+  round: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center" },
+  titleBox: { flex: 1, alignItems: "center" },
+  title: { fontSize: 16, fontWeight: fontWeight.semibold, color: color.foreground },
+  sub: { fontSize: 12, color: color.mutedForeground },
+  segWrap: { paddingHorizontal: space(4), paddingBottom: space(2) },
+  page: { gap: space(4), paddingBottom: space(8) },
+  singleWrap: { gap: space(2.5) },
+  controlRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(3), gap: space(2) },
+  variantPills: { flexDirection: "row", gap: space(1.5) },
+  vPill: { minWidth: 38, height: 34, paddingHorizontal: 12, borderRadius: radius.capsule, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
+  vPillActive: { backgroundColor: color.primary },
+  vPillText: { fontSize: 14, fontWeight: fontWeight.semibold, color: color.foreground },
+  vPillTextActive: { color: color.primaryFg },
+  modeWrap: { minWidth: 164 },
   muted: { ...text.sm, color: color.mutedForeground },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
   bar: { gap: space(3), paddingHorizontal: space(4) },
+  pinCard: { padding: space(3), borderRadius: 14, backgroundColor: color.card, borderWidth: 1, borderColor: color.border, gap: space(2) },
+  dock: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: space(2), paddingHorizontal: space(4), paddingVertical: space(2.5), borderTopWidth: 1, borderTopColor: color.border, backgroundColor: color.background },
   middle: { alignItems: "center", gap: space(3), padding: space(6) },
 });

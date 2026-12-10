@@ -168,8 +168,12 @@ impl Adapter for Antigravity {
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let helper = brigadier_frames::beside("brigadier");
-        let open =
-            json!({"open": control::open(spec, resume), "grants": spec.grants, "id": spec.cid});
+        let open = json!({
+            "open": control::open(spec, resume),
+            "grants": spec.grants,
+            "id": spec.cid,
+            "warm": text.is_none(),
+        });
         let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         let mut argv = vec![
             helper.display().to_string(),

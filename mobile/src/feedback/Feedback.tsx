@@ -23,6 +23,7 @@ import { store } from "../../../app/shared/store";
 import Link from "../../modules/link";
 import { signed } from "../act/act";
 import { CopyButton, DialogButton } from "../Button";
+import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
 import { Input, Switch } from "../kit";
 import { linkOf, macNow } from "../link";
@@ -136,6 +137,7 @@ function Desk({ current }: { current: Capture }) {
     try {
       await fn();
     } catch (e) {
+      haptic.error();
       fail(redact(e instanceof Error ? e.message : String(e)));
     } finally {
       lock.current = false;
@@ -196,6 +198,7 @@ function Desk({ current }: { current: Capture }) {
           setCopied("");
         },
       });
+      haptic.success();
     });
   const done = drafts.length > 0 && results.length === drafts.length;
   const ink = { color: color.foreground },

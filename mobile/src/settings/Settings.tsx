@@ -1,40 +1,43 @@
-// The Mac's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's pages
-// (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
-// leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. Not
-// here: Connections itself (pairing stays the Mac's), Keyboard shortcuts (no
-// keyboard), Import from another browser (other browsers on the Mac), Archived (the sessions list's own dock), and
-// Routing, Plugins and Storage (set up on the computer).
+// The computer's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's
+// pages (settings/pages.ts) that mean something away from the computer, each a native page over the last, Back to it,
+// Done to leave; and each project's settings. Not here: Capabilities (phone pairing & plugins stay on the computer),
+// Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, RobotHead, SettingsCog } from "../../../app/ui/src/icons";
-import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
+import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
-import { Browser, ComputerUse, Configuration, General, Git } from "./General";
+import { Browser, ComputerUse, General, Git, Notifications, Permissions, Vault } from "./General";
 import { Project, Projects } from "./Projects";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
 import { keptOf, keepSettings, settings } from "./state";
 import { lists } from "../mac/mac";
-import { KEEP_AWAKE, LINK_TARGETS } from "../../../app/shared/settings";
+import { GIT_STYLES, KEEP_AWAKE, LINK_TARGETS, NOTIFY_FINISHED, VAULT_AGENT_ACCESS } from "../../../app/shared/settings";
 import { stateOf, standing } from "../../../app/shared/accounts";
 import { REACH_WORDS } from "../../../app/shared/away";
 import { CONNECTION_WORDS } from "../../../app/shared/words";
 import { LEVEL_WORDS } from "../../../app/shared/session/composer";
-import { isMac } from "../pair/pair";
+import { isLinux } from "../pair/pair";
 import { focus, macNow, ways } from "../link";
 import { Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
 import { showing } from "../lists/Sessions";
+import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
-export type At = { page: "home" | "general" | "configuration" | "providers" | "git" | "computerUse" | "browser" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
+export type At =
+  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" }
+  | { page: "agent"; name: string }
+  | { page: "project"; id: string };
 export type Go = (at: At) => void;
 
 /** iOS Settings' order [D52]: the most used first, the rarely used lower, each group under a small heading [D122]. */
@@ -42,20 +45,22 @@ const HEADINGS = ["Everyday", "How agents work", "On this computer"];
 const GROUPS = [
   [
     { page: "general", label: "General", Icon: SettingsCog },
+    { page: "notifications", label: "Notifications", Icon: Bell },
     { page: "providers", label: "Providers", Icon: RobotHead },
     { page: "projects", label: "Projects", Icon: Folder },
   ],
   [
-    { page: "configuration", label: "Configuration", Icon: SettingsSlider },
+    { page: "permissions", label: "Permissions", Icon: ShieldTerminal },
     { page: "git", label: "Git", Icon: Branch },
   ],
   [
     { page: "computerUse", label: "Computer use", Icon: Cursor },
     { page: "browser", label: "Browser", Icon: Globe },
+    { page: "vault", label: "Brigadier Vault", Icon: Key },
   ],
 ] as const;
-/** The pages the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
-const shown = (group: (typeof GROUPS)[number]) => group.filter((each) => each.page !== "computerUse" || isMac());
+/** The pages the computer signed in to has: computer use is macOS and Windows only (not Linux). */
+const shown = (group: (typeof GROUPS)[number]) => group.filter((each) => each.page !== "computerUse" || !isLinux());
 /** The desktop's icon as its Settings nav has it, plain and quiet, no iOS tile under it [D92]. */
 const tile = (Icon: (props: { width: number; height: number; color: string }) => ReactNode) => (
   <View style={st.tile}>
@@ -91,12 +96,14 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
         <PageTitle.Provider value={setTitle}>
         {at.page === "home" ? <Home computers={computers} go={go} /> : null}
         {at.page === "general" ? <General /> : null}
-        {at.page === "configuration" ? <Configuration /> : null}
+        {at.page === "notifications" ? <Notifications /> : null}
+        {at.page === "permissions" ? <Permissions /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
         {at.page === "git" ? <Git /> : null}
         {at.page === "computerUse" ? <ComputerUse /> : null}
         {at.page === "browser" ? <Browser /> : null}
+        {at.page === "vault" ? <Vault /> : null}
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
         </PageTitle.Provider>
@@ -133,12 +140,17 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   // Each page's line: how it stands now, from what the phone already has; none where it would need its own read [D122].
   const awake = KEEP_AWAKE.find((each) => each.value === now?.awake)?.label;
   const level = LEVEL_WORDS.find((each) => each.level === now?.default_level)?.label;
+  const commitStyle = GIT_STYLES("commits").find((each) => each.value === now?.commit_style)?.label;
+  const notifyFinished = NOTIFY_FINISHED.find((each) => each.value === now?.notify_finished)?.label;
+  const vaultAccess = VAULT_AGENT_ACCESS.find((each) => each.value === now?.vault_agent_access)?.label;
   const lineOf = (page: string) =>
     page === "general" ? awake && `Awake: ${awake}`
+    : page === "notifications" ? now && [notifyFinished, now.sound ? "Sound on" : "Sound off"].filter(Boolean).join(" · ")
     : page === "projects" ? projects.length > 0 && `${projects.length} ${projects.length === 1 ? "project" : "projects"}`
-    : page === "configuration" ? level
-    : page === "git" ? now && [{ repository: "Match repository", conventional: "Conventional commits", custom: "Custom" }[now.commit_style], now.branch_prefix].filter(Boolean).join(" · ")
+    : page === "permissions" ? level
+    : page === "git" ? now && [commitStyle, now.branch_prefix].filter(Boolean).join(" · ")
     : page === "browser" ? now && `Links open in ${LINK_TARGETS.find((each) => each.value === now.web_links_in)?.label ?? "Brigadier's browser"}`
+    : page === "vault" ? now && (now.vault_enabled ? (vaultAccess ?? "On") : "Off")
     : undefined;
   const set = (agents ?? []).filter((each) => each.enabled && stateOf(each) !== "install");
   const providers = set.length > 0 ? (
@@ -150,6 +162,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
     </View>
   ) : null;
   const locks = useSyncExternalStore(faceId.subscribe, faceId.get);
+  const live = useSyncExternalStore(liveActivitiesEnabled.subscribe, liveActivitiesEnabled.get);
   const name = computers[pk] ?? "";
   return (
     <Page
@@ -169,7 +182,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         GROUPS.map((group, at) => (
           <Section key={at} title={HEADINGS[at]}>
             {shown(group).map((each) => (
-              <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
+              <Pressable key={each.page} accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: each.page }))} style={({ pressed }) => pressed && st.pressed}>
                 <Row label={each.label} line={lineOf(each.page) || undefined} icon={tile(each.Icon)} below={each.page === "providers" ? providers : undefined}>
                   <Chevron />
                 </Row>
@@ -183,6 +196,11 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
+        {Platform.OS === "ios" ? (
+          <Row label="Live Activities" line="Shows active sessions on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+            <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
+          </Row>
+        ) : null}
       </Section>
     </Page>
   );

@@ -440,7 +440,7 @@ pub(crate) fn plan(
         Ok(spec) => authors(&spec),
         Err(_) => vec![json!({"agent": l.ran["agent"], "model": l.ran["model"]})],
     };
-    let title = format!("Adversarial review of {}", l.title);
+    let title = format!("Review {}", l.title);
     let heads = spans
         .iter()
         .map(|s| (s.repo.clone(), s.head.clone().into()));

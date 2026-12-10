@@ -3,6 +3,7 @@
 import { type ComponentType, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight, type IconProps } from "../../../app/ui/src/icons";
+import { haptic } from "../haptics";
 import { color, touch } from "../theme";
 import { Card as KitCard } from "../kit";
 
@@ -23,7 +24,7 @@ export const group = StyleSheet.create({
 export const Card = ({ children }: { children: ReactNode }) => <KitCard inset={52}>{children}</KitCard>;
 
 /** One row: its icon in a fixed slot, its title over one grey line, what ends it (a value, ›, a switch, a check). */
-export function ListRow({ icon, title, line, end, tone, label, disabled, onPress }: { icon?: ReactNode; title: string; line?: string; end?: ReactNode; tone?: string; label?: string; disabled?: boolean; onPress?: () => void }) {
+export function ListRow({ icon, title, line, end, tone, label, disabled, tap = "soft", onPress }: { icon?: ReactNode; title: string; line?: string; end?: ReactNode; tone?: string; label?: string; disabled?: boolean; tap?: "soft" | "light" | "select" | false; onPress?: () => void }) {
   const body = (
     <>
       {icon !== undefined ? <View style={list.icon}>{icon}</View> : null}
@@ -35,7 +36,7 @@ export function ListRow({ icon, title, line, end, tone, label, disabled, onPress
     </>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={label ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [list.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: 0.4 }]}>{body}</Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={() => (tap !== false && haptic[tap](), onPress())} style={({ pressed }) => [list.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: 0.4 }]}>{body}</Pressable>
   ) : (
     <View accessibilityLabel={label ?? title} style={list.row}>{body}</View>
   );

@@ -93,6 +93,12 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     if matches!(op, "terminal" | "keys" | "resize" | "term_ack") {
         return super::terminal::check(cx, req).map(|v| Checked(v, None));
     }
+    if matches!(
+        op,
+        "sim_devices" | "sim_boot" | "sim_watch" | "sim_input" | "sim_launch" | "sim_control"
+    ) {
+        return super::sim::check(cx, req).map(|v| Checked(v, None));
+    }
     let mut out = Map::new();
     let mut need = None;
     out.insert("id".into(), req["id"].as_u64().ok_or(REFUSED)?.into());

@@ -264,9 +264,9 @@
     @apply focus-ring;
   }
 }
-/* An image on a line of its own, at most the column's width. */
+/* An image where it was put in its line: a chip sits inline with text, a full frame caps at the column's width. */
 .note-image {
-  @apply block max-w-full;
+  @apply inline max-w-full;
 }
 .note-image-button {
   @apply relative block max-w-full cursor-zoom-in overflow-hidden rounded-surface focus-visible:focus-ring;
@@ -279,6 +279,31 @@
 }
 .note-image-saving {
   @apply absolute end-2 top-2 size-icon-md motion-safe:animate-spin;
+}
+/* Its sizes over its top end and a grip on its end, shown while it's hovered or focused, as Notion's. */
+.note-image-frame {
+  @apply relative inline-block max-w-full align-top;
+}
+.note-image-sizes {
+  @apply pointer-events-none absolute end-2 top-2 flex items-center gap-0.5 rounded-capsule bg-popover p-0.5 text-xs opacity-0 shadow-overlay backdrop-blur-popover transition-opacity;
+}
+.note-image-size {
+  @apply cursor-pointer rounded-capsule px-2 py-0.5 text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring aria-pressed:bg-fill-active aria-pressed:text-foreground;
+}
+.note-image-handle {
+  @apply absolute inset-y-0 end-0 flex w-resize-handle cursor-ew-resize touch-none items-center justify-center opacity-0 transition-opacity;
+}
+.note-image-handle::after {
+  @apply h-10 max-h-1/2 w-1.5 rounded-capsule border border-popover-edge bg-popover shadow-overlay;
+  content: "";
+}
+.note-image-frame:hover :is(.note-image-sizes, .note-image-handle),
+.note-image-frame:focus-within :is(.note-image-sizes, .note-image-handle),
+.note-image-frame[data-resizing] .note-image-handle {
+  @apply pointer-events-auto opacity-100;
+}
+.note-image-frame[data-resizing] .note-image-sizes {
+  @apply opacity-0;
 }
 .note-image-line {
   @apply text-label text-quiet-foreground;

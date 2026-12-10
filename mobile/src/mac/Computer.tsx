@@ -8,6 +8,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Button as UIButton, ContextMenu, Host, Image as UIImage, Menu, RNHostView } from "../menu";
 import Svg, { Path, Rect } from "react-native-svg";
 import { DeskLabel } from "../desk";
+import { haptic } from "../haptics";
 import { color } from "../theme";
 
 /** How far Larger Text grows a row's words: further, a 58 pt row's name and line shorten to a few letters. */
@@ -141,7 +142,7 @@ function Grow({ children }: { children: ReactNode }) {
 /** One of the grown line's two controls: its whole face a tap (`label` what VoiceOver reads). */
 export function Chip({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [c.chip, pressed && c.pressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [c.chip, pressed && c.pressed]}>
       {children}
     </Pressable>
   );

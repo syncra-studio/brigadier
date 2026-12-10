@@ -5,6 +5,7 @@ import type { StepKind } from "../../../../app/shared/thread";
 import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, type IconProps, Info, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../../../app/ui/src/icons";
 import { DialogButton } from "../../Button";
 import { Shimmer } from "../../compose/motion";
+import { haptic } from "../../haptics";
 import { thread } from "../../mac/mac";
 import { color, mono, space, text } from "../../theme";
 
@@ -77,7 +78,7 @@ export const Chevron = ({ open, faint = false }: { open: boolean; faint?: boolea
 /** A row that opens and shuts, its chevron after its words, then `trail`. */
 export function Toggle({ open, label, onPress, children, trail }: { open: boolean; label: string; onPress: () => void; children: ReactNode; trail?: ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={onPress} hitSlop={6} style={({ pressed }) => [s.line, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onPress())} hitSlop={6} style={({ pressed }) => [s.line, pressed && { opacity: 0.6 }]}>
       {children}
       <Chevron open={open} />
       {trail ? <View style={s.trail}>{trail}</View> : null}
@@ -101,7 +102,7 @@ export function Opening({ keep, label, children, detail, trail, initial }: { kee
 /** The desktop's InfoTip: an ⓘ held to the line, 6 after the words; a tap shows its words (the phone has no hover). */
 function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={tip} accessibilityState={{ expanded: shown }} onPress={onPress} hitSlop={8} style={[s.glyphSm, { marginLeft: space(1.5) }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={tip} accessibilityState={{ expanded: shown }} onPress={() => (haptic.soft(), onPress())} hitSlop={8} style={[s.glyphSm, { marginLeft: space(1.5) }]}>
       <RowIcon icon={Info} size={13} />
     </Pressable>
   );
@@ -142,7 +143,7 @@ export function ErrorState({ summary, details, onRetry }: { summary: string; det
           <DialogButton title="Try again" variant="link-blue" size="inline" onPress={onRetry} />
         )}
         {words ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Details" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} hitSlop={6} style={s.with}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Details" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), setOpen(!open))} hitSlop={6} style={s.with}>
             <Text style={[s.row, { color: color.mutedForeground }]}>Details</Text>
             <View style={turned(open)}><RowIcon icon={ChevronRight} size={11} /></View>
           </Pressable>

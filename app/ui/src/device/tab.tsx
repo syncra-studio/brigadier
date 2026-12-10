@@ -6,14 +6,14 @@ import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
-import { MinimizeRight } from "../icons/note";
+import { DragDots, MinimizeRight } from "../icons/note";
 import { Cursor } from "../icons/settings";
 import { Terminal, Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Captures, Elapsed } from "./capture";
-import { askClose } from "./close";
 import { DriverTag, type Driving } from "./driver";
 import { PipWidth } from "./zoom";
 import { useDeviceDrop } from "./drop";
@@ -221,7 +221,7 @@ export function DeviceTab({
     return (
       <MenuDevice value={device.id}>
       <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip relative flex min-h-0 flex-1 flex-col items-center gap-2 outline-none">
-        {/* Its buttons beside the phone, never over it, brighter while the pointer is near; its body and tag drag it (places.tsx). */}
+        {/* Its buttons beside the phone, never over it, brighter while the pointer is near; its drag handle moves it (places.tsx). */}
         <div className={cx("absolute top-6 z-10 flex flex-col gap-0.5 rounded-capsule border border-border bg-menu p-0.5 opacity-40 shadow-overlay transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100", { before: "-start-10", after: "-end-10", inside: "end-1" }[floating?.bar ?? "after"])}>
           <Icon tip={W.toBubble} round onClick={() => floating?.toBubble?.(true)}>
             <Minus />
@@ -233,9 +233,21 @@ export function DeviceTab({
           <Icon tip={W.backToPanel} keys={SHOWN.pip} round onClick={() => on.move?.("panel")}>
             <MinimizeRight className="-scale-x-100" />
           </Icon>
-          <Icon tip={W.close} round onClick={() => askClose(device.id, device.name)}>
-            <X />
-          </Icon>
+          <Tooltip>
+            <TooltipTrigger
+              delay={0}
+              render={
+                <span
+                  data-pip-drag
+                  aria-label="Drag to move"
+                  className="inline-flex size-control-sm shrink-0 cursor-grab touch-none items-center justify-center rounded-capsule hover:bg-fill hover:text-foreground active:cursor-grabbing"
+                >
+                  <DragDots className="h-3.5" />
+                </span>
+              }
+            />
+            <TooltipContent side="bottom">Drag to move</TooltipContent>
+          </Tooltip>
         </div>
         <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}

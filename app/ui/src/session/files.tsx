@@ -9,6 +9,7 @@ import { viewImage } from "../components/image-viewer";
 import { ask } from "../daemon";
 import { Paperclip } from "../icons";
 import { daemonSource, openFolders } from "../projects/store";
+import { useFilesOver } from "../shell/folder-drop";
 import { openAttachment } from "../shell/tab-store";
 import { giveChipTabs } from "../browser/give";
 import type { SentFile } from "../thread/item";
@@ -251,7 +252,8 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
 
 /** What a drop holds: each folder by its path, each file to attach. */
 export function dropped(event: DragEvent, onFolder: (path: string) => void, attach: (id: string, file: File, inText: boolean) => void): void {
-  const items = [...event.dataTransfer.items];
+  // The file items alone, in the files' order: a drop's other items (its text, a URL) would shift them.
+  const items = [...event.dataTransfer.items].filter((item) => item.kind === "file");
   [...event.dataTransfer.files].forEach((file, at) => {
     const path = window.brigadier?.pathForFile(file) ?? "";
     if (items[at]?.webkitGetAsEntry()?.isDirectory && path) onFolder(path);
@@ -306,11 +308,13 @@ export function usePointTiles(owner: string) {
  * window [D2004, D2018]. While files are dragged over it, the old app's "Drop to attach" tint and pill.
  */
 export function ThreadDrop({ owner, children }: { owner: string; children: ReactNode }) {
-  const [dragging, setDragging] = useState(false);
+  const zone = useRef<HTMLDivElement>(null);
+  const dragging = useFilesOver(zone);
   const attach = (id: string, file: File, inText: boolean) => attachers.get(owner)?.(id, file, inText);
   const files = (event: DragEvent) => event.dataTransfer.types.includes("Files");
   return (
     <div
+      ref={zone}
       className="relative min-h-0 flex-1"
       data-drop="attach"
       onDragOver={(event) => {
@@ -318,13 +322,8 @@ export function ThreadDrop({ owner, children }: { owner: string; children: React
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "copy";
-        setDragging(true);
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(event) => {
-        setDragging(false);
         if (!files(event)) return;
         event.preventDefault();
         event.stopPropagation();

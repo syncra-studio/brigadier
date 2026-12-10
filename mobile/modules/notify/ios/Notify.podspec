@@ -9,6 +9,7 @@ Pod::Spec.new do |s|
   s.source         = { git: '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  # Service/ is the extension's own, built into its target by plugins/notify.js.
-  s.source_files   = 'NotifyModule.swift', 'Sealed.swift'
+  s.weak_frameworks = 'ActivityKit'
+  # Service/ and LiveActivity/ are the extensions' own, built into their targets by plugins/.
+  s.source_files   = 'NotifyModule.swift', 'Sealed.swift', 'LiveActivityAttributes.swift', 'LiveActivityManager.swift'
 end

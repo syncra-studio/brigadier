@@ -1,5 +1,5 @@
 // Unified diff renderer shared by the phone's local Changes and hosted PR files.
-import { Fragment, useState, useSyncExternalStore } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CommentRange, newComment } from "../../../app/shared/chips";
 import { failure } from "../../../app/shared/session/run";
@@ -46,27 +46,29 @@ export function Diff({ id, path, before, after, hunks, onComment }: { id: string
     if (chips.writing.get(id) === draft) chips.writing.delete(id);
     return null;
   };
-  const old = before.split("\n");
-  const now = after.split("\n");
-  const lines: Line[] = [];
-  let shown = 0; // the new side's last line drawn
-  for (const hunk of hunks) {
-    const [, a = "1", b = "1", c = "1", d = "1"] = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(hunk.header) ?? [];
-    // A hunk with no new lines sits after its start line, not on it.
-    const start = +d === 0 ? +c : +c - 1;
-    if (start > shown) lines.push({ gap: start - shown });
-    let [o, n] = [+a, +c];
-    for (const [mark, line] of lineDiff(old.slice(+a - 1, +a - 1 + +b), now.slice(+c - 1, +c - 1 + +d))) {
-      // Unified shows one number: a removed line's old one, any other's new one.
-      lines.push({ mark, line, number: mark === "-" ? o : n });
-      if (mark !== "+") o++;
-      if (mark !== "-") n++;
+  const { lines, digits } = useMemo(() => {
+    const old = before.split("\n");
+    const now = after.split("\n");
+    const out: Line[] = [];
+    let shown = 0; // the new side's last line drawn
+    for (const hunk of hunks) {
+      const [, a = "1", b = "1", c = "1", d = "1"] = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(hunk.header) ?? [];
+      // A hunk with no new lines sits after its start line, not on it.
+      const start = +d === 0 ? +c : +c - 1;
+      if (start > shown) out.push({ gap: start - shown });
+      let [o, n] = [+a, +c];
+      for (const [mark, line] of lineDiff(old.slice(+a - 1, +a - 1 + +b), now.slice(+c - 1, +c - 1 + +d))) {
+        // Unified shows one number: a removed line's old one, any other's new one.
+        out.push({ mark, line, number: mark === "-" ? o : n });
+        if (mark !== "+") o++;
+        if (mark !== "-") n++;
+      }
+      shown = start + +d;
     }
-    shown = start + +d;
-  }
-  const total = after === "" ? 0 : after.endsWith("\n") ? now.length - 1 : now.length;
-  if (total > shown) lines.push({ gap: total - shown });
-  const digits = String(Math.max(old.length, now.length)).length;
+    const total = after === "" ? 0 : after.endsWith("\n") ? now.length - 1 : now.length;
+    if (total > shown) out.push({ gap: total - shown });
+    return { lines: out, digits: String(Math.max(old.length, now.length)).length };
+  }, [before, after, hunks]);
   return (
     <ScrollView horizontal style={st.surface} contentContainerStyle={st.diffScroll} keyboardShouldPersistTaps="handled">
       <View style={st.diff}>

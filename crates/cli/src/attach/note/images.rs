@@ -1,6 +1,7 @@
 //! A note's images, in `<note>.images/` beside it, so they go where it goes and when it goes. One
-//! taken out of the text stays, as undo can bring it back: it goes a week later, when the note is
-//! first opened in a run of the app, which holds no undo for it yet.
+//! taken out of the text stays, as undo can bring it back: it goes when the note is first opened in
+//! a later run of the app, which holds no undo for it, once an hour has passed (an agent's new image
+//! waits that long for the text that names it).
 
 use super::{MAX_BYTES, locate};
 use crate::flag;
@@ -13,7 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 
 /// `image <note> <name> (--path P | --data BASE64 | --from <note>/<name>)`: an image into the note
 /// under the name the page gave it, read from disk, pasted, or another note's, copied with its node.
@@ -89,7 +90,7 @@ fn named(note: &Path, text: &str) -> BTreeSet<PathBuf> {
         .collect()
 }
 
-/// Images `now` no longer shows are kept a week from here.
+/// Images `now` no longer shows are kept an hour from here.
 pub(super) fn dropped(note: &Path, was: &str, now: &str) {
     for path in named(note, was).difference(&named(note, now)) {
         if let Ok(file) = fs::File::open(path) {
@@ -98,7 +99,7 @@ pub(super) fn dropped(note: &Path, was: &str, now: &str) {
     }
 }
 
-/// Clears what a week has passed over: the note's images its text doesn't show, and those of notes
+/// Clears what an hour has passed over: the note's images its text doesn't show, and those of notes
 /// in its folder that are gone (emptied, or an image added to one never written).
 pub(super) fn sweep(note: &Path, text: &str) {
     let old = |path: &Path| {

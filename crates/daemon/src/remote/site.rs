@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 /// and connections a grant may hold (a browser opens about 6 per host).
 const WINDOW: u64 = 256 * 1024;
 const PIECE: usize = 32 * 1024;
-const CONNS: usize = 16;
+const CONNS: usize = 64;
 /// Phone writes a connection may have queued for the site; past it the site isn't reading and the connection ends.
 const QUEUE: usize = 64;
 const CONNECT: Duration = Duration::from_secs(2);
