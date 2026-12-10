@@ -26,7 +26,7 @@ export function SetupRow({ keep, setup, whole }: { keep: string; setup: Setup; w
  * worktree, so the start reads in its order and its row runs on till the agent is up.
  */
 export function launching(setup: Setup, cli: string | null): Setup {
-  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && step.state !== "done"))) return setup;
+  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && !(step.kind === "build" && step.beside) && step.state !== "done"))) return setup;
   return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
 }
 

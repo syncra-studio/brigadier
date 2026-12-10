@@ -36,7 +36,9 @@ export const languageName = (language: string) => NAMES[language.toLowerCase()] 
 export const isProse = (language: string) => /^(|text|txt|plain|plaintext)$/i.test(language);
 
 export const linesWords = (count: number) => `· ${count.toLocaleString()} lines`;
-export const foldWords = (open: boolean, count: number) => (open ? "Show less" : `Show more · lines ${FOLDED_LINES + 1}–${count.toLocaleString()}`);
+/** `tail`: still streaming, its last lines on show, so the rest is above them. */
+export const foldWords = (open: boolean, count: number, tail = false) =>
+  open ? "Show less" : tail ? `Show more · lines 1–${(count - FOLDED_LINES).toLocaleString()}` : `Show more · lines ${FOLDED_LINES + 1}–${count.toLocaleString()}`;
 /** A code block's or card's Copy, and its words once copied: a long block's say how many lines. */
 export const wrapWords = (wrap: boolean) => (wrap ? "Don't wrap lines" : "Wrap lines");
 export const copyWords = (copied: boolean, lines?: number) => (!copied ? "Copy" : lines ? `Copied ${lines.toLocaleString()} lines` : "Copied");

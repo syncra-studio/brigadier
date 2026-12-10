@@ -17,7 +17,6 @@ import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
 import { duration, hhmm, useSecond } from "../thread/words";
 import { finished, waiting, type Worker } from "./chip";
-import { WORKERS_LABEL } from "./list";
 import { liveLine } from "../../../shared/session/turn";
 
 /*
@@ -26,20 +25,21 @@ import { liveLine } from "../../../shared/session/turn";
  * for it [D3018], how long it worked, and its thread; the user messages it from its own composer below or the parent's [D293].
  */
 
-/** Its header [D82]: back, its glyph, its name (which shows its details) and its model at the end. View only. */
-export function WorkerHeader({ worker, details = false, onBack, onToggleDetails, list = WORKERS_LABEL }: {
+/** Its header [D82]: back from its details, its glyph, its name (which shows its details) and its model at the end. View only. */
+export function WorkerHeader({ worker, details = false, onBack, onToggleDetails }: {
   worker: Worker;
-  /** The list Back goes to. */
-  list?: string;
   details?: boolean;
-  onBack: () => void;
+  /** Back to its thread from its details; none beside the rail, which is the way back to the rest. */
+  onBack?: () => void;
   onToggleDetails: () => void;
 }) {
   return (
     <header data-slot="worker-header" className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4">
-      <TooltipIconButton tooltip={details ? "Back to worker" : `Back to ${list.toLowerCase()}`} onClick={onBack}>
-        <ArrowLeft />
-      </TooltipIconButton>
+      {onBack && (
+        <TooltipIconButton tooltip="Back to worker" onClick={onBack}>
+          <ArrowLeft />
+        </TooltipIconButton>
+      )}
       <WorkerGlyph id={worker.id} className="size-6" />
       <h2 className="flex min-w-0 flex-1">
         <button

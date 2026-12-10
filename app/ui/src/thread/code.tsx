@@ -33,7 +33,7 @@ export const LOOKS = {
 /**
  * A fenced code block: its language and copy over the code, coloured once it settles, folded when long.
  * `title` stands in for the language's icon and name; `look` "diff" draws it as a file change's diff card.
- * `live`: still being written, so it offers no copy of half its text.
+ * `live`: still being written, so it offers no copy of half its text, and folded it shows its last lines as they come.
  */
 export function CodeBlock({
   code,
@@ -58,7 +58,10 @@ export function CodeBlock({
   // find searches, all of them, cut to the fold, so they are found (find.tsx opens it to go to one).
   const searched = useFindSearching();
   const cut = long && !open && searched;
-  const shown = long && !open && !searched ? code.split("\n", FOLDED_LINES).join("\n") : code;
+  const folded = long && !open && !searched;
+  // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
+  const tail = folded && live;
+  const shown = !folded ? code : tail ? code.split("\n").slice(-FOLDED_LINES).join("\n") : code.split("\n", FOLDED_LINES).join("\n");
   const html = useHighlight(shown, language);
   // A plain-text block, like a draft to copy, wraps instead of scrolling sideways [D248]; code wraps when asked [D525].
   const prose = isProse(language);
@@ -91,7 +94,7 @@ export function CodeBlock({
         <pre data-find-clip={cut || undefined} className={cx("overflow-x-auto font-mono", (prose || wrap) && "break-words whitespace-pre-wrap", frame.pre, cut && "max-h-code-folded overflow-y-hidden")}>
           {html === null ? <code>{shown}</code> : <code dangerouslySetInnerHTML={{ __html: html }} />}
         </pre>
-        {long && !open && <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 bottom-0 h-11.5 bg-linear-to-t", frame.fade)} />}
+        {long && !open && <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 h-11.5", tail ? "top-0 bg-linear-to-b" : "bottom-0 bg-linear-to-t", frame.fade)} />}
       </div>
       {long && (
         <button
@@ -102,7 +105,7 @@ export function CodeBlock({
           className="flex h-control-md w-full cursor-pointer items-center gap-1.5 border-t border-divider px-3 text-xs text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
         >
           {open ? <ChevronUp className="size-icon-sm" /> : <ChevronDown className="size-icon-sm" />}
-          {foldWords(open, count)}
+          {foldWords(open, count, tail)}
         </button>
       )}
     </div>
