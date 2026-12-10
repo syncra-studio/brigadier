@@ -28,7 +28,7 @@ import { HIDE_ON_HOVER, ProjectBadge } from "../sidebar/row";
 import { useStored } from "../sidebar/sidebar";
 import { Starters } from "./starters";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
-import { deletedNotes, type OpenNote, openNote } from "./route";
+import { deletedNotes, type OpenNote, openNote, openOwn } from "./route";
 
 /*
  * The Notes page's sidebar, as Pull Requests' (mockup A): Notes and New note, a project picker over one list, the
@@ -53,20 +53,19 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
   const [deleting, setDeleting] = useState(false);
   const title = note.title || UNTITLED_NOTE;
   const run = (args: string[]) => runNote(HOME, note.project, args, NoteNavRow).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
-  // Copy and Download read the note whole: the list holds only its first lines.
+  // The open note's own actions, on what it holds as edited; another's read whole, the list holding only its first lines.
+  const own = current ? openOwn() : null;
   const whole = (then: (content: { emoji: string | null; title: string; body: string }) => void) =>
-    void run(["read", note.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
+    own ? then(own.content()) : void run(["read", note.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
   const rename = (name: string) => {
     setRenaming(false);
     if (name.trim() === note.name) return;
     void run(["rename", note.id, name.trim()]).then((reply) => reply.ok && setNoteTitle(note.id, reply.title));
   };
-  // The open note leaves the page first, its edit kept, so nothing writes it back after.
-  const remove = async () => {
-    if (current) await openNote();
-    const reply = await run(["delete", note.id]);
-    if (reply.ok) deletedNotes.add(note.id);
-  };
+  const remove = () =>
+    own
+      ? void own.remove().then((error) => error && showToast(`Could not delete: ${error}`, { tone: "error" }))
+      : void run(["delete", note.id]).then((reply) => reply.ok && deletedNotes.add(note.id));
   const items = (
     <NoteFileItems
       pinned={note.pinned}
@@ -125,7 +124,7 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
         description={<DeletedLine name={title} />}
         confirm="Delete"
         destructive
-        onConfirm={() => (setDeleting(false), void remove())}
+        onConfirm={() => (setDeleting(false), remove())}
       />
     </ContextMenu>
   );

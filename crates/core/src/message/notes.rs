@@ -94,17 +94,19 @@ fn in_line(line: &str, start: usize, found: &mut Vec<Found>) {
 
 /// The image at `from` in `line`: where it ends, its alt, its note and its name.
 fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
-    let (mut alt, mut i) = (String::new(), from + 2);
+    let (mut alt, mut i, mut pipes) = (String::new(), from + 2, [None, None]);
     let mut chars = line[i..].chars();
     loop {
         let c = chars.next()?;
         i += c.len_utf8();
+        pipes[0] = Some(alt.len()).filter(|_| c == '|').or(pipes[0]);
         match c {
             ']' => break,
             '[' => return None,
             '\\' => {
                 let next = chars.next()?;
                 i += next.len_utf8();
+                pipes[1] = Some(alt.len()).filter(|_| next == '|').or(pipes[1]);
                 if !next.is_ascii_punctuation() {
                     alt.push('\\');
                 }
@@ -113,9 +115,10 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
             _ => alt.push(c),
         }
     }
-    // A width kept after it (`alt|320`, the page's resize) isn't part of it.
+    // A width kept after it (`alt|320`, the page's resize) isn't part of it; a table row escapes its `|` once more.
     let digits = |w: &str| (1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit());
-    let sized = alt.rfind('|').filter(|&at| digits(&alt[at + 1..]));
+    let table = usize::from(line.trim_start().starts_with('|'));
+    let sized = pipes[table].filter(|&at| digits(&alt[at + 1..]));
     alt.truncate(sized.unwrap_or(alt.len()));
     let inside = line[i..].strip_prefix('(')?;
     // Its path, in `<>` where it holds spaces, then a title, which is kept as written.
@@ -123,10 +126,7 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
         Some(angled) => angled.split_once('>').filter(|(d, _)| !d.contains('<'))?,
         None => inside.split_at(inside.find([' ', '\t', '(', ')'])?),
     };
-    let len = rest.find(['(', ')'])?;
-    if rest.as_bytes()[len] != b')' {
-        return None;
-    }
+    let len = rest.find(')').filter(|&l| !rest[..l].contains('('))?;
     let title = rest[..len].trim();
     let quoted = title.len() > 1 && title.starts_with('"') && title.ends_with('"');
     if !title.is_empty() && !(quoted && rest.starts_with([' ', '\t'])) {

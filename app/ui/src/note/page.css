@@ -264,9 +264,9 @@
     @apply focus-ring;
   }
 }
-/* An image on a line of its own, at most the column's width. */
+/* An image where it was put in its line, at most the column's width. */
 .note-image {
-  @apply block max-w-full;
+  @apply inline-block max-w-full align-bottom;
 }
 .note-image-button {
   @apply relative block max-w-full cursor-zoom-in overflow-hidden rounded-surface focus-visible:focus-ring;

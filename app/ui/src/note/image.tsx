@@ -300,7 +300,7 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
   // Its end dragged to a width, from the smallest that reads up to its line's whole width; there, one as wide keeps none.
   const drag = (event: PointerEvent<HTMLSpanElement>) => {
     const start = button.current?.getBoundingClientRect().width;
-    const room = frame.current?.parentElement?.clientWidth;
+    const room = frame.current?.parentElement?.parentElement?.clientWidth;
     if (event.button !== 0 || !start || !room) return;
     event.preventDefault();
     event.stopPropagation();

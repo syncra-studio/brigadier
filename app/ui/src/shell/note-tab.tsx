@@ -43,7 +43,7 @@ type Read = Content & { revision: string; chat: string | null };
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null });
 
 /** On the Notes page, no tab: what takes a tab's moves, the sidebar its notes column [D913]. */
-export type NotePage = { open: (note: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void };
+export type NotePage = { open: (note: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void; own: (actions: { content: () => Content; remove: () => Promise<string | null> }) => () => void };
 
 /**
  * A project's note as the old app's page in a tab: its emoji over its body, named by its first line until renamed
@@ -141,6 +141,20 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     if (active && fresh && editor.current) focusNoteStart(editor.current);
   }, [active, fresh]);
 
+  const remove = () =>
+    run(["delete", note]).then((reply) => {
+      if (!reply.ok) return failure(reply);
+      pending.current = null;
+      // Gone from any place it's open, so Back never brings it back blank.
+      deletedNotes.add(note);
+      if (page) page.gone();
+      else closeTab(owner, tabId);
+      return null;
+    });
+  // The page's sidebar row of this note copies and deletes it as its File menu does, once it's read.
+  const sidebar = read && "revision" in read ? page?.own : undefined;
+  useEffect(() => sidebar?.({ content: () => latest.current, remove }));
+
   if (read === null) return <div aria-busy className="flex-1" />;
   if ("error" in read) return <ErrorLine size="sm" error={read.error} className="m-auto" />;
   const change = (next: Partial<Content>) => {
@@ -170,16 +184,6 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     void run(["write", copy, headOf(mine), mine.body, "--from", note]).then((reply) => (reply.ok ? (page ? page.open(copy) : openTab(owner, "note", copy)) : setError(failure(reply))));
     useTheirs();
   };
-  const remove = () =>
-    run(["delete", note]).then((reply) => {
-      if (!reply.ok) return failure(reply);
-      pending.current = null;
-      // Gone from any place it's open, so Back never brings it back blank.
-      deletedNotes.add(note);
-      if (page) page.gone();
-      else closeTab(owner, tabId);
-      return null;
-    });
   const showList = (on: boolean) => ((listing = on), setList(on));
   // A note picked or made in the column takes this tab's place, as Apple Notes' list does, once this one's edit is kept:
   // one not kept stays here with its banner.
