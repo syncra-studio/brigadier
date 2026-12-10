@@ -377,14 +377,7 @@ impl Adapter for Claude {
                 vec![Event::Failed("blocked", s(&v, &["content"]).into())]
             }
             ("system", "permission_denied") => vec![control::denied(&v)],
-            // The reply and its thinking as they're written; the whole follows in its message [D147, D6].
-            ("stream_event", _) if parent.is_none() => match s(&v, &["event", "delta", "type"]) {
-                "text_delta" => vec![Event::TextDelta(s(&v, &["event", "delta", "text"]).into())],
-                "thinking_delta" => vec![Event::ReasoningDelta(
-                    s(&v, &["event", "delta", "thinking"]).into(),
-                )],
-                _ => vec![],
-            },
+            ("stream_event", _) if parent.is_none() => tools::streamed(&v),
             ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
             // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
             ("system", _)

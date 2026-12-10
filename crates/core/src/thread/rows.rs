@@ -79,10 +79,10 @@ impl Thread {
                 if step.is_empty() {
                     return;
                 }
-                // A start may repeat with more detail (a query known only once it ran).
+                // A start may repeat with more detail (a query known only once it ran, a call
+                // still being written).
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
-                    if self.items[at]["kind"] == "tool" && !str_of("input").is_empty() {
-                        self.items[at]["input"] = item["input"].clone();
+                    if super::changes::detailed(&mut self.items[at], item) {
                         self.changed_items.insert(at);
                     }
                     return;
