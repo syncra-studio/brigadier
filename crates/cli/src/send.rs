@@ -1,6 +1,6 @@
 //! `send`: the composer's message, and the queue it waits in when it can't go now.
 
-use crate::{arg, control, flag, has, owner, parts, queue, unsent, workers};
+use crate::{arg, control, flag, has, owner, parts, queue, unsent};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::io;
@@ -50,21 +50,19 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     }
     owner::ensure(data, &spec).map_err(unsent)?;
     let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
-    // A held block queues ordinary messages; retries must keep their sender and id [D521].
-    let reply = match workers::holding(data, id) {
-        true => json!({"ok": false, "error": "busy: a turn is running"}),
-        false => control::send(
-            data,
-            &spec,
-            text,
-            parts,
-            Some(&cid),
-            flag(args, "--backend"),
-            // A failed turn's message again, after its rewind: it replaces that attempt [D492].
-            flag(args, "--retry-of"),
-            false,
-        )?,
-    };
+    // A block only held open takes it at once, as the next turn in it, as the queue's drain would
+    // a beat later: queued, it would show there first for nothing [D521].
+    let reply = control::send(
+        data,
+        &spec,
+        text,
+        parts,
+        Some(&cid),
+        flag(args, "--backend"),
+        // A failed turn's message again, after its rewind: it replaces that attempt [D492].
+        flag(args, "--retry-of"),
+        false,
+    )?;
     // A command after a pick's hand-off waits for that turn's end too, a retry's as well [D210, D219].
     let handed = reply["handed_off"] == true;
     let busy = reply["error"] == "busy: a turn is running" || handed;
