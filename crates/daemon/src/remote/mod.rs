@@ -31,6 +31,7 @@ mod rows;
 mod screen;
 mod send;
 mod settings;
+mod sim;
 mod site;
 mod start;
 mod terminal;

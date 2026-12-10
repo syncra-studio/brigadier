@@ -23,7 +23,7 @@ public class LinkModule: Module {
 
     public func definition() -> ModuleDefinition {
         Name("Link")
-        Events("data", "closed", "path", "unlockTap")
+        Events("data", "closed", "path", "unlockTap", "speech")
 
         // A network change (joining Wi-Fi, leaving it): JS then tries the Mac again, the direct path first.
         OnCreate {
@@ -40,6 +40,7 @@ public class LinkModule: Module {
             Cover.watch()
             Away.watch()
             Cover.onUnlock = { self.sendEvent("unlockTap", [:]) }
+            SpeechEngine.shared.emit = { [weak self] name, body in self?.sendEvent(name, body) }
         }
         OnDestroy { self.monitor.cancel() }
 
@@ -214,6 +215,26 @@ public class LinkModule: Module {
         AsyncFunction("forget") { (pk: String) in
             try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk })
             Keys.drop("psk:" + pk)
+        }
+
+        // Simulator hardware video decoder (VideoToolbox AVSampleBufferDisplayLayer + PNG fallback).
+        Function("simFrame") { (watch: String, codec: String, b64: String, rot: Int, turn: Int) in
+            guard let data = Data(base64Encoded: b64) else { return }
+            SimRegistry.shared.push(watch: watch, codec: codec, data: data, rot: rot, turn: turn)
+        }
+        Function("simReset") { (watch: String) in
+            SimRegistry.shared.reset(watch: watch)
+        }
+
+        // Native on-device Apple Speech dictation.
+        Function("speechSupported") { () -> Bool in SpeechEngine.shared.supported() }
+        AsyncFunction("speechStart") { () -> [String: Any] in await SpeechEngine.shared.start() }
+        Function("speechStop") { () in SpeechEngine.shared.stop() }
+        Function("speechCancel") { () in SpeechEngine.shared.cancel() }
+
+        View(SimView.self) {
+            Events("onNeedKeyframe")
+            Prop("watch") { (view: SimView, watch: String) in view.watch = watch }
         }
     }
 

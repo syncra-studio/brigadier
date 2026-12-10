@@ -254,11 +254,14 @@ export function older(): boolean {
 
 /** Who takes a terminal's pushes (`term`), as the desktop's termHandlers: the terminal sheet open. */
 export const termHandlers = new Set<(frame: Frame) => void>();
+/** Who takes a simulator's live pushes (`sim`): the native DeviceScreen open. */
+export const simHandlers = new Set<(frame: Frame) => void>();
 
 function onFrame(pk: string, frame: Frame) {
   if (frame.route !== undefined) return void keepRoute(pk, frame.route).catch(() => {});
-  // A terminal's and a site's live on the focused computer's stream; the thread's on its own computer's.
+  // A terminal's, simulator's and site's live on the focused computer's stream; the thread's on its own computer's.
   if (frame.term !== undefined) return pk === macNow() && termHandlers.forEach((handler) => handler(frame));
+  if (frame.sim !== undefined) return pk === macNow() && simHandlers.forEach((handler) => handler(frame));
   if (frame.tcp !== undefined) return pk === macNow() && onTcp(frame);
   if (frame.thread !== undefined) return pk === threadMac && applyThread(frame);
   const sub = subOf(pk);

@@ -39,6 +39,7 @@ import { TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
 import { Live } from "../browser/Live";
+import { DeviceScreen } from "../device/DeviceScreen";
 
 /** Create PR's `asked` again as a force push of the branch and remote a rebased refusal named, only while origin still has its lease. */
 function forcePower(asked: Power, reply: Frame): Power {
@@ -172,7 +173,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "screen":
       return <Live key={open.tab} id={id} tab={open.tab} onBack={() => sheet.set({ id, kind: "tabs" })} onClose={close} />;
     case "device":
-      return <Tabs id={id} onClose={close} />;
+      return <DeviceScreen id={id} initialDevice={open.device} onBack={open.fromTabs ? () => sheet.set({ id, kind: "tabs" }) : undefined} onClose={close} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":
