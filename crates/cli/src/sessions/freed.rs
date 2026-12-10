@@ -230,15 +230,18 @@ pub(crate) fn reviewed(data: &Path, wid: &str) {
     let Ok(family) = workers::family_lock(data, &l.root) else {
         return;
     };
-    if !unarchived(&dir) || workers::at_work(data, wid, &procs::all()) {
-        return;
-    }
-    if let Err(e) = one(data, wid, Guard::Lossless, false) {
+    if unarchived(&dir)
+        && !workers::at_work(data, wid, &procs::all())
+        && let Err(e) = one(data, wid, Guard::Lossless, false)
+    {
         eprintln!("brigadierd: reviewer {wid}'s folder: {e}");
     }
-    // Outside the family's lock, as the tabs take the session's own.
+    // Outside the family's lock, as the tabs take the session's own; one archived before, by a
+    // past version too, at each start.
     drop(family);
-    crate::relay::mockup::close_tabs(data, wid, &l);
+    if !unarchived(&dir) {
+        crate::relay::mockup::close_tabs(data, wid, &l);
+    }
 }
 
 /// The daemon's start, off its way: what archives, restores, deletes and Removes cut short, or from

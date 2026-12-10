@@ -169,7 +169,7 @@ pub(crate) fn close_tabs(data: &Path, rid: &str, l: &workers::Link) {
             && !crate::browser::paused(&id(t))
     };
     for t in now["tabs"].as_array().into_iter().flatten().filter(mine) {
-        let args = ["tabs", &l.parent, "close", &id(t)].map(String::from);
+        let args = ["tabs", &l.parent, "close", &id(t), rid].map(String::from);
         if let Err(e) = crate::tabs::run(data, &args) {
             eprintln!("brigadierd: reviewer {rid}'s tab: {e}");
         }
