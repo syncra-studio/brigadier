@@ -426,13 +426,14 @@ fn remove(spec: &Spec, one: File) -> io::Result<()> {
     let dir = &spec.dir;
     let data = data_of(spec);
     // The worktrees in there others work in.
+    let root = worktrees::folder(dir).unwrap_or_else(|| worktrees::path(&data, &spec.id));
     let others = match dir.join(worktrees::RETAINED).exists() {
-        true => share::within(&data, &dir.join("worktree"), &spec.id),
+        true => share::within(&data, &root, &spec.id),
         false => vec![],
     };
     let retained = !others.is_empty();
     if retained {
-        share::prune(&share::key(&dir.join("worktree")), &others)?;
+        share::prune(&share::key(&root), &others)?;
     }
     // Its lock stays held while cleaning siblings: a second delete waits on it, then finds it gone.
     let keep = [
@@ -440,9 +441,10 @@ fn remove(spec: &Spec, one: File) -> io::Result<()> {
         INTENT,
         "worktree.lock",
         "worktree",
+        worktrees::WORK_ROOT,
         worktrees::RETAINED,
     ];
-    let keep = &keep[..if retained { 5 } else { 3 }];
+    let keep = &keep[..if retained { 6 } else { 3 }];
     for entry in fs::read_dir(dir)?.flatten() {
         if keep.iter().any(|k| entry.file_name() == *k) {
             continue;

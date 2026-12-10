@@ -87,9 +87,14 @@ fn sweep_orphans(data: &Path) {
         }
         // Only sweep if no live create/delete holds `worktree.lock`, and either it carries a
         // cut-short delete/archive marker or has sat without `session.json` past the grace window.
-        let cut = [INTENT, ARCHIVED, crate::worktree_setup::COPY_STAGE]
-            .iter()
-            .any(|f| path.join(f).exists());
+        let cut = [
+            INTENT,
+            ARCHIVED,
+            crate::worktree_setup::COPY_STAGE,
+            "copying",
+        ]
+        .iter()
+        .any(|f| path.join(f).exists());
         let old = entry
             .metadata()
             .and_then(|m| m.modified())

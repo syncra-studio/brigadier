@@ -44,8 +44,9 @@ fn find_sample_file(root: &Path) -> Option<std::path::PathBuf> {
 }
 
 /// Clones `from` to `to` using CoW only (never falls back to byte copy).
-/// With `split == true` on macOS APFS, splits ONLY directory layers that contain subdirectories
-/// (up to `depth < 2`), avoiding both long APFS rename-lock stalls AND 250k per-file syscalls!
+/// With `split == true` on macOS APFS, splits at most the top directory layer when it is small
+/// and contains subdirectories, avoiding both long APFS rename-lock stalls and per-file storms
+/// (e.g. a flat `deps/` directory with 200k files and a couple `.dSYM` folders).
 pub(super) fn clone_tree(from: &Path, to: &Path, split: bool) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -85,15 +86,20 @@ pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(target_os = "macos")]
 fn clone_macos(from: &Path, to: &Path, split: bool, depth: u8) -> io::Result<()> {
-    if !split || depth >= 2 || !from.symlink_metadata()?.is_dir() {
+    // Cap split depth at 1 and entry count at 256: a large leaf directory that happens to hold a
+    // couple subdirectories (like `target/debug/deps` with `.dSYM` bundles, or `node_modules/.pnpm`)
+    // must clone in ONE atomic `clonefile` syscall instead of hundreds of thousands of per-file
+    // calls and FSEvents.
+    const MAX_SPLIT_ENTRIES: usize = 256;
+    if !split || depth >= 1 || !from.symlink_metadata()?.is_dir() {
         return clone_file(from, to);
     }
-    // Peek entries: only split directories that hold subdirectories (e.g. `target/debug`,
-    // `target/debug/build`, `node_modules/.pnpm`). A flat leaf directory of files (like
-    // `target/debug/deps`) is cloned in ONE `clonefile` call instead of 250,000 per-file calls!
     let mut entries = vec![];
     let mut has_subdir = false;
     for entry in fs::read_dir(from)? {
+        if entries.len() >= MAX_SPLIT_ENTRIES {
+            return clone_file(from, to);
+        }
         let entry = entry?;
         let is_dir = entry.file_type()?.is_dir();
         has_subdir |= is_dir;

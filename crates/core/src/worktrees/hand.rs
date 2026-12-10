@@ -6,6 +6,32 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// On macOS, worktrees live inside a `.noindex` parent so Spotlight (`mds`/`mdworker_shared`)
+/// skips cloned build output (`target/`, `node_modules/`) while the checkout basename stays
+/// `"worktree"`.
+pub const WORK_ROOT: &str = "work.noindex";
+
+/// The default worktree path for a newly created session in `dir`.
+pub fn default_in(dir: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        dir.join(WORK_ROOT).join("worktree")
+    } else {
+        dir.join("worktree")
+    }
+}
+
+/// Where a session's worktree goes: keeps legacy `<id>/worktree` where already present,
+/// otherwise uses `<id>/work.noindex/worktree` on macOS.
+pub fn path(data: &Path, id: &str) -> PathBuf {
+    let dir = crate::session_dir(data, id);
+    let legacy = dir.join("worktree");
+    if legacy.exists() {
+        legacy
+    } else {
+        default_in(&dir)
+    }
+}
+
 /// The worktree a session's record holds, its own or one handed on to it [D1080].
 pub fn folder(dir: &Path) -> Option<PathBuf> {
     read(dir).ok().flatten()?.path.map(PathBuf::from)
