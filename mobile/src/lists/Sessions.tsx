@@ -24,11 +24,12 @@ import { computers, type Listed, type ListedProject, shown, useSessions } from "
 import { color, opacity, space, touch } from "../theme";
 import { actionsOf, archived as justArchived, archiveRows, askDelete, deleteFailedAlert, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
 import { Glass } from "../Glass";
+import { haptic } from "../haptics";
 import { barIcon, DeskLabel } from "../desk";
 import { Connecting, covering, Loader } from "../Loader";
 import { DialogButton } from "../Button";
 import { Trouble } from "../pair/PairCard";
-import type { Mac } from "../../modules/link";
+import Link, { type Mac } from "../../modules/link";
 import { type Status, useNames, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
@@ -39,8 +40,31 @@ type Section = { key: string; title: string; open: boolean; data: Line[] };
 const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.id);
 const byActivity = (a: Row, b: Row) => b.updated - a.updated || b.id.localeCompare(a.id);
 
+const SHOWING_KEY = "picked-computer";
+
+function readShowing() {
+  if (Link.screen) return "all";
+  try {
+    return localStorage.getItem(SHOWING_KEY) || "all";
+  } catch {
+    return "all";
+  }
+}
+
 /** What the list shows, picked in the drawer: every connected computer's sessions ("all") or one's [phone-polish D30]. */
-export const showing = store("all");
+export const showing = store(readShowing());
+showing.subscribe(() => {
+  if (Link.screen) return;
+  try {
+    localStorage.setItem(SHOWING_KEY, showing.get());
+  } catch {}
+});
+
+/** Falls back to All computers if the saved computer was removed or unpaired. */
+export function reconcileShowing(macs: readonly { pk: string }[]) {
+  const pick = showing.get();
+  if (pick !== "all" && !macs.some((mac) => mac.pk === pick)) showing.set("all");
+}
 /** Settings, open (at a page) or not: from the drawer, a project's menu, or a row's. */
 
 export const notesAsk = store(false);
@@ -114,7 +138,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // What's folded, by the desktop's keys: "pinned", "projects", "none" and `project:<id>`.
   const [folded, setFolded] = useState<string[]>([]);
   const isOpen = (key: string) => !folded.includes(key);
-  const toggle = (key: string) => (key === "archived" ? setDockOpen(!dockOpen) : setFolded(isOpen(key) ? [...folded, key] : folded.filter((each) => each !== key)));
+  const toggle = (key: string) => (haptic.soft(), key === "archived" ? setDockOpen(!dockOpen) : setFolded(isOpen(key) ? [...folded, key] : folded.filter((each) => each !== key)));
   // The dock's fold, folded at first as the desktop's.
   const [dockOpen, setDockOpen] = useState(false);
   const settings = useSyncExternalStore(settingsAsk.subscribe, settingsAsk.get);
@@ -129,6 +153,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // Select: the rows picked (`mac:id`), Archive for them all at the foot; null, not selecting [phone-polish D31].
   const [picked, setPicked] = useState<Map<string, Listed> | null>(null);
   const pick = (row: Listed) => {
+    haptic.select();
     const next = new Map(picked ?? []);
     const key = `${row.mac}:${row.id}`;
     if (next.has(key)) next.delete(key);
@@ -227,7 +252,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      unstable_headerRightItems: () => [{ type: "button", label: "Settings", icon: barIcon("Settings"), onPress: () => settingsAsk.set({}) }],
+      unstable_headerRightItems: () => [{ type: "button", label: "Settings", icon: barIcon("Settings"), onPress: () => (haptic.soft(), settingsAsk.set({})) }],
     });
   }, [navigation]);
   // The desktop's View menu as iOS's own, on the first section's row beside its +: organize, sort, and which projects
@@ -238,21 +263,21 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       {/* The desktop's View, the size and grey of the header's words and chevron [D51 D58]. */}
       <Menu label={<UIImage assetName="Desk/SettingsSlider" size={13} color={color.faintForeground} modifiers={[resizable(), aspectRatio({ contentMode: "fit" }), frame({ width: 13, height: 13 })]} />} modifiers={[accessibilityLabel("View")]}>
         <UISection title="Organize">
-          <Toggle label="By projects" isOn={v.grouping === "projects"} onIsOnChange={() => setView({ grouping: "projects" })} />
-          <Toggle label="By sessions" isOn={v.grouping === "sessions"} onIsOnChange={() => setView({ grouping: "sessions" })} />
+          <Toggle label="By projects" isOn={v.grouping === "projects"} onIsOnChange={() => (haptic.select(), setView({ grouping: "projects" }))} />
+          <Toggle label="By sessions" isOn={v.grouping === "sessions"} onIsOnChange={() => (haptic.select(), setView({ grouping: "sessions" }))} />
         </UISection>
         <UISection title="Sort by">
-          <Toggle label="Your last message" isOn={v.sort === "sent"} onIsOnChange={() => setView({ sort: "sent" })} />
-          <Toggle label="Last activity" isOn={v.sort === "updated"} onIsOnChange={() => setView({ sort: "updated" })} />
+          <Toggle label="Your last message" isOn={v.sort === "sent"} onIsOnChange={() => (haptic.select(), setView({ sort: "sent" }))} />
+          <Toggle label="Last activity" isOn={v.sort === "updated"} onIsOnChange={() => (haptic.select(), setView({ sort: "updated" }))} />
         </UISection>
         <Menu label={<DeskLabel title="Show" icon="Eye" />}>
           {everyProject.map((p) => {
             const key = `${p.mac}:${p.id}`;
             const on = !v.hidden.includes(key);
-            return <Toggle key={key} label={`${p.name} · ${count(key)}`} isOn={on} onIsOnChange={() => setView({ hidden: on ? [...v.hidden, key] : v.hidden.filter((each) => each !== key) })} />;
+            return <Toggle key={key} label={`${p.name} · ${count(key)}`} isOn={on} onIsOnChange={() => (haptic.select(), setView({ hidden: on ? [...v.hidden, key] : v.hidden.filter((each) => each !== key) }))} />;
           })}
-          <Toggle label={`Chats without a project · ${count(null)}`} isOn={!v.hideChats} onIsOnChange={() => setView({ hideChats: !v.hideChats })} />
-          {v.hidden.length || v.hideChats ? <UIButton label="Show all" onPress={() => setView({ hidden: [], hideChats: false })} /> : null}
+          <Toggle label={`Chats without a project · ${count(null)}`} isOn={!v.hideChats} onIsOnChange={() => (haptic.select(), setView({ hideChats: !v.hideChats }))} />
+          {v.hidden.length || v.hideChats ? <UIButton label="Show all" onPress={() => (haptic.select(), setView({ hidden: [], hideChats: false }))} /> : null}
         </Menu>
       </Menu>
     </Host>
@@ -307,7 +332,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           </Pressable>
           {key === (v.grouping === "projects" ? "projects" : sections.find((each) => each.key !== "needs")?.key) && viewMenu}
           {(key === "projects" || key === "none") && pcs.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel={key === "projects" ? "Add project" : "New chat"} hitSlop={(touch - space(5)) / 2} onPress={key === "projects" ? () => setFolders(true) : onChat} style={({ pressed }) => [st.action, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={key === "projects" ? "Add project" : "New chat"} hitSlop={(touch - space(5)) / 2} onPress={() => (haptic.light(), key === "projects" ? setFolders(true) : onChat())} style={({ pressed }) => [st.action, pressed && st.pressed]}>
               {key === "projects" ? <Plus width={18} height={18} color={color.mutedForeground} /> : <ComposeEditSquare width={17} height={17} color={color.mutedForeground} />}
             </Pressable>
           )}
@@ -356,12 +381,12 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       // Selecting: Done, how many, and Archive for them all, where New chat floats.
       <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.bottomBar}>
         <Glass style={st.bar}>
-          <Pressable accessibilityRole="button" onPress={() => setPicked(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), setPicked(null))} hitSlop={8}>
             <Text style={st.barAction}>Done</Text>
           </Pressable>
           <Text style={st.barText}>{picked.size ? `${plural(picked.size, "session", "sessions")} selected` : "Select sessions"}</Text>
           <View style={st.barEnd}>
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !picked.size }} disabled={!picked.size} onPress={() => deletePicked()} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !picked.size }} disabled={!picked.size} onPress={() => (haptic.rigid(), deletePicked())} hitSlop={8}>
               <Text style={[st.barAction, { color: color.destructive }, !picked.size && { color: color.faintForeground }]}>Delete</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: !picked.size }} disabled={!picked.size} onPress={() => void archivePicked()} hitSlop={8}>
@@ -391,7 +416,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.float}>
         <Host matchContents>
           {/* The new-chat page, in the project last worked in; another, or none, is picked there [D47]. */}
-          <UIButton onPress={() => onNew(lastProject(rows, byName) ?? byName[0]!)} modifiers={[buttonStyle("glass"), controlSize("large")]}>
+          <UIButton onPress={() => (haptic.light(), onNew(lastProject(rows, byName) ?? byName[0]!))} modifiers={[buttonStyle("glass"), controlSize("large")]}>
             <DeskLabel title="New chat" icon="ComposeEditSquare" />
           </UIButton>
         </Host>

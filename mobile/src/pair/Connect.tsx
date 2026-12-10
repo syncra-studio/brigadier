@@ -1,6 +1,6 @@
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { REACH_WORDS } from "../../../app/shared/away";
-import { Desktop, X } from "../../../app/ui/src/icons";
+import { ChevronLeft, Desktop, X } from "../../../app/ui/src/icons";
 import { Camera } from "../../../app/ui/src/icons/browser";
 import { DialogButton } from "../Button";
 import { Card, TopFade } from "../kit";
@@ -8,7 +8,7 @@ import { color, space } from "../theme";
 import { Art, Bar, BAR, Round, useEdges } from "./art";
 
 /** Pairing's first step, at first open or from the drawer's Add a computer (`onClose`): the code waits in the computer's Settings › Connections [D105 D111]. */
-export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { onScan: () => void; onCode: () => void; onHelp: () => void; onClose?: () => void; /** A computer on this Wi-Fi showing its code now. */ found?: string; /** A pairing card is over it: its white Scan code would shine through the glass [D185]. */ paused?: boolean }) {
+export function Connect({ onScan, onCode, onHelp, onClose, onBack, found, paused }: { onScan: () => void; onCode: () => void; onHelp: () => void; onClose?: () => void; onBack?: () => void; /** A computer on this Wi-Fi showing its code now. */ found?: string; /** A pairing card is over it: its white Scan code would shine through the glass [D185]. */ paused?: boolean }) {
   const { top, bottom } = useEdges();
   const steps = [
     "Open Brigadier on your computer.",
@@ -19,7 +19,7 @@ export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { on
   return (
     <View style={st.fill}>
       <Bar
-        left={onClose ? <Round Icon={X} label="Close" onPress={onClose} /> : null}
+        left={onClose ? <Round Icon={X} label="Close" onPress={onClose} /> : onBack ? <Round Icon={ChevronLeft} label="Back" onPress={onBack} /> : null}
         title={onClose ? "Add a computer" : undefined}
         right={<Round label="Help" onPress={onHelp} />}
       />
@@ -36,7 +36,7 @@ export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { on
         ) : null}
         <View style={st.art}><Art /></View>
         <Text accessibilityRole="header" style={st.title}>Connect your computer</Text>
-        <Text style={st.line}>Pair once, and Brigadier finds your computer by itself after that.</Text>
+        <Text style={st.line}>Pair once with Brigadier on your computer, and your iPhone reconnects by itself after that.</Text>
         <View style={{ gap: space(2) }}>
           <Text style={st.section}>Here’s how</Text>
           <Card inset={50}>
@@ -61,7 +61,7 @@ export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { on
 }
 
 /** The site's Privacy policy and Terms, opened in Safari (App Review 5.1.1(i) asks for the first inside the app). */
-function Legal() {
+export function Legal() {
   return (
     <View style={st.legal}>
       {[["Privacy policy", "https://brigadier.sh/privacy"], ["Terms", "https://brigadier.sh/terms"]].map(([words, url]) => (

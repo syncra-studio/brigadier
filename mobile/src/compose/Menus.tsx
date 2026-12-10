@@ -8,6 +8,7 @@ import { cached, keep } from "../cache";
 import { macNow, request } from "../link";
 import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
+import { haptic } from "../haptics";
 import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
 import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
@@ -69,7 +70,7 @@ export const MenuNote = ({ children }: { children: string }) => (
  */
 export function MenuRow({ icon, title, detail, hint, mono: code = false, disabled, onPress }: { icon?: ReactNode; title: ReactNode; detail?: string; hint?: string; mono?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => (haptic.select(), onPress())} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {icon !== undefined ? <View style={st.icon}>{icon}</View> : null}
       <Text style={[st.title, detail ? { flexShrink: 1 } : { flex: 1 }]} numberOfLines={1}>{title}</Text>
       {detail ? <Text style={[st.detail, { flex: 1 }]} numberOfLines={1}>{detail}</Text> : null}

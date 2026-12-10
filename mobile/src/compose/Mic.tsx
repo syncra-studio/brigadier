@@ -7,6 +7,7 @@ import { type AudioRecorder, useAudioRecorderState } from "expo-audio";
 import { ArrowUp, X } from "../../../app/ui/src/icons";
 import { Mic } from "../../../app/ui/src/icons/browser";
 import { VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
+import { haptic } from "../haptics";
 import { color, opacity, radius, touch } from "../theme";
 import type { Runner } from "../../../app/shared/session/run";
 import { canDictateLocally, loudness, useVoice, VOICE_BARS } from "./voice";
@@ -109,7 +110,7 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
       {voice.mode === "failed" ? (
         <>
           <Text style={st.failed} numberOfLines={2}>{voice.notice?.text ?? W.failed}</Text>
-          <Pressable accessibilityRole="button" onPress={voice.retry} hitSlop={8} style={st.retry}>
+          <Pressable accessibilityRole="button" onPress={() => (haptic.light(), voice.retry())} hitSlop={8} style={st.retry}>
             <Text style={st.retryText}>{W.retry}</Text>
           </Pressable>
         </>

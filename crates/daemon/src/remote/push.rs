@@ -120,7 +120,7 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     if new.is_empty() || s.out.is_none() || !allowed || !on(data) || !away() {
         return;
     }
-    let (Ok(all), Some(sender)) = (devices::list(data), sender()) else {
+    let Ok(all) = devices::list(data) else {
         return;
     };
     // Which computer counted it: a phone paired with several keeps a counter for each.
@@ -152,12 +152,20 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             let Some(sealed) = seal(n, d["id"].as_str().unwrap_or(""), note.as_bytes()) else {
                 continue;
             };
-            let text = json!({"t": "push", "token": token, "e": B64.encode(sealed)}).to_string();
-            match relay::push_url(data, &sender, text.as_bytes()) {
-                Ok(url) => gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes()),
-                Err(e) => eprintln!("brigadierd: push: the relay key: {e}"),
-            }
+            let payload = json!({"t": "push", "token": token, "e": B64.encode(sealed)});
+            send_to_relay(s, data, &payload);
         }
+    }
+}
+
+pub(super) fn send_to_relay(s: &State, data: &Path, payload: &Value) {
+    let Some(sender) = sender() else {
+        return;
+    };
+    let text = payload.to_string();
+    match relay::push_url(data, &sender, text.as_bytes()) {
+        Ok(url) => gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes()),
+        Err(e) => eprintln!("brigadierd: push: the relay key: {e}"),
     }
 }
 

@@ -1,3 +1,4 @@
+import { type ActivityPush } from "./push";
 import { type Env, LIMITED, MALFORMED, NOT_ADMITTED, OPEN_PROOF, PASS, PUSH, REFUSED, doorRoom, now, parse, sha256, source, utf8 } from "./wire";
 
 export { Budget } from "./budget";
@@ -28,8 +29,34 @@ async function door(q: URLSearchParams, mac: boolean) {
 
 const admitted = (env: Env, room: string) => (env.ROOMS ?? "").split(",").some((r) => r.trim() === room || r.trim() === "*");
 
-// A push socket's one text (rev 4): `{"t":"push","token","e"}`, signed with the open by the room's key over its
-// SHA-256, so the room wakes only for its own computer. Answered `{"t":"pushed","status"}`, then closed.
+const ACTIVITY_STATES = new Set(["working", "needs", "done", "error"]);
+
+function parseActivity(p: Record<string, unknown>): ActivityPush | null {
+  if (p.t !== "activity" || typeof p.token !== "string" || !/^[0-9a-f]{64,512}$/.test(p.token)) return null;
+  if (p.event !== "update" && p.event !== "end") return null;
+  if (typeof p.ts !== "number" || !Number.isInteger(p.ts) || p.ts <= 0) return null;
+  if (p.dismiss !== undefined && (typeof p.dismiss !== "number" || !Number.isInteger(p.dismiss) || p.dismiss < 0)) return null;
+  const cs = p.cs as Record<string, unknown> | null | undefined;
+  if (!cs || typeof cs !== "object" || Array.isArray(cs)) return null;
+  if (typeof cs.state !== "string" || !ACTIVITY_STATES.has(cs.state)) return null;
+  if (typeof cs.detail !== "string" || cs.detail.length < 1 || cs.detail.length > 64) return null;
+  if (typeof cs.startedAt !== "number" || !Number.isFinite(cs.startedAt) || cs.startedAt < 0) return null;
+  if (typeof cs.pendingCount !== "number" || !Number.isInteger(cs.pendingCount) || cs.pendingCount < 0 || cs.pendingCount > 999) return null;
+  return {
+    event: p.event,
+    ts: p.ts,
+    ...(p.dismiss !== undefined ? { dismiss: p.dismiss } : {}),
+    cs: {
+      state: cs.state as ActivityPush["cs"]["state"],
+      detail: cs.detail,
+      startedAt: cs.startedAt,
+      pendingCount: cs.pendingCount,
+    },
+  };
+}
+
+// A push socket's one text (rev 4): `{"t":"push","token","e"}` or `{"t":"activity",...}`, signed with the open by the
+// room's key over its SHA-256, so the room wakes only for its own computer. Answered `{"t":"pushed","status"}`, then closed.
 async function pushed(env: Env, q: URLSearchParams, from: string, msg: unknown, ws: WebSocket) {
   const text = typeof msg === "string" && msg.length <= 4096 ? msg : "";
   const at = Number(q.get("at"));
@@ -37,11 +64,18 @@ async function pushed(env: Env, q: URLSearchParams, from: string, msg: unknown, 
   if (!room) return ws.close(REFUSED, "");
   if (!admitted(env, room)) return ws.close(NOT_ADMITTED, "");
   const p = parse(text);
-  const ok = p?.t === "push" && typeof p.token === "string" && /^[0-9a-f]{64,200}$/.test(p.token) && typeof p.e === "string" && /^[A-Za-z0-9+/=]{1,3000}$/.test(p.e);
-  if (!ok) return ws.close(MALFORMED, "");
-  const status = await env.ROOM.get(env.ROOM.idFromName(room))
-    .push(from, q.get("key") ?? "", p.token as string, p.e as string)
-    .catch(() => 502);
+  const stub = env.ROOM.get(env.ROOM.idFromName(room));
+  const key = q.get("key") ?? "";
+  let status: number;
+  if (p?.t === "activity") {
+    const activity = parseActivity(p);
+    if (!activity) return ws.close(MALFORMED, "");
+    status = await stub.activity(from, key, p.token as string, activity).catch(() => 502);
+  } else {
+    const ok = p?.t === "push" && typeof p.token === "string" && /^[0-9a-f]{64,200}$/.test(p.token) && typeof p.e === "string" && /^[A-Za-z0-9+/=]{1,3000}$/.test(p.e);
+    if (!ok) return ws.close(MALFORMED, "");
+    status = await stub.push(from, key, p.token as string, p.e as string).catch(() => 502);
+  }
   ws.send(JSON.stringify({ t: "pushed", status }));
   ws.close(1000, "");
 }

@@ -5,6 +5,7 @@ import type { Turn, Work } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { shutKey, workKey } from "../../../../app/shared/lines";
 import { retryWords } from "../../../../app/shared/rows";
+import { haptic } from "../../haptics";
 import { lists } from "../../mac/mac";
 import { color } from "../../theme";
 import { Chevron, Live, s } from "./parts";
@@ -33,7 +34,7 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
   const words = <Text style={st.label}>{label}</Text>;
   if (open === null) return <View style={st.rule}>{words}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => onToggle(live ? shutKey(turn.id) : workKey(turn.id))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(live ? shutKey(turn.id) : workKey(turn.id)))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
       {words}
       <Chevron open={open} faint />
     </Pressable>

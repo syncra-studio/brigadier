@@ -5,6 +5,7 @@
 //! pairs phones (`pair`) and keeps them (`devices`). On for every install [beat-competitors D159];
 //! Allow connections stays off until the user turns it on.
 
+mod activity;
 mod allow;
 mod bonjour;
 mod bridge;
@@ -24,6 +25,7 @@ mod panel;
 mod paths;
 mod power;
 mod powers;
+mod projects;
 mod push;
 mod relay;
 mod route;
@@ -80,6 +82,7 @@ struct State {
     direct: HashMap<String, direct::Ticket>,
     relay: relay::Relay,
     push: push::Push,
+    activity: activity::Activity,
     /// The route last told to signed-in phones (`route`).
     route: Value,
     /// Revoked devices whose files are removed again for a while: when revoked, last tried.
@@ -121,7 +124,10 @@ impl Remote {
         #[cfg(windows)]
         bonjour::reap();
         // Before the gateway is looked at, so notices that came while it was down are no news later.
-        push::pass(&mut STATE.lock().unwrap(), data, rows);
+        let mut s = STATE.lock().unwrap();
+        push::pass(&mut s, data, rows);
+        activity::pass(&mut s, data, rows);
+        drop(s);
         let want = data.join("remote/on").exists();
         if let Some(running) = &mut self.gateway
             && (!want || !running.alive())

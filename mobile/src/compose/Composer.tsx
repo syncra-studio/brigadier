@@ -28,7 +28,7 @@ import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
 import { Shimmer } from "./motion";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import { Glass, useUnderSheet } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands } from "./Menus";
 import { useOwn } from "./own";
@@ -331,12 +331,12 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   /** The light tap Send, Queue and Steer give as they go. */
-  const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  const press = () => (state === "stop" ? (void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning), stop()) : state === "resume" ? resume() : (tap(), submit(false)));
+  const tap = () => haptic.light();
+  const press = () => (state === "stop" ? (haptic.warning(), stop()) : state === "resume" ? (haptic.light(), resume()) : (tap(), submit(false)));
   // Held, Send steers, into the running turn or a To: worker's; always set, so the release after a long press isn't
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
-  const hold = () => (steers ? (void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium), submit(true)) : press());
+  const hold = () => (steers ? (haptic.medium(), submit(true)) : press());
   const verb = running && !blank ? W.queue : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does, but for a message to this session, which is
   // kept and delivered in turn once its computer is back [D98].
@@ -373,7 +373,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       />
     ) : null;
   // The rail's items, in the desktop's order, each after the first ruled off from the one above; a question or an approval in the card's place.
-  const { rail, cards, cap } = useRail({ id, session, night, connected, asked, queue, style: st.card });
+  const { rail, cards, cap } = useRail({ id, session, night, connected, asked, queue });
   // The night's look, but not on a command [D316].
   const look = shell ? st.shell : night.now ? st.night : null;
   const level = useLevel(id, row);

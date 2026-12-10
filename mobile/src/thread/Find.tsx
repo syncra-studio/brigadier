@@ -14,6 +14,7 @@ import { Search } from "../../../app/ui/src/icons/tab";
 import { findLabel, lower, MAX_RESULTS, positions, words } from "../../../app/ui/src/thread/find-text";
 import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
+import { haptic } from "../haptics";
 import { Input } from "../kit";
 import { ask } from "../link";
 import { older } from "../mac/mac";
@@ -88,6 +89,7 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
   const step = (by: 1 | -1) => {
     const count = hits.all.length;
     if (count === 0) return;
+    haptic.select();
     const next = (active + by + count) % count;
     setActive(next);
     go(hits.all[next]);

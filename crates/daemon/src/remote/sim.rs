@@ -52,7 +52,10 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
         "sim_watch" => {
             if req["stop"] == true {
                 out.insert("stop".into(), true.into());
-                let w = req["watch"].as_str().filter(|s| safe_id(s)).ok_or(REFUSED)?;
+                let w = req["watch"]
+                    .as_str()
+                    .filter(|s| safe_id(s))
+                    .ok_or(REFUSED)?;
                 out.insert("watch".into(), w.into());
             } else {
                 check_project(cx, req, &mut out)?;
@@ -66,7 +69,10 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
             }
         }
         "sim_input" => {
-            let w = req["watch"].as_str().filter(|s| safe_id(s)).ok_or(REFUSED)?;
+            let w = req["watch"]
+                .as_str()
+                .filter(|s| safe_id(s))
+                .ok_or(REFUSED)?;
             out.insert("watch".into(), w.into());
             for key in ["press", "touches", "key", "button", "paused", "keyframe"] {
                 if !req[key].is_null() {
@@ -78,7 +84,10 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
             }
         }
         "sim_launch" => {
-            let w = req["watch"].as_str().filter(|s| safe_id(s)).ok_or(REFUSED)?;
+            let w = req["watch"]
+                .as_str()
+                .filter(|s| safe_id(s))
+                .ok_or(REFUSED)?;
             let app = req["app"].as_str().filter(|s| safe_id(s)).ok_or(REFUSED)?;
             out.insert("watch".into(), w.into());
             out.insert("app".into(), app.into());

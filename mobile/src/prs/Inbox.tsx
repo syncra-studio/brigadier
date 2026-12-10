@@ -13,6 +13,7 @@ import { forMac } from "../compose/state";
 import { focus, macNow } from "../link";
 import { computers } from "../mac/mac";
 import { Segmented, Select } from "../kit";
+import { haptic } from "../haptics";
 import { Card, group, ListRow } from "../sheets/group";
 import { color, colorOf } from "../theme";
 import { AskPr } from "./Ask";
@@ -91,7 +92,7 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
   const shown = sections.map((s) => ({ ...s, prs: found?.[s.value]?.prs ?? [] })).filter((s) => s.prs.length);
   const pasted = pastedRef(words);
   return <ScrollView contentContainerStyle={{ padding: 20, paddingTop: under + 20, paddingBottom: 40, gap: 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
-    refreshControl={target || asking ? undefined : <RefreshControl refreshing={busy && found !== null} onRefresh={() => setTick((n) => n + 1)} tintColor={color.mutedForeground} />}>
+    refreshControl={target || asking ? undefined : <RefreshControl refreshing={busy && found !== null} onRefresh={() => (haptic.soft(), setTick((n) => n + 1))} tintColor={color.mutedForeground} />}>
     {asking ? <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} /> : target ? <>
       <Back title="Pull requests" onPress={() => setTarget(null)} />
       <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} />

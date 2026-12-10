@@ -1,0 +1,126 @@
+//! A project's settings commands from the phone (Settings › Projects and chat project actions).
+
+use super::allow::{Ctx, Fail, Flags, REFUSED, plain, words};
+use super::fresh::{self, Need};
+use std::path::Path;
+
+/// Validates `projects ...` commands and returns the signature a write needs.
+pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
+    let n = args.len();
+    let rest = |from: usize| args.get(from..).unwrap_or(&[]);
+    let write = || Ok(fresh::power("settings", args));
+    match n {
+        // Its GitHub logins read (Rust keeps the one it finds, as on the Mac).
+        3 if a(1)? == "accounts" => cx.project(a(2)?).map(|_| None),
+        3 | 4 if a(1)? == "pin" => {
+            cx.project(a(2)?)?;
+            (n == 3 || a(3)? == "--off").then(write).ok_or(REFUSED)?
+        }
+        // Remove project, its preview read; the remove itself signed, as a change of its settings
+        // (the phone confirms first). Its kept branches' delete stays the Mac's [D28].
+        4 if a(1)? == "remove" && a(3)? == "--check" => cx.project(a(2)?).map(|_| None),
+        3 if a(1)? == "remove" => cx.project(a(2)?).and_then(|_| write()),
+        _ if a(1)? == "clone" => {
+            words(a(2)?)?;
+            let f = Flags::parse(
+                rest(3),
+                &[
+                    ("--to", true),
+                    ("--id", true),
+                    ("--github", false),
+                    ("--account", true),
+                ],
+            )?;
+            plain(f.get("--id").ok_or(REFUSED)?)?;
+            f.get("--account").map(plain).transpose()?;
+            let to = Path::new(f.get("--to").ok_or(REFUSED)?);
+            let name = to.file_name().and_then(|s| s.to_str()).ok_or(REFUSED)?;
+            super::rows::inside(name)?;
+            super::paths::outside(
+                cx,
+                to.parent().and_then(|p| p.to_str()).ok_or(REFUSED)?,
+                None,
+            )?;
+            Ok(fresh::power("paths", args))
+        }
+        4.. if matches!(a(1)?, "drop-branches" | "put-branches") => {
+            super::paths::outside(cx, a(2)?, None)?;
+            for pair in rest(3) {
+                let branch = if a(1)? == "put-branches" {
+                    let (b, commit) = pair.rsplit_once('=').ok_or(REFUSED)?;
+                    if !matches!(commit.len(), 40 | 64)
+                        || !commit.bytes().all(|c| c.is_ascii_hexdigit())
+                    {
+                        return Err(REFUSED);
+                    }
+                    b
+                } else {
+                    pair
+                };
+                super::rows::reference(branch)?;
+            }
+            Ok(fresh::power("paths", args))
+        }
+        7 if a(1)? == "set" => {
+            cx.project(a(2)?)?;
+            let ok = a(3)? == "--default-agent"
+                && super::start::valid_default_agent(a(4)?)
+                && a(5)? == "--default-model"
+                && super::start::valid_default_model(a(6)?);
+            ok.then(write).ok_or(REFUSED)?
+        }
+        5 if a(1)? == "set" => {
+            cx.project(a(2)?)?;
+            let value = a(4)?;
+            let flag = a(3)?;
+            if matches!(flag, "--folder" | "--setup" | "--background" | "--include")
+                || flag == "--icon" && value.starts_with("image:")
+            {
+                if matches!(flag, "--folder" | "--icon") {
+                    super::paths::outside(cx, value.strip_prefix("image:").unwrap_or(value), None)?;
+                } else {
+                    let project =
+                        brigadier_core::projects::get(cx.data, a(2)?).map_err(|_| REFUSED)?;
+                    super::paths::outside(cx, &project.folder, None)?;
+                    words(value)?;
+                    if flag == "--include" {
+                        for path in value.lines() {
+                            super::rows::inside(path)?;
+                        }
+                    }
+                }
+                return Ok(fresh::power("paths", args));
+            }
+            let ok = match flag {
+                "--name" => !value.trim().is_empty() && words(value).is_ok(),
+                "--icon" => {
+                    value.is_empty()
+                        || value.starts_with("emoji:") && words(value).is_ok()
+                        || value
+                            .strip_prefix("tag:")
+                            .is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n < 10))
+                }
+                "--setup-minutes" => value.parse::<u64>().is_ok(),
+                "--browser-profile" => value.is_empty() || plain(value).is_ok(),
+                "--trusted" => matches!(value, "true" | "false"),
+                "--branch-prefix" => {
+                    words(value).is_ok() && !value.chars().any(char::is_whitespace)
+                }
+                "--github-account" => value.is_empty() || plain(value).is_ok(),
+                "--default-agent" => super::start::valid_default_agent(value),
+                "--default-model" => super::start::valid_default_model(value),
+                // An existing worktree only one the project lists, as a start's `--cwd`.
+                "--work-in" => match value.split_once(':') {
+                    Some(("existing", path)) => super::rows::branches(cx, a(2)?)?["worktrees"]
+                        .as_array()
+                        .is_some_and(|l| l.iter().any(|w| w["path"] == path)),
+                    _ => matches!(value, "worktree" | "local"),
+                },
+                _ => false,
+            };
+            ok.then(write).ok_or(REFUSED)?
+        }
+        _ => Err(REFUSED),
+    }
+}

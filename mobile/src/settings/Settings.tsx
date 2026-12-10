@@ -5,11 +5,12 @@
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
-import { Bell } from "../../../app/ui/src/icons/settings";
+import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
+import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
@@ -31,6 +32,7 @@ import { Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
 import { showing } from "../lists/Sessions";
+import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =
   | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" }
@@ -160,6 +162,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
     </View>
   ) : null;
   const locks = useSyncExternalStore(faceId.subscribe, faceId.get);
+  const live = useSyncExternalStore(liveActivitiesEnabled.subscribe, liveActivitiesEnabled.get);
   const name = computers[pk] ?? "";
   return (
     <Page
@@ -179,7 +182,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         GROUPS.map((group, at) => (
           <Section key={at} title={HEADINGS[at]}>
             {shown(group).map((each) => (
-              <Pressable key={each.page} accessibilityRole="button" onPress={() => go({ page: each.page })} style={({ pressed }) => pressed && st.pressed}>
+              <Pressable key={each.page} accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: each.page }))} style={({ pressed }) => pressed && st.pressed}>
                 <Row label={each.label} line={lineOf(each.page) || undefined} icon={tile(each.Icon)} below={each.page === "providers" ? providers : undefined}>
                   <Chevron />
                 </Row>
@@ -193,6 +196,11 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
+        {Platform.OS === "ios" ? (
+          <Row label="Live Activities" line="Shows active sessions on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+            <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
+          </Row>
+        ) : null}
       </Section>
     </Page>
   );

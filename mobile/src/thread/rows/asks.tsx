@@ -4,7 +4,8 @@ import { Fragment, type ReactNode, useState, useSyncExternalStore } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { answersLine, answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
 import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/shared/thread";
-import { color, fontWeight, mono, radius, space, text } from "../../theme";
+import { haptic } from "../../haptics";
+import { color, fontWeight, mono, space, text } from "../../theme";
 import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
 import { lists, thread } from "../../mac/mac";
@@ -24,7 +25,7 @@ export function CardBox({ prose = false, clamp = false, children }: { prose?: bo
   return (
     <View style={st.box}>
       <Text
-        style={[prose ? text.sm : [{ fontFamily: mono }, text.code], { color: color.toolBoxText }]}
+        style={prose ? st.prose : st.mono}
         numberOfLines={clamp && clamped && !expanded ? 3 : undefined}
         onTextLayout={clamp && clamped === null ? (event) => setClamped(event.nativeEvent.lines.length > 3) : undefined}
         selectable
@@ -32,7 +33,7 @@ export function CardBox({ prose = false, clamp = false, children }: { prose?: bo
         {children}
       </Text>
       {clamp && (clamped || expanded) && (
-        <Pressable accessibilityRole="button" onPress={() => setExpanded(!expanded)} hitSlop={8} style={st.expand}>
+        <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), setExpanded(!expanded))} hitSlop={8} style={st.expand}>
           <Text style={st.expandText}>{expanded ? "Collapse" : "Expand"}</Text>
         </Pressable>
       )}
@@ -43,21 +44,19 @@ export function CardBox({ prose = false, clamp = false, children }: { prose?: bo
 /** Files a card asks about, the desktop's ActionFileList: the folder dim, the name bright, `trailing` at the end. */
 function FileList({ files }: { files: { path: string; trailing?: ReactNode }[] }) {
   return (
-    <View style={{ paddingHorizontal: space(4), paddingVertical: space(2) }}>
-      <View style={st.files}>
-        {files.map(({ path, trailing }) => {
-          const slash = path.lastIndexOf("/");
-          return (
-            <View key={path} style={st.file}>
-              <Text style={st.path} numberOfLines={1}>
-                {slash > 0 && <Text style={{ color: color.toolbarForeground }}>{path.slice(0, slash + 1)}</Text>}
-                {path.slice(slash + 1)}
-              </Text>
-              {trailing}
-            </View>
-          );
-        })}
-      </View>
+    <View style={st.files}>
+      {files.map(({ path, trailing }, index) => {
+        const slash = path.lastIndexOf("/");
+        return (
+          <View key={path} style={[st.file, index > 0 && st.fileRuled]}>
+            <Text style={st.path} numberOfLines={1} ellipsizeMode="middle">
+              {slash > 0 && <Text style={{ color: color.mutedForeground }}>{path.slice(0, slash + 1)}</Text>}
+              {path.slice(slash + 1)}
+            </Text>
+            {trailing}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -91,7 +90,7 @@ export function describe(approval: PendingApproval): AskWords & { body?: ReactNo
             files={approval.files.map((file) => ({
               path: file.path,
               trailing: (
-                <Text style={[text.xs, { fontWeight: fontWeight.normal, fontVariant: ["tabular-nums"], color: color.foreground }]}>
+                <Text style={[text.xs, { fontWeight: fontWeight.normal, fontVariant: ["tabular-nums"], color: color.foreground, flexShrink: 0 }]}>
                   {file.binary ? <Text style={{ color: color.toolbarForeground }}>binary</Text> : <><Text style={{ color: color.success }}>+{file.insertions}</Text> <Text style={{ color: color.destructive }}>−{file.deletions}</Text></>}
                 </Text>
               ),
@@ -215,12 +214,15 @@ function Files({ files }: { files?: SentFile[] | null }) {
 }
 
 const st = StyleSheet.create({
-  code: { fontFamily: mono, backgroundColor: color.muted, borderRadius: radius.control },
-  box: { marginHorizontal: space(3), borderRadius: radius.control, backgroundColor: color.codeSurface, paddingHorizontal: space(3), paddingVertical: space(2) },
-  expand: { alignSelf: "flex-end", borderRadius: radius.iconButton, paddingHorizontal: space(2), paddingVertical: space(0.5) },
-  expandText: { ...text.code, lineHeight: space(4.5), color: color.toolbarForeground },
-  files: { borderRadius: radius.iconButton, borderWidth: 1, borderColor: color.border, backgroundColor: color.fileList },
-  file: { flexDirection: "row", alignItems: "center", gap: space(2.5), padding: space(1.5) },
+  code: { fontFamily: mono, fontSize: 13.5, color: color.chatTitle, backgroundColor: color.fillHover },
+  box: { borderRadius: 12, backgroundColor: color.codeSurface, borderWidth: StyleSheet.hairlineWidth, borderColor: color.border, paddingHorizontal: space(3), paddingVertical: space(2.5) },
+  prose: { fontSize: 14, lineHeight: 20, color: color.foreground },
+  mono: { fontFamily: mono, fontSize: 13, lineHeight: 19, color: color.foreground },
+  expand: { alignSelf: "flex-end", paddingTop: space(1.5), paddingHorizontal: space(1) },
+  expandText: { fontSize: 13, lineHeight: 18, fontWeight: fontWeight.medium, color: color.link },
+  files: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: color.border, backgroundColor: color.codeSurface, overflow: "hidden" },
+  file: { flexDirection: "row", alignItems: "center", gap: space(2.5), paddingHorizontal: space(3), paddingVertical: space(2) },
+  fileRuled: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
   path: { ...text.sm, fontWeight: fontWeight.medium, color: color.foreground, flex: 1 },
-  note: { ...text.sm, paddingHorizontal: space(4), color: color.cardNote },
+  note: { fontSize: 14, lineHeight: 20, color: color.cardNote },
 });

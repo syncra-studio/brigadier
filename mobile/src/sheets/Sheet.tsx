@@ -5,7 +5,7 @@
 // blur, as the desktop's [D109].
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { makeMutable, useAnimatedReaction, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
@@ -34,7 +34,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
   // A light tap as a drag settles on the other detent; the selection the sheet is given back also reports, silently.
-  const snap = (to: "medium" | "large") => to !== detent && (void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), setDetent(to));
+  const snap = (to: "medium" | "large") => to !== detent && (haptic.light(), setDetent(to));
   const lowNow = useRef(true);
   lowNow.current = !over && detent !== "large";
   // Let go a moment late, so a confirm right after a menu finds it still up.
@@ -286,14 +286,14 @@ export function SheetBar({ title, onBack, onClose }: { title: string; onBack?: (
         <View style={st.barSide}>
           {hasBack && (
             <Host matchContents>
-              <UIButton onPress={() => backRef.current?.()} modifiers={ROUND}><DeskLabel title="Back" icon="ChevronLeft" /></UIButton>
+              <UIButton onPress={() => (haptic.soft(), backRef.current?.())} modifiers={ROUND}><DeskLabel title="Back" icon="ChevronLeft" /></UIButton>
             </Host>
           )}
         </View>
         <Text accessibilityRole="header" style={st.barTitle} numberOfLines={1}>{title}</Text>
         <View style={[st.barSide, { alignItems: "flex-end" }]}>
           <Host matchContents>
-            <UIButton onPress={() => closeRef.current()} modifiers={ROUND}><DeskLabel title="Close" icon="X" /></UIButton>
+            <UIButton onPress={() => (haptic.soft(), closeRef.current())} modifiers={ROUND}><DeskLabel title="Close" icon="X" /></UIButton>
           </Host>
         </View>
       </View>
@@ -375,7 +375,7 @@ export function useReduceTransparency() {
 /** A menu's row, the desktop's DropdownMenuItem with its MenuRow: a 16 icon in grey, its title, a hint at its end. */
 export function MenuItem({ icon, title, hint, destructive, disabled, onPress }: { icon?: ReactNode; title: string; hint?: string; /** It deletes or removes: red. */ destructive?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="menuitem" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="menuitem" accessibilityState={{ disabled }} disabled={disabled} onPress={() => ((destructive ? haptic.rigid : haptic.select)(), onPress())} style={({ pressed }) => [st.item, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {icon !== undefined ? <View style={st.icon}>{icon}</View> : null}
       <Text style={[st.itemText, destructive && { color: color.destructive }]} numberOfLines={1}>{title}</Text>
       {hint ? <Text style={st.hint} numberOfLines={1}>{hint}</Text> : null}
@@ -396,7 +396,7 @@ export function Line({ icon, end, onPress, onPressIn, label, children }: { icon?
     </>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} onPressIn={onPressIn} style={({ pressed }) => [st.line, pressed && { backgroundColor: color.summaryRowHover }]}>{row}</Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} onPressIn={onPressIn} style={({ pressed }) => [st.line, pressed && { backgroundColor: color.summaryRowHover }]}>{row}</Pressable>
   ) : (
     <View accessibilityLabel={label} style={st.line}>{row}</View>
   );

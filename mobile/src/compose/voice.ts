@@ -2,7 +2,7 @@
 // round-trip), falling back to recording an AAC m4a (mono, 16 kHz, 24 kbps) transcribed on the Mac.
 import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import type { Runner } from "../../../app/shared/session/run";
@@ -21,7 +21,7 @@ const CLIP: RecordingOptions = {
   web: {},
 };
 export const VOICE_BARS = 60;
-const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+const tap = () => haptic.light();
 /** The meter's dBFS as 0..1: -50 dB and under is quiet. */
 export const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -160) + 50) / 50));
 
@@ -96,6 +96,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
 
   const fail = (reply: Record<string, any>) => setNotice({ text: reply.offline ? W.offline : (reply.error ?? reply.message ?? W.failed) });
   const cancel = () => {
+    haptic.soft();
     opening.current = false;
     turn.current++;
     then.current = undefined;

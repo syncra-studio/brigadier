@@ -175,6 +175,10 @@ pub(super) fn request(
         let answer = super::push::register(&data, device, req);
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
+    if req["op"] == "activity" {
+        let answer = super::activity::register(s, device, req);
+        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+    }
     if req["op"] == "attachment" {
         let stream = s.streams.get_mut(&id).ok_or("gone")?;
         stream.pieces.retain(|at| at.elapsed() < PIECES.1);

@@ -37,13 +37,20 @@ function Check() {
   );
 }
 
-/** The line-art of this iPhone and the computer: the code between them ("qr"), or paired ("ok") [D105]. */
-export function Art({ mode = "qr", width = 250 }: { mode?: "qr" | "ok"; width?: number }) {
+/** The line-art of this iPhone and the computer: remote ("remote"), the code between them ("qr"), or paired ("ok") [D105]. */
+export function Art({ mode = "qr", width = 250 }: { mode?: "remote" | "qr" | "ok"; width?: number }) {
   return (
     <Svg width={width} height={(width * 140) / 250} viewBox="0 0 250 140" fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
       <Rect x={14} y={18} width={62} height={112} rx={14} />
       <Rect x={34} y={24} width={22} height={6} rx={3} fill={INK} stroke="none" />
-      {mode === "qr" ? (
+      {mode === "remote" ? (
+        <>
+          <Rect x={26} y={48} width={38} height={14} rx={7} />
+          <Rect x={26} y={70} width={28} height={10} rx={5} fill={INK} stroke="none" />
+          <Path d="M28 96h24" />
+          <Path d="M142 16v84M116 34h14M116 46h12M116 58h14M158 36h56M158 50h44M158 64h50" />
+        </>
+      ) : mode === "qr" ? (
         <>
           <Rect x={27} y={56} width={36} height={36} rx={6} strokeDasharray="9 18" strokeDashoffset={4} />
           <Circle cx={45} cy={74} r={5} fill={INK} stroke="none" />

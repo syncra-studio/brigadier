@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, loginOf, type Model, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs, star } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import { Card, Input } from "../kit";
 import { InView, Sheet as Frame } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
@@ -222,7 +222,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
     const effort = effortOf(model, group!.provider, value, inUse(model), also.effort);
     const choice = { provider: group!.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) };
     if (stay) return onPick(choice);
-    void Haptics.selectionAsync();
+    haptic.select();
     setAfter(() => () => onPick(choice));
   };
   const row = (model: Model, mixed: boolean) => {
@@ -237,7 +237,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
           {model.legacy && mixed ? <Text style={g.detail}>{MODEL_WORDS.older}</Text> : null}
         </View>
         {inUse(model) ? <View accessible accessibilityLabel={MODEL_WORDS.inUse}><Check width={17} height={17} color={color.link} /></View> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={on ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: on }} onPress={() => star(keyOf(model))} hitSlop={space(3)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={on ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: on }} onPress={() => (haptic.light(), star(keyOf(model)))} hitSlop={space(3)}>
           {on ? <StarFilled width={17} height={17} color={color.glyph5} /> : <Star width={17} height={17} color={color.mutedForeground} />}
         </Pressable>
       </Pressable>
@@ -251,7 +251,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
       {agents.length > 1 ? (
         <Card inset={48}>
           {agents.map((each) => (
-            <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+            <Pressable key={each.provider} accessibilityRole="radio" accessibilityState={{ checked: each.provider === browsed }} onPress={() => (haptic.select(), setBrowsed(each.provider), setQuery(""))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
               <ProviderMark mark={each.mark} size={20} />
               <Text style={[st.name, { flex: 1 }]} numberOfLines={1}>
                 {each.label}
@@ -268,7 +268,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
           <Text style={g.heading}>{MODEL_WORDS.account}</Text>
           <Card inset={16}>
             {logins.map((each) => (
-              <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === on, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== on && setAfter(() => () => onLogin(each.value))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+              <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === on, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== on && (haptic.select(), setAfter(() => () => onLogin(each.value)))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                 <Text style={[st.name, { flex: 1 }, each.disabled && { color: color.placeholder }]} numberOfLines={1}>{each.label}</Text>
                 {each.value === on ? <Check width={17} height={17} color={color.link} /> : each.hint ? <Text style={g.detail}>{each.hint}</Text> : null}
               </Pressable>
@@ -297,7 +297,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
                 <Card inset={48}>
                   {shown.map((model) => row(model, false))}
                   {hidden > 0 ? (
-                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => setOlder(!older)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => (haptic.soft(), setOlder(!older))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                       <Text style={[st.name, { flex: 1, color: color.link }]}>{showOlder(hidden)}</Text>
                       {older ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronDown width={13} height={13} color={color.mutedForeground} />}
                     </Pressable>

@@ -1,7 +1,7 @@
 // The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import * as Haptics from "expo-haptics";
+import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
@@ -119,7 +119,7 @@ export function ProjectRow({ project, computer, open, dot, onToggle, onNew, menu
       </Pressable>
       {/* On the desktop it shows on hover; a phone has none, so it stays: beside the fold, so VoiceOver reaches it. */}
       <View style={st.projectAction}>
-        <Pressable accessibilityRole="button" accessibilityLabel={newSessionIn(project.name)} onPress={onNew} hitSlop={(touch - space(5)) / 2} style={({ pressed }) => [st.action, pressed && st.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={newSessionIn(project.name)} onPress={() => (haptic.light(), onNew())} hitSlop={(touch - space(5)) / 2} style={({ pressed }) => [st.action, pressed && st.pressed]}>
           <ComposeEditSquare width={18} height={18} color={color.mutedForeground} />
         </Pressable>
       </View>
@@ -150,7 +150,7 @@ export function SessionRow({ row, badged, project, computer, named, indent, snip
   const pickable = picking && mac !== undefined && !closed(row);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
   const kept = mac !== undefined || hasCached(row.mac, `thread:${row.id}`);
-  const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => onOpen(row) : undefined;
+  const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => (haptic.soft(), onOpen(row)) : undefined;
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
   const title = row.title || SIDEBAR_WORDS.untitled;
@@ -230,7 +230,7 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
         const beyond = at(g.dx) <= -latest.current.width / 2;
         if (beyond === past.current) return;
         past.current = beyond;
-        void Haptics.selectionAsync();
+        haptic.select();
       },
       onPanResponderRelease: (_, g) => {
         past.current = false;

@@ -14,10 +14,26 @@ use std::path::Path;
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
 const KEYS: [&str; 21] = [
-    "default_level", "notify_finished", "notify_needs_you", "sound", "notice_sound",
-    "commit_style", "pr_style", "omit_ai_coauthors", "global_rules", "project_rules",
-    "commit_rules", "memory", "user_hooks", "awake_lid", "web_links_in", "local_links_in",
-    "agent_tab_cleanup_mins", "computer_cursor", "vault_enabled", "vault_agent_access",
+    "default_level",
+    "notify_finished",
+    "notify_needs_you",
+    "sound",
+    "notice_sound",
+    "commit_style",
+    "pr_style",
+    "omit_ai_coauthors",
+    "global_rules",
+    "project_rules",
+    "commit_rules",
+    "memory",
+    "user_hooks",
+    "awake_lid",
+    "web_links_in",
+    "local_links_in",
+    "agent_tab_cleanup_mins",
+    "computer_cursor",
+    "vault_enabled",
+    "vault_agent_access",
     brigadier_core::a2ui::KEY,
 ];
 
@@ -283,7 +299,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 }
                 _ => return Err(REFUSED),
             };
-            let spec = [("--account", true), ("--cancel", false), ("--cols", true), ("--rows", true)];
+            let spec = [
+                ("--account", true),
+                ("--cancel", false),
+                ("--cols", true),
+                ("--rows", true),
+            ];
             let allowed = if sized {
                 &[spec[0], spec[2], spec[3]][..]
             } else if a(2)? == "close" {
@@ -352,119 +373,8 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("profile", 3) if a(1)? == "--name" => words(a(2)?).and_then(|_| write()),
         ("browser", 4) if args == ["browser", "-", "profiles", "list"] => Ok(None),
         ("profile", 3) if a(1)? == "--git-writer" => writer(a(2)?).and_then(|_| write()),
-        // A project's settings, one change a signature: its name, trust, branch prefix or GitHub
-        // account; its pin. Its GitHub logins read (Rust keeps the one it finds, as on the Mac).
-        ("projects", 3) if a(1)? == "accounts" => cx.project(a(2)?).map(|_| None),
-        ("projects", 3 | 4) if a(1)? == "pin" => {
-            cx.project(a(2)?)?;
-            (n == 3 || a(3)? == "--off").then(write).ok_or(REFUSED)?
-        }
-        // Remove project, its preview read; the remove itself signed, as a change of its settings
-        // (the phone confirms first). Its kept branches' delete stays the Mac's [D28].
-        ("projects", 4) if a(1)? == "remove" && a(3)? == "--check" => {
-            cx.project(a(2)?).map(|_| None)
-        }
-        ("projects", 3) if a(1)? == "remove" => cx.project(a(2)?).and_then(|_| write()),
-        ("projects", _) if a(1)? == "clone" => {
-            words(a(2)?)?;
-            let f = Flags::parse(
-                rest(3),
-                &[
-                    ("--to", true),
-                    ("--id", true),
-                    ("--github", false),
-                    ("--account", true),
-                ],
-            )?;
-            plain(f.get("--id").ok_or(REFUSED)?)?;
-            f.get("--account").map(plain).transpose()?;
-            let to = Path::new(f.get("--to").ok_or(REFUSED)?);
-            let name = to.file_name().and_then(|s| s.to_str()).ok_or(REFUSED)?;
-            super::rows::inside(name)?;
-            super::paths::outside(
-                cx,
-                to.parent().and_then(|p| p.to_str()).ok_or(REFUSED)?,
-                None,
-            )?;
-            Ok(fresh::power("paths", args))
-        }
-        ("projects", 4..) if matches!(a(1)?, "drop-branches" | "put-branches") => {
-            super::paths::outside(cx, a(2)?, None)?;
-            for pair in rest(3) {
-                let branch = if a(1)? == "put-branches" {
-                    let (b, commit) = pair.rsplit_once('=').ok_or(REFUSED)?;
-                    if !matches!(commit.len(), 40 | 64)
-                        || !commit.bytes().all(|c| c.is_ascii_hexdigit())
-                    {
-                        return Err(REFUSED);
-                    }
-                    b
-                } else {
-                    pair
-                };
-                super::rows::reference(branch)?;
-            }
-            Ok(fresh::power("paths", args))
-        }
-        ("projects", 7) if a(1)? == "set" => {
-            cx.project(a(2)?)?;
-            let ok = a(3)? == "--default-agent"
-                && super::start::valid_default_agent(a(4)?)
-                && a(5)? == "--default-model"
-                && super::start::valid_default_model(a(6)?);
-            ok.then(write).ok_or(REFUSED)?
-        }
-        ("projects", 5) if a(1)? == "set" => {
-            cx.project(a(2)?)?;
-            let value = a(4)?;
-            let flag = a(3)?;
-            if matches!(flag, "--folder" | "--setup" | "--background" | "--include")
-                || flag == "--icon" && value.starts_with("image:")
-            {
-                if matches!(flag, "--folder" | "--icon") {
-                    super::paths::outside(cx, value.strip_prefix("image:").unwrap_or(value), None)?;
-                } else {
-                    let project =
-                        brigadier_core::projects::get(cx.data, a(2)?).map_err(|_| REFUSED)?;
-                    super::paths::outside(cx, &project.folder, None)?;
-                    words(value)?;
-                    if flag == "--include" {
-                        for path in value.lines() {
-                            super::rows::inside(path)?;
-                        }
-                    }
-                }
-                return Ok(fresh::power("paths", args));
-            }
-            let ok = match flag {
-                "--name" => !value.trim().is_empty() && words(value).is_ok(),
-                "--icon" => {
-                    value.is_empty()
-                        || value.starts_with("emoji:") && words(value).is_ok()
-                        || value
-                            .strip_prefix("tag:")
-                            .is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n < 10))
-                }
-                "--setup-minutes" => value.parse::<u64>().is_ok(),
-                "--browser-profile" => value.is_empty() || plain(value).is_ok(),
-                "--trusted" => matches!(value, "true" | "false"),
-                "--branch-prefix" => {
-                    words(value).is_ok() && !value.chars().any(char::is_whitespace)
-                }
-                "--github-account" => value.is_empty() || plain(value).is_ok(),
-                "--default-agent" => super::start::valid_default_agent(value),
-                "--default-model" => super::start::valid_default_model(value),
-                // An existing worktree only one the project lists, as a start's `--cwd`.
-                "--work-in" => match value.split_once(':') {
-                    Some(("existing", path)) => super::rows::branches(cx, a(2)?)?["worktrees"]
-                        .as_array()
-                        .is_some_and(|l| l.iter().any(|w| w["path"] == path)),
-                    _ => matches!(value, "worktree" | "local"),
-                },
-                _ => false,
-            };
-            ok.then(write).ok_or(REFUSED)?
-        }
+        // A project's settings, one change a signature: delegated to `projects`.
+        ("projects", _) => super::projects::row(cx, args),
         // Storage: what Brigadier takes, read; one chat's leftovers freed, signed.
         ("storage", 1) => Ok(None),
         ("storage", 2) if STORAGE.contains(&a(1)?) => Ok(None),
@@ -479,7 +389,14 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
 }
 
 /// What `storage KIND` measures.
-const STORAGE: [&str; 6] = ["build", "worktrees", "temp", "history", "browser", "programs"];
+const STORAGE: [&str; 6] = [
+    "build",
+    "worktrees",
+    "temp",
+    "history",
+    "browser",
+    "programs",
+];
 
 /// An install's scope: all projects, or only projects this phone can see.
 fn scope(cx: &Ctx, v: &Value) -> Result<(), Fail> {

@@ -4,6 +4,7 @@ import { linkOf, type Linked, macNow, setWay } from "../link";
 import type { Usage } from "../../../app/shared/away";
 import { PROTO } from "../../../app/shared/proto";
 import { register } from "../push";
+import { syncLiveActivityTokens } from "../liveActivity";
 
 export type Problem =
   | "expired" | "reused" | "denied" | "unreachable" | "noOffer" | "wrongCode"
@@ -79,6 +80,7 @@ export async function hello(pk: string, askOn = (req: object) => linkOf(pk).ask(
     if (r.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
     void register(pk);
+    void syncLiveActivityTokens(pk);
     return "ok";
   }
   if (r.error === "proto") return PROTO < r.proto_min ? "updatePhone" : "updateMac";

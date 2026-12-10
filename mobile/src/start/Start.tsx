@@ -24,6 +24,7 @@ import { signed } from "../act/act";
 import { macNow, shownStream } from "../link";
 import { ArrowUp, Bolt, Branch, Folder } from "../../../app/ui/src/icons";
 import { Glass, useUnderSheet } from "../Glass";
+import { haptic } from "../haptics";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
 import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
@@ -274,7 +275,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     const sentFiles = readyNow();
     if ((!message && !withFiles) || !choice || accountBlocked) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
-    if (message.startsWith("--")) return setError("A message can't start with --");
+    if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
+    haptic.light();
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
@@ -337,7 +339,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         <Reanimated.View style={[st.hero, rise]}>
           <BrigadierMark className="size-16 text-foreground" />
           {/* The project's name opens the project picker, as the desktop hero's dotted name. */}
-          <Text style={st.heroText}>{name ? <>{HOME_WORDS.buildIn} <Text accessibilityRole="button" accessibilityLabel={`Project: ${name}`} onPress={pickProject} style={st.heroName}>{name}</Text>?</> : HOME_WORDS.build}</Text>
+          <Text style={st.heroText}>{name ? <>{HOME_WORDS.buildIn} <Text accessibilityRole="button" accessibilityLabel={`Project: ${name}`} onPress={() => (haptic.soft(), pickProject())} style={st.heroName}>{name}</Text>?</> : HOME_WORDS.build}</Text>
         </Reanimated.View>
       </Pressable>
       <KeyboardStickyView offset={{ opened: lift }}>

@@ -18,6 +18,7 @@ import { SheetBar } from "../settings/parts";
 import { MacFiles } from "../sheets/Files";
 import { Card, chevron, icon, ListRow } from "../sheets/group";
 import { glass } from "../Glass";
+import { haptic } from "../haptics";
 import { BAR, Native, st as sheet, useReduceTransparency } from "../sheets/Sheet";
 import { color, space, touch } from "../theme";
 import { CommandSymbol } from "./KindIcons";
@@ -36,7 +37,7 @@ export function PlusButton({ onPress }: { onPress: () => void }) {
   // Its composer's photos are read as it shows, so the sheet's strip is there when it opens [D65].
   useEffect(() => void readRecent(false), []);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={COMPOSER_WORDS.add} onPress={onPress} hitSlop={(touch - 36) / 2} style={({ pressed }) => [st.plus, pressed && { opacity: 0.7 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={COMPOSER_WORDS.add} onPress={() => (haptic.light(), onPress())} hitSlop={(touch - 36) / 2} style={({ pressed }) => [st.plus, pressed && { opacity: 0.7 }]}>
       <Plus width={20} height={20} color={color.foreground} />
     </Pressable>
   );
@@ -186,6 +187,7 @@ function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
   // Downloads iCloud-optimized photos when needed, shows an inline spinner, and reports failure instead of silently closing.
   const pick = (asset: MediaLibrary.Asset) => {
     if (busyId) return;
+    haptic.light();
     setBusyId(asset.id);
     void MediaLibrary.getAssetInfoAsync(asset, { shouldDownloadFromNetwork: true })
       .then(async (info) => {

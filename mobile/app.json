@@ -72,6 +72,7 @@
         }
       ],
       "./plugins/notify.js",
+      "./plugins/live-activity.js",
       "./plugins/desk-icons.js",
       [
         "expo-audio",

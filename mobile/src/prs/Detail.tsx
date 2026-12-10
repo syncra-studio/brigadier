@@ -8,6 +8,7 @@ import type { PrStatus, PullRequest } from "../../../app/shared/pull-requests";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
+import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
 import { Segmented } from "../kit";
 import { Card, group, ListRow } from "../sheets/group";
@@ -62,7 +63,8 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     setError(null);
     const r = await signed(["host", id, verb, target, ...rest]);
     setBusy(false);
-    if (!r.ok) { setError(failure(r)); return false; }
+    if (!r.ok) { haptic.error(); setError(failure(r)); return false; }
+    haptic.success();
     await read();
     return true;
   };

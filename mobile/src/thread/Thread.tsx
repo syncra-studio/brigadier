@@ -8,6 +8,7 @@ import { Skeleton, Spinning } from "../Loader";
 import { DialogButton } from "../Button";
 import { Reveal, TopFade, useReveal } from "../kit";
 import { Glass } from "../Glass";
+import { haptic } from "../haptics";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, rememberThreadPlace, thread, threadPlace } from "../mac/mac";
@@ -402,7 +403,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         <Sticky style={styles.jump}>
           {/* Just over the composer, as it grows. */}
           <Reanimated.View style={jumpAt}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={newest}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={() => (haptic.soft(), newest())}>
               <Glass interactive style={styles.round}>
                 <ArrowDown width={17} height={17} color={color.foreground} />
               </Glass>

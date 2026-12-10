@@ -11,6 +11,7 @@ import { st } from "./Connect";
 type Line = { Icon: (props: IconProps) => React.JSX.Element; title: string; line: string };
 
 const KNOW: Line[] = [
+  { Icon: Desktop, title: "Need Brigadier on your Mac?", line: "Brigadier for iPhone is the remote for the desktop app. Get it free at brigadier.sh (Mac, Windows and Linux)." },
   { Icon: Desktop, title: "More than one computer", line: "Add each from the drawer › Add a computer. All of them stay connected at once." },
   { Icon: Moon, title: "Keep it awake", line: "Your computer stays awake while plugged in, so your agents keep working and your phone can reach it." },
   { Icon: Lock, title: "Private", line: "End to end encrypted, with a key only this iPhone holds." },
