@@ -115,10 +115,10 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
             _ => alt.push(c),
         }
     }
-    // A width kept after it (`alt|320`, the page's resize) isn't part of it; a table row escapes its `|` once more.
-    let digits = |w: &str| (1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit());
+    // A width or chip mark kept after it (`alt|320`, `alt|chip`) isn't part of it; a table row escapes its `|` once more.
+    let mark = |w: &str| w == "chip" || ((1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit()));
     let table = usize::from(line.trim_start().starts_with('|'));
-    let sized = pipes[table].filter(|&at| digits(&alt[at + 1..]));
+    let sized = pipes[table].filter(|&at| mark(&alt[at + 1..]));
     alt.truncate(sized.unwrap_or(alt.len()));
     let inside = line[i..].strip_prefix('(')?;
     // Its path, in `<>` where it holds spaces, then a title, which is kept as written.

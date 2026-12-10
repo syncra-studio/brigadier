@@ -23,8 +23,8 @@ export function splitHead(head: string): { emoji: string | null; title: string }
 export const headOf = (content: { emoji: string | null; title: string }) => [content.emoji, content.title].filter(Boolean).join(" ");
 
 /** An image in a note's Markdown, `![alt](<note>.images/<path>)`: `path` as written, in `<>` where it holds spaces, `title` with its space and quotes.
- *  `width`, in CSS pixels, is kept after its alt as `![alt|320](…)` (Obsidian's form): plain Markdown still shows the image. */
-export type Picture = { note: string; path: string; alt: string; title: string; width?: number };
+ *  `width`, in CSS pixels, is kept after its alt as `![alt|320](…)` (Obsidian's form), and an inline chip as `![alt|chip](…)`: plain Markdown still shows the image. */
+export type Picture = { note: string; path: string; alt: string; title: string; width?: number; chip?: boolean };
 
 export const decoded = (path: string) => {
   try {
@@ -33,9 +33,10 @@ export const decoded = (path: string) => {
     return path;
   }
 };
-export const written = ({ note, path, alt, title, width }: Picture) => {
+export const written = ({ note, path, alt, title, width, chip }: Picture) => {
   const to = `${note}.images/${path}`;
-  return `![${alt.replace(/[\\[\]|]/g, "\\$&")}${width ? `|${width}` : ""}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
+  const mark = chip ? "|chip" : width ? `|${width}` : "";
+  return `![${alt.replace(/[\\[\]|]/g, "\\$&")}${mark}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
 };
 
 const NOTE = /(?:\.\/)?([A-Za-z0-9_][A-Za-z0-9_-]{0,127})\.images\//.source;
@@ -44,8 +45,10 @@ const KIND = /\.(?:png|jpe?g|gif|webp)/.source;
 export const NOTE_IMAGE = new RegExp(`(?<!\\\\)!\\[((?:\\\\.|[^[\\]\\\\])*)\\]\\((?:${NOTE}([^()<>.\\s/\\\\][^()\\s/\\\\]*${KIND})|<${NOTE}([^.<>/\\\\][^<>/\\\\]*${KIND})>)(\\s+"[^"()]*")?\\)`, "i");
 /** A match of NOTE_IMAGE as the picture it names. */
 export function pictureOf([, raw = "", plain, plainPath, angled = "", angledPath = "", title = ""]: string[]): Picture {
-  const [, alt = raw, width] = /^((?:\\.|[^\\])*)\|(\d{1,5})$/s.exec(raw) ?? [];
-  return { note: plain ?? angled, path: plainPath ?? angledPath, title, alt: alt.replace(/\\([^\w\s])/g, "$1"), ...(Number(width) > 0 && { width: Number(width) }) };
+  const [, alt = raw, mark] = /^((?:\\.|[^\\])*)\|(chip|\d{1,5})$/s.exec(raw) ?? [];
+  const chip = mark === "chip";
+  const width = !chip && Number(mark) > 0 ? Number(mark) : undefined;
+  return { note: plain ?? angled, path: plainPath ?? angledPath, title, alt: alt.replace(/\\([^\w\s])/g, "$1"), ...(chip && { chip: true }), ...(width && { width }) };
 }
 
 /** The image kinds a note takes, by type, as their extension. */

@@ -45,9 +45,10 @@ function typing(target: EventTarget | null): boolean {
 /** Reuse around thumbnail triggers so their right-click menu matches the full image. */
 export function ImageContextMenu({
   image,
+  extra,
   children,
   ...trigger
-}: { image: ViewerImage; children: ReactElement } & Omit<ComponentProps<typeof ContextMenuTrigger>, "render" | "children">) {
+}: { image: ViewerImage; extra?: ReactNode; children: ReactElement } & Omit<ComponentProps<typeof ContextMenuTrigger>, "render" | "children">) {
   // What a trigger around it passes on (the viewer's click, its ref) reaches the thumbnail too.
   return (
     <ContextMenu>
@@ -56,6 +57,7 @@ export function ImageContextMenu({
         <ContextMenuItem onClick={() => void copyImage(image.url)}>Copy</ContextMenuItem>
         <ContextMenuItem onClick={() => void downloadImage(image)}>Download</ContextMenuItem>
         {image.reveal && <ContextMenuItem onClick={image.reveal}>Show in {fileManager(window.brigadier?.platform)}</ContextMenuItem>}
+        {extra}
       </ContextMenuContent>
     </ContextMenu>
   );

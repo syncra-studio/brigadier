@@ -5,26 +5,35 @@ import { DRAG_DROP_PASTE } from "@lexical/rich-text";
 import { $findMatchingParent, mergeRegister } from "@lexical/utils";
 import {
   $createParagraphNode,
+  $createTextNode,
   $getNodeByKey,
   $getRoot,
   $getSelection,
   $insertNodes,
+  $isElementNode,
   $isRangeSelection,
+  $isRootOrShadowRoot,
+  $isTextNode,
   COMMAND_PRIORITY_LOW,
   DecoratorNode,
+  type ElementNode,
   type LexicalEditor,
+  type LexicalNode,
   type NodeKey,
   PASTE_COMMAND,
   type SerializedLexicalNode,
   type Spread,
 } from "lexical";
-import { createContext, type DragEvent, type PointerEvent, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
+import { heldUrl, TileRemove } from "../components/composer/attachments";
+import { ContextMenuItem } from "../components/context-menu";
+import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { ImageContextMenu, ImagePreview } from "../components/image-viewer";
 import { showToast } from "../components/toast";
-import { Spinner } from "../icons";
+import { FileImage, Spinner } from "../icons";
 import { daemonSource, openFolders } from "../projects/store";
 import { failure } from "../session/composer";
 import { base64, dropped } from "../session/files";
@@ -51,8 +60,8 @@ export class ImageNode extends DecoratorNode<ReactNode> {
   static clone(node: ImageNode): ImageNode {
     return new ImageNode(node.__picture, node.__pasted, node.__key);
   }
-  static importJSON({ note, path, alt, title, width }: SerializedImageNode): ImageNode {
-    return new ImageNode({ note, path, alt, title, width }, true);
+  static importJSON({ note, path, alt, title, width, chip }: SerializedImageNode): ImageNode {
+    return new ImageNode({ note, path, alt, title, width, chip }, true);
   }
   constructor(picture: Picture, pasted = false, key?: NodeKey) {
     super(key);
@@ -126,31 +135,99 @@ async function add(run: Run, note: string, path: string, from: () => Promise<str
   if (preview) URL.revokeObjectURL(preview);
 }
 
+/** Each image's 1-based number in the note and whether it shares its line with inline text or another chip. */
+type ImageLayout = { number: number; inline: boolean };
+const layouts = new WeakMap<LexicalEditor, Map<NodeKey, ImageLayout>>();
+const layoutListeners = new WeakMap<LexicalEditor, Set<() => void>>();
+
+function $hasInlineText(block: ElementNode, except?: LexicalNode): boolean {
+  return block.getChildren().some((child) => {
+    if (child === except) return false;
+    if (child instanceof ImageNode) return child.getPicture().chip === true;
+    return !($isElementNode(child) && !child.isInline()) && child.getTextContent().trim().length > 0;
+  });
+}
+
+function readLayouts(editor: LexicalEditor): Map<NodeKey, ImageLayout> {
+  const next = new Map<NodeKey, ImageLayout>();
+  const walk = (parent: ElementNode) => {
+    for (const child of parent.getChildren()) {
+      if (child instanceof ImageNode) next.set(child.getKey(), { number: next.size + 1, inline: $hasInlineText(parent, child) });
+      else if ($isElementNode(child)) walk(child);
+    }
+  };
+  editor.getEditorState().read(() => walk($getRoot()));
+  return next;
+}
+
+const subscribeLayout = (editor: LexicalEditor, listener: () => void) => {
+  let set = layoutListeners.get(editor);
+  if (!set) layoutListeners.set(editor, (set = new Set()));
+  return (set.add(listener), () => void set.delete(listener));
+};
+const getLayout = (editor: LexicalEditor, key: NodeKey) => {
+  let map = layouts.get(editor);
+  if (!map) layouts.set(editor, (map = readLayouts(editor)));
+  return map.get(key);
+};
+function syncLayout(editor: LexicalEditor): void {
+  const next = readLayouts(editor);
+  const prev = layouts.get(editor);
+  if (prev && prev.size === next.size && [...prev].every(([k, v]) => next.get(k)?.number === v.number && next.get(k)?.inline === v.inline)) return;
+  layouts.set(editor, next);
+  for (const listener of layoutListeners.get(editor) ?? []) listener();
+}
+
 /** Puts `files`' images where the caret is, each kept in the note's folder behind it. Call inside an update. */
 function $addImages(run: Run, note: string, files: File[]): void {
   const images = files.filter((file) => file.type in KINDS);
   if (images.length < files.length) showToast(NOTE_WORDS.kinds, { tone: "error" });
   if (images.length === 0) return;
   $ensureCaret();
-  const selection = $getSelection();
+  let selection = $getSelection();
   // Code holds text only: after it.
   const code = $isRangeSelection(selection) ? $findMatchingParent(selection.anchor.getNode(), $isCodeNode) : null;
   if (code) {
     const line = $createParagraphNode();
     code.insertAfter(line);
     line.select();
+    selection = $getSelection();
   }
-  $insertNodes(
-    images.map((file) => {
-      const stem = (file.name || "Pasted image").replace(/\.[^.]*$/, "");
-      const path = nameFor(stem, KINDS[file.type]!);
-      const onDisk = window.brigadier?.pathForFile(file) ?? "";
-      const from = async () => (onDisk ? ["--path", onDisk] : ["--data", base64(await file.arrayBuffer())]);
-      // Out of the editor's update: what shows it changes there.
-      queueMicrotask(() => void add(run, note, path, from, URL.createObjectURL(file)));
-      return new ImageNode({ note, path, alt: stem, title: "" });
-    }),
-  );
+  // Remove a range selection first so replacing an entire line pastes a block image, while pasting inside text pastes inline chips.
+  if ($isRangeSelection(selection) && !selection.isCollapsed()) {
+    selection.removeText();
+    selection = $getSelection();
+  }
+  const anchor = $isRangeSelection(selection) ? selection.anchor.getNode() : null;
+  const block = anchor && !$isRootOrShadowRoot(anchor)
+    ? $findMatchingParent(anchor, (node): node is ElementNode => $isElementNode(node) && !node.isInline() && !$isRootOrShadowRoot(node))
+    : null;
+  const inline = block !== null && $hasInlineText(block);
+  const nodes = images.map((file) => {
+    const stem = (file.name || "Pasted image").replace(/\.[^.]*$/, "");
+    const path = nameFor(stem, KINDS[file.type]!);
+    const onDisk = window.brigadier?.pathForFile(file) ?? "";
+    const from = async () => (onDisk ? ["--path", onDisk] : ["--data", base64(await file.arrayBuffer())]);
+    // Out of the editor's update: what shows it changes there.
+    queueMicrotask(() => void add(run, note, path, from, URL.createObjectURL(file)));
+    return new ImageNode({ note, path, alt: stem, title: "", ...(inline && { chip: true }) });
+  });
+  if (!inline) {
+    $insertNodes(nodes);
+    return;
+  }
+  // Inline chips get a space each side and leave the caret after them, matching the composer.
+  $insertNodes(nodes.flatMap((node, index) => (index > 0 ? [$createTextNode(" "), node] : [node])));
+  const [first, last] = [nodes[0]!, nodes[nodes.length - 1]!];
+  const before = first.getPreviousSibling();
+  if (before && !($isTextNode(before) && /\s$/.test(before.getTextContent()))) first.insertBefore($createTextNode(" "));
+  const after = last.getNextSibling();
+  if ($isTextNode(after) && /^\s/.test(after.getTextContent())) after.select(1, 1);
+  else {
+    const space = $createTextNode(" ");
+    last.insertAfter(space);
+    space.select(1, 1);
+  }
 }
 
 /** Pasted, dropped and picked images, and those copied here from another note. */
@@ -161,7 +238,11 @@ export function ImagePlugin() {
   useEffect(() => {
     if (!own) return;
     const { note, run } = own;
+    syncLayout(editor);
     return mergeRegister(
+      editor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
+        if (dirtyElements.size > 0 || dirtyLeaves.size > 0) syncLayout(editor);
+      }),
       editor.registerCommand(DRAG_DROP_PASTE, (files) => ($addImages(run, note, files), true), COMMAND_PRIORITY_LOW),
       // A picture copied in a browser has HTML with it, a file copied in Finder its name; words with a picture of them stay words.
       editor.registerCommand(
@@ -237,18 +318,20 @@ export function noteDrop(editor: RefObject<LexicalEditor | null>) {
   };
 }
 
-/** The narrowest an image is dragged to, and its preset widths, in CSS pixels; Full keeps none: its line's width. */
+/** The narrowest an image is dragged to, and its preset modes/widths, in CSS pixels; Full keeps none: its line's width. */
 const SMALLEST = 64;
-const SIZES: [string, number | undefined][] = [
-  ["Small", 240],
-  ["Medium", 480],
-  ["Full", undefined],
+const SIZES: [string, { chip?: true; width?: number }][] = [
+  ["Chip", { chip: true }],
+  ["Small", { width: 240 }],
+  ["Medium", { width: 480 }],
+  ["Full", {}],
 ];
 
 function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey }) {
   const [editor] = useLexicalComposerContext();
   const note = useContext(NoteOfEditor)?.note;
   const state = useSyncExternalStore(subscribe, () => adding.get(keyOf(picture.note, picture.path)));
+  const layout = useSyncExternalStore((listener) => subscribeLayout(editor, listener), () => getLayout(editor, nodeKey));
   const url = state?.preview ?? `/note-image/${picture.note}/${encodeURIComponent(decoded(picture.path))}`;
   // The address that didn't load, so the next one is tried.
   const [lost, setLost] = useState<string | null>(null);
@@ -261,6 +344,16 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
   const saving = state && (!state.preview || lost === url);
   const broken = picture.note !== note || lost === url;
   const shown = !state?.error && !saving && !broken;
+  const asChip = picture.chip === true || (picture.chip === undefined && picture.width === undefined && layout?.inline === true);
+  const remove = (event?: MouseEvent) => {
+    event?.stopPropagation();
+    editor.update(() => {
+      const node = $getNodeByKey(nodeKey);
+      node?.selectNext(0, 0);
+      node?.remove();
+    });
+    editor.focus();
+  };
   // Its own keys, before the editor takes them as typing: Enter and Space open it or pick a size, Backspace and Delete take it out.
   useEffect(() => {
     const element = frame.current;
@@ -270,20 +363,76 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
       event.stopPropagation();
       if (!out || event.target !== button.current) return;
       event.preventDefault();
-      editor.update(() => {
-        const node = $getNodeByKey(nodeKey);
-        node?.selectNext(0, 0);
-        node?.remove();
-      });
-      editor.focus();
+      remove();
     };
     element?.addEventListener("keydown", keys);
     return () => element?.removeEventListener("keydown", keys);
-  }, [editor, nodeKey, shown]);
+  }, [editor, nodeKey, shown, asChip]);
+  const name = picture.alt || "Image";
+  const chipLabel = `Image${layout ? ` #${layout.number}` : ""}`;
+  const setPreset = (to: { chip?: true; width?: number }) =>
+    editor.update(() => {
+      const node = $getNodeByKey(nodeKey);
+      if (!(node instanceof ImageNode)) return;
+      const next = { ...node.getPicture() };
+      delete next.chip;
+      delete next.width;
+      if (to.chip) next.chip = true;
+      else if (to.width) next.width = to.width;
+      node.setPicture(next);
+    });
+  const expand = () =>
+    editor.update(() => {
+      const node = $getNodeByKey(nodeKey);
+      if (!(node instanceof ImageNode)) return;
+      const next = { ...node.getPicture() };
+      delete next.chip;
+      const parent = node.getParent();
+      const inline = $isElementNode(parent) && $hasInlineText(parent, node);
+      if (inline && parent === parent.getTopLevelElement()) {
+        node.setPicture(next);
+        const line = $createParagraphNode();
+        line.append(node);
+        parent.insertAfter(line);
+      } else {
+        // Inside a list item or table cell with text: keep it there at Small width so it expands cleanly.
+        node.setPicture(inline ? { ...next, width: next.width ?? 240 } : next);
+      }
+    });
+  if (asChip) {
+    const failed = Boolean(state?.error || broken);
+    const tip = state?.error ? `“${name}” isn't saved: ${state.error}. Click to retry.` : broken ? (picture.alt ? `“${picture.alt}” isn't in this note.` : "This image isn't in this note.") : chipLabel;
+    const face = (
+      <>
+        <span aria-hidden className={cx("inline-flex min-w-0 items-center gap-1 rounded-sm pe-0.5", state && "opacity-disabled")}>
+          {saving ? <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin" />
+            : !broken && (!state?.error || state.preview) ? <img src={heldUrl(url)} alt="" draggable={false} className="size-icon-md shrink-0 rounded-xs object-cover" onError={() => setLost(url)} />
+              : <FileImage className="size-icon-sm shrink-0" />}
+          <span>{chipLabel}</span>
+        </span>
+        <span className="sr-only">{chipLabel}</span>
+      </>
+    );
+    const chipButton = "inline-flex min-w-0 cursor-pointer items-center rounded-sm focus-visible:focus-ring";
+    return (
+      <span ref={frame} data-slot="inline-image" title={tip} className={cx("inline-flex max-w-full cursor-pointer items-center gap-0.5 rounded-control border bg-muted p-0.5 align-middle text-label text-foreground", failed ? "border-destructive" : "border-border")}>
+        {state?.error ? (
+          <button ref={button} type="button" aria-label={`Retry ${chipLabel}`} onClick={state.again} className={chipButton}>{face}</button>
+        ) : shown ? (
+          <ImagePreview url={url} name={name}>
+            <ImageContextMenu image={{ name, url }} extra={<ContextMenuItem onClick={expand}>Show as image</ContextMenuItem>}>
+              <button ref={button} type="button" aria-label={`Open ${chipLabel}`} aria-busy={state !== undefined} className={chipButton}>{face}</button>
+            </ImageContextMenu>
+          </ImagePreview>
+        ) : face}
+        <TileRemove small label={`Remove ${chipLabel}`} onClick={remove} />
+      </span>
+    );
+  }
   if (state?.error) {
     return (
       <span className="note-image-line">
-        <ErrorLine error={`“${picture.alt || "Image"}” isn't saved: ${state.error}`} actions={<Button size="sm" variant="ghost" onClick={state.again}>Try again</Button>} />
+        <ErrorLine error={`“${name}” isn't saved: ${state.error}`} actions={<Button size="sm" variant="ghost" onClick={state.again}>Try again</Button>} />
       </span>
     );
   }
@@ -291,12 +440,6 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
   if (saving) return <span className="note-image-line"><Spinner aria-label={`Saving ${picture.alt || "image"}`} className="size-icon-md motion-safe:animate-spin" /></span>;
   // Another note's and the web's are never read; one of this note's may be gone.
   if (broken) return <span className="note-image-line">{picture.alt ? `“${picture.alt}” isn't in this note.` : "This image isn't in this note."}</span>;
-  const name = picture.alt || "Image";
-  const size = (width: number | undefined) =>
-    editor.update(() => {
-      const node = $getNodeByKey(nodeKey);
-      if (node instanceof ImageNode) node.setPicture({ ...node.getPicture(), width });
-    });
   // Its end dragged to a width, from the smallest that reads up to its line's whole width; there, one as wide keeps none.
   const drag = (event: PointerEvent<HTMLSpanElement>) => {
     const start = button.current?.getBoundingClientRect().width;
@@ -313,7 +456,7 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
       handle.removeEventListener("pointermove", move);
       setDragged(null);
       const own = button.current?.querySelector("img")?.naturalWidth ?? 0;
-      if (width !== start) size(width >= room && own >= room ? undefined : width);
+      if (width !== start) setPreset(width >= room && own >= room ? {} : { width });
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("lostpointercapture", done, { once: true });
@@ -331,7 +474,7 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
       </ImagePreview>
       <span role="group" aria-label={`Size of ${name}`} className="note-image-sizes">
         {SIZES.map(([label, to]) => (
-          <button key={label} type="button" aria-pressed={picture.width === to} className="note-image-size" onClick={() => size(to)}>
+          <button key={label} type="button" aria-pressed={Boolean(to.chip) === Boolean(picture.chip) && picture.width === to.width} className="note-image-size" onClick={() => setPreset(to)}>
             {label}
           </button>
         ))}
