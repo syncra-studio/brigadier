@@ -505,6 +505,13 @@
     return ask([own, op.declared, own || (op.submit ? filledKind(scopeOf(element), element) : null), ...submits, op.always && "action"], element);
   };
 
+  /** Where the cursor shows a control the agent reached without the pointer (a key, a scroll): its middle, kept on the page. */
+  const seenOf = (element) => {
+    const rect = element === document.body ? null : element.getBoundingClientRect();
+    if (!rect || !(rect.width || rect.height)) return undefined;
+    return { x: Math.min(Math.max(rect.left + rect.width / 2, 8), innerWidth - 8), y: Math.min(Math.max(rect.top + rect.height / 2, 8), innerHeight - 8) };
+  };
+
   const point = (element, type) => {
     const rect = element.getBoundingClientRect();
     const init = {
@@ -636,7 +643,7 @@
       // Its focus handler may have made it a password field meanwhile.
       if (isPassword(element) || isPassword(focused)) return { error: HANDS_OFF };
     }
-    return { done: true };
+    return { done: true, seen: seenOf(element) };
   };
 
   const setValue = (element, value) => {
@@ -814,7 +821,7 @@
           const found = target();
           if (found.error) return found;
           found.element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-          return { done: true };
+          return { done: true, seen: seenOf(found.element) };
         }
         const step = Math.round(innerHeight * 0.8) * (op.way === "up" ? -1 : 1);
         return { point: { x: innerWidth / 2, y: innerHeight / 2 }, scroll: step };
