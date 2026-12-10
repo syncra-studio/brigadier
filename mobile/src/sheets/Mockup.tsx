@@ -1,13 +1,13 @@
 // A mockup's tab on the phone (desktop mockup/mockup.tsx, live.tsx), driving the computer's [phone-polish D66, D79]: iOS's
-// glass sheet [D103], Gallery · Single · Review as the desktop's switch, a line saying where you are, More like and Use
+// glass sheet [D103], Gallery · Single as the desktop's switch, a line saying where you are, More like and Use
 // in Single. The Gallery holds every round; Single is one variant's live page at the Mac's width, swiped across to
 // the next, with Annotate (a tap pins a note) and Try (the page takes touches; after the build, the real screen,
 // mockup-rebuild D63). Notes, Send, Use, Ask again, Dismiss and End go to the computer as the desktop's do (mockup/act.ts).
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { confirm } from "../ask";
-import { drawingNow, drawn, isDirection, listed, type MockupNote, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant, wentOn } from "../../../app/shared/mockup";
-import { Check, X } from "../../../app/ui/src/icons";
+import { drawingNow, drawn, isDirection, listed, type MockupNote, ready as allIn, reviewRuns, shown as stays, stateWord, statusOf, stopped, type Variant, wentOn } from "../../../app/shared/mockup";
+import { Check } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { newId } from "../compose/state";
 import { glass } from "../Glass";
@@ -18,16 +18,14 @@ import { ErrorLine } from "../thread/rows/parts";
 import { NO_NOTES, noteCount, useMockupTab } from "../mockup/act";
 import { Frame, Picture, ASPECT } from "../mockup/Frame";
 import { Gallery, type Rules } from "../mockup/Gallery";
-import { sheet } from "./open";
 import { Native, useReduceTransparency } from "./Sheet";
 
-type View_ = { kind: "gallery" } | { kind: "one"; round: number; letter: string } | { kind: "review" };
+type View_ = { kind: "gallery" } | { kind: "one"; round: number; letter: string };
 type Mode = "annotate" | "try" | "none";
 
 export function Mockup({ worker, onClose }: { worker: string; onClose: () => void }) {
   const { width, height } = useWindowDimensions();
   const glassy = glass && !useReduceTransparency();
-  const owner = sheet.get()?.id ?? "";
   const known = useSyncExternalStore(thread.subscribe, () => Boolean(thread.get()?.session?.mockups));
   const tab = useMockupTab(worker);
   const { mockup, notes } = tab;
@@ -69,7 +67,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   const flowAt = going === null ? -1 : rounds.findLastIndex((r) => r.step === "flow" && r.from?.round === going + 1 && r.variants.some(drawn));
   const flowLetter = rounds[flowAt]?.variants.find(drawn)?.letter;
   const asked: View_ = chosen ?? (flowLetter ? { kind: "one", round: flowAt, letter: flowLetter } : mockup?.count === 1 ? { kind: "one", round: settled, letter: rounds[settled]?.variants.find(stays)?.letter ?? "A" } : { kind: "gallery" });
-  const lost = (asked.kind === "review" && !mockup?.review) || (asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter && stays(v)));
+  const lost = asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter && stays(v));
   const view: View_ = lost ? { kind: "gallery" } : asked;
   const single = (): Extract<View_, { kind: "one" }> => {
     const r = picked ? picked.round - 1 : lastDrawn;
@@ -139,13 +137,11 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
       ? statusOf(mockup)
       : view.kind === "one" && open
         ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${one.round + 1}`, stateWord(open, rules.picked(one.round), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ")
-        : view.kind === "review" && mockup.review
-          ? reviewWords(mockup.review)
-          : statusOf(mockup);
+        : statusOf(mockup);
   const pinned = notes.pins.find((p) => p.id === selected);
   const pins = rules.pins(one.round);
   const variants = (rounds[one.round]?.variants ?? []).filter(stays);
-  const modes: Mode[] = view.kind === "review" || (view.kind === "one" && (!open || open.dismissed || ended)) ? [] : [...(canNote && (view.kind === "one" ? open && takes(one.round, open) : false) ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])];
+  const modes: Mode[] = view.kind === "one" && (!open || open.dismissed || ended) ? [] : [...(canNote && (view.kind === "one" ? open && takes(one.round, open) : false) ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])];
 
   let body;
   if (!mockup) {
@@ -154,21 +150,6 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
     body = <Middle words="This mockup is from an older build. Ask Brigadier for a new one." />;
   } else if (isStopped && !rounds.some((r) => r.variants.some(drawn))) {
     body = <Middle words="The mockup worker stopped before drawing anything." action={<DialogButton title="Ask again" variant="secondary" size="sm" onPress={onClose} />} />;
-  } else if (view.kind === "review" && mockup.review) {
-    const review = mockup.review;
-    body = (
-      <View style={{ gap: space(3), paddingHorizontal: space(4) }}>
-        <Text style={st.line}>{reviewWords(review)}</Text>
-        {review.page?.id && mockup.lead === owner ? <DialogButton title="Open its page" variant="secondary" size="sm" onPress={() => sheet.set({ id: owner, kind: "screen", tab: review.page!.id! })} /> : <Text style={st.muted}>{!review.page ? "The reviewer hasn’t opened the screen yet." : mockup.lead !== owner ? "Its page is in the lead’s chat." : "Its page closed as the review ended."}</Text>}
-        {review.items.map((item, i) => (
-          <View key={i} style={st.finding}>
-            {item.fixed ? <Check width={14} height={14} color={color.success} /> : <X width={14} height={14} color={color.mutedForeground} />}
-            <Text style={[st.muted, { color: item.fixed ? color.success : color.mutedForeground }]}>{item.fixed ? "Fixed" : "Rejected"}</Text>
-            <Text style={[st.line, { flex: 1 }]}>{item.text}{item.why ? ` · ${item.why}` : ""}</Text>
-          </View>
-        ))}
-      </View>
-    );
   } else if (view.kind === "one") {
     body = (
       <ScrollView
@@ -225,7 +206,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
             <Segmented
               label="View"
               value={view.kind}
-              options={[{ value: "gallery", label: "Gallery" }, { value: "one", label: "Single" }, ...(mockup.review ? [{ value: "review" as const, label: "Review" }] : [])]}
+              options={[{ value: "gallery", label: "Gallery" }, { value: "one", label: "Single" }]}
               onChange={(kind) => show(kind === "one" ? single() : { kind })}
             />
           ) : null}
@@ -239,7 +220,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
         </View>
         {body}
         {tab.error ? <View style={{ paddingHorizontal: space(4) }}><ErrorLine error={tab.error} /></View> : null}
-        {mockup && !mockup.older && view.kind !== "review" ? (
+        {mockup && !mockup.older ? (
           <View style={st.bar}>
             {modes.length ? (
               <Segmented label="Mode" value={mode} options={[{ value: "none", label: "View" }, ...modes.map((m) => ({ value: m, label: m === "annotate" ? "Annotate" : "Try" }))]} onChange={(m) => (pick(null), setMode(m))} />
@@ -283,10 +264,8 @@ const st = StyleSheet.create({
   page: { gap: space(4), paddingTop: space(5), paddingBottom: space(10) },
   head: { gap: space(2.5), paddingHorizontal: space(4) },
   title: { ...text.lg, fontWeight: fontWeight.semibold, color: color.foreground },
-  line: { ...text.sm, color: color.foreground },
   muted: { ...text.sm, color: color.mutedForeground },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
   bar: { gap: space(3), paddingHorizontal: space(4) },
-  finding: { flexDirection: "row", alignItems: "baseline", gap: space(2) },
   middle: { alignItems: "center", gap: space(3), padding: space(6) },
 });

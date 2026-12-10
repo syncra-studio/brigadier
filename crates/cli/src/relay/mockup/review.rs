@@ -1,11 +1,11 @@
 //! A mockup's review, after its pick is wired in [mockup-rebuild D6, D16 flow 34–36, D23]: its
 //! worker's review (`workers/review.rs`, 4.10's as it is) mirrored into the record, so every
-//! surface says it runs; the reviewer's browser tab kept as the Review sub-tab's page, never the
-//! strip's; the fixture pages' folder in git's exclude, and any its rounds committed left out of
-//! rule A's count.
+//! surface says it runs; the fixture pages' folder in git's exclude, and any its rounds committed
+//! left out of rule A's count. The reviewer's browser tab is an agent's tab like any other, in the
+//! strip; it closes as the review ends (`sessions/freed.rs`).
 
 use super::*;
-use brigadier_core::mockup::{Driver, Finding, Review, ReviewPage};
+use brigadier_core::mockup::Review;
 
 /// Reviewed worker `wid`'s `review` (`worker.json`'s, written with it), into its mockup's record
 /// once its pick is made; `null`: its turn committed nothing, so there was nothing to review.
@@ -50,8 +50,6 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
         findings: n("findings"),
         fixed: n("fixed"),
         rejected: n("rejected_n"),
-        items: items(r["said"].as_str().unwrap_or("")),
-        page: was.and_then(|w| w.page.clone()),
         waits: (was.and_then(|w| w.waits.clone())).filter(|_| state == "reviewing"),
     });
 }
@@ -99,13 +97,12 @@ pub(super) fn named(data: &Path, m: &mut Mockup) {
     }
 }
 
-/// With the switch off, a finished Use turn says so in the Review sub-tab.
+/// With the switch off, a finished Use turn says so in the mockup's status.
 pub(crate) fn unswitched(data: &Path, wid: &str, l: &workers::Link, how: &str) {
     if how == "finished" && !l.asked["mockup"].is_null() {
-        write(data, wid, |was| Review {
+        write(data, wid, |_| Review {
             state: "skipped".into(),
             why: Some("Adversarial review is off in Settings".into()),
-            page: was.and_then(|w| w.page.clone()),
             ..Review::default()
         });
     }
@@ -143,47 +140,6 @@ fn write(data: &Path, wid: &str, next: impl FnOnce(Option<&Review>) -> Review) {
     }
 }
 
-/// The author's triage, one finding a line: "- Fixed: …" or "- Rejected: … — why".
-/// shortcut: reads the model's own lines; a finding worded otherwise is only counted, not listed.
-fn items(said: &str) -> Vec<Finding> {
-    let marks = |c: char| matches!(c, '-' | '*' | '•' | ' ' | '_' | '`');
-    (said.lines())
-        .filter_map(|l| {
-            let l = l.trim_start_matches(marks);
-            let (key, rest) = l.split_once(':')?;
-            let rest = rest.trim_start_matches(marks);
-            let fixed = match key.trim_end_matches(marks).to_lowercase().as_str() {
-                "fixed" => true,
-                "rejected" => false,
-                _ => return None,
-            };
-            // "Fixed: 3, rejected: 1", the counts' line, isn't one.
-            if rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_digit()) {
-                return None;
-            }
-            let (text, why) = match rest.split_once(" — ").or_else(|| rest.split_once(" - ")) {
-                Some((t, w)) if !fixed => (t, Some(w.trim().to_string())),
-                _ => (rest, None),
-            };
-            Some(Finding {
-                text: text.trim().into(),
-                fixed,
-                why,
-            })
-        })
-        .collect()
-}
-
-/// The fix turn's ask beside 4.10's: each finding on its line, so the Review sub-tab marks it.
-pub(crate) fn triage_line(l: &workers::Link) -> &'static str {
-    match l.asked["mockup"].is_null() {
-        true => "",
-        false => {
-            " Before it, list each finding on its own line: `- Fixed: <the finding in a few words>` or `- Rejected: <the finding> — <why>`."
-        }
-    }
-}
-
 /// The reviewer's brief beside 4.10's, for a mockup's wired-in pick: it checks the real screen
 /// in its browser, in the tab the user watches and can take [mockup-rebuild D23, D41].
 pub(crate) fn brief_line(data: &Path, of: &str) -> String {
@@ -196,51 +152,26 @@ pub(crate) fn brief_line(data: &Path, of: &str) -> String {
     }
 }
 
-/// `tabs <owner> drive <tab> <url> <driver>`: a mockup reviewer's tab is its Review sub-tab's page.
-pub(crate) fn drove(data: &Path, args: &[String]) {
-    let [tab, url, driver] = [0, 1, 2].map(|i| args.get(i).map_or("", String::as_str));
-    let Some((of, by)) = workers::link(data, driver).and_then(|r| {
-        let of = r.review["of"].as_str()?.to_string();
-        Some((of, driver.to_string()))
-    }) else {
+/// Reviewer `rid`'s review of a mockup ended: the tabs it opened close with it, as they were the
+/// review's alone. One the user took over, took back or gave it stays theirs.
+pub(crate) fn close_tabs(data: &Path, rid: &str, l: &workers::Link) {
+    if state(data, l.review["of"].as_str().unwrap_or("")).is_none() {
+        return;
+    }
+    let Ok(now) = crate::tabs::run(data, &["tabs", &l.parent].map(String::from)) else {
         return;
     };
-    if core::check_id(tab).is_err() || !web(url) {
-        return;
-    }
-    let page = Some(ReviewPage {
-        url: Some(url.into()),
-        id: Some(tab.into()),
-        driver: Driver::Agent,
-    });
-    let _one = WRITING.lock().unwrap();
-    let Some(mut m) = state(data, &of) else {
-        return;
+    let id = |t: &Value| t["id"].as_str().unwrap_or("").to_string();
+    let mine = |t: &&Value| {
+        t["kind"] == "browser"
+            && t["driver"] == rid
+            && t["given"] != true
+            && !crate::browser::paused(&id(t))
     };
-    // Only while it runs: a finished reviewer's later page is its own, not the review's.
-    let mine =
-        |r: &&mut Review| r.by.as_deref() == Some(by.as_str()) && r.running() && r.page != page;
-    if let Some(r) = m.review.as_mut().filter(mine) {
-        r.page = page;
-        let _ = save(data, &mut m);
-    }
-}
-
-/// `browser <session> paused <tab> true|false`: the user took the Review sub-tab's page from its
-/// reviewer, or gave it back.
-pub(crate) fn taken(data: &Path, session: &str, tab: &str, paused: bool) {
-    if core::check_id(session).is_err() {
-        return;
-    }
-    let _one = WRITING.lock().unwrap();
-    for mut m in record::all(&core::session_dir(data, session)) {
-        let Some(page) = (m.review.as_mut()).and_then(|r| r.page.as_mut()) else {
-            continue;
-        };
-        let driver = if paused { Driver::User } else { Driver::Agent };
-        if page.id.as_deref() == Some(tab) && page.driver != driver {
-            page.driver = driver;
-            let _ = save(data, &mut m);
+    for t in now["tabs"].as_array().into_iter().flatten().filter(mine) {
+        let args = ["tabs", &l.parent, "close", &id(t)].map(String::from);
+        if let Err(e) = crate::tabs::run(data, &args) {
+            eprintln!("brigadierd: reviewer {rid}'s tab: {e}");
         }
     }
 }

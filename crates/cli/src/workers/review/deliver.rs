@@ -102,11 +102,7 @@ pub(super) fn to_author(
         (None, _, None) => off(data, a, of, "the reviewer ended without a message"),
         (None, _, Some(said)) => {
             a.review["verdict"] = "findings".into();
-            let text = format!(
-                "{}\n\n{framed} {TRIAGE}{}",
-                cut(said, 15 << 10),
-                crate::relay::mockup::triage_line(a)
-            );
+            let text = format!("{}\n\n{framed} {TRIAGE}", cut(said, 15 << 10));
             // Saved first: a send a restart cuts short is found by the reviewer's record.
             a.review["state"] = "sending".into();
             let _ = save(data, of, a);

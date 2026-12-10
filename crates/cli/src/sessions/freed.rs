@@ -218,7 +218,7 @@ fn again(data: &Path, id: &str) {
 /// A reviewer once its review ended: archived as a finished worker is, so its worktree goes by
 /// archive's own path, never by hand, and its host stops; its session stays for `brigadier read`.
 /// One still at work, or with edits archive would lose, stays. Archived by itself, so its chat's
-/// restore never brings its checkout back.
+/// restore never brings its checkout back. A mockup's reviewer's tabs close.
 pub(crate) fn reviewed(data: &Path, wid: &str) {
     let Some(l) = workers::link(data, wid).filter(|l| l.review["of"].is_string()) else {
         return;
@@ -227,7 +227,7 @@ pub(crate) fn reviewed(data: &Path, wid: &str) {
     if l.last.is_null() || !dir.join("session.json").exists() {
         return;
     }
-    let Ok(_family) = workers::family_lock(data, &l.root) else {
+    let Ok(family) = workers::family_lock(data, &l.root) else {
         return;
     };
     if !unarchived(&dir) || workers::at_work(data, wid, &procs::all()) {
@@ -236,6 +236,9 @@ pub(crate) fn reviewed(data: &Path, wid: &str) {
     if let Err(e) = one(data, wid, Guard::Lossless, false) {
         eprintln!("brigadierd: reviewer {wid}'s folder: {e}");
     }
+    // Outside the family's lock, as the tabs take the session's own.
+    drop(family);
+    crate::relay::mockup::close_tabs(data, wid, &l);
 }
 
 /// The daemon's start, off its way: what archives, restores, deletes and Removes cut short, or from
