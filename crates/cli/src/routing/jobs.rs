@@ -13,7 +13,7 @@ pub(crate) const IMAGES: &str = "Images";
 const IMAGES_FOR: &str = "Making or editing images, when your agent has no image tool of its own.";
 
 /// The default jobs and their lines; the entries are each adapter's own [D392 P1].
-const SEEDED: [(&str, &str); 6] = [
+const SEEDED: [(&str, &str); 5] = [
     ("Write code", "Writing or changing code, with its tests."),
     (
         "Look into the codebase",
@@ -22,10 +22,6 @@ const SEEDED: [(&str, &str); 6] = [
     (
         "Research the web",
         "Finding and reading sources on the web, and summing them up with links.",
-    ),
-    (
-        "Plan and orchestrate",
-        "Planning or designing a change, splitting it into jobs and leading the workers.",
     ),
     (
         "Quick actions",
