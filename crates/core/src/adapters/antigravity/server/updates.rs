@@ -55,12 +55,16 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
     }
     match kind {
         "agent_thought_chunk" => {
+            super::question::flush_held(st);
             if let Some(t) = u["content"]["text"].as_str() {
                 st.thinking.push_str(t);
                 emit("brigadier.reasoning_delta", json!({"text": t}));
             }
         }
-        "agent_message_chunk" => message(st, u["content"]["text"].as_str().unwrap_or("")),
+        "agent_message_chunk" => {
+            super::question::flush_held(st);
+            message(st, u["content"]["text"].as_str().unwrap_or(""));
+        }
         "tool_call" | "tool_call_update" => handle_tool(st, u),
         "usage_update" => {
             flush_buffers(st);
@@ -187,6 +191,7 @@ fn handle_tool(st: &mut State, u: &Value) {
             let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
             emit("brigadier.pending", json!(ids));
         }
+        super::question::flush_held(st);
         return;
     }
     if u["sessionUpdate"] == "tool_call_update" {

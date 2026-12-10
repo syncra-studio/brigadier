@@ -103,6 +103,8 @@ fn interrupt(state: &Shared) {
     }
     st.stopped = true;
     elicitation::cancel(&mut st);
+    st.awaiting.clear();
+    st.flush_held = false;
     st.asked = false;
     st.pending_ask = None;
     if let Some(card) = st.ask_card.take() {
@@ -138,22 +140,18 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
     if form {
         st.elicit = None;
     }
+    st.awaiting.remove(&super::perm::rid_str(&rid));
+    if let Some(after) = c["after"].as_str() {
+        st.held.push(json!({"type": "text", "text": after}));
+    }
     let sent = write_rpc(
         &mut st,
         json!({"jsonrpc": "2.0", "id": rid, "result": result}),
     );
-    // What the form held (its answer's images) follows the answer.
-    if form && sent.is_ok() && !st.held.is_empty() {
-        question::send(&mut st, vec![], String::new());
+    // agy rejects a follow-up session/prompt until its answered waiter finishes tearing down;
+    // flush held blocks (images, steers, deny reasons) once agy emits the next progress event.
+    if sent.is_ok() && !st.held.is_empty() && st.elicit.is_none() && st.awaiting.is_empty() {
+        st.flush_held = true;
     }
     reply(cid, sent.err(), None);
-    if let Some(after) = c["after"].as_str() {
-        let sid = st.session_id.clone();
-        ask(
-            &mut st,
-            "session/prompt",
-            json!({"sessionId": sid, "prompt": [{"type": "text", "text": after}]}),
-            Pending::Reply(String::new()),
-        );
-    }
 }

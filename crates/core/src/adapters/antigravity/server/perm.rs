@@ -45,7 +45,9 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
     }
     // Native questions share session/request_permission with toolCallId starting with `interaction_`.
     if s(tc, &["toolCallId"]).starts_with("interaction_") {
-        let id = format!("{}-{}", st.nonce, rid_str(&rid));
+        let key = rid_str(&rid);
+        st.awaiting.insert(key.clone());
+        let id = format!("{}-{}", st.nonce, key);
         let cli = json!({"rid": rid, "options": opts});
         emit(
             "brigadier.question",
@@ -61,7 +63,9 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         respond_perm(st, rid, allow_id);
         return;
     }
-    let id = format!("{}-{}", st.nonce, rid_str(&rid));
+    let key = rid_str(&rid);
+    st.awaiting.insert(key.clone());
+    let id = format!("{}-{}", st.nonce, key);
     let cli = json!({"rid": rid, "allow_id": allow_id, "deny_id": deny_id});
     emit(
         "brigadier.approval",
@@ -87,7 +91,7 @@ fn respond_perm(st: &mut State, rid: Value, option_id: &str) {
     let _ = write_rpc(st, json!({"jsonrpc": "2.0", "id": rid, "result": result}));
 }
 
-fn rid_str(rid: &Value) -> String {
+pub(super) fn rid_str(rid: &Value) -> String {
     rid.as_str().map_or_else(|| rid.to_string(), String::from)
 }
 

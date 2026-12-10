@@ -26,7 +26,6 @@ const WAIT: u64 = 30;
 
 enum Pending {
     Wait(Sender<Result<Value, (i64, String)>>),
-    Reply(String),
     /// A turn's prompt, by the turn it belongs to: one from a turn already ended settles nothing.
     Prompt {
         cid: String,
@@ -85,6 +84,10 @@ pub(super) struct State {
     out: HashMap<String, String>,
     /// A form waiting on the user: its request id and its card's.
     elicit: Option<(Value, String)>,
+    /// Interactive permission or `interaction_*` requests waiting on the user.
+    pub(super) awaiting: HashSet<String>,
+    /// Held blocks ready to flush once agy finishes tearing down its answered waiter.
+    pub(super) flush_held: bool,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -137,6 +140,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         running: HashSet::new(),
         out: HashMap::new(),
         elicit: None,
+        awaiting: HashSet::new(),
+        flush_held: false,
     }));
     let st = state.clone();
     thread::spawn(move || {

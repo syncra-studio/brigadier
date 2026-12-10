@@ -11,7 +11,6 @@ type Answer = Result<Value, (i64, String)>;
 pub(super) fn resolve(st: &mut State, then: Pending, result: Answer) {
     match then {
         Pending::Wait(tx) => drop(tx.send(result)),
-        Pending::Reply(cid) => reply(&cid, result.err().map(|(_, m)| m), None),
         Pending::Prompt { cid, compact, turn } => prompt(st, &cid, compact, turn, result),
     }
 }
@@ -37,6 +36,9 @@ fn prompt(st: &mut State, cid: &str, compact: bool, turn: u64, result: Answer) {
         && result
             .as_ref()
             .is_ok_and(|r| r["stopReason"] != "cancelled");
+    if st.prompts == 0 && !asking {
+        super::question::flush_held(st);
+    }
     if st.prompts > 0 || asking {
         return;
     }
@@ -113,6 +115,8 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     st.turn_err = None;
     st.notice = None;
     st.pending_ask = None;
+    st.awaiting.clear();
+    st.flush_held = false;
     st.running.retain(|id| st.open_bg.contains(id));
     emit("brigadier.turn_end", end);
     if !st.open_bg.is_empty() {

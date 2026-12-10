@@ -32,9 +32,13 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
                 );
                 st.ask_card = Some(card);
             }
+            flush_held(st);
         }
-        "failed" | "cancelled" if st.pending_ask.as_ref().is_some_and(|(c, _)| c == id) => {
-            st.pending_ask = None;
+        "failed" | "cancelled" => {
+            if st.pending_ask.as_ref().is_some_and(|(c, _)| c == id) {
+                st.pending_ask = None;
+            }
+            flush_held(st);
         }
         _ => {}
     }
@@ -86,13 +90,30 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) -> bool {
     sent
 }
 
-/// A steer while a question or form waits holds till the answer: agy would take it for the
-/// answer, or refuse its media.
+/// A steer while a question, permission or answered waiter is clearing holds till agy resumes:
+/// agy would take it for the answer, or reject it with `-32603` while the waiter tears down.
 pub(super) fn held(st: &mut State, blocks: &Value) -> bool {
-    let hold = st.asked || st.elicit.is_some();
+    let hold = st.asked || st.elicit.is_some() || !st.awaiting.is_empty() || st.flush_held;
     if hold {
         st.held
             .extend(blocks.as_array().into_iter().flatten().cloned());
     }
     hold
+}
+
+/// Sends held blocks (answer images, steers, deny reasons) once agy has moved past its waiter.
+pub(super) fn flush_held(st: &mut State) {
+    if !st.flush_held
+        || st.stopped
+        || !st.in_turn
+        || st.asked
+        || st.elicit.is_some()
+        || !st.awaiting.is_empty()
+    {
+        return;
+    }
+    st.flush_held = false;
+    if !st.held.is_empty() {
+        send(st, vec![], String::new());
+    }
 }
