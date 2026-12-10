@@ -2,6 +2,7 @@
 
 use super::super::{Done, Event, Tool, change, counts, s, shell_step, unwrap_shell};
 use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::Mutex};
 
 /// Tokens a request read: what's in the window as it was sent.
 fn read(u: &Value) -> u64 {
@@ -54,6 +55,86 @@ pub fn records(v: &Value) -> Vec<Event> {
         }
         _ => vec![],
     }
+}
+
+/// Calls being written, by session and block: the `tool_use` block and its input so far.
+type Calls = BTreeMap<(String, u64), (Value, String)>;
+static CALLS: Mutex<Calls> = Mutex::new(BTreeMap::new());
+/// What a call's input names it by, as `tool_start` reads them.
+const NAMES: [&str; 9] = [
+    "file_path",
+    "notebook_path",
+    "pattern",
+    "path",
+    "url",
+    "query",
+    "description",
+    "skill",
+    "args",
+];
+
+/// The reply, its thinking and its calls as they're written; each whole follows in its message
+/// [D147, D6]. A call shows as it starts, its target once written: a long Write names its file at
+/// once.
+pub fn streamed(v: &Value) -> Vec<Event> {
+    let e = &v["event"];
+    let at = (
+        s(v, &["session_id"]).to_string(),
+        e["index"].as_u64().unwrap_or(0),
+    );
+    let mut calls = CALLS.lock().unwrap_or_else(|p| p.into_inner());
+    let block = &e["content_block"];
+    match (s(e, &["type"]), s(e, &["delta", "type"])) {
+        (_, "text_delta") => vec![Event::TextDelta(s(e, &["delta", "text"]).into())],
+        (_, "thinking_delta") => vec![Event::ReasoningDelta(s(e, &["delta", "thinking"]).into())],
+        ("content_block_start", _) if block["type"] == "tool_use" && early(s(block, &["name"])) => {
+            calls.insert(at, (block.clone(), String::new()));
+            tool_start(block, None)
+        }
+        (_, "input_json_delta") => {
+            let Some((block, json)) = calls.get_mut(&at) else {
+                return vec![];
+            };
+            json.push_str(s(e, &["delta", "partial_json"]));
+            let input: serde_json::Map<String, Value> = (NAMES.into_iter())
+                .filter_map(|k| Some((k.to_string(), written(json, k)?.into())))
+                .collect();
+            let more = input.len() > block["input"].as_object().map_or(0, |o| o.len());
+            let call = more.then(|| {
+                block["input"] = input.into();
+                tool_start(block, None)
+            });
+            // What names a call comes first; past that, no use reading its content.
+            if json.len() > 8192 {
+                calls.remove(&at);
+            }
+            call.unwrap_or_default()
+        }
+        ("content_block_stop", _) => {
+            calls.remove(&at);
+            vec![]
+        }
+        _ => vec![],
+    }
+}
+
+/// Shown before its input is whole: not a command, whose kind needs all of it, nor an MCP call,
+/// which shows its whole input and may be a card made once (`show_draft`).
+fn early(name: &str) -> bool {
+    name != "Bash" && !name.starts_with("mcp__")
+}
+
+/// A key's string value once it's whole in JSON still being written.
+fn written(json: &str, key: &str) -> Option<String> {
+    let rest = json.split_once(&format!("\"{key}\""))?.1.trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let mut escaped = false;
+    let end = rest.strip_prefix('"')?.char_indices().find(|&(_, c)| {
+        let end = c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+        end
+    })?;
+    serde_json::from_str(&rest[..end.0 + 2]).ok()
 }
 
 /// A `tool_use` block as a step, by Claude Code's tool names [D48, D65].

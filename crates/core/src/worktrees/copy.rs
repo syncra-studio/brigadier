@@ -285,12 +285,12 @@ fn shared(
         began = match beside {
             Some(_) => lock_beside(dir).and_then(|_held| {
                 if dir.join("session.json").exists() {
-                    crate::worktree_setup::begin_build(dir)
+                    crate::worktree_setup::begin_build(dir, true)
                 } else {
                     Ok(())
                 }
             }),
-            None => crate::worktree_setup::begin_build(dir),
+            None => crate::worktree_setup::begin_build(dir, false),
         };
     });
     let _ = crate::os::remove_tree(&stage);

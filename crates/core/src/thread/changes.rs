@@ -126,3 +126,30 @@ pub(super) fn stop_row(reason: &str, ms: u64, o: &super::Open) -> Value {
     }
     row
 }
+
+/// A row given what a repeated start adds; a file's changes only while unnamed, so a backend's
+/// diffs stay. Whether anything was.
+pub(super) fn detailed(row: &mut Value, item: &Value) -> bool {
+    let fields: &[(&str, &str)] = match row["kind"].as_str() {
+        Some("tool") => &[
+            ("input", "input"),
+            ("name", "name"),
+            ("step", "step"),
+            ("description", "description"),
+            ("command", "command"),
+        ],
+        Some("fileChange") if row["changes"][0]["path"] == "" => &[("changes", "changes")],
+        Some("childAgent") => &[("title", "input")],
+        _ => &[],
+    };
+    let mut any = false;
+    for &(to, from) in fields {
+        let new = &item[from];
+        let blank = new.is_null() || new == "" || new.as_array().is_some_and(|a| a.is_empty());
+        if !blank && row[to] != *new {
+            row[to] = new.clone();
+            any = true;
+        }
+    }
+    any
+}
