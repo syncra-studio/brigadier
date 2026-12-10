@@ -77,14 +77,24 @@ export function setLiveActivitiesEnabled(on: boolean) {
   }
 }
 
+function clipDetail(prefix: string, raw: string) {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  if (!clean) return prefix;
+  const full = `${prefix}: ${clean}`;
+  return full.length > 56 ? `${full.slice(0, 55)}…` : full;
+}
+
 function activeDetail(row: Row): string {
   if (row.mark === "needs") {
+    const noticeText = (row as Row & { notice?: { kind?: string; text?: string | null } }).notice?.text?.trim();
     if (row.state === "waiting_answer") {
-      return typeof row.reason === "object" && row.reason !== null && "approval" in row.reason
-        ? "Needs approval"
-        : "Waiting for answer";
+      if (typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) {
+        return noticeText ? clipDetail("Approve", noticeText) : "Needs approval";
+      }
+      return noticeText ? clipDetail("Question", noticeText) : "Waiting for answer";
     }
-    return row.state === "sign_in" ? "Needs sign-in" : "Needs you";
+    if (row.state === "sign_in") return noticeText ? clipDetail("Sign in", noticeText) : "Needs sign-in";
+    return noticeText ? clipDetail("Needs you", noticeText) : "Needs you";
   }
   if (row.switching) return "Switching model";
   if (row.state === "logged" || row.state === "starting") return "Starting";
@@ -108,6 +118,7 @@ function pickActive(): { winner: Active | null; pendingCount: number } {
   const openId = thread.get()?.id;
   const active: Active[] = [];
   for (const [mac, list] of Object.entries(all)) {
+    if (!list.ready) continue;
     for (const row of list.rows) {
       if (!shown(row) || (row.mark !== "working" && row.mark !== "needs")) {
         startedAtMap.delete(keyOf(mac, row.id));
@@ -162,6 +173,7 @@ async function sync() {
   const { winner, pendingCount } = pickActive();
   if (!winner) {
     if (!current) return;
+    if (all[current.mac] && !all[current.mac]!.ready) return;
     const row = all[current.mac]?.rows.find((r) => r.id === current!.session);
     if (!row || closed(row)) {
       await endCurrent("immediate", "Done", "immediate");

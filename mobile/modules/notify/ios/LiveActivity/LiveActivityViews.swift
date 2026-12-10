@@ -48,6 +48,8 @@ private struct BrigadierMarkShape: Shape {
     private static let firstColumnX: CGFloat = 27.2
     private static let stripes: [CGFloat] = [38.4, 108.8, 145.6, 171.2, 185.6, 198.4, 204.8, 211.2, 204.8, 198.4, 185.6, 171.2, 145.6, 108.8, 38.4]
     private static let coreBars: [CGFloat] = [0, 0, 57.6, 97.6, 124.8, 144, 153.6, 156.8, 153.6, 144, 124.8, 97.6, 57.6, 0, 0]
+    private static let smallStripes: [CGFloat] = [60, 140, 188, 212, 188, 140, 60]
+    private static let smallCore: [CGFloat] = [0, 72, 132, 156, 132, 72, 0]
 
     func path(in rect: CGRect) -> Path {
         let side = min(rect.width, rect.height)
@@ -55,10 +57,19 @@ private struct BrigadierMarkShape: Shape {
         let ox = rect.minX + (rect.width - side) / 2.0
         let oy = rect.minY + (rect.height - side) / 2.0
         var path = Path()
-        for idx in Self.stripes.indices {
-            let cx = Self.firstColumnX + CGFloat(idx) * Self.columnGap
-            addBar(&path, cx: cx, width: 4.4, height: Self.stripes[idx], ox: ox, oy: oy, scale: scale)
-            addBar(&path, cx: cx, width: 9.6, height: Self.coreBars[idx], ox: ox, oy: oy, scale: scale)
+        if side < 24 {
+            let smallGap: CGFloat = 33.6
+            for idx in Self.smallStripes.indices {
+                let cx = Self.firstColumnX + CGFloat(idx) * smallGap
+                addBar(&path, cx: cx, width: 12.0, height: Self.smallStripes[idx], ox: ox, oy: oy, scale: scale)
+                addBar(&path, cx: cx, width: 18.0, height: Self.smallCore[idx], ox: ox, oy: oy, scale: scale)
+            }
+        } else {
+            for idx in Self.stripes.indices {
+                let cx = Self.firstColumnX + CGFloat(idx) * Self.columnGap
+                addBar(&path, cx: cx, width: 4.4, height: Self.stripes[idx], ox: ox, oy: oy, scale: scale)
+                addBar(&path, cx: cx, width: 9.6, height: Self.coreBars[idx], ox: ox, oy: oy, scale: scale)
+            }
         }
         let r = 59.0 * scale
         let center = CGPoint(x: ox + 128.0 * scale, y: oy + 128.0 * scale)
@@ -181,6 +192,7 @@ struct StatusPillView: View {
                 Text(detail)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
             .foregroundStyle(accent)
             .padding(.horizontal, 8)
@@ -195,6 +207,7 @@ struct StatusPillView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(contentState.state == "error" ? accent : LiveActivityTheme.foreground)
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
     }

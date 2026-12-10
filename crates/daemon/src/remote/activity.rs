@@ -27,7 +27,7 @@ struct Watch {
 struct Snapshot {
     event: &'static str,
     state: &'static str,
-    detail: &'static str,
+    detail: String,
     pending_count: usize,
 }
 
@@ -176,22 +176,27 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             .saturating_sub(usize::from(active_ids.contains(session.as_str())));
 
         let (event, state, detail, dismiss) = match &row {
-            None => ("end", "done", "Done", Some(now_s)),
+            None => ("end", "done", "Done".to_string(), Some(now_s)),
             Some(r) if !r["archived"].is_null() || !r["lifecycle"].is_null() => {
-                ("end", "done", "Done", Some(now_s))
+                ("end", "done", "Done".to_string(), Some(now_s))
             }
             Some(r) => match r["mark"].as_str() {
                 Some("needs") => ("update", "needs", needs_detail(r), None),
-                Some("working") => ("update", "working", working_detail(r), None),
-                Some("amber") => ("end", "error", error_detail(r), Some(now_s + 180)),
-                _ => ("end", "done", "Done", Some(now_s + 90)),
+                Some("working") => ("update", "working", working_detail(r).to_string(), None),
+                Some("amber") => (
+                    "end",
+                    "error",
+                    error_detail(r).to_string(),
+                    Some(now_s + 180),
+                ),
+                _ => ("end", "done", "Done".to_string(), Some(now_s + 90)),
             },
         };
 
         let snap = Snapshot {
             event,
             state,
-            detail,
+            detail: detail.clone(),
             pending_count,
         };
         if w.last_sent.as_ref() == Some(&snap) {
@@ -234,17 +239,49 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-fn needs_detail(row: &Value) -> &'static str {
+fn clip_detail(prefix: &str, raw: &str) -> String {
+    let mut clean = String::new();
+    for word in raw.split_whitespace() {
+        if !clean.is_empty() {
+            clean.push(' ');
+        }
+        clean.push_str(word);
+        if clean.chars().count() > 56 {
+            break;
+        }
+    }
+    if clean.is_empty() {
+        return prefix.to_string();
+    }
+    let full = format!("{prefix}: {clean}");
+    if full.chars().count() > 56 {
+        let trimmed: String = full.chars().take(55).collect();
+        format!("{}…", trimmed.trim_end())
+    } else {
+        full
+    }
+}
+
+fn needs_detail(row: &Value) -> String {
+    let text = row["notice"]["text"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     match row["state"].as_str() {
         Some("waiting_answer") => {
             if row["reason"].get("approval").is_some() {
-                "Needs approval"
+                text.map_or_else(|| "Needs approval".into(), |t| clip_detail("Approve", t))
             } else {
-                "Waiting for answer"
+                text.map_or_else(
+                    || "Waiting for answer".into(),
+                    |t| clip_detail("Question", t),
+                )
             }
         }
-        Some("sign_in") => "Needs sign-in",
-        _ => "Needs you",
+        Some("sign_in") => {
+            text.map_or_else(|| "Needs sign-in".into(), |t| clip_detail("Sign in", t))
+        }
+        _ => text.map_or_else(|| "Needs you".into(), |t| clip_detail("Needs you", t)),
     }
 }
 

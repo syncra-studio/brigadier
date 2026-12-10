@@ -7,7 +7,7 @@
 // Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type HostInstance, Pressable, Text, View } from "react-native";
-import { pickCamera, pickDocuments, pickPhotos } from "./image-prep";
+import { pickCamera, pickDocuments, pickPhotos, useImagePaste } from "./image-prep";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
@@ -381,6 +381,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");
+  useImagePaste(focused, (picked) => add([picked]));
   const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
   const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
@@ -478,7 +479,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               )}
               {/* The end's parts wrap under the tools as one, short of room. */}
               <View style={st.end}>
-                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : steers && !blank ? <Text style={st.status} numberOfLines={1}>Hold to steer</Text> : !worker && level.value === "full" ? <Text style={[st.status, { color: color.fullAccess }]} numberOfLines={1}>Full access</Text> : null}
+                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
                 {mic}
                 {send}
               </View>

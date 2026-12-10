@@ -23,7 +23,7 @@ public class LinkModule: Module {
 
     public func definition() -> ModuleDefinition {
         Name("Link")
-        Events("data", "closed", "path", "unlockTap", "speech")
+        Events("data", "closed", "path", "unlockTap", "speech", "pastedImage")
 
         // A network change (joining Wi-Fi, leaving it): JS then tries the Mac again, the direct path first.
         OnCreate {
@@ -41,6 +41,10 @@ public class LinkModule: Module {
             Away.watch()
             Cover.onUnlock = { self.sendEvent("unlockTap", [:]) }
             SpeechEngine.shared.emit = { [weak self] name, body in self?.sendEvent(name, body) }
+            ImagePaste.onImage = { [weak self] uri, mime, name, size in
+                self?.sendEvent("pastedImage", ["uri": uri, "mime": mime, "name": name, "size": size])
+            }
+            DispatchQueue.main.async { ImagePaste.install() }
         }
         OnDestroy { self.monitor.cancel() }
 
@@ -231,6 +235,9 @@ public class LinkModule: Module {
         AsyncFunction("speechStart") { () -> [String: Any] in await SpeechEngine.shared.start() }
         Function("speechStop") { () in SpeechEngine.shared.stop() }
         Function("speechCancel") { () in SpeechEngine.shared.cancel() }
+        Function("setImagePasteEnabled") { (enabled: Bool) in
+            DispatchQueue.main.async { ImagePaste.enabled = enabled }
+        }
 
         View(SimView.self) {
             Events("onNeedKeyframe")

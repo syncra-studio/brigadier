@@ -154,7 +154,9 @@ export function SessionRow({ row, badged, project, computer, named, indent, snip
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
   const title = row.title || SIDEBAR_WORDS.untitled;
-  const words = statusWords(row);
+  const staleWorking = mac === undefined && row.mark === "working";
+  const mark = staleWorking ? null : row.mark;
+  const words = staleWorking ? undefined : statusWords(row);
   const line = (
     <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
@@ -166,7 +168,7 @@ export function SessionRow({ row, badged, project, computer, named, indent, snip
         {snippet ? <Text style={st.snippet} numberOfLines={1}>{snippet}</Text> : null}
       </View>
       <View style={!closed(row) && { marginRight: space(0.5) }}>
-        <SidebarMark mark={row.mark} label={words ?? ""} />
+        <SidebarMark mark={mark} label={words ?? ""} />
       </View>
     </Pressable>
   );

@@ -29,10 +29,11 @@ import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
 import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
 import { PlusButton, PlusSheet } from "../compose/Plus";
+import { useImagePaste } from "../compose/image-prep";
 import { useLevel } from "../powers/Level";
 import { NOT_CONNECTED } from "../powers/powers";
 import { NoticeRow, useDown, useNotices } from "../compose/Live";
-import type { Mac } from "../../modules/link";
+import NativeLink, { type Mac } from "../../modules/link";
 import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
@@ -249,8 +250,10 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const [overnight, setOvernight] = useState(false);
   // The + sheet: attachments, then the level and Overnight, kept on this page and sent with the start [D50 D76].
   const [plusOpen, setPlusOpen] = useState(false);
+  const [focused, setFocused] = useState(true);
   const levelOf = useLevel("", undefined, { levels, level: shownLevel, held: agent?.held === true, set: setLevel });
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
+  useImagePaste(focused, (picked) => add([picked]));
   const photos = () => {
     void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
   };
@@ -411,7 +414,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
               })}
             </View>
           ) : null}
-          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, !words && { height: spacing.composer }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus onFocus={() => (NativeLink.setImagePasteEnabled?.(true), setFocused(true))} onBlur={() => (NativeLink.setImagePasteEnabled?.(false), setFocused(false))} value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           <View style={cs.footer}>
             <PlusButton onPress={() => setPlusOpen(true)} />
             {choice || canPick ? (

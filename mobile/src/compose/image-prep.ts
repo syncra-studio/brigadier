@@ -1,11 +1,32 @@
 // Resizes and compresses large photos on-device before upload so 12MP/48MP iPhone photos upload 10x faster and stay
 // well under the 10 MB attachment ceiling. Animated GIFs and non-image files pass through untouched.
+import { useEffect, useRef } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Image } from "react-native";
+import Link from "../../modules/link";
+import { haptic } from "../haptics";
 import { withSheetHold } from "../sheets/Sheet";
 import type { Picked } from "./state";
+
+/** Enables native image paste while `active` and forwards pasted clipboard images to `onPaste`. */
+export function useImagePaste(active: boolean, onPaste: (picked: Picked) => void) {
+  const latest = useRef(onPaste);
+  latest.current = onPaste;
+  useEffect(() => {
+    Link.setImagePasteEnabled?.(active);
+    if (!active) return;
+    const sub = Link.addListener("pastedImage", (event) => {
+      haptic.light();
+      latest.current({ uri: event.uri, name: event.name, mime: event.mime, size: event.size });
+    });
+    return () => {
+      sub.remove();
+      Link.setImagePasteEnabled?.(false);
+    };
+  }, [active]);
+}
 
 export const pickCamera = () =>
   withSheetHold(async () => {

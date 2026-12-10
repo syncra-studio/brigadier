@@ -224,7 +224,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // What needs you sits on top, out of its project or Recents; by sessions, what works sits dimmed at the foot, as the
   // desktop's [D79]. Each goes back to its place once its mark does.
   const needs = sorted(everyRow).filter(needsYou);
-  const working = v.grouping === "sessions" ? live.filter((row) => row.mark === "working") : [];
+  const working = v.grouping === "sessions" ? live.filter((row) => row.mark === "working" && connectedSet.has(row.mac)) : [];
   const rest = live.filter((row) => !needsYou(row) && !working.includes(row));
   const chatsIn = (project: ListedProject, from = live) => from.filter((row) => row.project === project.id && row.mac === project.mac);
   const homeless = rest.filter((row) => !inProject(row));

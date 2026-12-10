@@ -40,7 +40,7 @@ export function pausedLine(until: number, name?: string) {
  * A notification's words on the phone (relay-wire rev 4): its body by the sealed kind under the session's title, and
  * `fallback`, all Apple and the relay see and what iOS 16 shows. It names the Mac: macOS's wording, the default.
  */
-export const pushWords = (mac = true) => ({ needs: "Needs you", done: "Done", failed: "Stopped with an error", fallback: `Your ${macWord(mac)} needs you` }) as const;
+export const pushWords = (mac = true) => ({ needs: "Needs your attention", done: "Finished working", failed: "Stopped with an error", fallback: `Your ${macWord(mac)} needs you` }) as const;
 
 const here = (mac: boolean) => thisMac(mac).replace("This", "this");
 

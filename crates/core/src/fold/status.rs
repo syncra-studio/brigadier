@@ -204,10 +204,12 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         "waiting_answer" => {
             let turn = turn?;
             match turn.asks.iter().find(|(_, r)| r["to"].is_null()) {
-                Some((id, ask)) if ask["items"].is_array() => {
-                    ("question", format!("ask:{id}"), turn.question.clone())
-                }
-                Some((id, _)) => ("approval", format!("ask:{id}"), None),
+                Some((id, ask)) if ask["items"].is_array() => (
+                    "question",
+                    format!("ask:{id}"),
+                    turn.question.clone().or_else(|| first_question(ask)),
+                ),
+                Some((id, ask)) => ("approval", format!("ask:{id}"), ask_text(ask)),
                 // Its mockup offer is a question of its own: a later one in the turn is told too.
                 // PROPOSED [C78]: a daemon upgraded under an open app tells an offer up then once more.
                 None => match fold.mockups.cards.iter().find(|(_, t)| *t == turn.id) {
@@ -235,11 +237,10 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
             ("pick", format!("offer:{}", pick?.0), None)
         }
         // An approval card its ended turn left up: told once, as it was asked.
-        "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => (
-            "approval",
-            format!("ask:{}", fold.kept.keys().next()?),
-            None,
-        ),
+        "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => {
+            let (id, ask) = fold.kept.iter().next()?;
+            ("approval", format!("ask:{id}"), ask_text(ask))
+        }
         // The turn's end a pick answered since came before is no news.
         "idle" | "idle_jobs" if fold.mockups.picked > fold.finished => return None,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
@@ -247,9 +248,13 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         // A quiet turn's end is no news [D119]; a summary's tells the done turn it served, once [D92].
         "idle" | "idle_jobs" if fold.last.as_ref().is_some_and(|l| l["quiet"] == true) => {
             let served = crate::summary::served(fold).filter(|l| l["outcome"] == "done")?;
-            ("done", format!("end:{}", served["id"].as_str()?), None)
+            (
+                "done",
+                format!("end:{}", served["id"].as_str()?),
+                reply_preview(fold),
+            )
         }
-        "idle" | "idle_jobs" => ("done", ended(fold), None),
+        "idle" | "idle_jobs" => ("done", ended(fold), reply_preview(fold)),
         "failed" | "interrupted" | "limited" | "out_of_credits" | "unresumable" => (
             "failed",
             ended(fold),
@@ -258,6 +263,48 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         _ => return None,
     };
     Some(json!({"id": id, "kind": kind, "text": text}))
+}
+
+fn clip_line(raw: &str, max: usize) -> Option<String> {
+    let clean: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.is_empty() {
+        return None;
+    }
+    if clean.chars().count() <= max {
+        return Some(clean);
+    }
+    let head: String = clean.chars().take(max.saturating_sub(1)).collect();
+    Some(format!("{}…", head.trim_end()))
+}
+
+fn first_question(ask: &Value) -> Option<String> {
+    let q = ask["items"].as_array()?.first()?;
+    clip_line(q["text"].as_str()?, 180)
+}
+
+fn ask_text(ask: &Value) -> Option<String> {
+    let path = ask["paths"].as_array().and_then(|a| a.first());
+    [
+        ask["reason"].as_str(),
+        ask["command"].as_str(),
+        ask["host"].as_str(),
+        path.and_then(Value::as_str),
+        ask["body"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|s| clip_line(s, 180))
+}
+
+fn reply_preview(fold: &Fold) -> Option<String> {
+    let reply = fold.last.as_ref()?.get("reply")?.as_str()?;
+    let lines: Vec<&str> = reply
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("```"))
+        .map(|l| l.trim_start_matches(['#', '>', '-', '*', ' ']))
+        .collect();
+    clip_line(&lines.join(" ").replace(['`', '*'], ""), 180)
 }
 
 /// Whether the newest turn, open or ended, is a summary turn [D92].

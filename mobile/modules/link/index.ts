@@ -21,6 +21,7 @@ declare class Link extends NativeModule<{
   path: () => void;
   unlockTap: () => void;
   speech: (e: { text?: string; final?: boolean; level?: number; error?: string }) => void;
+  pastedImage: (e: { uri: string; mime: string; name: string; size: number }) => void;
 }> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
@@ -98,6 +99,7 @@ declare class Link extends NativeModule<{
   speechStart?(): Promise<{ ok: boolean; onDevice?: boolean; error?: string }>;
   speechStop?(): void;
   speechCancel?(): void;
+  setImagePasteEnabled?(enabled: boolean): void;
 }
 
 export const SimView = requireNativeViewManager("Link") as ComponentType<

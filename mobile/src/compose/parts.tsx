@@ -10,6 +10,7 @@ import type { Going } from "../../../app/shared/session/uncertain";
 import { type ComposerRow, type Kept, showing } from "../../../app/shared/session/queued";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
 import { macNow } from "../link";
+import NativeLink from "../../modules/link";
 import { computers } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, night, touch } from "../theme";
 import { usePulse } from "./motion";
@@ -97,6 +98,10 @@ export function Field({ words, chips, shell, placeholder, night, compact, dim, c
   const { height } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const under = night && !shell ? color.surfaceUnder : color.composer;
+  const shownText = shell ? words.slice(1) : words;
+  useEffect(() => {
+    if (!shownText && scrolled) setScrolled(false);
+  }, [shownText, scrolled]);
   return (
     <View>
       {shell ? (
@@ -105,9 +110,9 @@ export function Field({ words, chips, shell, placeholder, night, compact, dim, c
         </View>
       ) : null}
       <TextInput
-        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, dim && { opacity: opacity.disabled }]}
-        onFocus={() => onFocus?.(true)}
-        onBlur={() => onFocus?.(false)}
+        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: compact ? 36 : spacing.composer }, dim && { opacity: opacity.disabled }]}
+        onFocus={() => (NativeLink.setImagePasteEnabled?.(true), onFocus?.(true))}
+        onBlur={() => (NativeLink.setImagePasteEnabled?.(false), onFocus?.(false))}
         multiline
         placeholder={placeholder}
         placeholderTextColor={color.placeholder}

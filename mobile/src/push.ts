@@ -5,8 +5,24 @@ import Link from "../modules/link";
 import Notify from "../modules/notify";
 import { pushWords } from "../../app/shared/away";
 import { linkOf } from "./link";
+import { thread } from "./mac/mac";
 
 export type PushTarget = { session: string; title?: string; kind?: string; mac?: string };
+
+Notifications.setNotificationHandler({
+  handleNotification: async (notification) => {
+    const content = notification.request.content;
+    const data = (content.data ?? {}) as Record<string, unknown>;
+    const session = typeof data.session === "string" && data.session ? data.session : (content.threadIdentifier || "");
+    const open = session !== "" && thread.get()?.id === session;
+    return {
+      shouldShowBanner: !open,
+      shouldShowList: !open,
+      shouldPlaySound: !open,
+      shouldSetBadge: false,
+    };
+  },
+});
 
 // Deduplicate token registration per Mac this run so reconnects/upgrades don't spam Keychain + Mac disk writes.
 const sent = new Map<string, string>();
