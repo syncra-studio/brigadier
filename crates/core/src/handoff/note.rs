@@ -46,7 +46,7 @@ fn upto(s: &str, max: usize) -> String {
 }
 
 /// The brief a worker started from, its lead's words, from its link [plan D3006].
-fn brief(spec: &Spec) -> Option<String> {
+pub(super) fn brief(spec: &Spec) -> Option<String> {
     let link = std::fs::read(spec.dir.join("worker.json")).ok()?;
     let link: serde_json::Value = serde_json::from_slice(&link).ok()?;
     Some(link["brief"].as_str()?.trim_end().to_string()).filter(|b| !b.is_empty())

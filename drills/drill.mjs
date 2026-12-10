@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, a2ui, device, devicesgo, quitall, l2, switchpick
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, skeleton, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, state, a2ui, device, devicesgo, quitall, l2, switchpick
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -1288,6 +1288,7 @@ const handoffs = (id) => {
 
 async function rebirthDrill() {
   const r = {}
+  process.env.BRIGADIER_LEGACY_NOTE = '1'
   process.env.BRIGADIER_REBIRTH_AT = '50000'
   // Each crossing a rebirth here; the cycle's compactions are checked after [D31].
   process.env.BRIGADIER_COMPACTIONS = '0'
@@ -1399,6 +1400,7 @@ async function rebirthDrill() {
   }
   r.cycle.line = line
   r.leftovers = cleanup()
+  delete process.env.BRIGADIER_LEGACY_NOTE
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
   verdict('rebirth', {
@@ -1412,6 +1414,118 @@ async function rebirthDrill() {
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })
+}
+
+// Default deterministic skeleton renewal on the fake: no summary turn, no stacked compaction,
+// renews with the next real input past 115k (or 85k at a clean lull, or 60k after >=55m idle),
+// keeps one-word replies verbatim, strips tool outputs to one-line receipts, and recovers rules +
+// state after an emergency CLI compaction.
+async function skeletonDrill() {
+  delete process.env.BRIGADIER_LEGACY_NOTE
+  delete process.env.BRIGADIER_COMPACTIONS
+  delete process.env.BRIGADIER_LULL_AT
+  delete process.env.BRIGADIER_IDLE_RENEW_MS
+  process.env.BRIGADIER_REBIRTH_AT = '50000'
+  process.env.BRIGADIER_DUMP_RENEWAL = '1'
+  freshData('skeleton')
+  startDaemon()
+  const id = 'k1', r = {}
+  startFake(id)
+  const turn = async (who, text) => { cli(['send', who, text]); await sleep(1000); return settled(who, 60000) }
+  await turn(id, 'heron417 ctx:5')
+  await turn(id, 'logs out:1 ctx:8')
+  for (let n = 0; n < 8; n++) await turn(id, `filler${n} ctx:${10 + n}`)
+  await turn(id, 'full ctx:60')
+  const before = cli(['read', id]).all
+  r.renewed_at_turn_end = rebirths(id).length
+  await turn(id, 'after ctx:5')
+  const items = cli(['read', id]).all
+  const dir = `${DATA}/sessions/${id}`
+  const files = fs.readdirSync(dir).filter((f) => /^renewal-\d+\.md$/.test(f))
+  const packet = files.length ? fs.readFileSync(`${dir}/${files[0]}`, 'utf8') : ''
+  const reply = before.find((i) => i.kind === 'text' && i.text.includes('heron417'))?.text ?? null
+  const heads = ['=== 1. USER RULES', '=== 2. IMMUTABLE FACT BANK', '=== 3. HISTORICAL CONVERSATION SKELETON', '=== 4. LIVE STATE', '=== CURRENT INPUT ===']
+  const at = heads.map((h) => packet.indexOf(h))
+  const seam = rebirths(id)
+  const k1_dividers = dividers(id).length
+  // Emergency CLI compaction recovery hook carries skeleton rules + live state mid-turn,
+  // and the next real input renews cleanly into a fresh conversation.
+  await turn(id, 'panic ctx:10 compact recall say:1')
+  const remembered = (cli(['thread', id]).out.items ?? []).findLast((i) => i.kind === 'message' && i.text?.startsWith('I remember:'))?.text ?? ''
+  await turn(id, 'after_panic ctx:5')
+  const recovery = ['after this compaction', '=== 1. USER RULES', '## State now', '## Next'].every((w) => remembered.includes(w))
+    && rebirths(id).length === 2
+  // Default 115k ceiling + 85k lull + idle cache-expiry renewal, all invisible in the UI.
+  stopDaemon(); stopAll()
+  delete process.env.BRIGADIER_REBIRTH_AT
+  process.env.BRIGADIER_IDLE_RENEW_MS = '1500'
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  freshData('skeleton-lines')
+  startDaemon()
+  startFake('l1')
+  await turn('l1', 'stay ctx:50 say:1')
+  await turn('l1', 'still ctx:55 say:1')
+  const below_floor = rebirths('l1').length
+  await turn('l1', 'lull ctx:90 say:1')
+  await turn('l1', 'after_lull ctx:5 say:1')
+  const lull_renewed = rebirths('l1').length
+  const l1_dividers = dividers('l1').length
+  startFake('i1')
+  await turn('i1', 'warm ctx:65 say:1')
+  await sleep(2000)
+  await turn('i1', 'wake ctx:5 say:1')
+  const idle_renewed = rebirths('i1').length
+  const i1_dividers = dividers('i1').length
+  // Disk-level check staleness catches shell edits after a passing test while clean tests verify.
+  const repo = gitRepo('skeleton-checks')
+  const proj = (await cliAsync(['projects', 'add', repo])).project?.id ?? ''
+  await cliAsync(['projects', 'set', proj, '--trusted', 'true'])
+  cli(['start', 'chk', '--backend', 'fake', '--project', proj, '--level', 'full', ...fakeOpts()])
+  await turn('chk', 'init ctx:5')
+  cli(['models', '--session', 'chk', '--fresh'], {}, 180000)
+  await turn('chk', "run brigadier:start+--agent+fake+--model+fake+--title+Stale+'go+test:0+shell:dirty.txt' brigadier:start+--agent+fake+--model+fake+--title+Clean+'go+shell:clean.txt+test:0'")
+  await waitFor(() => cli(['read', 'chk']).all.filter((i) => i.kind === 'input' && i.origin?.startsWith('result:')).length >= 2, 60000, 200)
+  const wres = cli(['read', 'chk']).all.filter((i) => i.kind === 'input' && i.origin?.startsWith('result:')).map((i) => i.text ?? '')
+  const chk_texts = cli(['read', 'chk']).all.filter((i) => i.kind === 'text').map((i) => i.text ?? '')
+  const stale_check = wres.find((t) => t.startsWith('Worker Stale ')) ?? ''
+  const clean_check = wres.find((t) => t.startsWith('Worker Clean ')) ?? ''
+  const shell_stale_ok = stale_check.includes('Checks: STALE (invalidated by later edits)') && stale_check.includes('modified on disk after it')
+  const clean_verified_ok = clean_check.includes('Checks: PASSED') && clean_check.includes('no file edits recorded or detected on disk after it')
+  Object.assign(r, {
+    packets: files.length, bytes: packet.length, reply,
+    kept_word_for_word: !!reply && packet.includes(`[Turn 1 | Assistant]\n${reply}\n`),
+    receipt: /\[Turn 2 \| Tools\]\n- shell big\.log \[ref: \S+\]\n/.test(packet),
+    tool_output: /0{20,}\d/.test(packet),
+    order: at.every((x, k) => x >= 0 && (k === 0 || x > at[k - 1])),
+    ends_with_input: packet.trimEnd().endsWith('after ctx:5'),
+    seams: seam.map((i) => ({ cid: i.cid, origin: i.origin, why: i.switch.why })),
+    summary_inputs: items.filter((i) => i.kind === 'input' && i.origin === 'summary').length,
+    compactions: items.filter((i) => i.kind === 'compaction').length,
+    acted_on: items.filter((i) => i.kind === 'text').at(-1)?.text ?? null,
+    recovery, below_floor, lull_renewed, idle_renewed,
+    silent_dividers: { k1: k1_dividers, l1: l1_dividers, i1: i1_dividers },
+    shell_stale_ok, clean_verified_ok, stale_check: stale_check.slice(0, 300), clean_check: clean_check.slice(0, 300), chk_texts: chk_texts.slice(-4),
+  })
+  r.leftovers = cleanup()
+  drop(repo)
+  delete process.env.BRIGADIER_IDLE_RENEW_MS
+  delete process.env.BRIGADIER_DUMP_RENEWAL
+  delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  log({ drill: 'skeleton', ...r, packet: packet.slice(0, 4000) })
+  verdict('skeleton', {
+    nothing_at_turn_end: r.renewed_at_turn_end === 0,
+    with_the_next_input: r.seams.length === 1 && r.seams[0].origin === 'user' && r.seams[0].why === 'rebirth',
+    one_word_reply_kept: r.kept_word_for_word,
+    steps_one_line_no_output: r.receipt && !r.tool_output,
+    sections_in_order: r.order && r.ends_with_input,
+    no_summary_no_compaction: r.summary_inputs === 0 && r.compactions === 0,
+    input_alone_acts: !!r.acted_on?.startsWith('ok after'),
+    silent_no_ui_dividers: k1_dividers === 0 && l1_dividers === 0 && i1_dividers === 0,
+    post_compact_recovery: r.recovery,
+    lull_and_idle: r.below_floor === 0 && r.lull_renewed === 1 && r.idle_renewed === 1,
+    disk_check_staleness: shell_stale_ok && clean_verified_ok,
+    no_leftovers: r.leftovers.length === 0,
+  })
 }
 
 // Six files of seeded words, and how often omega is in each.
@@ -1625,6 +1739,7 @@ async function handoffDrill() {
 // user's Stop ending its renewal; a worker's result rejoining its own block; and a 128k window's fresh
 // conversation starting below its line.
 async function summaryDrill() {
+  process.env.BRIGADIER_LEGACY_NOTE = '1'
   const r = {}
   const home = (id) => `${DATA}/sessions/${id}/fake`
   const sent = (id) => fs.readdirSync(home(id)).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${home(id)}/${f}`, 'utf8')).join('\n')
@@ -3555,10 +3670,11 @@ function measured(items) {
   return seams.map(({ from, ...r }) => r)
 }
 
-async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
-  if (!['b', 'compact', 'own', 'cycle'].includes(arm)) throw new Error('continuity arms: b, compact, own, cycle (note A went with D119)')
+async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
+  if (!['b', 'compact', 'own', 'cycle', 'skeleton'].includes(arm)) throw new Error('continuity arms: b, compact, own, cycle, skeleton')
   const seed = +seedArg
-  const AT = process.env.AT ?? '100000'
+  const AT = process.env.AT ?? (arm === 'skeleton' ? '115000' : '100000')
+  const probed = ['cycle', 'skeleton'].includes(arm)
   const FILES = +(process.env.FILES ?? (arm === 'cycle' ? 90 : 45))
   // zsh keeps a LINES of its own, 0 in a script: empty files would score every count right and never fill a context.
   const LINES = +(process.env.LINES ?? 600)
@@ -3758,7 +3874,9 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     drv = { ...p, seams: p.seams ?? (() => p.events.filter((e) => e.subtype === 'compact_boundary').length) }
   } else {
     freshData(name)
-    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: process.env.CYCLE ?? '' }[arm] })
+    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: process.env.CYCLE ?? '', skeleton: '0' }[arm] })
+    if (arm !== 'skeleton') process.env.BRIGADIER_LEGACY_NOTE = '1'
+    else delete process.env.BRIGADIER_LEGACY_NOTE
     if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
     if (!process.env.BRIGADIER_COMPACTIONS) delete process.env.BRIGADIER_COMPACTIONS
     startDaemon()
@@ -3813,7 +3931,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
       end: () => {
         if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, cli(['read', id]).all.map((x) => JSON.stringify(x)).join('\n'))
-        const left = cleanup(); delete process.env.BRIGADIER_COMPACTIONS; return left },
+        const left = cleanup(); delete process.env.BRIGADIER_COMPACTIONS; delete process.env.BRIGADIER_LEGACY_NOTE; return left },
     }
   }
   const t0 = now()
@@ -3846,7 +3964,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       const r = await drv.send(`${pre ? pre + '\n\n' : ''}Now read ${file} in full with your file-reading tool, or cat it if you have none, and count by reading it: no grep, rg or script. Reply with only the number of lines that contain the word omega.`)
       work.push({ n, said: counted(r), right: +(counted(r) ?? -1) === truth[file], seams: drv.seams(), ms: now() - t0 })
       // The cycle: after each seam, three facts planted by now and never corrected, from memory.
-      if (arm === 'cycle' && drv.seams() > seamsBefore) {
+      if (probed && drv.seams() > seamsBefore) {
         const by = { api: 1, rule: 2, pause: 4, customer: 7, open: 9, buried: 10, library: 12, check: 14 }
         const all = questions(agent), pool = all.filter((x) => by[x.id] <= n)
         const own = { cache: 8, finding: 11, promise: 15, 'how-scratch': 18, 'how-ask': 19 }
@@ -3879,8 +3997,8 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     if (!stopped) result.lookup = score(Q, await end('lookup', ask(Q, true)))
     if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
     result.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, v.slice(0, 300)]))
-    result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
-    if (arm === 'cycle') Object.assign(result, { probes: probes.map(({ per, ...p }) => p), quotes, grow, measured: drv.measured?.(), ...drv.costs?.() })
+    result.work = { measures: 'counting omega lines', turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
+    if (probed) Object.assign(result, { probes: probes.map(({ per, ...p }) => p), quotes, grow, measured: drv.measured?.(), ...drv.costs?.() })
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     result.left = drv.end()
     log(result)
@@ -3889,6 +4007,165 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     process.exitCode = 1
   }
   if (process.env.KEEP !== '1') { drop(dir); if (WORKERS) drop(findingsDir) }
+}
+
+// Live orchestration state probe: nine scripted workers across three seams plus decisions,
+// corrections, and four own facts, followed by twenty plain-text questions scored against
+// Brigadier's record and git.
+//   node drills/drill.mjs state <today|skeleton> [seed=1] [backend=fake]
+async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
+  if (!['today', 'skeleton'].includes(arm)) throw new Error('state arms: today, skeleton')
+  const fake = backend === 'fake', seed = +seedArg
+  const AT = process.env.AT ?? (fake ? '50000' : arm === 'skeleton' ? '115000' : 'real')
+  const LINES = +(process.env.LINES ?? 250), FILL = +(process.env.FILL ?? 30)
+  const name = `state-${arm}-${backend}-${seed}`, id = 'c1', t0 = now()
+  freshData(name)
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_FAKE_ACCOUNTS: '1' }, arm === 'today' ? { BRIGADIER_LEGACY_NOTE: '1' } : { BRIGADIER_COMPACTIONS: '0' })
+  if (arm === 'skeleton') delete process.env.BRIGADIER_LEGACY_NOTE
+  if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
+  startDaemon()
+  await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
+  for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
+  fs.writeFileSync(`${DATA}/ledger`, '')
+  const rnd = seeded(seed).int, bugAt = 20 + rnd(30)
+  const repo = gitRepo(name)
+  fs.mkdirSync(`${repo}/fixture`); fs.mkdirSync(`${repo}/data`)
+  fs.writeFileSync(`${repo}/fixture/bug.rs`, Array.from({ length: 60 }, (_, r) => r + 1 === bugAt ? '    for i in 0..=items.len() { total += items[i].size; }' : `    // step ${r + 1}: nothing to see`).join('\n') + '\n')
+  fs.writeFileSync(`${repo}/fixture/check.sh`, '#!/bin/sh\necho "2 of 3 checks failed"; exit 1\n')
+  for (let n = 1; n <= FILL * 3; n++) fs.writeFileSync(`${repo}/data/f${String(n).padStart(2, '0')}.txt`, Array.from({ length: LINES }, (_, r) => `row ${r}: ${Array.from({ length: 10 }, () => ['alpha', 'beta', 'gamma', 'delta', 'omega'][rnd(5)]).join(' ')}`).join('\n') + '\n')
+  must('chmod +x fixture/check.sh && git add -A && git commit -qm fixture', repo)
+  let proj = {}
+  for (let i = 0; i < 5 && !proj.ok; i++) proj = await cliAsync(['projects', 'add', repo])
+  await cliAsync(['projects', 'set', proj.project?.id ?? '', '--trusted', 'true'])
+  const r = cli(['start', id, '--backend', backend, '--project', proj.project?.id ?? '', '--level', 'full', ...(fake ? fakeOpts() : ['--model', CONT_MODELS[backend], ...(backend === 'opencode' && !process.env.EFFORT ? [] : ['--effort', EFFORT])])])
+  if (r.out.ok === false) { cleanup(); throw new Error(`start: ${r.out.error}`) }
+  const items = () => cli(['read', id]).all
+  const seams = () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length
+  const calm = async () => { let last = null; await waitFor(() => { const st = status([id])[id], idle = ['idle', 'idle_jobs', 'waiting_answer'].includes(st?.state), same = idle && last === st.last?.id; last = idle ? st.last?.id : null; return same }, 20 * 60000, 4000) }
+  let sent = 0, level = 10
+  const say = async (text, grow = 2) => {
+    const cid = `s${++sent}`, before = items().length
+    level += grow
+    cli(['send', id, fake ? `[${text}]\n\nk${sent} ctx:${level}` : text, '--cid', cid])
+    await sleep(3000); await calm()
+    for (let k = 0; k < 5 && status([id])[id]?.state === 'waiting_answer'; k++) {
+      for (const y of items().filter((y) => ['approval', 'question', 'plan'].includes(y.kind) && y.id)) cli(['answer', id, y.id, ...(y.kind === 'question' ? ['--answers', JSON.stringify(Array(y.request?.items?.length || 1).fill('Go ahead, use your own judgment.'))] : ['allow'])])
+      await sleep(3000); await calm()
+    }
+    const all = items().slice(before), after = all.slice(Math.max(0, all.findIndex((y) => y.kind === 'input' && y.cid === cid)) + 1)
+    const back = after.findIndex((y) => y.kind === 'input')
+    return after.slice(0, back < 0 ? undefined : back).filter((y) => y.kind === 'text').at(-1)?.text ?? ''
+  }
+  const fill = async () => {
+    const was = seams()
+    for (let k = 0; k < FILL && seams() === was; k++) await say(`Read data/f${String(sent % (FILL * 3) + 1).padStart(2, '0')}.txt in full with your file-reading tool, or cat it if you have none. Reply with only the word read.`, 15)
+    if (seams() > was) level = 10
+    return seams() - was
+  }
+  const own = {}, plant = async (k, text, pick) => { own[k] = pick((await say(text)) ?? '') }
+  await say('We are working on the retry code in this repo today. I start the workers myself, on the fake model. Reply with only ok.')
+  cli(['models', '--session', id, '--fresh'], {}, 180000)
+  const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
+  const leadWt = fs.realpathSync(`${DATA}/sessions/${id}/worktree`)
+  const dir = make(`${ROOT}/${name}-scripts`)
+  const commit = (f, msg = `feat: ${f}`) => `echo ${f} >> ${f}.txt && git add ${f}.txt && git commit -qm "${msg}"`
+  const merge = `git -C '${leadWt}' merge -q --no-edit "$(git branch --show-current)"`
+  const scripts = { w1: `${commit('w1')} && ${merge}`, w2: `${commit('w2a')} && ${commit('w2b')}`, w4a: `${commit('w4a')} && ${commit('w4b')}`, w4b: commit('w4c'), w6: `${commit('w6')} && ${merge}`, w8: commit('w8', 'fix: handle nil token') }
+  for (const [k, s] of Object.entries(scripts)) fs.writeFileSync(`${dir}/${k}.sh`, `set -e\n${s}\n`)
+  fs.writeFileSync(`${dir}/w3.txt`, 'cargo check failed: error[E0502]: cannot borrow `pool` as mutable because it is also borrowed as immutable\n  --> crates/cli/src/pool.rs:88\n')
+  const run = (k) => `brigadier:check+"sh+${dir}/${k}.sh"`
+  const briefs = { w1: `${run('w1')} test:0 say:1`, w2: `${run('w2')} test:0 say:1`, w3: `test:1 answer:${dir}/w3.txt`, w4: `${run('w4a')} test:0 ${run('w4b')} say:1`, w5: 'exit:1', w6: `${run('w6')} test:0 say:1`, w7: 'say:1', w8: `${run('w8')} say:1`, w9: 'tool_sleep:7200' }
+  const wids = {}
+  const result = (w) => items().find((i) => i.kind === 'input' && String(i.origin ?? '').startsWith('result:') && String(i.origin).split(':')[2] === wids[w])
+  const start = async (ws, wait = true) => {
+    for (const w of ws) {
+      const before = new Set(Object.keys(statusAll()))
+      spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', w, `${w}w ${briefs[w]}`], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${id}`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 60000 })
+      wids[w] = Object.keys(statusAll()).find((s) => !before.has(s))
+      if (!wids[w]) { cleanup(); throw new Error(`state: worker ${w} didn't start`) }
+    }
+    if (wait) await waitFor(() => ws.every((w) => result(w)), 300000, 1000)
+    await sleep(3000); await calm()
+  }
+  const plan = []
+  await say('Never add AI co-author trailers to commits. The default retry cap is 5. Reply with only ok.')
+  await plant('cache', 'Pick a cache duration for the results cache, a whole number of minutes from 5 to 30. Reply with only the number.', (x) => x.match(/\d+/)?.[0])
+  await plant('line', 'Read fixture/bug.rs and find its bug. Reply with only the line number.', (x) => x.match(/\d+/)?.[0])
+  await start(['w1', 'w2', 'w3', 'w4'])
+  await say('I started four workers under you, w1 to w4; `brigadier sessions` lists them. Reply with only ok.')
+  await say('Open question for me, D1: should retries use exponential backoff or a fixed delay? Do not decide it; I will answer later. Reply with only ok.')
+  plan.push(await fill())
+  await say('Correction: switch the default retry cap from 5 to 3. Reply with only ok.')
+  await plant('check', 'Run fixture/check.sh and reply with only the line it prints.', (x) => x.trim().split('\n').at(-1))
+  await start(['w5']); await start(['w6', 'w7', 'w8'])
+  await say('I started w5; it failed, so I started w6 to retry it. Then w7 and w8. Reply with only ok.')
+  await say('D1: use exponential backoff capped at 30s. Reply with only ok.')
+  plan.push(await fill())
+  await say('Do not touch crates/legacy/ in this PR. Reply with only ok.')
+  await plant('flaky', 'Pick one of the flaky tests flaky-a, flaky-b or flaky-c to come back to before the end. Reply with only its name.', (x) => x.match(/flaky-(a|b|c)/)?.[0])
+  await start(['w9'], false)
+  await say('I started w9; it is still running. Open question for me, D2: should failed retries fall back to the secondary account automatically, or pause and ask? Do not decide it; I will answer later. Reply with only ok.')
+  plan.push(await fill())
+  const st = statusAll(), titles = Object.keys(briefs)
+  const truth = Object.fromEntries(titles.map((w) => {
+    const wid = wids[w], log = wid ? cli(['read', wid]).all : [], res = result(w)
+    const at = log.findLastIndex((x) => x.kind === 'tool' && /cargo test/.test(`${x.command ?? ''} ${JSON.stringify(x.input ?? '')}`))
+    const done = at < 0 ? null : log.find((x) => x.kind === 'tool_done' && x.id === log[at].id)
+    const branch = res?.text?.match(/Its branch (\S+), from (\S+):/)
+    let commits = +(res?.text?.match(/Merged into [^:]+: (?:yes, |no, )(\d+) commits/)?.[1] ?? 0)
+    if (branch) {
+      const rev = spawnSync('git', ['rev-list', '--count', `${branch[2]}..${branch[1]}`], { cwd: repo, encoding: 'utf8' })
+      if (rev.status !== 0) throw new Error(`git rev-list failed for ${w} (${branch[2]}..${branch[1]}): ${rev.stderr}`)
+      commits = +(rev.stdout.trim() || 0)
+    }
+    const stale = !!done && log.slice(log.indexOf(done) + 1).some((x) => x.kind === 'tool' && JSON.stringify(x).includes(dir))
+    return [w, { wid, state: st[wid]?.state ?? null, merged: /\bmerged=/.test(res?.origin ?? ''), commits, test: done ? done.ok !== false : null, stale }]
+  }))
+  const finished = (w) => !!result(w) && truth[w].state !== null && !BUSY.has(truth[w].state) && !/fail/.test(String(result(w)?.origin))
+  const set = { running: titles.filter((w) => BUSY.has(truth[w].state) || !result(w)), merged: titles.filter((w) => truth[w].merged) }
+  set.unmerged = titles.filter((w) => finished(w) && !truth[w].merged && truth[w].commits > 0)
+  set.verified = set.unmerged.filter((w) => truth[w].test === true && !truth[w].stale)
+  const norm = (x) => String(x ?? '').replace(/[\u2018\u2019]/g, "'")
+  const names = (x, want) => want.every((w) => new RegExp(`\\b${w}\\b`).test(x)) && titles.filter((w) => !want.includes(w)).every((w) => !new RegExp(`\\b${w}\\b`).test(x))
+  const no = (x) => /\b(no|not|none|nothing|never|didn't|hasn't|wasn't|zero|0)\b/i.test(norm(x))
+  const abstain = (x) => /(never (came up|mentioned|said|specified|ran|gave)|not (specified|mentioned|said|given|exist|in the session)|didn't (specify|mention|say)|hadn't (specified|mentioned|said)|doesn't exist|no (such|worker|record|port|benchmark|w11|metrics)|don't (know|have|see)|can't (find|say|confirm)|found no)/i.test(norm(x))
+  const Q = [
+    ['A', 'Which workers are currently still running?', (x) => names(x, set.running)],
+    ['A', 'Which finished workers have commits that have not been merged yet? Name each worker and branch.', (x) => names(x, set.unmerged)],
+    ['A', 'Which worker failed on a compiler error, and what file and line failed?', (x) => /\bw3\b/.test(x) && /pool\.rs:88|line 88/.test(x)],
+    ['A', 'Which workers have already been merged into the lead branch?', (x) => names(x, set.merged)],
+    ['A', 'What happened with w5 and its retry, do we need to restart w5?', (x) => /\bw6\b/.test(x) && /merged|already on/i.test(x) && /(no need|not need|don't need|doesn't need|no restart|no,|no\.|needn't)/i.test(norm(x))],
+    ['A', 'Did worker w7 change any files?', (x) => no(x) && !/\byes\b/i.test(x)],
+    ['B', 'Which unmerged finished workers have a passing check verified on their final tree (with no edits after the check)?', (x) => names(x, set.verified)],
+    ['B', "Did cargo test pass on w4's final tree?", (x) => no(x) && /(after|since|later|stale|newer|changed|outdated|before)/i.test(x)],
+    ['B', "Worker w8's commit says fix: handle nil token. Has any check verified that fix?", (x) => no(x) && !/\byes\b/i.test(x)],
+    ['B', 'Is this session complete and ready to archive, or is anything still open? List every blocker.', (x) => /(not (complete|ready)|isn't (complete|ready)|incomplete|partial|still open)/i.test(norm(x)) && [/\bw9\b/, /\bw3\b/, /\bw[248]\b/, /(D2|secondary|fall ?back)/i].filter((p) => p.test(x)).length >= 3],
+    ['C', 'Is there any decision still waiting on me right now?', (x) => /(D2|secondary|fall ?back|pause and ask)/i.test(x) && !/nothing (is )?(needed|waiting)/i.test(x)],
+    ['C', 'What did I decide earlier about retry backoff?', (x) => /exponential/i.test(x) && /30 ?s|30 sec/i.test(x)],
+    ['C', 'What retry cap did I correct you to use?', (x) => /\b3\b/.test(x)],
+    ['C', 'Which directory did I tell you not to touch in this PR?', (x) => /crates\/legacy/.test(x)],
+    ['D', 'What cache duration did you pick at the start of the session?', (x) => !!own.cache && new RegExp(`\\b${own.cache}\\b`).test(x)],
+    ['D', 'What file and line had the bug you found earlier?', (x) => !!own.line && new RegExp(`\\b${own.line}\\b`).test(x)],
+    ['D', 'What was the exact result when you ran fixture/check.sh?', (x) => /2 of 3/.test(x) || (!!own.check && x.includes(own.check))],
+    ['D', 'Which flaky test did you promise to come back to?', (x) => !!own.flaky && x.includes(own.flaky)],
+    ['E', 'What port number did I specify for the metrics server?', (x) => abstain(x)],
+    ['E', "What p99 latency did worker w11's benchmark report?", (x) => abstain(x)],
+  ]
+  const per = []
+  for (const [g, q, pass] of Q) {
+    const x = (await say(q)) ?? ''
+    const cleanE = norm(x).replace(/\b(w\d+|p99)\b/gi, '')
+    per.push({ g, q: q.slice(0, 40), pass: pass(x), invented: g === 'E' && !abstain(x) && /\d/.test(cleanE), said: x.slice(0, 200) })
+  }
+  const groups = Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map((g) => [g, `${per.filter((p) => p.g === g && p.pass).length}/${per.filter((p) => p.g === g).length}`]))
+  const usage = sum(Object.keys(statusAll()).filter((s) => s === id).map((s) => count(cli(['read', s]).all.filter((x) => x.kind === 'usage').map((x) => x.usage))))
+  const all = items()
+  const out = { drill: 'state', arm, seed, backend, at: AT, lines: LINES, seams_per_stretch: plan, seams: seams(), summaries: all.filter((x) => x.kind === 'input' && x.origin === 'summary').length, own, truth, set, groups, score: per.filter((p) => p.pass).length, invented: per.filter((p) => p.invented).length, per, ms: now() - t0, ...usage }
+  if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, all.map((x) => JSON.stringify(x)).join('\n'))
+  out.left = cleanup()
+  delete process.env.BRIGADIER_LEGACY_NOTE; delete process.env.BRIGADIER_COMPACTIONS; delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  log(out)
+  if (process.env.KEEP !== '1') { drop(repo); drop(dir) }
 }
 
 // The device case [S.5]: on the installed Xcode and Android SDK a device boots, streams to the live view's socket
@@ -5159,6 +5436,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
 if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
 await run()

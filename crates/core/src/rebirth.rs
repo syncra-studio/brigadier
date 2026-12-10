@@ -16,9 +16,9 @@ pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
 
-/// The line a conversation is compacted or reborn at, after a turn ends: 200k tokens, or 70% of a
-/// smaller window, whichever comes first [session-design-research D4; D113].
-/// `BRIGADIER_REBIRTH_AT` sets it for the drill.
+/// The line a conversation is compacted or reborn at, after a turn ends: 115k tokens (or 60% of a
+/// smaller window) for deterministic skeleton renewal; 200k / 70% for the legacy note.
+/// `BRIGADIER_REBIRTH_AT` overrides it for drills.
 pub fn threshold(window: Option<u64>) -> u64 {
     if let Some(at) = std::env::var("BRIGADIER_REBIRTH_AT")
         .ok()
@@ -26,16 +26,91 @@ pub fn threshold(window: Option<u64>) -> u64 {
     {
         return at;
     }
+    if crate::handoff::skeleton::on() {
+        return window.map_or(115_000, |w| (w / 10 * 6).min(115_000));
+    }
     window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
-/// past the line: 1.2 × it, never above 90% of the window [D31; D65 Q13]. With no window, the
-/// 200k line's: Claude and Codex each hold it under the window of whatever model runs, so a model
-/// picked mid-turn keeps it right [D17].
+/// past the line: ~160k (never above 85% of a smaller window) for skeleton renewal, or 1.2 × line
+/// (never above 90%) for legacy mode.
 pub fn ceiling(window: Option<u64>) -> u64 {
-    let c = threshold(window) / 5 * 6;
+    let t = threshold(window);
+    if crate::handoff::skeleton::on() {
+        let c = (t + 45_000).max(t / 5 * 6);
+        return window.map_or(c, |w| c.min(w / 20 * 17));
+    }
+    let c = t / 5 * 6;
     window.map_or(c, |w| c.min(w / 10 * 9))
+}
+
+/// Default idle duration before opportunistic cache-expiry renewal (55 minutes, matching ~1h cache TTL).
+const IDLE_RENEW_MS: u64 = 55 * 60_000;
+
+fn idle_renew_ms() -> u64 {
+    std::env::var("BRIGADIER_IDLE_RENEW_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(IDLE_RENEW_MS)
+}
+
+/// Soft ceiling for lull renewal (85k default, or 45% of a smaller window); disabled when
+/// `BRIGADIER_REBIRTH_AT` is set unless `BRIGADIER_LULL_AT` is also set.
+fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
+    if !crate::handoff::skeleton::on() {
+        return None;
+    }
+    if let Some(at) = std::env::var("BRIGADIER_LULL_AT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return (at > 0).then_some(at);
+    }
+    if std::env::var_os("BRIGADIER_REBIRTH_AT").is_some() {
+        return None;
+    }
+    let c = f.context.clone().unwrap_or_default();
+    let w = c["window"]
+        .as_u64()
+        .or_else(|| listed(spec, f, backend(spec, f), None));
+    Some(w.map_or(85_000, |w| (w * 45 / 100).min(85_000)))
+}
+
+/// True when the session is at a clean quiescence point between tasks: no live subagents/wakes,
+/// no active workers, no queued follow-ups, and the last turn finished cleanly with no open card.
+fn at_lull(spec: &Spec, f: &Fold) -> bool {
+    let clean_last = f
+        .last
+        .as_ref()
+        .is_some_and(|l| l["outcome"] == "done" && l["unanswered"] != true);
+    if !clean_last || busy(f) || !f.waiting.is_empty() {
+        return false;
+    }
+    !crate::handoff::workers(&spec.dir, &[])
+        .iter()
+        .any(|(_, _, s)| !matches!(s, crate::handoff::Standing::Back))
+}
+
+/// True when the session has sat idle long enough for prompt cache expiry (`>= 55 min` default)
+/// with context already at or above the idle renewal floor (60k default, or 35% of smaller window).
+fn idle_expired(spec: &Spec, f: &Fold) -> bool {
+    if !crate::handoff::skeleton::on() || began_past(spec, f) || compacting(f) || busy(f) {
+        return false;
+    }
+    let ms = idle_renew_ms();
+    if ms == 0 {
+        return false;
+    }
+    let Some(used) = f.context.as_ref().and_then(|c| c["used"].as_u64()) else {
+        return false;
+    };
+    let floor = (line(spec, f) * 52 / 100).min(60_000);
+    if used < floor {
+        return false;
+    }
+    let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
+    last_ts > 0 && brigadier_frames::log::now_ms().saturating_sub(last_ts) >= ms
 }
 
 /// Compactions a conversation has before its rebirth, as its agent's adapter says [D11, D31,
@@ -82,9 +157,17 @@ pub fn compacting(f: &Fold) -> bool {
     f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS)
 }
 
-/// Whether the conversation goes on in a fresh one now, past its line or early [D31].
+/// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
+/// at a clean lull past the 85k soft ceiling, or after >= 55 min idle past the 60k floor.
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
-    step(spec, f) == Some("rebirth")
+    if step(spec, f) == Some("rebirth") || idle_expired(spec, f) {
+        return true;
+    }
+    let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
+    !compacting(f)
+        && !began_past(spec, f)
+        && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
+        && at_lull(spec, f)
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
@@ -270,8 +353,10 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     {
         return Some("summary");
     }
-    // With no summary, it renews from the hand-off at once all the same, while the user reads [D10, D76].
+    // With no summary, legacy mode renews at once while the user reads; skeleton renewal waits for
+    // the next real input so no extra acknowledgement turn is spent.
     if done
+        && !crate::handoff::skeleton::on()
         && f.picked.is_none()
         && renews(spec, f)
         && !busy(f)
@@ -365,7 +450,9 @@ pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
         ),
     };
     let empty = (why == "cut").then_some(empty);
-    json!({"why": why, "fresh": true, "auto": true, "empty": empty,
+    // Routine skeleton renewals run invisibly on the next input; only cuts/legacy show a divider.
+    let silent = why == "rebirth" && crate::handoff::skeleton::on();
+    json!({"why": why, "fresh": true, "auto": true, "silent": silent, "empty": empty,
         "sent": crate::handoff::estimate::tokens(sent), "redo": redo,
         "to": {"backend": b, "account": f.accounts.get(b).map_or("", String::as_str),
                "model": run.model, "effort": run.effort, "fast": run.fast}})

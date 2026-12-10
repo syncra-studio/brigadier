@@ -21,8 +21,10 @@ mod repos;
 mod room;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
+pub mod skeleton;
 mod skills;
 mod state;
+mod step;
 mod text;
 use text::{fill, head, tail};
 
@@ -263,6 +265,10 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
+    if skeleton::on() {
+        let p = past(spec, false)?;
+        return Ok(skeleton::recovery(spec, f, &p));
+    }
     let last = f.last.clone().unwrap_or_default();
     let to = crate::rebirth::backend(spec, f);
     // No step of a renewal's: a compaction may come mid-turn, the turn going on after it.
@@ -311,6 +317,21 @@ pub fn build(
     let id = spec.id.as_str();
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
+    let was =
+        crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
+    let was = was.filter(|w| *w != spec.cwd);
+    if skeleton::on() {
+        let room = room::room(spec, f, to, model, pending);
+        let ctx = skeleton::Context {
+            why,
+            from,
+            last,
+            pending,
+            ahead,
+            was: was.as_deref(),
+        };
+        return Ok(skeleton::packet(spec, f, &p, &ctx, room));
+    }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {
         "rebirth" | "cut" => "its context was getting full; this is a fresh one".to_string(),
@@ -338,11 +359,7 @@ pub fn build(
     );
     out.insert_str(out.len() - 2, &stale);
 
-    let newest = p.entries.iter().rev().find(|e| said(e));
     // A fork in a folder of its own: the record's paths are the source's (O50).
-    let was =
-        crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
-    let was = was.filter(|w| *w != spec.cwd);
     if let Some(w) = &was {
         out += &format!(
             "\nThe session worked in {w}; you're in {}: paths under the first are now under this one.\n",
@@ -400,27 +417,7 @@ pub fn build(
         out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
     }
 
-    // The agent's own last to-do list, as it wrote it [D104].
-    if let Some(steps) = f
-        .plan
-        .written
-        .as_ref()
-        .and_then(Value::as_array)
-        .filter(|s| !s.is_empty())
-    {
-        let plan = steps.iter().map(|s| {
-            format!(
-                "- [{}] {}\n",
-                s["status"].as_str().unwrap_or(""),
-                s["text"].as_str().unwrap_or("")
-            )
-        });
-        let when = pointers::written(&p);
-        out += &format!(
-            "\n## Your own last to-do list, as you wrote it{when}\n{}",
-            fill(plan, PLAN, "they're in the archive")
-        );
-    }
+    out += &todo(f, &p);
 
     // The last exchange, after the last message (the conversation has it), cut from its start.
     let exchange: String = p.entries[at..]
@@ -440,31 +437,7 @@ pub fn build(
     }
 
     // The next step, by a fixed rule.
-    let step = match why {
-        // Another agent picked carries on a turn the window refused as a cut does.
-        "cut" | "switched" if why == "cut" || last["outcome"] != "done" => {
-            let tool = p.entries.iter().rev().find(|e| e.from == "tool" && !e.who.is_empty());
-            let at = tool.map_or(String::new(), |t| format!(", its last step {} ({id}#{})", t.who, t.at));
-            let asked = newest.map_or(String::new(), |n| format!(" of the newest message ({id}#{})", n.at));
-            // Only a git checkout has a status to check.
-            let check = if branch.is_empty() { "Carry on" } else { "Check `git status` first, then carry on" };
-            // One sentence for each cause (O50, NF-2).
-            let cause = match why {
-                _ if last["outcome"] == "failed" && last["why"] == "context" => format!("The model's window refused your last turn{at}: the old conversation was too full to go on"),
-                _ => format!("Brigadier stopped your last turn mid-way{at} to renew its full context"),
-            };
-            // Only a step its completion record says Brigadier cut is called stopped (O50, A7).
-            let cut = p.entries.iter().rev().take_while(|e| !said(e)).any(|e| e.from == "cut");
-            let cut = if cut { " A step it stopped while starting is listed as stopped: redo it if still needed." } else { "" };
-            format!("{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again.")
-        }
-        // A native command goes alone, after this, or its CLI never runs it [D210].
-        "lost" | "picked" | "forked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
-        "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => FOLLOWS.into(),
-        _ if last["outcome"] == "done" => "Your last turn was done. Look at \"Before you go on\" below, then say only that you're ready for the next message.".into(),
-        _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
-        _ => "The last message wasn't worked on yet. Do it now.".into(),
-    };
+    let step = step::next(id, &p, why, last, &branch, pending, ahead);
     // A step the user's Stop cut reads as refused in its CLI's words; it wasn't [D170].
     if p.stopped {
         out += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
@@ -486,4 +459,24 @@ pub fn build(
     let room = room::room(spec, f, to, model, pending);
     let words = |max| note::words(spec, &p, max);
     Ok(note::fit(out, (summary_at, words_at), room, words, summary))
+}
+
+/// The agent's own last to-do list, as it wrote it, or nothing.
+fn todo(f: &Fold, p: &Past) -> String {
+    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
+    else {
+        return String::new();
+    };
+    let plan = steps.iter().map(|s| {
+        format!(
+            "- [{}] {}\n",
+            s["status"].as_str().unwrap_or(""),
+            s["text"].as_str().unwrap_or("")
+        )
+    });
+    let when = pointers::written(p);
+    format!(
+        "\n## Your own last to-do list, as you wrote it{when}\n{}",
+        fill(plan, PLAN, "they're in the archive")
+    )
 }

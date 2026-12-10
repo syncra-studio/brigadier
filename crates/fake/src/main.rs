@@ -210,7 +210,7 @@ impl Agent {
         // `reborn:N:a+b` asks of its first N fresh conversations: `a b` again [D144].
         let again = (text.contains("\n## Next\n").then(|| self.reborn(text)))
             .flatten()
-            .or_else(|| self.summary_mark(text));
+            .or_else(|| self.summary_mark(text).or(control::input(text)));
         let body = match text.split_once("\n## Next\n") {
             _ if again.is_some() => again.as_deref().unwrap_or(""),
             Some((_, next)) => next.split_once('\n').map_or("", |n| n.1).trim(),

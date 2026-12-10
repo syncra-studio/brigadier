@@ -293,7 +293,9 @@ impl Thread {
             self.switching = Some(at);
         }
         // A rebirth shows as one divider, its message under it; a cut another turn beat fails, a pick's ends done [D88, D112, D203].
-        let rebirth = matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"));
+        // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
+        let silent = t.switch["silent"] == true && self.cutting.is_none();
+        let rebirth = matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")) && !silent;
         if let Some(at) = self.cutting.take_if(|_| !rebirth) {
             let picked = t.switch["fresh"] == true;
             self.items[at]["progress"] = if picked { "done" } else { "failed" }.into();

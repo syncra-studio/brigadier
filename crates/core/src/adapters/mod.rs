@@ -242,10 +242,10 @@ pub trait Adapter: Sync {
     fn acks_control(&self, _msg: &Value) -> bool {
         self.acks()
     }
-    /// The compactions of its own a conversation has before its rebirth: 2, then a rebirth on the
-    /// 3rd crossing [session-design-research D4; D11, D31; D65 Q13].
+    /// Compactions before rebirth: 0 under default deterministic skeleton renewal (emergency
+    /// mid-turn auto-compaction stays on as a safety net), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
-        2
+        if crate::handoff::skeleton::on() { 0 } else { 2 }
     }
     /// How long its reply to an input may take (proposed).
     fn confirm_ms(&self) -> u64 {

@@ -78,7 +78,12 @@ pub(super) fn status(r: &Value, fixed: Option<u64>, rejected: Option<u64>) -> St
     }
     r["model"] = format!("{model}{why} ({by})").into();
     let line = brigadier_core::fold::plan::reviewed("Reviewed by", &r, fixed, rejected);
-    format!("{line}{dropped}{spent} · findings: `brigadier read {by}`")
+    let note = if fixed.is_some() || rejected.is_some() {
+        " (author-reported, not re-checked)"
+    } else {
+        ""
+    };
+    format!("{line}{note}{dropped}{spent} · findings: `brigadier read {by}`")
 }
 
 /// " · 3.2 min · 41k in, 6k out tokens · $0.41", each part only where it was measured or reported.

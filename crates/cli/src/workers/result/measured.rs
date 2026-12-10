@@ -4,15 +4,127 @@
 use brigadier_core::{self as core};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::time::UNIX_EPOCH;
 use std::{fs, path::Path};
+
+fn git(dir: &str, args: &[&str]) -> Option<String> {
+    let out = brigadier_frames::spawn::windowless("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+}
+
+/// Millisecond mtime of `path`, or `None` if unreadable.
+fn mtime_ms(path: &Path) -> Option<u64> {
+    fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as u64)
+}
+
+/// Counts files in a git worktree whose working-tree state changed after `at_ms` (catching
+/// shell/formatter/checkout edits not emitted as structured edit tool calls). Uses
+/// `core.quotepath=false` for non-ASCII filenames and checks `.git/HEAD` / `.git/index` mtimes
+/// for clean checkouts or resets.
+fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
+    if cwd.is_empty()
+        || git(cwd, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true")
+    {
+        return None;
+    }
+    let root = Path::new(cwd);
+    let mut changed = HashSet::<String>::new();
+    let index_newer = git(cwd, &["rev-parse", "--git-path", "index"])
+        .and_then(|p| mtime_ms(&root.join(p)))
+        .is_some_and(|m| m > at_ms);
+    let head_newer = git(cwd, &["rev-parse", "--git-path", "HEAD"])
+        .and_then(|p| mtime_ms(&root.join(p)))
+        .is_some_and(|m| m > at_ms);
+    if let Some(status) = git(
+        cwd,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "status",
+            "--porcelain",
+            "-uall",
+        ],
+    ) {
+        for line in status.lines().filter(|l| l.len() > 3) {
+            let code = &line[..2];
+            let rel = line[3..].split(" -> ").last().unwrap_or(&line[3..]);
+            let deleted = code.contains('D');
+            if (deleted && index_newer) || mtime_ms(&root.join(rel)).is_some_and(|m| m > at_ms) {
+                changed.insert(rel.to_string());
+            }
+        }
+    }
+    let since = format!("--since={}", at_ms / 1000);
+    if let Some(log) = git(
+        cwd,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "log",
+            &since,
+            "--name-status",
+            "--pretty=format:%ct",
+        ],
+    ) {
+        let mut commit_after = false;
+        for line in log.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            if let Ok(sec) = line.parse::<u64>() {
+                commit_after = sec > at_ms / 1000;
+                continue;
+            }
+            if let Some((kind, rest)) = line.split_once('\t') {
+                let rel = rest.split('\t').next_back().unwrap_or(rest);
+                if (kind.starts_with('D') && commit_after)
+                    || mtime_ms(&root.join(rel)).is_some_and(|m| m > at_ms)
+                {
+                    changed.insert(rel.to_string());
+                }
+            }
+        }
+    }
+    // A clean `git checkout` or `git reset --hard` to an older commit moves HEAD without leaving
+    // dirty status entries or newer commits; flag HEAD movement as a tree change.
+    if changed.is_empty() && head_newer {
+        changed.insert("HEAD".into());
+    }
+    Some(changed.len())
+}
 
 /// The turn's time and computer calls as Brigadier measured them, not as the worker tells them,
 /// with each turn it carried on: a rebirth's `rb-<turn>`, a switch's or reconnect's [D51, D339].
 /// shortcut: an earlier turn's wait on an answer counts as work, as `End` keeps no wait; add one
 /// if it matters. The calls log is the worker's own folder's, so a worker could write lines in it:
 /// log in the daemon if one does.
+#[allow(dead_code)]
 pub(super) fn measured(
     dir: &Path,
+    f: &core::fold::Fold,
+    turn: &str,
+    ended: Option<&Value>,
+) -> (String, String) {
+    measured_in(dir, "", f, turn, ended)
+}
+
+pub(super) fn measured_in(
+    dir: &Path,
+    cwd: &str,
     f: &core::fold::Fold,
     turn: &str,
     ended: Option<&Value>,
@@ -85,8 +197,15 @@ pub(super) fn measured(
         .as_ref()
         .filter(|r| (began..=to).contains(&r.at))
     {
-        Some(r) => format!("{}.\n", r.said(to)),
-        None => "Checks: no test or build command recorded in this turn.\n".into(),
+        Some(r) => {
+            let disk = if r.exit == Some(0) && r.after.is_empty() {
+                disk_edits_after(cwd, r.at)
+            } else {
+                None
+            };
+            format!("{}.\n", r.said_with(to, disk))
+        }
+        None => "Checks: NONE — no test or build command recorded in this turn.\n".into(),
     };
     (said + ".\n", checks)
 }
