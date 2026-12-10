@@ -395,6 +395,7 @@ fn known(data: &Path) -> BTreeSet<String> {
 fn open(data: &Path, id: &str) {
     let mut open = OPEN.lock().unwrap();
     open.get_or_insert_with(|| known(data)).insert(id.into());
+    finish::wake(id);
     // And for the daemon's own set, when another process opened it: a standalone Recover's [D66].
     let dir = data.join("peers-open");
     let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join(id), ""));
@@ -407,20 +408,28 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     let senders: Vec<String> = {
         let mut open = OPEN.lock().unwrap();
         let open = open.get_or_insert_with(|| known(data));
+        let mut woken = BTreeSet::new();
         for e in fs::read_dir(data.join("peers-open"))
             .into_iter()
             .flatten()
             .flatten()
         {
             if fs::remove_file(e.path()).is_ok() {
-                open.insert(e.file_name().to_string_lossy().into());
+                let id: String = e.file_name().to_string_lossy().into();
+                open.insert(id.clone());
+                woken.insert(id);
             }
         }
-        held::recovered(data, open);
+        held::recovered(data, &mut woken);
+        open.extend(woken.iter().cloned());
         open.retain(|id| rows.contains_key(id));
+        finish::sync_watch(&woken, open);
         open.iter().cloned().collect()
     };
     for id in senders {
+        if finish::parked(&id, rows) {
+            continue;
+        }
         let mut passing = PASSING.lock().unwrap();
         if !passing.get_or_insert_with(BTreeSet::new).insert(id.clone()) {
             continue;
@@ -429,10 +438,19 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let states: BTreeMap<String, String> = (rows.iter())
             .map(|(k, r)| (k.clone(), r["state"].as_str().unwrap_or("").to_string()))
             .collect();
+        let stamps = finish::stamps(rows);
+        let epoch = finish::wake_gen();
         let data = data.to_path_buf();
         thread::spawn(move || {
-            if let Err(e) = finish::finish(&data, &id, &states) {
-                eprintln!("brigadierd: messages from {id}: {e}");
+            match finish::finish(&data, &id, &states) {
+                Ok(Some(waiting)) if !waiting.is_empty() => {
+                    finish::park(&id, waiting, &stamps, epoch)
+                }
+                Ok(_) => finish::wake(&id),
+                Err(e) => {
+                    finish::wake(&id);
+                    eprintln!("brigadierd: messages from {id}: {e}");
+                }
             }
             PASSING.lock().unwrap().as_mut().map(|p| p.remove(&id));
         });

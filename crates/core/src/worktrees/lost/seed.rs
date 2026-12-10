@@ -253,7 +253,7 @@ fn clone_built(
         }
         let tmp = stage.join(cloned.to_string());
         let done = match name {
-            "target" => clone_target(&dir, &tmp, 0, beside.is_some()),
+            "target" => clone_target(&dir, &tmp, 0),
             _ => cow::clone_tree(&dir, &tmp, beside.is_some()),
         };
         // One the agent made itself meanwhile stays its own.
@@ -296,7 +296,7 @@ fn clone_built(
 
 /// `target` without its `incremental` caches, a profile's or a cross target's profile's: rebuilt
 /// anyway, as the project's own crates are, and most of its files, so most of the clone's time.
-pub(super) fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io::Result<()> {
+pub(super) fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> {
     fs::create_dir(to)?;
     let profile = |d: &Path| d.join("incremental").is_dir();
     for entry in fs::read_dir(from)? {
@@ -310,8 +310,10 @@ pub(super) fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io
             && (profile(&src)
                 || (depth == 0 && fs::read_dir(&src)?.flatten().any(|e| profile(&e.path()))));
         match holds {
-            true => clone_target(&src, &dst, depth + 1, split)?,
-            false => cow::clone_tree(&src, &dst, split)?,
+            true => clone_target(&src, &dst, depth + 1)?,
+            // `clone_target` already splits `target` and each profile dir; clone each child
+            // (`deps`, `.fingerprint`, `build`, ...) atomically in one syscall.
+            false => cow::clone_tree(&src, &dst, false)?,
         }
     }
     Ok(())
@@ -325,7 +327,7 @@ pub type Place<'a> = dyn Fn(&mut dyn FnMut() -> io::Result<()>) -> io::Result<()
 const CARGO_LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
 
 /// A profile's dirs in `target`, a cross target's profile's too.
-fn profiles(target: &Path) -> Vec<PathBuf> {
+pub(super) fn profiles(target: &Path) -> Vec<PathBuf> {
     let dirs = |d: &Path| -> Vec<PathBuf> {
         let all = fs::read_dir(d).into_iter().flatten().flatten();
         // Only real ones: a linked dir may be another checkout's.

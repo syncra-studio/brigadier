@@ -167,6 +167,11 @@ fn main() -> io::Result<()> {
         },
         None => return Ok(()),
     };
+    #[cfg(unix)]
+    let lock_id = {
+        use std::os::unix::fs::MetadataExt;
+        _lock.metadata().ok().map(|m| (m.dev(), m.ino()))
+    };
     brigadier_core::os::set_daemon_mode(true);
     #[cfg(unix)]
     let mut stderr = fs::File::from(std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?);
@@ -266,6 +271,13 @@ fn main() -> io::Result<()> {
         // A pass cut short goes on with the sessions it didn't reach, which have no entry yet, so
         // they're looked at at rest or not; a full one comes once it caught up.
         let all = !index.behind && full.is_none_or(|at| at.elapsed() >= FULL);
+        // Exit if our data dir / `daemon.lock` was removed or replaced by another daemon so an
+        // unreachable daemon never spins in the background.
+        #[cfg(unix)]
+        if all && !lock_still_ours(&lock, lock_id) {
+            eprintln!("brigadierd: daemon.lock removed or replaced; exiting");
+            return Ok(());
+        }
         let looked = brigadier_frames::log::now_ms();
         match index.sync(all) {
             Ok((rows, gone)) => {
@@ -412,6 +424,15 @@ fn answering(data: &Path) -> io::Result<Option<(i32, Option<u64>)>> {
         return Ok(None);
     };
     Ok(Some((pid, first["build"].as_u64())))
+}
+
+#[cfg(unix)]
+fn lock_still_ours(path: &Path, ours: Option<(u64, u64)>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(ours) = ours else {
+        return true;
+    };
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino())) == Some(ours)
 }
 
 /// Stops the daemon `pid`, harder if it doesn't let go of its lock.

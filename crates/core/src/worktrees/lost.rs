@@ -40,7 +40,10 @@ fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathB
 /// a repository.
 fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathBuf>> {
     let all = found_missing(path, repo, picks, names, None)?;
-    Ok(all.into_iter().filter(|p| !repo_inside(p, &[])).collect())
+    Ok(all
+        .into_iter()
+        .filter(|p| !repo_inside(p, &cargo_artifact_dirs(p)))
+        .collect())
 }
 
 /// `found`'s folders but those already in `skip_in`, unwalked: each caller walks them once, with
@@ -117,7 +120,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
             fs::create_dir_all(up)?;
         }
         let cloned = match rel.file_name().and_then(|n| n.to_str()) {
-            Some("target") => seed::clone_target(&dir, &at, 0, true),
+            Some("target") => seed::clone_target(&dir, &at, 0),
             _ => cow::clone_tree(&dir, &at, true),
         };
         match cloned.is_ok() {
@@ -170,11 +173,36 @@ fn configs(path: &Path) -> io::Result<BTreeSet<String>> {
     Ok(all)
 }
 
+/// Cargo's internal artifact directories inside a `Cargo.toml`-backed `target/` (`deps`,
+/// `incremental`, `.fingerprint`): never hold nested git repos or source symlinks, and can contain
+/// hundreds of thousands of build files.
+fn cargo_artifact_dirs(dir: &Path) -> Vec<PathBuf> {
+    if dir.file_name().and_then(|n| n.to_str()) != Some("target")
+        || !dir.parent().is_some_and(|p| p.join("Cargo.toml").is_file())
+    {
+        return vec![];
+    }
+    seed::profiles(dir)
+        .into_iter()
+        .flat_map(|p| {
+            [
+                p.join("deps"),
+                p.join("incremental"),
+                p.join(".fingerprint"),
+            ]
+        })
+        .collect()
+}
+
 /// Whether `dir` holds a repository, whose work a copy loses track of, or a link naming a place in
 /// `tops` by its full path, which a copy would still name; one that can't be read counts. One walk.
 fn foreign(dir: &Path, tops: &[&Path]) -> bool {
+    let skip = cargo_artifact_dirs(dir);
     let mut left = vec![dir.to_path_buf()];
     while let Some(at) = left.pop() {
+        if skip.contains(&at) {
+            continue;
+        }
         let Ok(entries) = fs::read_dir(&at) else {
             return true;
         };

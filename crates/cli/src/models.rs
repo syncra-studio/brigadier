@@ -26,7 +26,13 @@ fn cwd_of(data: &Path, args: &[String]) -> io::Result<(String, bool)> {
         let held = core::projects::held(data, &spec);
         // Its worktree not made yet (its start runs) or freed: its project's folder lists the same.
         let cwd = Path::new(&spec.cwd);
-        let made = cwd.is_dir() || !cwd.ends_with(Path::new(id).join("worktree"));
+        let own_worktree = cwd.ends_with(Path::new(id).join("worktree"))
+            || cwd.ends_with(
+                Path::new(id)
+                    .join(core::worktrees::WORK_ROOT)
+                    .join("worktree"),
+            );
+        let made = cwd.is_dir() || !own_worktree;
         let project = (spec.project.as_deref()).filter(|_| !made).and_then(|p| {
             let all = core::projects::list(data).ok()?;
             all.into_iter().find(|r| r.id == p).map(|r| r.folder)

@@ -44,8 +44,9 @@ fn find_sample_file(root: &Path) -> Option<std::path::PathBuf> {
 }
 
 /// Clones `from` to `to` using CoW only (never falls back to byte copy).
-/// With `split == true` on macOS APFS, splits only small folders that hold folders (up to
-/// `depth < 2`), so no one call holds APFS long and no big folder costs a call per file.
+/// With `split == true` on macOS APFS, splits at most the top directory layer when it is small
+/// and contains subdirectories, avoiding both long APFS rename-lock stalls and per-file storms
+/// (e.g. a flat `deps/` directory with 200k files and a couple `.dSYM` folders).
 pub(super) fn clone_tree(from: &Path, to: &Path, split: bool) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -83,36 +84,37 @@ pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// A folder of more files is cloned in one call: a call costs ~0.4 ms, while a whole folder's
-/// clone costs ~0.04 ms an entry (`target/debug/deps`, 218k files: 7 s whole, 38 s a file at a
-/// time). One of folders (`node_modules/.pnpm`) is still split, as a whole one stalls APFS's renames.
-#[cfg(target_os = "macos")]
-const WIDE: usize = 64;
-
 #[cfg(target_os = "macos")]
 fn clone_macos(from: &Path, to: &Path, split: bool, depth: u8) -> io::Result<()> {
-    if !split || depth >= 2 || !from.symlink_metadata()?.is_dir() {
+    // Cap split depth at 1 and entry count at 256: a large leaf directory that happens to hold a
+    // couple subdirectories (like `target/debug/deps` with `.dSYM` bundles, or `node_modules/.pnpm`)
+    // must clone in ONE atomic `clonefile` syscall instead of hundreds of thousands of per-file
+    // calls and FSEvents.
+    const MAX_SPLIT_ENTRIES: usize = 256;
+    if !split || depth >= 1 || !from.symlink_metadata()?.is_dir() {
         return clone_file(from, to);
     }
-    let (mut entries, mut files) = (vec![], 0);
+    let mut entries = vec![];
+    let mut has_subdir = false;
     for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let is_dir = entry.file_type()?.is_dir();
-        files += usize::from(!is_dir);
-        if files > WIDE {
+        if entries.len() >= MAX_SPLIT_ENTRIES {
             return clone_file(from, to);
         }
+        let entry = entry?;
+        let is_dir = entry.file_type()?.is_dir();
+        has_subdir |= is_dir;
         entries.push((entry.path(), entry.file_name(), is_dir));
     }
-    if !entries.iter().any(|e| e.2) {
+    if !has_subdir {
         return clone_file(from, to);
     }
     fs::create_dir(to)?;
     for (src, name, is_dir) in entries {
         let dst = to.join(name);
-        match is_dir {
-            true => clone_macos(&src, &dst, split, depth + 1)?,
-            false => clone_file(&src, &dst)?,
+        if is_dir {
+            clone_macos(&src, &dst, split, depth + 1)?;
+        } else {
+            clone_file(&src, &dst)?;
         }
     }
     // Preserve directory mtime after populating it.

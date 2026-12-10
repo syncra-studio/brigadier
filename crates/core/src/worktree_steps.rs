@@ -68,9 +68,11 @@ pub fn cut_build(dir: &Path) -> io::Result<()> {
     if crate::worktree_setup::copying(dir) {
         return Ok(());
     }
-    match crate::os::remove_tree(&dir.join(crate::worktree_setup::COPY_STAGE)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    for stage in [crate::worktree_setup::COPY_STAGE, "copying"] {
+        match crate::os::remove_tree(&dir.join(stage)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
     let Some(mut setup) = read(dir) else {
         return Ok(());

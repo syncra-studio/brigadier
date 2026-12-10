@@ -98,7 +98,7 @@ pub(super) fn later(spec: &crate::Spec, path: &Path) -> bool {
     .is_some_and(|p| {
         p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty())
     });
-    path == spec.dir.join("worktree") && !scripted
+    path == super::default_in(&spec.dir) && !scripted
 }
 
 /// The worktree's step done, the base's build output cloned in as its own step, so a big one reads as itself;

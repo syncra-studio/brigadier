@@ -38,7 +38,7 @@ pub mod names;
 pub mod prune;
 pub mod slot;
 pub mod update;
-pub use hand::{RETAINED, folder, handover};
+pub use hand::{RETAINED, WORK_ROOT, default_in, folder, handover, path};
 pub use landing::{
     Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
 };
@@ -164,11 +164,6 @@ pub fn base(dir: &Path) -> Option<String> {
     read(dir).ok().flatten().map(|owned| owned.base)
 }
 
-/// Where a session's worktree goes.
-pub fn path(data: &Path, id: &str) -> PathBuf {
-    session_dir(data, id).join("worktree")
-}
-
 /// Makes the session's worktree unless it's whole: a start cut short before it was finishes it
 /// here, its unfinished create undone first. A failed create that undid itself leaves no `RECORD`;
 /// one it couldn't undo stays recorded [D35].
@@ -209,7 +204,7 @@ pub fn create(
     title: &str,
     path: Option<&Path>,
 ) -> io::Result<()> {
-    let path = &path.map_or_else(|| spec.dir.join("worktree"), Path::to_path_buf);
+    let path = &path.map_or_else(|| default_in(&spec.dir), Path::to_path_buf);
     let (repo, picks) = (Path::new(&project.folder), &project.include);
     if let Some(why) = brigadier_frames::procs::gone(&project.folder) {
         return err(why);
@@ -306,6 +301,9 @@ fn make(
     }
     owned.path = Some(path.display().to_string());
     write(&spec.dir, owned)?;
+    if let Some(up) = path.parent() {
+        fs::create_dir_all(up)?;
+    }
     let added = slot::add(spec, repo, path, branch, picks);
     owned.admin = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok();
     if let Ok(path) = brigadier_frames::canonical(path) {
@@ -415,6 +413,9 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
     }
     modes::begin(dir)?;
     crate::worktree_setup::begin(dir, &branch, &owned.base)?;
+    if let Some(up) = Path::new(&path).parent() {
+        fs::create_dir_all(up)?;
+    }
     if let Err(e) = git(&repo, &["worktree", "add", "--quiet", &path, &branch]) {
         // Clean any partial admin dir git may have created before failing.
         let _ = prune::unregister_by_path(&repo, Path::new(&path));

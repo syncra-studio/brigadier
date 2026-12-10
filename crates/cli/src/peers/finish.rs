@@ -4,16 +4,111 @@ use super::{DONE, In, OPEN, Out, all, held, path, reply, save, settle_out};
 use crate::{owner, queue, workers};
 use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::{procs, take_lock};
-use std::collections::BTreeMap;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Open senders parked on unchanged receivers: `(receiver_id, row_stamp)`.
+type WatchMap = BTreeMap<String, Vec<(String, Value)>>;
+static WATCH: Mutex<Option<WatchMap>> = Mutex::new(None);
+/// Bumped whenever any sender is woken so an in-flight `finish` never parks over a fresh wake.
+static WAKE_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn row_stamp(rows: &BTreeMap<String, Value>, id: &str) -> Value {
+    let Some(r) = rows.get(id) else {
+        return Value::Null;
+    };
+    json!([
+        r["state"],
+        r["archived"],
+        r["updated"],
+        r["items"],
+        r["finished"],
+        r["queue"],
+        r["touched"],
+    ])
+}
+
+pub(super) fn wake_gen() -> u64 {
+    WAKE_GEN.load(Ordering::Acquire)
+}
+
+pub(super) fn stamps(rows: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    rows.keys()
+        .map(|k| (k.clone(), row_stamp(rows, k)))
+        .collect()
+}
+
+pub(super) fn wake(id: &str) {
+    let mut watch = WATCH.lock().unwrap();
+    WAKE_GEN.fetch_add(1, Ordering::AcqRel);
+    if let Some(w) = watch.as_mut() {
+        w.remove(id);
+    }
+}
+
+pub(super) fn sync_watch(woken: &BTreeSet<String>, open: &BTreeSet<String>) {
+    let mut watch = WATCH.lock().unwrap();
+    if !woken.is_empty() {
+        WAKE_GEN.fetch_add(1, Ordering::AcqRel);
+    }
+    if let Some(w) = watch.as_mut() {
+        for id in woken {
+            w.remove(id);
+        }
+        w.retain(|id, _| open.contains(id));
+    }
+}
+
+pub(super) fn parked(id: &str, rows: &BTreeMap<String, Value>) -> bool {
+    WATCH
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|w| w.get(id))
+        .is_some_and(|deps| {
+            !deps.is_empty() && deps.iter().all(|(to, fp)| row_stamp(rows, to) == *fp)
+        })
+}
+
+pub(super) fn park(
+    id: &str,
+    waiting: BTreeSet<String>,
+    stamps: &BTreeMap<String, Value>,
+    epoch: u64,
+) {
+    let mut watch = WATCH.lock().unwrap();
+    if WAKE_GEN.load(Ordering::Acquire) != epoch {
+        return;
+    }
+    let deps = waiting
+        .into_iter()
+        .map(|to| (to.clone(), stamps.get(&to).cloned().unwrap_or(Value::Null)))
+        .collect();
+    watch
+        .get_or_insert_with(BTreeMap::new)
+        .insert(id.into(), deps);
+}
 
 /// Finishes and settles a sender's open messages; with none left, it leaves the set.
-pub(super) fn finish(data: &Path, from: &str, states: &BTreeMap<String, String>) -> io::Result<()> {
+/// Returns `Some(waiting)` with the receiver ids still holding open messages so the daemon can
+/// park this sender until one of those receivers changes, or `None` when a transient step
+/// (in-flight send, contended lock, retry) needs a prompt re-check on the next tick.
+pub(super) fn finish(
+    data: &Path,
+    from: &str,
+    states: &BTreeMap<String, String>,
+) -> io::Result<Option<BTreeSet<String>>> {
     let mut open = false;
+    let mut recheck = false;
+    let mut waiting = BTreeSet::new();
     for out in all::<Out>(data, from, "out") {
         let Some(mut out) = held::current(data, from, out) else {
             open = true;
+            recheck = true;
             continue;
         };
         // A Recover that died before it reopened this one left its link in the receiver's log:
@@ -29,7 +124,6 @@ pub(super) fn finish(data: &Path, from: &str, states: &BTreeMap<String, String>)
         if DONE.contains(&out.state.as_str()) || reply::ASKS.contains(&out.state.as_str()) {
             continue;
         }
-        open = true;
         let to = out.to.clone();
         let dir = core::session_dir(data, &to);
         let at = path(data, &to, "in", &out.mid);
@@ -41,6 +135,8 @@ pub(super) fn finish(data: &Path, from: &str, states: &BTreeMap<String, String>)
         // What comes of a steer is saved under its receiver's queue lock: held, it's still on its way.
         if rec.as_ref().is_some_and(|r| r.state == "steering") {
             let Some(_lock) = take_lock(&dir.join("queue.lock"))? else {
+                open = true;
+                recheck = true;
                 continue;
             };
             rec = workers::read_json(&at);
@@ -56,10 +152,20 @@ pub(super) fn finish(data: &Path, from: &str, states: &BTreeMap<String, String>)
             }
         };
         if cut {
+            open = true;
+            recheck = true;
             reply::again(data, from, &mut out, rec.is_none())?;
             continue;
         }
         let Some(mut rec) = rec else { continue };
+        // Archived sessions hold paused queues that cannot drain until restored; skip folding
+        // multi-megabyte archived logs when the message is still pending in `queue.json`.
+        if rec.state == "queued" && dir.join("archived").exists() && queue::pending(&dir, &out.mid)
+        {
+            open = true;
+            waiting.insert(to);
+            continue;
+        }
         let f = core::fold(&dir, true)?.fold;
         let state = states.get(&to).map_or("", String::as_str);
         let settled = if f.cids.contains_key(&out.mid) {
@@ -76,6 +182,8 @@ pub(super) fn finish(data: &Path, from: &str, states: &BTreeMap<String, String>)
             None
         };
         let Some(settled) = settled.map(String::from) else {
+            open = true;
+            waiting.insert(to);
             continue;
         };
         if rec.state != settled {
@@ -96,8 +204,9 @@ pub(super) fn finish(data: &Path, from: &str, states: &BTreeMap<String, String>)
         |o: &Out| DONE.contains(&o.state.as_str()) || reply::ASKS.contains(&o.state.as_str());
     if !open && all::<Out>(data, from, "out").iter().all(settled) {
         set.as_mut().map(|o| o.remove(from));
+        return Ok(Some(BTreeSet::new()));
     }
-    Ok(())
+    Ok((!recheck).then_some(waiting))
 }
 
 /// Whether a Recover logged where `mid` went, and that settles it or may yet: taken, resent, or

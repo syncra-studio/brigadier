@@ -20,7 +20,11 @@ pub fn is_daemon_mode() -> bool {
 }
 
 pub fn trash_dir(data: &Path) -> PathBuf {
-    data.join(".trash")
+    if cfg!(target_os = "macos") {
+        data.join(".trash.noindex")
+    } else {
+        data.join(".trash")
+    }
 }
 
 /// Atomically moves `path` into `<data>/.trash/<uuid>` so callers unblock in O(1), then purges
@@ -52,15 +56,21 @@ pub fn trash_aside(data: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
-/// Drains `<data>/.trash/` using bounded parallelism. Safe to call at startup or repeatedly.
+/// Drains `<data>/.trash[.noindex]/` using bounded parallelism. Safe to call at startup or repeatedly.
 pub fn purge_trash(data: &Path) {
-    let root = trash_dir(data);
-    let Ok(entries) = fs::read_dir(&root) else {
+    purge_dir(&trash_dir(data));
+    if cfg!(target_os = "macos") {
+        purge_dir(&data.join(".trash"));
+    }
+}
+
+fn purge_dir(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
         return;
     };
     let items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     if items.is_empty() {
-        let _ = fs::remove_dir(&root);
+        let _ = fs::remove_dir(root);
         return;
     }
     // Up to 4 workers in parallel so multi-deletes drain fast without thrashing I/O.
@@ -81,7 +91,7 @@ pub fn purge_trash(data: &Path) {
             }
         });
     }
-    let _ = fs::remove_dir(&root);
+    let _ = fs::remove_dir(root);
 }
 
 fn wake_purge(data: PathBuf) {

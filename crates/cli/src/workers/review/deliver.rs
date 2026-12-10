@@ -228,7 +228,8 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
         return vec![];
     };
     let by = name(&f);
-    let own = core::session_dir(data, find).join("worktree");
+    let own = core::worktrees::folder(&core::session_dir(data, find))
+        .unwrap_or_else(|| core::worktrees::path(data, find));
     let b = said
         .as_deref()
         .map(|s| findings::batch(key, &f.review, &own, s));
