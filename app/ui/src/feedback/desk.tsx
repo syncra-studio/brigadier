@@ -39,11 +39,13 @@ export function ScreenshotDesk({
     [body, setBody] = useState(""),
     [marks, setMarks] = useState<Mark[]>([]);
   const [included, include] = useState<EvidenceName[]>([...evidenceNames]);
+  const [screenshotNotice, setScreenshotNotice] = useState("");
   const [drafts, setDrafts] = useState<PublicDraft[]>([]),
     [image, setImage] = useState<string | null>(null);
   const [posted, setPosted] = useState<Posted[]>([]),
     [busy, working] = useState(""),
     [error, failed] = useState("");
+  const attachmentWarning = included.includes("Screenshot") ? screenshotNotice : "";
   const [code, signIn] = useState<{ code: string; url: string } | null>(null);
   const lock = useRef(false);
   const { shot, actions } = capture;
@@ -70,10 +72,11 @@ export function ScreenshotDesk({
   const review = () =>
     work("Preparing public preview…", async () => {
       const png = shot ? await pngOf(shot, marks) : null;
-      const next = await prepare(run, title, body);
+      const next = await prepare(run, title, body, !!shot);
+      setScreenshotNotice(next.screenshotNotice);
       freeze(evidence);
       setImage(png);
-      setDrafts(next);
+      setDrafts(next.drafts);
       go("review");
     });
   const post = () =>
@@ -256,6 +259,7 @@ export function ScreenshotDesk({
           Include in public issue
         </div>
         {selections}
+        {attachmentWarning && <p role="alert">{attachmentWarning}</p>}
         <div className="privacy">
           <ShieldTerminal />
           <p>Check the redacted text and screenshot before posting.</p>
@@ -265,7 +269,7 @@ export function ScreenshotDesk({
             {posted.length} of {drafts.length} posted.
           </p>
         )}
-        <Button disabled={!!busy} onClick={() => void post()}>
+        <Button disabled={!!busy || !!attachmentWarning} onClick={() => void post()}>
           {drafts.length > 1 ? "Post public reports" : "Post public issue"} <ArrowRight />
         </Button>
       </aside>

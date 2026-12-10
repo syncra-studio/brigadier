@@ -1,5 +1,5 @@
 //! Collect bounded diagnostic excerpts and file the exact draft the reporter reviewed.
-use super::{FILE_SECS, details, gh_run, last_url, signed_in, write};
+use super::{FILE_SECS, READ_SECS, details, gh_run, last_url, signed_in, write};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use brigadier_core::{check_id, feedback as fb, session_dir};
 use brigadier_frames::log;
@@ -101,6 +101,8 @@ pub(super) fn context(data: &Path, session: Option<&String>) -> io::Result<Value
 
 #[derive(Deserialize)]
 struct Note {
+    #[serde(default)]
+    screenshot: bool,
     title: String,
     body: String,
 }
@@ -126,7 +128,50 @@ pub(super) fn prepare(data: &Path, raw: &str) -> io::Result<Value> {
     if drafts.is_empty() {
         drafts.push(json!({"title":title,"body":body}));
     }
-    Ok(json!({"ok":true,"drafts":drafts}))
+    let screenshot_notice = if note.screenshot {
+        signed_in().and_then(|gh| check_attachment(&gh).err())
+    } else {
+        None
+    };
+    Ok(json!({"ok":true,"drafts":drafts,"screenshot_notice":screenshot_notice}))
+}
+
+// gh can create the issue even when its attachment fails. Check before any public write.
+fn check_attachment(gh: &Path) -> Result<(), &'static str> {
+    let help = gh_run(gh, &["issue", "create", "--help"], READ_SECS)
+        .map_err(|_| "Couldn’t check the GitHub CLI. Try again or uncheck Screenshot.")?;
+    if !help.status.success() || !String::from_utf8_lossy(&help.stdout).contains("--attach") {
+        return Err(
+            "Update GitHub CLI to version 2.99 or later, or uncheck Screenshot to post without it.",
+        );
+    }
+    let repo = format!("repos/{}", fb::REPO);
+    let access = gh_run(
+        gh,
+        &[
+            "api",
+            "--hostname",
+            "github.com",
+            &repo,
+            "--jq",
+            ".permissions.push",
+        ],
+        READ_SECS,
+    );
+    match access
+        .as_ref()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| out.stdout.trim_ascii())
+    {
+        Some(b"true") => Ok(()),
+        Some(b"false") => Err(
+            "GitHub requires write access to attach a screenshot to this repository. Uncheck Screenshot to post without it.",
+        ),
+        _ => Err(
+            "Couldn’t confirm GitHub write access for this screenshot. Try again or uncheck Screenshot.",
+        ),
+    }
 }
 
 #[derive(Deserialize)]
@@ -153,15 +198,17 @@ pub(super) fn post(raw: &str) -> io::Result<Value> {
     } else {
         vec!["issue", "create", "--title", &post.title]
     };
+    let repo = format!("github.com/{}", fb::REPO);
     args.extend([
         "--repo",
-        fb::REPO,
+        &repo,
         "--body-file",
         body.to_str()
             .ok_or_else(|| io::Error::other("Invalid temporary path"))?,
     ]);
     let image = tmp.path().join("screenshot.png");
-    if let Some(png) = post.image {
+    let attachment;
+    if let Some(png) = &post.image {
         if png.len() > 14_000_000 {
             return Err(io::Error::other("Screenshot exceeds GitHub’s image limit."));
         }
@@ -169,20 +216,28 @@ pub(super) fn post(raw: &str) -> io::Result<Value> {
         if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(io::Error::other("Invalid screenshot."));
         }
+        check_attachment(&gh).map_err(io::Error::other)?;
         fs::write(&image, bytes)?;
-        args.extend([
-            "--attach",
+        attachment = format!(
+            "{}#Annotated screenshot",
             image
                 .to_str()
-                .ok_or_else(|| io::Error::other("Invalid screenshot path"))?,
-        ]);
+                .ok_or_else(|| io::Error::other("Invalid screenshot path"))?
+        );
+        args.extend(["--attach", &attachment]);
     }
     let output = gh_run(&gh, &args, FILE_SECS).map_err(io::Error::other)?;
     let url = last_url(&output.stdout);
     if let Some(url) = url {
-        return Ok(
-            json!({"ok": true,"url":url,"warning":(!output.status.success()).then(||clean(&String::from_utf8_lossy(&output.stderr)))}),
-        );
+        let warning = (!output.status.success()).then(|| {
+            let details = clean(&String::from_utf8_lossy(&output.stderr));
+            if post.image.is_some() {
+                format!("GitHub posted the report but could not confirm the screenshot upload. Open the link to check it. {}", details.trim())
+            } else {
+                details
+            }
+        });
+        return Ok(json!({"ok":true,"url":url,"warning":warning}));
     }
     let reason = clean(&String::from_utf8_lossy(&output.stderr));
     Err(io::Error::other(if reason.trim().is_empty() {

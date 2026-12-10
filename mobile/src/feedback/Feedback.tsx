@@ -87,6 +87,7 @@ function Desk({ current }: { current: Capture }) {
   const [extras, setExtras] = useState<Evidence>({}),
     [ready, setReady] = useState(false),
     [notice, setNotice] = useState(current.notice);
+  const [screenshotNotice, setScreenshotNotice] = useState("");
   const [drafts, setDrafts] = useState<PublicDraft[]>([]),
     [results, setResults] = useState<Posted[]>([]),
     [png, setPng] = useState<string | null>(null);
@@ -94,6 +95,7 @@ function Desk({ current }: { current: Capture }) {
     [error, fail] = useState(""),
     [busy, working] = useState(""),
     lock = useRef(false);
+  const attachmentWarning = included.includes("Screenshot") ? screenshotNotice : "";
   const [code, signIn] = useState<{ code: string; url: string } | null>(null);
   const run = runner(mac);
   useEffect(() => {
@@ -152,9 +154,10 @@ function Desk({ current }: { current: Capture }) {
           );
         });
       }
-      const next = await prepare(run, title, body);
+      const next = await prepare(run, title, body, !!shot);
+      setScreenshotNotice(next.screenshotNotice);
       setPng(flattened);
-      setDrafts(next);
+      setDrafts(next.drafts);
     });
   const post = () =>
     work("Posting to GitHub…", async () => {
@@ -256,12 +259,21 @@ function Desk({ current }: { current: Capture }) {
                   />
                 </View>
               ))}
+            {!!attachmentWarning && (
+              <Text accessibilityRole="alert" style={muted}>
+                {attachmentWarning}
+              </Text>
+            )}
             {!!results.length && (
               <Text style={muted}>
                 {results.length} of {drafts.length} posted.
               </Text>
             )}
-            <DialogButton title={drafts.length > 1 ? "Post public reports" : "Post public issue"} disabled={!!busy} onPress={() => void post()} />
+            <DialogButton
+              title={drafts.length > 1 ? "Post public reports" : "Post public issue"}
+              disabled={!!busy || !!attachmentWarning}
+              onPress={() => void post()}
+            />
             <DialogButton
               title="Edit report"
               variant="soft"

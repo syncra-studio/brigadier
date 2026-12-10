@@ -19,9 +19,10 @@ export function redact(text: string): string {
 export function diagnostics(reply: Record<string, any>): Evidence {
   return { "System details": reply.system, "App log": reply.app, "Daemon log": reply.daemon, "Agent log": reply.agent };
 }
-export async function prepare(run: Runner, title: string, body: string): Promise<PublicDraft[]> {
-  const reply = await run(["feedback", "prepare", JSON.stringify({ title: redact(title), body: redact(body) })]);
-  return reply.drafts.map((d: PublicDraft) => ({ ...d, title: redact(d.title), body: redact(d.body) }));
+export async function prepare(run: Runner, title: string, body: string, screenshot: boolean) {
+  const reply = await run(["feedback", "prepare", JSON.stringify({ title: redact(title), body: redact(body), screenshot })]);
+  const drafts: PublicDraft[] = reply.drafts.map((d: PublicDraft) => ({ ...d, title: redact(d.title), body: redact(d.body) }));
+  return { drafts, screenshotNotice: String(reply.screenshot_notice ?? "") };
 }
 export function publicSections(evidence: Evidence, included: readonly EvidenceName[]) {
   return evidenceNames.flatMap((name) => (name !== "Screenshot" && included.includes(name) && evidence[name] ? [{ name, text: redact(evidence[name]!) }] : []));
@@ -32,7 +33,6 @@ function postReport(run: Runner, draft: PublicDraft, evidence: Evidence, include
     return `### ${name}\n\n${fence}\n${text}\n${fence}`;
   });
   const image = included.includes("Screenshot") ? png : null;
-  if (image) parts.unshift("![Annotated screenshot](./screenshot.png)");
   const body = [draft.body, ...parts].join("\n\n");
   return run(["feedback", "post", JSON.stringify({ ...draft, body, image })]) as Promise<Posted>;
 }
