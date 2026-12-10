@@ -26,7 +26,8 @@ const watch = (watcher: () => void) => {
   return () => void watchers.delete(watcher);
 };
 const done = () => put(null);
-window.addEventListener("dragover", (event) => put(carriesFiles(event) && event.target instanceof Element ? event.target : null), true);
+// A drop zone by its own element, which stays while its overlay replaces what was under the drag.
+window.addEventListener("dragover", (event) => put(carriesFiles(event) && event.target instanceof Element ? (event.target.closest(OWN_DROP) ?? event.target) : null), true);
 window.addEventListener("dragleave", (event) => event.relatedTarget === null && done(), true);
 for (const end of ["drop", "dragend", "blur", "mousemove", "mousedown", "keydown"]) window.addEventListener(end, done, true);
 
