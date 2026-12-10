@@ -17,11 +17,9 @@ pub(super) use permission::permission;
 /// every simulator and emulator first (200–400 ms, verbs/known.rs): kept for a few seconds.
 static LAST: Mutex<Option<(Device, Instant)>> = Mutex::new(None);
 
-/// `hit` ahead of control.rs's device list, through the device it last named; None for every other control.
+/// `hit` and `shot` ahead of control.rs's device list, through the device it last named; None for every other control.
 pub(super) fn quick(data: &Path, req: &Value) -> Option<Value> {
-    if req["control"] != "hit" {
-        return None;
-    }
+    let what = req["control"].as_str().filter(|c| ["hit", "shot"].contains(c))?;
     let id = req["device"].as_str().unwrap_or("");
     let kept = (LAST.lock().ok()?.clone())
         .filter(|(d, at)| d.udid == id && at.elapsed() < Duration::from_secs(5));
@@ -36,7 +34,7 @@ pub(super) fn quick(data: &Path, req: &Value) -> Option<Value> {
             found
         }
     };
-    control(data, &d, "hit", req)
+    control(data, &d, what, req)
 }
 
 /// The app in front, for the Device menu's Permissions and Trim memory: never the one Brigadier launched last, which the
@@ -170,8 +168,8 @@ fn asker(serial: &str, focus: &str) -> Option<String> {
         .filter(|p| p.contains('.') && p != focus)
 }
 
-/// `drop {path}`, `permission {value: [app, name, grant|revoke|reset]}` (an empty app: the one in front) and `hit {x, y}` (0–1 of the
-/// screen as it's turned now); None for every other control.
+/// `drop {path}`, `permission {value: [app, name, grant|revoke|reset]}` (an empty app: the one in front), `hit {x, y}` (0–1 of the
+/// screen as it's turned now) and `shot`; None for every other control.
 pub(super) fn control(data: &Path, d: &Device, what: &str, req: &Value) -> Option<Value> {
     let done = match what {
         "drop" => super::dropped::dropped(data, d, req["path"].as_str().unwrap_or("")),
@@ -194,6 +192,7 @@ pub(super) fn control(data: &Path, d: &Device, what: &str, req: &Value) -> Optio
             req["x"].as_f64().unwrap_or(0.0),
             req["y"].as_f64().unwrap_or(0.0),
         ),
+        "shot" => shot(d),
         _ => return None,
     };
     Some(match done {
@@ -223,4 +222,21 @@ fn hit(data: &Path, d: &Device, x: f64, y: f64) -> Result<Value, String> {
             Ok(v)
         }
     }
+}
+
+/// `{png}`: the screen's picture now, in base64, for Point's crop where the view has no pixels of its own (a native screen).
+fn shot(d: &Device) -> Result<Value, String> {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_nanos());
+    let file = std::env::temp_dir().join(format!("brigadier-point-{}-{at}.png", d.udid));
+    let path = file.to_string_lossy();
+    let made = match &d.serial {
+        Some(serial) if d.android() => android::screenshot(serial, &path),
+        _ => super::simctl::run(&["io", &d.udid, "screenshot", &path], 30).map(drop),
+    };
+    let read = made.and_then(|()| std::fs::read(&file).map_err(|e| e.to_string()));
+    let _ = std::fs::remove_file(&file);
+    let png = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, read?);
+    Ok(json!({ "png": png }))
 }

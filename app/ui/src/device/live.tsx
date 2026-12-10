@@ -116,7 +116,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   useNativeScreen(native && size ? device?.id : undefined, canvas, shown, wanted, `${size?.w}x${size?.h} ${turns}`, switchToStream);
   const reconnecting = state.kind === "reconnecting";
   const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !held && !elsewhere);
-  const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
+  const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown, native);
   // Who drives it now (D75): a watch hears it live, under `live:`, "" for nobody, once it has said; any view's last device list says it too.
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
   const driven = useHeld(device?.id);
