@@ -41,20 +41,37 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<Optio
     let who = |c: &Value| (c["email"].as_str().map(str::to_lowercase), c["org"].clone());
     let me = who(&c);
     let list = load(data);
-    let mut before = (accounts_of(&list, a.name()).into_iter().map(|(x, _)| x))
+    let before: Vec<String> = (accounts_of(&list, a.name()).into_iter().map(|(x, _)| x))
         .take_while(|x| x != id)
-        .filter(|x| !x.is_empty() && external_home(data, x).is_none());
-    // A twin signed out keeps this one: it's the login that works; checked now, not as last kept.
-    let twin = me.0.is_some()
-        && before.any(|x| {
-            // Its check now, not its last kept identity: a login changed since may be this one.
-            let t = check(a, data, &x, &home);
-            t["signed_in"] == true && who(&t) == me
-        });
-    if !twin {
+        .filter(|x| external_home(data, x).is_none())
+        .collect();
+    // Check prior accounts (including the default CLI login "") in parallel so duplicates are caught
+    // cleanly without creating a shadow folder or stalling sequentially.
+    let matched: Option<String> = if me.0.is_some() && !before.is_empty() {
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = before
+                .iter()
+                .map(|x| {
+                    let (home, me) = (&home, &me);
+                    s.spawn(move || {
+                        let t = check(a, data, x, home);
+                        (t["signed_in"] == true && who(&t) == *me).then(|| x.clone())
+                    })
+                })
+                .collect();
+            jobs.into_iter().find_map(|j| j.join().ok().flatten())
+        })
+    } else {
+        None
+    };
+    let Some(twin) = matched else {
         return Ok(None);
-    }
-    let note = "That account is already added.";
+    };
+    let note = if twin.is_empty() {
+        "That account is already connected via your default CLI login."
+    } else {
+        "That account is already added."
+    };
     take(Some(note))?;
     noted(data, a.name(), note)?;
     Ok(Some(note))

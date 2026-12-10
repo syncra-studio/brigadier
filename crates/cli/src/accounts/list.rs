@@ -64,6 +64,18 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                             (1..rows.len()).find(|&i| who(&rows[i]).as_ref() == Some(&own))
                         }) {
                             rows[at]["own_login"] = true.into();
+                            if rows[at]["name"].as_str().unwrap_or("").is_empty()
+                                && let Some(own_name) = rows[0]["name"].as_str().filter(|n| !n.is_empty())
+                            {
+                                rows[at]["name"] = own_name.into();
+                            }
+                            let max_limit = [rows[0]["limited_until"].as_u64(), rows[at]["limited_until"].as_u64()]
+                                .into_iter()
+                                .flatten()
+                                .max();
+                            if let Some(until) = max_limit {
+                                rows[at]["limited_until"] = until.into();
+                            }
                             let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
                             rows.remove(0);
                             login = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
@@ -76,7 +88,7 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         // pick, else the login, placed as routing places it [D182]. `now` for a model
                         // under no window of its own, the default; `now_for` each model one of its own
                         // sends elsewhere, as a chat on it starts there.
-                        let base = if in_use { v["use"][a.name()].as_str().unwrap_or("") } else { "" };
+                        let base = if in_use { picked.as_str() } else { "" };
                         let on = |model: &str| {
                             let spec = Spec { backend: a.name().into(), model: (!model.is_empty()).then(|| model.into()), ..Default::default() };
                             let id = crate::routing::starts_on(data, a, model, base, "", false, &|id| crate::models::fits(data, &spec, id));
@@ -96,10 +108,17 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         // What the last settle said, for a screen that didn't close it (the phone).
                         let note = &v["notes"][a.name()];
                         let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
-                        json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
+                        json!({"vendor": acc.vendor, "home": acc.home, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
                             "use": if in_use { picked.as_str() } else { "" }, "now": now, "now_for": now_for})
                     });
-                    json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
+                    let single_usage = rows.is_none().then(|| {
+                        let known: Vec<_> = usage::of(data, a.name(), "")
+                            .into_iter()
+                            .filter(|w| w.used.is_some())
+                            .collect();
+                        usage::limits(&known)
+                    });
+                    json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows, "usage": single_usage})
                 })
             })
             .collect();

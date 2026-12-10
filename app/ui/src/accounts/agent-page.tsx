@@ -5,26 +5,26 @@ import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { ErrorLine } from "../components/error-line";
 import { SettingsCard } from "../components/settings-card";
-import { SettingsRow } from "../components/settings-row";
 import { showToast } from "../components/toast";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { ChevronRight, Spinner } from "../icons";
 import { stateOf, type useAgentSetup } from "../onboarding/agents";
-import { type Agent, changeAgentPath, checkOne, setEnabled, setModelOn } from "../onboarding/api";
+import { type Agent, changeAgentPath, setEnabled, setModelOn } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AccountRows } from "./account-rows";
-import { type Account, type SwitchAgent, loadAccounts } from "./api";
+import { type Account, type SwitchAgent, refreshProviders } from "./api";
 import { AgentMark, CheckAgainButton, PlanChip, ROW_LINE, ROW_TITLE, SetupLine, standing, versionText } from "./parts";
+import { type AtLimit, activePlan, nowOn } from "../../../shared/accounts";
 
 /**
  * An agent's page under Providers, the old app's [D2053]: Providers to go back, its mark, name and how it stands,
- * Enabled and Check again; then where its CLI is installed (its version, Install when it needs it, where it runs
- * from), its accounts, and, while it's on, its models.
+ * Enabled and Check again; then its accounts (primary), where its CLI is installed, and, while it's on, its models.
  */
 export function AgentPage({
   agent,
   accounts,
+  atLimit,
   online,
   checking,
   setup,
@@ -34,6 +34,7 @@ export function AgentPage({
 }: {
   agent: Agent;
   accounts: SwitchAgent | undefined;
+  atLimit: AtLimit;
   online: boolean;
   checking: boolean;
   setup: ReturnType<typeof useAgentSetup>;
@@ -41,18 +42,31 @@ export function AgentPage({
   act: (key: string, work: () => Promise<unknown>) => Promise<void>;
   onRemove: (agent: SwitchAgent, account: Account) => void;
 }) {
+  const [rechecking, setRechecking] = useState(false);
   const state = stateOf(agent);
   const { tone, line } = standing(agent, accounts, true);
+  const plan = activePlan(agent, accounts);
   const on = agent.enabled !== false;
   const key = `check:${agent.name}`;
   const enabledKey = `${agent.name}:enabled`;
+  const rerouted = Boolean(accounts?.accounts && accounts.accounts.use !== nowOn(accounts));
+  const accountsAside = !accounts?.accounts
+    ? undefined
+    : rerouted || atLimit !== "wait"
+      ? `Auto-switch: ${atLimit === "switch" ? "other accounts, then next agent" : atLimit === "accounts" ? "other accounts" : "waiting for reset"}`
+      : "New chats start on the account marked In use";
+  const checkAgain = async () => {
+    setRechecking(true);
+    await act(key, () => refreshProviders(agent.name));
+    setRechecking(false);
+  };
   return (
     <SettingsPage
       mark={<AgentMark agent={agent} size="lg" idle={state === "install"} dim={!on} />}
       title={
         <span className="flex items-center gap-2.5">
           {agent.label}
-          {agent.plan && <PlanChip plan={agent.plan} large />}
+          {plan && <PlanChip plan={plan} large />}
         </span>
       }
       description={
@@ -71,22 +85,22 @@ export function AgentPage({
             <Switch checked={on} disabled={!online} aria-label={`Use ${agent.label}`} onCheckedChange={(next) => void act(enabledKey, () => setEnabled(agent.name, next))} />
           </span>
           <CheckAgainButton
-            busy={checking}
+            busy={checking || rechecking}
             label={`Check ${agent.label} and its accounts again`}
-            onClick={() => void act(key, () => Promise.all([checkOne(agent.name), loadAccounts(agent.name)]))}
+            onClick={() => void checkAgain()}
           />
         </>
       }
     >
       <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
-        <SettingsSection title="Installation" setting="Installation">
-          <Installation agent={agent} oneHome={accounts !== undefined && !accounts.accounts} online={online} setup={setup} failed={failed} act={act} />
-        </SettingsSection>
-        <SettingsSection title="Accounts" setting="Accounts" aside={accounts?.accounts ? "Usage refreshes every few minutes" : undefined}>
+        <SettingsSection title="Accounts" setting="Accounts" aside={accountsAside}>
           <SettingsCard>
-            <AccountRows agent={agent} accounts={accounts} online={online} setup={setup} onRemove={(account) => accounts && onRemove(accounts, account)} />
+            <AccountRows agent={agent} accounts={accounts} atLimit={atLimit} online={online} setup={setup} onRemove={(account) => accounts && onRemove(accounts, account)} />
           </SettingsCard>
           <ErrorLine error={failed[`${agent.name}:remove`]} className="px-1" />
+        </SettingsSection>
+        <SettingsSection title="Installation" setting="Installation">
+          <Installation agent={agent} online={online} setup={setup} failed={failed} act={act} />
         </SettingsSection>
         {on && <Models agent={agent} online={online} failed={failed} act={act} />}
       </div>
@@ -97,22 +111,17 @@ export function AgentPage({
 type Act = (key: string, work: () => Promise<unknown>) => Promise<void>;
 
 /**
- * The Installation card: the CLI's version and its one action (Install; Sign in while it isn't signed in; else Update,
- * offered only while Rust found a newer version: its own updater as a setup run, its progress in the button with Cancel
- * beside it, checked again once it ends) with a run's line under it [D27, D38], then where it runs from, with Change to
- * run another CLI file [D2082]. An agent that keeps its logins in one home shows its sign-in's line in
- * Accounts, where adding another login runs it too.
+ * The Installation card: the CLI's version and install/update action (sign-in lives in Accounts so there is one clear
+ * auth path), plus where it runs from with Change [D2082].
  */
 function Installation({
   agent,
-  oneHome,
   online,
   setup,
   failed,
   act,
 }: {
   agent: Agent;
-  oneHome: boolean;
   online: boolean;
   setup: ReturnType<typeof useAgentSetup>;
   failed: Record<string, string>;
@@ -120,7 +129,6 @@ function Installation({
 }) {
   const [choosing, setChoosing] = useState(false);
   const state = stateOf(agent);
-  // An update that went through says so once, in its CLI's last words ("already up to date"), and goes by itself.
   const updating = useRef(false);
   useEffect(() => {
     const run = agent.setup;
@@ -131,21 +139,22 @@ function Installation({
       if (run.code === 0) showToast(run.reason ?? `${agent.label} updated`);
     }
   }, [agent.setup, agent.label]);
-  // Not installed, its install running or not: the old card's Install stays, waiting [D2078].
   const missing = state === "install" || (state === "running" && !agent.path);
   const busy = !online || Boolean(setup.starting[agent.name]) || Boolean(agent.setup?.running);
   const updatingNow = agent.setup?.action === "update" && agent.setup.running;
-  // The old app's line: its version, then whether a newer one is out, coming, or it is up to date.
-  const news = updatingNow ? agent.latest && `updating to v${agent.latest}…` : agent.outdated ? `v${agent.latest} is out` : "up to date";
+  // Only claim "up to date" when `latest` actually resolved; otherwise show just the installed version.
+  const news = updatingNow
+    ? agent.latest && `updating to v${agent.latest}…`
+    : agent.outdated && agent.latest
+      ? `v${agent.latest} is out`
+      : agent.latest
+        ? "up to date"
+        : null;
   const version = state === "checking" ? "Checking…" : missing ? "Not installed" : [versionText(agent) ?? "Version unknown", agent.version && news].filter(Boolean).join(" · ");
   const action =
     state === "checking" ? null : missing ? (
       <Button variant="soft" size="sm" disabled={busy || !agent.install} onClick={() => void setup.begin(agent, "install")}>
         Install
-      </Button>
-    ) : (state === "signIn" || agent.setup?.action === "sign-in") && agent.sign_in ? (
-      <Button variant="soft" size="sm" disabled={busy} onClick={() => void setup.begin(agent, "sign-in")}>
-        {agent.sign_in}
       </Button>
     ) : updatingNow ? (
       <span className="flex items-center gap-2">
@@ -162,7 +171,7 @@ function Installation({
         variant="soft"
         size="sm"
         disabled={busy || !agent.update || !agent.outdated}
-        title={agent.outdated ? (agent.update ?? undefined) : `${agent.label} is up to date`}
+        title={agent.outdated ? (agent.update ?? undefined) : agent.latest ? `${agent.label} is up to date` : "Update check unavailable"}
         onClick={() => void setup.begin(agent, "update")}
       >
         Update
@@ -184,11 +193,11 @@ function Installation({
           </div>
           {action}
         </div>
-        {!(oneHome && agent.setup?.action === "sign-in") && !updatingNow && (
+        {agent.setup?.action !== "sign-in" && !updatingNow && (
           <SetupLine
             agent={agent}
             failed={setup.failed[agent.name]}
-            onRetry={() => void setup.begin(agent, agent.setup?.action ?? (missing ? "install" : "sign-in"))}
+            onRetry={() => void setup.begin(agent, agent.setup?.action ?? "install")}
             onCancel={() => void setup.close(agent.name)}
             className="pt-3"
           />
@@ -221,8 +230,8 @@ function Models({ agent, online, failed, act }: { agent: Agent; online: boolean;
   const models = agent.models ?? [];
   const current = models.filter((model) => !model.legacy);
   const older = models.filter((model) => model.legacy);
-  const onCount = current.filter((model) => !agent.models_off.includes(model.id)).length;
-  const aside = models.length > 0 ? [`${onCount} on`, older.length > 0 && `${older.length} older`].filter(Boolean).join(" · ") : undefined;
+  const onCount = models.filter((model) => !agent.models_off.includes(model.id)).length;
+  const aside = models.length > 0 ? [`${onCount} of ${models.length} on`, older.length > 0 && `${older.length} older`].filter(Boolean).join(" · ") : undefined;
   const row = (model: (typeof models)[number]) => {
     const key = `${agent.name}:model:${model.id}`;
     return (

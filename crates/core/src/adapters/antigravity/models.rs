@@ -70,8 +70,14 @@ pub fn check(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
     let api_key = env
         .iter()
         .any(|(k, v)| k == "GEMINI_API_KEY" && !v.trim().is_empty());
-    let probed = probe_acp(spec, exe, cwd, &env, 20)?;
-    let Some((init, opened)) = probed else {
+    let want_usage = !api_key && !ver.is_empty() && !newer(USAGE_MIN_VERSION, &ver);
+    let (probed, raw_usage) = thread::scope(|s| {
+        let usage_job = want_usage.then(|| s.spawn(|| usage_raw(spec, exe, cwd)));
+        let probed = probe_acp(spec, exe, cwd, &env, 20);
+        let raw_usage = usage_job.and_then(|j| j.join().ok().flatten());
+        (probed, raw_usage)
+    });
+    let Some((init, opened)) = probed? else {
         return Ok(Check {
             version: ver,
             signed_in: Some(false),
@@ -85,11 +91,7 @@ pub fn check(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
         .filter(|t| !t.is_empty())
         .map(String::from);
     let how = if api_key { "API key" } else { "Google account" };
-    let usage = if !api_key && !ver.is_empty() && !newer(USAGE_MIN_VERSION, &ver) {
-        usage(spec, exe, cwd, &models)
-    } else {
-        None
-    };
+    let usage = raw_usage.as_ref().and_then(|v| parse_usage(v, &models));
     Ok(Check {
         version: ver,
         signed_in: Some(true),
@@ -325,8 +327,8 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
     models
 }
 
-/// Reads account quotas via `agy usage --json` (1.5.22+).
-pub fn usage(spec: &Spec, exe: &Path, cwd: &Path, models: &[ModelInfo]) -> Option<Vec<Limit>> {
+/// Reads raw JSON from `agy usage --json` (1.5.22+).
+fn usage_raw(spec: &Spec, exe: &Path, cwd: &Path) -> Option<Value> {
     let fallback = std::env::temp_dir();
     let dir = if cwd.is_dir() {
         cwd
@@ -343,22 +345,36 @@ pub fn usage(spec: &Spec, exe: &Path, cwd: &Path, models: &[ModelInfo]) -> Optio
         return None;
     }
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
-    if v["status"] != "SUCCESS" {
-        return None;
-    }
-    parse_usage(&v, models)
+    (v["status"] == "SUCCESS").then_some(v)
 }
 
 /// Converts `agy usage --json` payload into Brigadier `Limit` rows.
 pub fn parse_usage(v: &Value, models: &[ModelInfo]) -> Option<Vec<Limit>> {
     let groups = v["command"]["data"]["groups"].as_array()?;
+    let gemini_groups = groups
+        .iter()
+        .filter(|g| {
+            g["name"]
+                .as_str()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .contains("gemini")
+        })
+        .count();
     let mut limits = vec![];
     for group in groups {
         let raw_name = group["name"].as_str().unwrap_or("").trim();
         let lower = raw_name.to_ascii_lowercase();
         let is_gemini = lower.contains("gemini");
-        let group_name = if is_gemini {
+        let trimmed_gemini = raw_name
+            .strip_suffix(" Models")
+            .or_else(|| raw_name.strip_suffix(" models"))
+            .unwrap_or(raw_name)
+            .trim();
+        let group_name = if is_gemini && gemini_groups <= 1 {
             "Gemini"
+        } else if is_gemini {
+            trimmed_gemini
         } else if lower.contains("claude") && lower.contains("gpt") {
             "Claude & GPT"
         } else {
@@ -395,7 +411,7 @@ pub fn parse_usage(v: &Value, models: &[ModelInfo]) -> Option<Vec<Limit>> {
                 .filter(|&ms| ms > 0);
             let used = (1.0 - remaining) * 100.0;
             limits.push(Limit {
-                models: (!group_models.is_empty()).then(|| group_models.clone()),
+                models: (scoped && !group_models.is_empty()).then(|| group_models.clone()),
                 ..Limit::new(name, used, resets, minutes, scoped)
             });
         }

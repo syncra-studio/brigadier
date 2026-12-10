@@ -35,7 +35,7 @@ pub fn refresh() -> Login {
             .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()),
         vars: vars.collect(),
     };
-    *LOGIN.lock().unwrap() = Some(login.clone());
+    *LOGIN.lock().unwrap() = Some((login.clone(), std::time::Instant::now()));
     login
 }
 

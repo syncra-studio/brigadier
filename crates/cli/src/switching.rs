@@ -433,7 +433,8 @@ fn pick_account(
     model: &str,
     room: &mut Room,
 ) -> Option<String> {
-    let same = |id: &str| crate::usage::same_login(&crate::usage::load(data), a.name(), id, cur);
+    let same =
+        |id: &str| crate::usage::same_login(data, &crate::usage::load(data), a.name(), id, cur);
     accounts_of(v, a.name())
         .into_iter()
         .map(|(id, _)| id)

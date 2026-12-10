@@ -249,7 +249,7 @@ pub(crate) fn room(
     // one of the same login under another home, while each is still that login.
     let u = usage::load(data);
     let same = (accounts_of(v, name).into_iter())
-        .filter(|(x, _)| x != id && usage::same_login(&u, name, x, id))
+        .filter(|(x, _)| x != id && usage::same_login(data, &u, name, x, id))
         .map(|(x, _)| format!("{name}/{x}"));
     for key in std::iter::once(key.clone()).chain(same) {
         let marked = v["limited_at"][&key].as_u64().unwrap_or(0);

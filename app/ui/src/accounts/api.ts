@@ -3,9 +3,32 @@ import { useEffect, useSyncExternalStore } from "react";
 import { type Account, type AtLimit, atLimitArgs, picking, type SwitchAgent } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { showToast } from "../components/toast";
-import { errorText, readAgents, run } from "../onboarding/api";
+import { checkAll, checkOne, errorText, readAgents, run } from "../onboarding/api";
 
 export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
+
+// One shared 30s clock for Usage popover, Providers overview, and Provider detail so countdowns
+// and expired resets stay live without per-component timers.
+let clockNow = Date.now();
+const clockListeners = new Set<() => void>();
+let clockTimer: number | undefined;
+function subscribeClock(listener: () => void) {
+  clockListeners.add(listener);
+  if (clockTimer === undefined) {
+    clockTimer = window.setInterval(() => {
+      clockNow = Date.now();
+      for (const each of clockListeners) each();
+    }, 30_000);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && clockTimer !== undefined) {
+      clearInterval(clockTimer);
+      clockTimer = undefined;
+    }
+  };
+}
+export const useNow = () => useSyncExternalStore(subscribeClock, () => clockNow);
 
 type State = { agents?: SwitchAgent[]; switchAgents?: boolean; switchAccounts?: boolean; error?: string; loading: boolean };
 
@@ -98,15 +121,34 @@ function ask(args: string[], probe?: string): Promise<void> {
 export const readAccounts = () => ask(["accounts", "--cached"]);
 
 /**
- * The last checks at once, then each agent's accounts (or only `agent`'s) checked again in its own home, every agent
- * asked apart so each shows as soon as it's checked. The last list stays while it loads.
+ * Checks each agent's accounts (or only `agent`'s) again in its own home, every agent asked apart
+ * so each shows as soon as it's checked. Only runs a cached seed read before any list is loaded.
  */
 export function loadAccounts(agent?: string): Promise<void> {
-  const read = readAccounts();
   const each = (names: string[]) => Promise.all(names.map((name) => ask(["accounts", "--agent", name], name))).then(() => {});
   if (agent) return each([agent]);
-  // Before any list, the agents come from the last checks, read at once.
-  return base.agents ? each(base.agents.map((one) => one.name)) : read.then(() => (base.agents ? each(base.agents.map((one) => one.name)) : ask(["accounts"], "*")));
+  if (base.agents) return each(base.agents.map((one) => one.name));
+  return readAccounts().then(() => (base.agents ? each(base.agents.map((one) => one.name)) : ask(["accounts"], "*")));
+}
+
+/**
+ * Unified provider refresh without double-probing: refreshes the agent card (which also probes and
+ * persists the active account's check & usage), then probes only providers that have extra accounts
+ * beyond the active one, and reads the updated accounts cache.
+ */
+export async function refreshProviders(agent?: string): Promise<void> {
+  if (agent) {
+    const existing = base.agents?.find((each) => each.name === agent);
+    const hasExtra = (existing?.accounts?.list.length ?? 0) > 1;
+    await checkOne(agent);
+    if (hasExtra) await loadAccounts(agent);
+    else await readAccounts();
+    return;
+  }
+  await checkAll();
+  const extra = (base.agents ?? []).filter((each) => (each.accounts?.list.length ?? 0) > 1).map((each) => each.name);
+  if (extra.length) await Promise.all(extra.map((name) => ask(["accounts", "--agent", name], name)));
+  await readAccounts();
 }
 
 /** Shows `show` at once while `work` goes; done, Rust's word is read again; failed, it goes back and the error is thrown. */

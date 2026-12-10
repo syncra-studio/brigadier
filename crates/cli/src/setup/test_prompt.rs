@@ -15,7 +15,7 @@ use std::path::Path;
 /// A working agent shows its first word in 2–4 s, a broken one fails sooner [D70].
 const SECS: u64 = 15;
 
-pub(super) fn test(data: &Path, a: &dyn Adapter) -> io::Result<Value> {
+pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
     let models: Vec<_> = (crate::commit::models(data, a.name()).into_iter())
         .filter(|m| !m.local)
         .collect();
@@ -33,8 +33,8 @@ pub(super) fn test(data: &Path, a: &dyn Adapter) -> io::Result<Value> {
         .or_else(|| models.first().map(|m| m.id.clone()));
     let effort = (models.iter().find(|m| Some(&m.id) == model.as_ref()))
         .and_then(|m| m.efforts.first().cloned());
-    // On the account new sessions start on, as its check is [D2082].
-    let (account, on) = crate::accounts::check_as(data, a, &dir);
+    // On the account new sessions start on, without paying a redundant live CLI check first.
+    let (account, on) = crate::accounts::check_as_cached(data, a, &dir);
     let run = Spec {
         account: on.account,
         id: format!("agent-test-{}", a.name()),
@@ -49,19 +49,30 @@ pub(super) fn test(data: &Path, a: &dyn Adapter) -> io::Result<Value> {
         opts: [("test_prompt".into(), String::new())].into(),
         ..Default::default()
     };
-    // A conversation a test couldn't remove stays recorded and is tried again; the folder goes once none is left.
-    let clean = || {
-        (writer::left(&dir).into_iter())
-            .all(|(_, _, id, paths)| writer::remove(a, &run, &id, &paths).is_ok())
-    };
-    clean();
-    let active = File::create(dir.join("writer.lock"))?;
-    let outcome = writer::write(a, &run, &account, "Reply with OK.", &active, SECS);
-    if clean() {
-        // Its agent's TMPDIR link in /tmp goes with it.
-        let _ = brigadier_core::background::drop_temp(&dir);
-        let _ = fs::remove_dir_all(&dir);
+    let active = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("writer.lock"))?;
+    active.lock()?;
+    // Clean up any prior leftover records before starting.
+    for (_, _, id, paths) in writer::left(&dir) {
+        let _ = writer::remove(a, &run, &id, &paths);
     }
+    let outcome = writer::write(a, &run, &account, "Reply with OK.", &active, SECS);
+    // Clean up throwaway test conversation asynchronously so onboarding never waits 15-60s on
+    // CLI session deletion after the agent already answered.
+    let cleanup_run = run.clone();
+    brigadier_core::wait_at_exit(std::thread::spawn(move || {
+        let _held = active;
+        let all_gone = writer::left(&dir)
+            .into_iter()
+            .all(|(_, _, id, paths)| writer::remove(a, &cleanup_run, &id, &paths).is_ok());
+        if all_gone {
+            let _ = brigadier_core::background::drop_temp(&dir);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }));
     Ok(match outcome {
         Ok(_) => json!({"ok": true, "passed": true}),
         Err(failure) => {

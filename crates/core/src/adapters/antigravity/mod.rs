@@ -83,6 +83,14 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn sign_in_args(&self, spec: &Spec) -> Vec<String> {
+        control::account_flags(spec)
+    }
+
+    fn sign_in_env(&self, spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+        control::env(spec, exe)
+    }
+
     fn keys(&self) -> Vec<String> {
         vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
     }

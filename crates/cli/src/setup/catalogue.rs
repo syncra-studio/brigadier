@@ -48,7 +48,7 @@ pub(crate) fn agents_for(
             .collect());
     }
     fs::create_dir_all(data.join("agents"))?;
-    setup::refresh();
+    setup::refresh_recent(std::time::Duration::from_secs(5));
     thread::scope(|s| {
         let checks: Vec<_> = names
             .iter()

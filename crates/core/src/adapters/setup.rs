@@ -17,7 +17,7 @@ pub struct Login {
     pub vars: BTreeMap<String, String>,
 }
 
-static LOGIN: Mutex<Option<Login>> = Mutex::new(None);
+static LOGIN: Mutex<Option<(Login, Instant)>> = Mutex::new(None);
 #[cfg(unix)]
 const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 #[cfg(unix)]
@@ -34,7 +34,17 @@ pub use windows::{long_paths, powershell, refresh, shell, system_env};
 
 /// The login shell's environment, read once and kept until `refresh`.
 pub fn login() -> Login {
-    if let Some(l) = LOGIN.lock().unwrap().clone() {
+    if let Some((l, _)) = LOGIN.lock().unwrap().clone() {
+        return l;
+    }
+    refresh()
+}
+
+/// Refreshes the login shell only if older than `max_age`.
+pub fn refresh_recent(max_age: Duration) -> Login {
+    if let Some((l, at)) = LOGIN.lock().unwrap().clone()
+        && at.elapsed() < max_age
+    {
         return l;
     }
     refresh()
@@ -111,7 +121,7 @@ pub fn refresh() -> Login {
             }
         }
     }
-    *LOGIN.lock().unwrap() = Some(login.clone());
+    *LOGIN.lock().unwrap() = Some((login.clone(), Instant::now()));
     login
 }
 
@@ -156,8 +166,7 @@ pub fn chosen(name: &str) -> Option<PathBuf> {
     is_exe(&path).then_some(path)
 }
 
-/// Whether its CLI's own memory is on: the Configuration switch (`memory` in the settings), read
-/// at each launch, on unless turned off; never a worker's [D2049, D89, D33].
+/// Whether its CLI's own memory is on: the Configuration switch (`memory`), never a worker's [D2049, D89, D33].
 pub fn memory(spec: &crate::Spec) -> bool {
     !spec.naked && crate::writer::switch("memory")
 }
@@ -170,20 +179,14 @@ pub fn cli_home(spec: &crate::Spec, default: &str, rest: &str) -> PathBuf {
     }
 }
 
-/// The first line of its `--version`.
+/// The first line of its `--version`, cached by exe mtime in memory.
 pub fn version(exe: &Path, cwd: &Path) -> Result<String, String> {
-    let out = super::probe(exe, cwd, &[], &["--version"], 10)?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    Ok(text.lines().next().unwrap_or("").trim().into())
+    crate::version::cached(exe, cwd)
 }
 
-/// Whether it really runs: a shim or wrapper whose target is gone fails its `--version` [D32]. One that
-/// can't answer in time still counts, for its own check to say why.
+/// Whether it really runs: a shim or wrapper whose target is gone fails its `--version` [D32].
 pub fn runs(exe: &Path, cwd: &Path) -> bool {
-    match super::probe(exe, cwd, &[], &["--version"], 10) {
-        Ok(out) => out.status.success(),
-        Err(e) => e.starts_with("timed out"),
-    }
+    crate::version::runs(exe, cwd)
 }
 
 #[cfg(unix)]

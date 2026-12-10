@@ -282,10 +282,28 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 true => a.latest(),
                 false => kept(),
             });
-            let (account, spec) = account.unwrap_or_else(|| accounts::check_as(data, a, cwd));
-            let checked = a.check(&spec, &exe, cwd);
+            let (mut account, spec) =
+                account.unwrap_or_else(|| accounts::check_as_cached(data, a, cwd));
+            let mut checked = a.check(&spec, &exe, cwd);
             if let Ok(c) = &checked {
-                crate::usage::checked(data, a.name(), &account, c);
+                let entry = accounts::check_json(a, &account, c);
+                crate::usage::record_check(data, a.name(), &account, c, Some(&entry));
+                // If an inferred `use` account turned out unusable, fall back to the default CLI login.
+                if chosen.is_none()
+                    && !account.is_empty()
+                    && !(c.signed_in == Some(true) && accounts::kept_apart(a, &account, &c.how))
+                {
+                    let fallback = Spec {
+                        cwd: cwd.display().to_string(),
+                        ..Default::default()
+                    };
+                    account = String::new();
+                    checked = a.check(&fallback, &exe, cwd);
+                    if let Ok(fc) = &checked {
+                        let entry = accounts::check_json(a, "", fc);
+                        crate::usage::record_check(data, a.name(), "", fc, Some(&entry));
+                    }
+                }
             }
             (checked, latest.join().ok().flatten(), account)
         });
@@ -396,9 +414,16 @@ pub(crate) fn start(
         let exe = a
             .exe()
             .ok_or_else(|| io::Error::other(format!("{} is not installed", a.label())))?;
-        let argv =
-            std::iter::once(exe.display().to_string()).chain(words.iter().map(|w| w.to_string()));
-        (argv.collect(), adapters::base_env(&spec, &exe, &a.keys()))
+        let mut argv: Vec<String> = std::iter::once(exe.display().to_string())
+            .chain(words.iter().map(|w| w.to_string()))
+            .collect();
+        let env = if action == "sign-in" {
+            argv.extend(a.sign_in_args(&spec));
+            a.sign_in_env(&spec, &exe)
+        } else {
+            adapters::base_env(&spec, &exe, &a.keys())
+        };
+        (argv, env)
     } else {
         let line = a
             .install()

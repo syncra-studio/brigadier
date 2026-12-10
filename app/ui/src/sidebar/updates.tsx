@@ -301,6 +301,11 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
   );
 }
 
+// Ref-counted singleton timer so dual-mounted expanded/rail `UpdatesRow` instances never double-poll.
+let updateWatchers = 0;
+let firstTimer: number | undefined;
+let repeatTimer: number | undefined;
+
 /** The foot's one update pill, there only while something has a newer version: an outlined chip of what it does and the marks, lying along the row or standing up in the strip. */
 export function UpdatesRow() {
   const online = Boolean(useDaemon().daemon);
@@ -311,14 +316,19 @@ export function UpdatesRow() {
   const app = appItem(appUpdate.use(), skipped);
   useEffect(() => {
     if (!online) return;
-    let every: number | undefined;
-    const first = window.setTimeout(() => {
-      void checkAll(true);
-      every = window.setInterval(() => void checkAll(), CHECK_EVERY_MS);
-    }, FIRST_CHECK_MS);
+    if (++updateWatchers === 1) {
+      firstTimer = window.setTimeout(() => {
+        void checkAll(true);
+        repeatTimer = window.setInterval(() => void checkAll(), CHECK_EVERY_MS);
+      }, FIRST_CHECK_MS);
+    }
     return () => {
-      clearTimeout(first);
-      clearInterval(every);
+      if (--updateWatchers === 0) {
+        clearTimeout(firstTimer);
+        clearInterval(repeatTimer);
+        firstTimer = undefined;
+        repeatTimer = undefined;
+      }
     };
   }, [online]);
   const [updated, setUpdated] = useState<readonly string[]>([]);

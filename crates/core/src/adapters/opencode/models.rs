@@ -149,16 +149,31 @@ fn ask(server: &http::Server, ids: &[String]) -> Result<Catalogue, String> {
             Err(e) => Err(format!("{path}: {e}")),
         }
     };
-    let till = Instant::now() + FILL;
+    let started = Instant::now();
+    let till = started + FILL;
+    let mut prev_count: Option<usize> = None;
+    let mut stable_ticks = 0u8;
     let models = loop {
-        let mut all = get("/api/model")?["data"]
+        let raw = get("/api/model")?["data"]
             .as_array()
             .cloned()
             .unwrap_or_default();
+        // Check coverage against raw list (including disabled models) so a disabled model in
+        // `opencode models` never stalls every check for the full 15s FILL timeout.
+        let seen: std::collections::HashSet<String> = raw.iter().map(of).collect();
+        let mut all = raw;
         all.retain(|m| m["enabled"] != false);
-        let held: std::collections::HashSet<String> = all.iter().map(of).collect();
-        if ids.iter().all(|id| held.contains(id)) || Instant::now() > till {
+        if ids.iter().all(|id| seen.contains(id)) || Instant::now() > till {
             break all;
+        }
+        if !seen.is_empty() && prev_count == Some(seen.len()) {
+            stable_ticks = stable_ticks.saturating_add(1);
+            if started.elapsed() >= Duration::from_secs(2) && stable_ticks >= 3 {
+                break all;
+            }
+        } else {
+            prev_count = Some(seen.len());
+            stable_ticks = 0;
         }
         thread::sleep(Duration::from_millis(200));
     };

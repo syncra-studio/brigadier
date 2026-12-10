@@ -144,7 +144,11 @@ fn since(entry: &mut Value, limits: &[Limit], at: u64) -> Vec<u64> {
         .map(|l| {
             let w = &was["read"][&l.name];
             let same = w["used"] == l.used && w["resets"] == json!(l.resets);
-            let since = same.then(|| w["since"].as_u64()).flatten().unwrap_or(last);
+            let since = if same {
+                w["since"].as_u64().unwrap_or(last)
+            } else {
+                at
+            };
             read[&l.name] = json!({"used": l.used, "resets": l.resets, "since": since});
             since
         })
@@ -167,6 +171,7 @@ fn record(
     limits: Option<&[Limit]>,
     at: u64,
     who: Option<Who>,
+    check_json: Option<&Value>,
 ) -> io::Result<()> {
     let _lock = locked(data)?;
     // A late read of an account removed meanwhile doesn't bring its entry back [C40].
@@ -210,13 +215,16 @@ fn record(
         // When it was read: an old word is unknown to placement, which checks again [C97].
         entry["usable_at"] = at.into();
     }
+    if let Some(check_json) = check_json {
+        entry["check"] = check_json.clone();
+    }
     if let Some(limits) = limits {
         let whole = who.is_some();
         merge(entry, limits, &since, at, whole);
         // One login under two homes reads as one: its twins take the same sample.
         let ids = accounts::accounts_of(&accounts::load(data), agent);
         let twins: Vec<String> = (ids.into_iter().map(|(id, _)| id))
-            .filter(|id| id != account && same_login(&v, agent, id, account))
+            .filter(|id| id != account && same_login(data, &v, agent, id, account))
             .collect();
         for id in twins {
             // Never emptied by what one home's cache lacks: it only gains windows.
@@ -226,18 +234,24 @@ fn record(
     core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
 }
 
-/// Whether two entries of an agent are one login under two homes (the computer's login also
-/// added here, a profile linked twice): signed in to the same email and organisation, so they
-/// share one usage and one limit.
-pub(crate) fn same_login(v: &Value, agent: &str, x: &str, y: &str) -> bool {
+/// Whether two entries of an agent are one login under two managed/default homes (same email and
+/// organisation, neither a linked external profile whose folder differs).
+pub(crate) fn same_login(data: &Path, v: &Value, agent: &str, x: &str, y: &str) -> bool {
+    if x == y {
+        return true;
+    }
+    if core::account::external_home(data, x).is_some()
+        || core::account::external_home(data, y).is_some()
+    {
+        return false;
+    }
     let who = |id: &str| {
         let e = &v[key(agent, id)];
         let email = e["email"].as_str().filter(|_| e["signed_in"] == true)?;
-        // An entry no check has kept its organisation on yet goes by its last whole check's.
         let org = e.get("org").unwrap_or(&e["check"]["org"]);
         Some((email.to_lowercase(), org.clone()))
     };
-    x == y || who(x).is_some_and(|w| who(y) == Some(w))
+    who(x).is_some_and(|w| who(y) == Some(w))
 }
 
 /// Merges a sample read at `at` into one entry's windows by `record`'s rule, each of `limits` known
@@ -380,8 +394,15 @@ pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) 
     c
 }
 
-/// Keeps what a check on one account read: who, and its limits where it read them.
-pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
+/// Keeps what a check on one account read: who, its limits, and optionally its full check JSON in
+/// one atomic `usage.json` write.
+pub(crate) fn record_check(
+    data: &Path,
+    agent: &str,
+    account: &str,
+    c: &Check,
+    check_json: Option<&Value>,
+) {
     let usable = c.signed_in == Some(true)
         && core::adapters::get(agent).is_some_and(|a| accounts::kept_apart(a, account, &c.how));
     let who = Some((
@@ -390,15 +411,27 @@ pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
         usable,
         c.who.org.as_deref(),
     ));
-    if let Err(e) = record(data, agent, account, c.usage.as_deref(), now_ms(), who) {
+    if let Err(e) = record(
+        data,
+        agent,
+        account,
+        c.usage.as_deref(),
+        now_ms(),
+        who,
+        check_json,
+    ) {
         eprintln!("brigadier: usage of {agent}/{account} not kept: {e}");
     }
 }
 
-/// The UI's limits: `[{name, used, resets}]`, `used` null when unknown.
+pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
+    record_check(data, agent, account, c, None);
+}
+
+/// The UI's limits: `[{name, used, resets, at, scoped}]`, `used` null when unknown.
 pub(crate) fn limits(windows: &[Window]) -> Value {
     (windows.iter())
-        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets, "at": w.at}))
+        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets, "at": w.at, "scoped": w.models.is_some()}))
         .collect()
 }
 
@@ -407,18 +440,11 @@ pub(crate) fn limits(windows: &[Window]) -> Value {
 pub(crate) fn of_agent(data: &Path, agent: &str) -> Value {
     let v = load(data);
     let rows = accounts::accounts_of(&accounts::load(data), agent);
-    let email = |id: &str| {
-        let e = &v[key(agent, id)]["email"];
-        e.as_str().map(str::to_lowercase)
-    };
-    // The computer's login signed in to an account also added: one entry, the added one's.
-    let own = email("");
+    // The computer's login signed in to an account also added: one entry, matching `accounts/list.rs`
+    // (same email + org, never a linked external profile).
     let twin = |id: &str| {
         id.is_empty()
-            && own.is_some()
-            && (rows.iter()).any(|(x, _)| {
-                !x.is_empty() && email(x) == own && v[key(agent, x)]["signed_in"] == true
-            })
+            && (rows.iter()).any(|(x, _)| !x.is_empty() && same_login(data, &v, agent, "", x))
     };
     let found: Vec<Value> = (rows.iter())
         .filter(|(id, _)| v[key(agent, id)]["signed_in"] == true && !twin(id))
@@ -427,8 +453,8 @@ pub(crate) fn of_agent(data: &Path, agent: &str) -> Value {
             let name = match (given.as_str(), email) {
                 (g, e) if !g.is_empty() && Some(g) != e => g,
                 (_, Some(e)) => e,
-                _ if id.is_empty() => "This computer's login",
-                _ => "New account",
+                _ if id.is_empty() => "Default CLI login",
+                _ => "Added account",
             };
             json!({"account": id, "name": name, "limits": limits(&of(data, agent, id))})
         })
@@ -459,7 +485,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
             l["backend"].as_str().unwrap_or(""),
             l["account"].as_str().unwrap_or(""),
         );
-        match record(data, agent, account, Some(&found), at, None) {
+        match record(data, agent, account, Some(&found), at, None, None) {
             Ok(()) => drop(kept.insert(id.clone(), at)),
             Err(e) => eprintln!("brigadierd: usage of {agent}/{account} not kept: {e}"),
         }

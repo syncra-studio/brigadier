@@ -2,7 +2,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId
 
 import { Bolt, Check, ChevronDown, MagnifyingGlassSmSearch, Star, StarFilled } from "../../icons";
 import { useAccounts } from "../../accounts/api";
-import { run } from "../../onboarding/api";
+import { accountName, visibleAccounts } from "../../../../shared/accounts";
 import { keysOf, matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { Kbd } from "../kbd";
@@ -347,18 +347,24 @@ function FastToggle({ picker, value, row }: ColumnsProps & { picker: Picker; row
   );
 }
 
-/** What each account of the agent browsed has used; in Favorites and the search, of the row in hand. */
+/** What each account of the agent browsed has used; shares `useAccounts()` directly so Picker, Sidebar and Providers always agree with zero extra CLI calls. */
 function Usage({ picker, className }: { picker: Picker; className: string }) {
-  // Usage moves while the list stays: each open reads it again, as the Usage popover does, and again whenever the accounts
-  // the sidebar shows are read, so both say the same [D2039].
-  const [usage, setUsage] = useState<Record<string, Quota[] | null>>({});
   const accounts = useAccounts().agents;
-  useEffect(() => {
-    run(["models"]).then((reply) => setUsage(Object.fromEntries(reply.groups.map((each: ModelGroup) => [each.provider, each.usage ?? null]))), () => {});
-  }, [accounts]);
   const group = (!picker.needle && picker.group) || picker.inHand?.group;
   if (!group) return <div className={className} />;
-  const quota = group.provider in usage ? usage[group.provider] : group.usage;
+  const found = accounts?.find((each) => each.name === group.provider);
+  const fromAccounts: Quota[] | null = found?.accounts
+    ? visibleAccounts(found)
+        .filter((account) => account.check.signed_in === true)
+        .map((account) => ({
+          account: account.id,
+          name: accountName(account),
+          limits: account.usage ?? account.check.usage ?? [],
+        }))
+    : found?.usage?.length
+      ? [{ account: "", name: found.label, limits: found.usage }]
+      : null;
+  const quota = fromAccounts && fromAccounts.length ? fromAccounts : group.usage;
   return <div className={className}>{quota?.length ? quota.map((account) => <QuotaUsed key={account.account} account={account} />) : <span className="text-xs text-muted-foreground">{group.label} reports no limits</span>}</div>;
 }
 

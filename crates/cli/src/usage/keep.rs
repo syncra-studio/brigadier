@@ -7,28 +7,28 @@
 
 use super::{key, load};
 use crate::{accounts, settings};
-use brigadier_core::adapters;
+use brigadier_core::{Spec, adapters};
 use brigadier_frames::log::now_ms;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 /// How old a check may get before the keeper takes it again (proposed).
 const IN_USE: u64 = 60 * 1000;
 const OTHER: u64 = 5 * 60 * 1000;
 
-/// One keeper at a time.
-static BUSY: AtomicBool = AtomicBool::new(false);
+/// Agents currently being refreshed by the keeper: per-agent, so one slow provider never blocks
+/// another's 60s or post-turn usage refreshes.
+static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// When the keeper last checked each account, kept or not: a check that fails isn't asked again
 /// at every pass.
 static TRIED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// What the keeper does for an agent.
 enum Job {
-    /// Its card checked again.
+    /// Its card checked again (also refreshes the active `use` account's check and usage).
     Card,
     /// An account checked again.
     Check(String),
@@ -43,54 +43,59 @@ const UNCLOSED: u64 = 30 * 1000;
 /// When the keeper last checked each agent's card.
 static CARDS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-/// Starts a keeper off the pass for the accounts due a check, unless one still runs.
+/// Starts per-agent keeper threads off the pass for any agent with jobs due and not already busy.
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
-    if BUSY.swap(true, Ordering::AcqRel) {
-        return;
-    }
     let due = due(data, rows, now_ms());
     if due.is_empty() {
-        BUSY.store(false, Ordering::Release);
         return;
     }
-    let data: PathBuf = data.into();
-    thread::spawn(move || {
-        let home = adapters::home_path("");
-        thread::scope(|s| {
-            for (agent, id) in &due {
-                let (data, home) = (&data, &home);
-                s.spawn(move || {
-                    let Ok(a) = accounts::agent(agent) else {
-                        return;
-                    };
-                    match id {
-                        Job::Check(id) => {
-                            drop(accounts::check(a, data, id, &home.display().to_string()))
-                        }
-                        Job::Card => drop(crate::setup::agents(data, home, vec![a], false)),
-                        Job::Settle(id) if ended_well(data, a, id) => {
-                            if crate::setup::close(data, &accounts::sign_in_id(agent, id)).is_ok()
-                                && let Err(e) = accounts::settle(data, a, id)
-                            {
-                                // Its run is gone, so no screen would say: the note does.
-                                let _ = accounts::noted(
-                                    data,
-                                    agent,
-                                    &format!("A new account couldn't be settled: {e}"),
-                                );
+    let mut by_agent: BTreeMap<String, Vec<Job>> = BTreeMap::new();
+    for (agent, job) in due {
+        by_agent.entry(agent).or_default().push(job);
+    }
+    for (agent, jobs) in by_agent {
+        let data: PathBuf = data.into();
+        thread::spawn(move || {
+            let home = adapters::home_path("");
+            if let Ok(a) = accounts::agent(&agent) {
+                thread::scope(|s| {
+                    for job in &jobs {
+                        let (data, home, agent_name) = (&data, &home, &agent);
+                        s.spawn(move || match job {
+                            Job::Check(id) => {
+                                drop(accounts::check(a, data, id, &home.display().to_string()));
+                                TRIED.lock().unwrap().insert(key(agent_name, id), now_ms());
                             }
-                        }
-                        Job::Settle(_) => {}
+                            Job::Card => {
+                                drop(crate::setup::agents(data, home, vec![a], false));
+                                CARDS.lock().unwrap().insert(agent_name.clone(), now_ms());
+                            }
+                            Job::Settle(id) if ended_well(data, a, id) => {
+                                if crate::setup::close(data, &accounts::sign_in_id(agent_name, id))
+                                    .is_ok()
+                                    && let Err(e) = accounts::settle(data, a, id)
+                                {
+                                    let _ = accounts::noted(
+                                        data,
+                                        agent_name,
+                                        &format!("A new account couldn't be settled: {e}"),
+                                    );
+                                }
+                            }
+                            Job::Settle(_) => {}
+                        });
                     }
                 });
             }
+            if let Some(set) = RUNNING.lock().unwrap().as_mut() {
+                set.remove(&agent);
+            }
         });
-        BUSY.store(false, Ordering::Release);
-    });
+    }
 }
 
-/// Each enabled agent's card and installed agent's accounts that are due, marked tried now, and its
-/// sign-ins ended well but left unclosed.
+/// Each agent's card and installed accounts that are due, skipping agents already mid-refresh so
+/// slow providers never stall fast ones and `Job::Card` never duplicates `Job::Check(active)`.
 fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Job)> {
     let (kept, list) = (load(data), accounts::load(data));
     // The last turn end on each account.
@@ -103,54 +108,75 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
         let at = ended.entry(key(agent, id)).or_default();
         *at = (*at).max(row["finished"].as_u64().unwrap_or(0));
     }
+    let mut running_guard = RUNNING.lock().unwrap();
+    let running = running_guard.get_or_insert_with(HashSet::new);
     let (mut tried, mut cards) = (TRIED.lock().unwrap(), CARDS.lock().unwrap());
     let mut due = vec![];
-    for a in accounts::agents().filter(|a| settings::enabled(data, a.name())) {
-        // A card is checked installed or not, so one removed or installed outside Brigadier shows.
-        if now.saturating_sub(cards.get(a.name()).copied().unwrap_or(0)) >= OTHER {
-            cards.insert(a.name().to_string(), now);
-            due.push((a.name().to_string(), Job::Card));
-        }
-        if a.exe().is_none() {
+    for a in accounts::agents() {
+        if running.contains(a.name()) {
             continue;
         }
-        let in_use = list["use"][a.name()].as_str().unwrap_or("");
-        let ids = match a.accounts() {
-            Some(_) => accounts::accounts_of(&list, a.name())
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect(),
-            None => vec![String::new()],
-        };
-        for id in ids {
-            // The computer's login too: the terminal changes it (`/login`) with no event to hear.
-            let every = if id == in_use || id.is_empty() {
-                IN_USE
-            } else {
-                OTHER
+        let enabled = settings::enabled(data, a.name());
+        let mut jobs = vec![];
+        let mut card_covers: Option<String> = None;
+        // Enabled cards are checked installed or not; disabled agents only refresh accounts with ended turns.
+        if enabled && now.saturating_sub(cards.get(a.name()).copied().unwrap_or(0)) >= OTHER {
+            cards.insert(a.name().to_string(), now);
+            jobs.push(Job::Card);
+            card_covers = Some(accounts::base(data, &list, a.name()));
+        }
+        if a.exe().is_some() {
+            let base = accounts::base(data, &list, a.name());
+            let spec = Spec {
+                backend: a.name().into(),
+                ..Default::default()
             };
-            let k = key(a.name(), &id);
-            let s = format!("settle:{k}");
-            let e = &kept[&k];
-            let last =
-                (e["usable_at"].as_u64().unwrap_or(0)).max(tried.get(&k).copied().unwrap_or(0));
-            let reset = (e["windows"].as_array().into_iter().flatten())
-                .filter_map(|w| w["resets"].as_u64())
-                .any(|r| r > last && r <= now);
-            if now.saturating_sub(last) >= every
-                || ended.get(&k).is_some_and(|&t| t > last)
-                || reset
-            {
-                tried.insert(k, now);
-                due.push((a.name().to_string(), Job::Check(id.clone())));
+            let routed = crate::routing::starts_on(data, a, "", &base, "", false, &|id| {
+                crate::models::fits(data, &spec, id)
+            });
+            let ids = match a.accounts() {
+                Some(_) => accounts::accounts_of(&list, a.name())
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect(),
+                None => vec![String::new()],
+            };
+            for id in ids {
+                let k = key(a.name(), &id);
+                let s = format!("settle:{k}");
+                let e = &kept[&k];
+                let last =
+                    (e["usable_at"].as_u64().unwrap_or(0)).max(tried.get(&k).copied().unwrap_or(0));
+                let turn_ended = ended.get(&k).is_some_and(|&t| t > last);
+                if enabled || turn_ended {
+                    let every = if id == base || id == routed || id.is_empty() {
+                        IN_USE
+                    } else {
+                        OTHER
+                    };
+                    let reset = (e["windows"].as_array().into_iter().flatten())
+                        .filter_map(|w| w["resets"].as_u64())
+                        .any(|r| r > last && r <= now);
+                    if card_covers.as_deref() == Some(id.as_str()) {
+                        tried.insert(k, now);
+                    } else if now.saturating_sub(last) >= every || turn_ended || reset {
+                        tried.insert(k, now);
+                        jobs.push(Job::Check(id.clone()));
+                    }
+                }
+                if !id.is_empty()
+                    && unclosed(data, a, &id, now)
+                    && now.saturating_sub(tried.get(&s).copied().unwrap_or(0)) >= UNCLOSED
+                {
+                    tried.insert(s, now);
+                    jobs.push(Job::Settle(id));
+                }
             }
-            // Asked of its host off the pass (a ping can wait seconds), at most every `UNCLOSED`.
-            if !id.is_empty()
-                && unclosed(data, a, &id, now)
-                && now.saturating_sub(tried.get(&s).copied().unwrap_or(0)) >= UNCLOSED
-            {
-                tried.insert(s, now);
-                due.push((a.name().to_string(), Job::Settle(id)));
+        }
+        if !jobs.is_empty() {
+            running.insert(a.name().to_string());
+            for job in jobs {
+                due.push((a.name().to_string(), job));
             }
         }
     }

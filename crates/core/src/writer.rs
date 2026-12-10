@@ -374,11 +374,17 @@ pub fn write(
         if !events.is_empty() && unknown && said.len() < 20 {
             said.push(line);
         }
+        let tp = run.opts.contains_key("test_prompt");
         let mut done = None;
+        let record_err = |said: &mut Vec<String>, done: &mut Option<Result<(), String>>, why| {
+            said.push(why);
+            if tp {
+                *done = Some(Err(said.join("\n")));
+            }
+        };
         for event in events {
             match event {
                 Event::Resume(conv) if id.as_deref() != Some(&conv) => {
-                    // Recorded before anything else, so a crash from here still leaves its trace.
                     let line = json!({"backend": a.name(), "account": account, "id": conv});
                     if let Err(e) = note(&run.dir, &line) {
                         done = Some(Err(e));
@@ -389,13 +395,14 @@ pub fn write(
                     let _ = note(&run.dir, &json!({"id": id, "external": path}));
                     named.push(path);
                 }
-                // A test prompt passes once the agent shows it took it: its first words, thought or step [D70].
+                // A test prompt passes at its first words, thought or step [D70].
                 Event::TextDelta(_)
                 | Event::Text(_)
                 | Event::Commentary(_)
                 | Event::Reasoning(_)
+                | Event::ReasoningDelta(_)
                 | Event::ToolStart(_)
-                    if run.opts.contains_key("test_prompt") =>
+                    if tp =>
                 {
                     done = Some(Ok(()))
                 }
@@ -405,23 +412,17 @@ pub fn write(
                 Event::Approval(_) | Event::Question(_) => {
                     done = Some(Err("it asked to use a tool".into()))
                 }
-                // Whatever its CLI allows unasked, a run told it has none ends at its first [D771].
                 Event::ToolStart(_) if run.opts.contains_key("no_tools") => {
                     done = Some(Err("it used a tool".into()))
                 }
                 Event::SignIn(why) => {
                     sign_in = true;
-                    said.push(why);
-                    // A test prompt's verdict needn't wait out its CLI's retries.
-                    if run.opts.contains_key("test_prompt") {
-                        done = Some(Err(said.join("\n")))
-                    }
+                    record_err(&mut said, &mut done, why);
                 }
                 Event::Limited(why, _) | Event::Unresumable(why) | Event::Failed(_, why) => {
-                    said.push(why)
+                    record_err(&mut said, &mut done, why);
                 }
-                Event::OutOfCredits => said.push("no credits left".into()),
-                // Its CLI refused what it was sent, the prompt too: nothing will answer it.
+                Event::OutOfCredits => record_err(&mut said, &mut done, "no credits left".into()),
                 Event::Reply {
                     error: Some(why), ..
                 } => done = Some(Err(why)),
@@ -435,9 +436,9 @@ pub fn write(
     drop(stdin);
     brigadier_frames::spawn::kill_tree(child.id());
     let _ = child.wait();
-    // Its conversation goes now; one that won't stays in the record for the session's delete.
-    if let Some(id) = &id {
-        let _ = remove(a, run, id, &named);
+    // Test prompts clean up in `test_prompt.rs`; normal writers remove now.
+    if let Some(id) = id.filter(|_| !run.opts.contains_key("test_prompt")) {
+        let _ = remove(a, run, &id, &named);
     }
     outcome.map_err(|why| Failure {
         sign_in,
