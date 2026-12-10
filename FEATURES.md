@@ -9,13 +9,13 @@ says where each one runs.
 - [Brigadier for iPhone](#brigadier-for-iphone)
 - [Sessions that never end](#sessions-that-never-end)
 - [Routing and usage limits](#routing-and-usage-limits)
-- [A browser your agents drive](#a-browser-your-agents-drive)
+- [A browser your agents drive & Brigadier Vault](#a-browser-your-agents-drive--brigadier-vault)
 - [Computer use](#computer-use)
 - [Simulators](#simulators)
 - [Mockups](#mockups)
 - [Overnight](#overnight)
 - [Pull requests and git](#pull-requests-and-git)
-- [Plugins](#plugins)
+- [Capabilities](#capabilities)
 - [Terminal, notes and files](#terminal-notes-and-files)
 - [The chat](#the-chat)
 - [Your agents, your sign-ins](#your-agents-your-sign-ins)
@@ -34,8 +34,11 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
 - Workers sit in the session's rail, never in your sidebar. Archive a session and its finished workers
   go with it.
 - Sessions message each other across agents, and search and read past sessions.
-- Each worker's result carries its branch, commits, diff stat and last test or build, read from git, not
-  just what the worker says.
+- Each worker's result carries Brigadier's verified record first—how it ended, disk-verified check status
+  (`PASSED`, `STALE`, `FAILED`, `UNVERIFIED`), branch, commits, diff stat, merge state and review—followed
+  by the worker's own summary.
+- New worktrees use copy-on-write build sharing where supported (APFS on Mac, `FICLONE` on Linux, ReFS on
+  Windows), and on macOS a new worker can reuse a finished, clean, merged sibling's worktree.
 - A worker at its usage limit goes on at the reset, or once a usage reading shows its window renewed,
   never on a guess. The lead's message to it waits in line, and its row shows each run as it went.
 
@@ -52,9 +55,9 @@ planted bugs. [Adversarial review](https://brigadier.sh/docs/routing#adversarial
   look finds sensitive: sign-in, secrets, permissions, money, user data.
 - Claude Code's plans are reviewed before they're built, whenever a reviewer from another company has
   room.
-- One review per job, at most five findings each with the line and failure it rests on, and one fix
-  pass, never a loop; small changes go through without one, and each result says why, with the
-  review's time and cost.
+- One review per job: reviewers must quote the exact lines they cite (findings whose quote isn't in the
+  file are dropped), and the author answers each one Fixed, Rejected or Accepted in one fix pass, never a
+  loop. Small changes go through without one, and each result says why, with the review's time and cost.
 - Review a turn's exact diff with Last turn, comment on lines, and send the comments back. Every
   command shows as a row with its real output.
 
@@ -68,7 +71,7 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 - Start a session in a new worktree, your checkout or an existing one; type or dictate the task, and
   follow its workers live.
-- Queue, steer, fork and rewind; answer questions and approvals as cards; move a chat to another agent.
+- Queue, steer, fork and rewind; answer questions, approvals and interactive A2UI widgets; move a chat to another agent.
 - Review the last turn's diff file by file and comment on lines. Review, approve, comment on and merge
   pull requests from the inbox, or open one from a session.
 - Drive the agent's own browser tab, type into its terminal, read files and PDFs, and pick a mockup.
@@ -82,20 +85,19 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 ## Sessions that never end
 
-A chat never hits a context wall, and does it better than any of them. When it fills up, Brigadier
-compacts the context between turns, never in the middle of one, and every few rounds carries the work
-on in a fresh conversation built from a hand-off note: on Claude Code and Codex every third round, on
-OpenCode, whose own compaction keeps too little, every time, and sooner wherever compacting frees too
-little room. The note keeps pointers to everything, not summaries of summaries: your first message,
-your newest ones, the branch and its commits, and every worker's result. **The fresh conversation
-goes back to your exact words, not a summary of them.** In the thread, that's one line: Context
-optimized.
+A chat never hits a context wall, and does it better than any of them. When context fills up (115k tokens
+or 60% of a smaller window, 85k at a clean lull, or 60k after roughly an hour idle), Brigadier renews
+**silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
+straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
+divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool
+receipts, and a live workboard snapshot stay verbatim across every hand-off.**
 [Never-ending sessions](https://brigadier.sh/docs/never-ending)
 
 - Every session runs in its own process, outside the app. Quitting, updating or a crash leaves your
-  agents working; open the app again and every session is where it got to.
-- The lead and every worker renew the same way, and a chat whose agent lost its saved conversation
-  renews from the hand-off instead of carrying on in an empty one.
+  agents working; open the app again and every session is where it got to, and idle Linux hosts migrate
+  cleanly on updates.
+- The lead and every worker renew the same way, and manual switches, usage-limit moves, forks and
+  lost-resume recoveries all use the same deterministic hand-off.
 - A chat stopped at a usage limit with a reset time carries on by itself a minute after the reset,
   once Brigadier knows where it stopped. Workers and nights carry on through their own paths.
 - Keep the computer awake while agents work, on by default.
@@ -104,51 +106,50 @@ optimized.
 
 The right model for every job. Write code, Look into the codebase, Research the web, Plan and
 orchestrate, Quick actions, Review and Images each get their own ordered list of agent, model and
-effort, and you can add jobs of your own. **Brigadier picks the model and account by quota**, by what's
-left on their 5-hour and weekly windows: a worker
-takes the first entry with an account that has room and falls through to the next, even on another
-agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
+effort, and you can add custom jobs of your own that both new and already-running leads pick up
+automatically. **Brigadier picks the model and account by quota**, by what's left on their 5-hour and
+weekly windows: a worker takes the first entry with an account that has room and falls through to the
+next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)
 
-- **Never stuck at a limit.** A chat at its usage limit moves to your next Claude Code or Codex account
-  with room by itself, in the same conversation, in seconds, told not to redo what it already did.
-  Once every account is full, it waits for the reset or moves to the next agent in Routing, your choice. A move skips any
-  account whose window is already full, and the thread marks it with a divider.
-- Several accounts each for Claude Code and Codex, with every 5-hour and weekly window at a glance
-  and the tightest one at the foot of the sidebar.
-- **Your results:** per job and per model, how much work was merged and kept, read from git so it
-  never goes stale.
-- Rules every launch obeys: never use a model, never go above an effort.
+- **Opt-in failover at a limit.** Under **Settings › Providers › Fallback**, chats pause and wait for the
+  reset by default; turn on **Auto-continue at limit** to move automatically to another signed-in account
+  of the **Same agent**, or try other accounts then move to **Any agent** in Routing (asks first).
+- Several accounts each for Claude Code, Codex and Google Antigravity, with account source badges
+  (**Default CLI**, **Managed**, **Linked folder**) and every 5-hour and weekly window at a glance.
 - A wrong result retries smart: one effort up, then the job's next model, at most two steps before
   you decide. A whole job out of quota holds the worker and asks you, never silently.
 - Images go only to models that make images, in your order. Switch a running chat to another agent or
-  model and it carries on from a hand-off.
+  account and it applies cleanly on the next message from a hand-off, without opening a second work block.
 
-## A browser your agents drive
+## A browser your agents drive & Brigadier Vault
 
 An agent in your browser, done better: like Claude in Chrome, only better. Every session has a
 built-in browser, and every agent you run uses it. Agents open your dev server, click, type, and read
 the console and the network requests, in tabs of their own behind yours that never touch the browser
-you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser](https://brigadier.sh/docs/browser)
+you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser and Vault](https://brigadier.sh/docs/browser)
 
-- **Already signed in.** Import your browser profiles from 10+ browsers, Safari, Chrome, Arc, Brave,
-  Edge, Vivaldi, Opera and other Chromium browsers: their cookies and site data come across,
-  decrypted on your computer with your system's own key store, so agent tabs open signed in and your
-  agents don't ask you to sign in again. Each profile stays its own profile. Current Chrome on
-  Windows locks its cookies to itself, so an import from it brings few or none.
+- **Live browser import without quitting.** Safely import cookies, history, bookmarks and saved passwords
+  from Safari (live and ZIP exports), Firefox, Chrome, Arc, Brave, Edge, Vivaldi, Opera and other Chromium
+  browsers while they stay open. Each profile stays its own profile. (Current Chrome on Windows locks its
+  cookies to itself, so an import from it brings few or none.)
+- **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by
+  macOS Keychain, Windows DPAPI or Linux Secret Service, with Touch ID, TOTP 2FA codes, in-page autofill,
+  and CSV/JSON import from Apple Passwords, 1Password, Bitwarden, Proton Pass, NordPass, Dashlane, LastPass
+  and generic CSV.
+- **Zero-leak agent sign-in.** Agents fill saved Vault credentials by reference without ever seeing
+  plaintext passwords, controlled by **Sign in automatically**, **Ask every time**, or **Pause for me**.
+  Payment cards, CAPTCHAs, OAuth popups and plain password typing stay safely gated at every level.
+- **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, live narration with **Take over**
+  and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
+  silent in-place handoff lines in the thread.
 - Agents read a page as text with every control named, so they rarely need a screenshot.
 - Fast: each action waits for the page's own activity to settle, not a fixed time. A click that loads
   nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.
 - **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
-  what you hover: click an element or drag a box and add a note. Each pick sends an outlined crop; an
-  element adds its selector, text, size and styles, a box its size and place on the page. In an open
-  chat it's a numbered tile; on Home it goes into the draft. Password fields are painted out of every
+  what you hover: click an element or drag a box and add a note. Password fields are painted out of every
   picture.
-- At Ask and Auto, paying, sending, deleting and signing in ask you first. Password fields stay closed
-  at every level: at a sign-in or a captcha the agent hands the tab to you.
-- Give an agent one of your tabs, or take one back. Each agent's tabs sit in a group with its name on
-  its own colour.
-- DevTools and device sizes from iPhone SE to desktop.
+- Optional idle agent-tab cleanup, DevTools, and device sizes from iPhone SE to desktop.
 - Agents start your dev server on a free port and show you the page with `brigadier show`.
 
 ## Computer use
@@ -239,18 +240,20 @@ comments, failed checks or conflicts to an agent. [Pull requests](https://brigad
   first turn.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
-## Plugins
+## Capabilities
 
-Add it once, every agent has it. Your skills, MCP servers and plugins live in one library; install one
-once and every agent gets it in new sessions. [Plugins](https://brigadier.sh/docs/plugins)
+Add it once, every agent has it. **Settings › Capabilities** brings optional first-party integrations
+(**Voice**, **Computer Use**, **Simulators**, and **Phone Connections**) together with your shared
+library of **Skills** and **MCPs** grouped under All projects and per project. [Capabilities](https://brigadier.sh/docs/plugins)
 
-- On Claude Code and Codex, everything goes through the brigadier relay: one way in, and agents found
-  the right tool 24 of 24 times.
-- Workers start lean and pull in a skill or MCP tool only when the job needs it.
-- Most servers that need a sign-in sign in once, in Brigadier, and every session uses it; one that
-  refuses Brigadier's sign-in signs in through the agent. Keys stay in your system's secret store.
-- Brings in the skills and MCP servers your agents already have. Browse the MCP Registry and skills.sh
-  in the app.
+- First-party optional integrations install on demand into Brigadier's own `mods/` folder and remove cleanly
+  with zero leftover files or CLI config edits.
+- Every agent shares one library of skills and MCP servers; workers start lean and pull in a skill or MCP
+  tool only when the job needs it.
+- Most servers that need a sign-in sign in once, in Brigadier, and every session uses it; servers like
+  Slack also support per-agent sign-in. Keys stay in your system's secret store.
+- Brings in the skills and MCP servers your agents already have. Browse integrations, the MCP Registry and
+  skills.sh in the app.
 
 ## Terminal, notes and files
 
@@ -266,15 +269,19 @@ once and every agent gets it in new sessions. [Plugins](https://brigadier.sh/doc
 [The message box](https://brigadier.sh/docs/composer) · [Fork, rewind and switch](https://brigadier.sh/docs/fork-rewind) ·
 [Shortcuts](https://brigadier.sh/docs/shortcuts)
 
+- **Interactive replies (A2UI).** Agents can embed live forms, searchable and sortable tables, SVG charts,
+  stat grids, callouts, sliders and attachment previews directly in the chat on desktop and iPhone. Toggle
+  any time in **Settings › General**.
 - **Queue or steer.** Enter queues a message while the agent works; ⌘Enter (Ctrl+Enter) steers it into
   the running turn. Edit, reorder or delete what's queued.
 - **Fork and rewind.** Fork from any answer into a new worktree with the files as they were then, where
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
   files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops
-  the workers its dropped turns started.
-- **Switch agents.** Move a chat to another agent mid-way; it carries on from a hand-off.
-- **Dictate.** Press the mic and talk. The voice model runs on your computer, offline, in 25 languages.
-  [Voice](https://brigadier.sh/docs/voice)
+  the workers its dropped turns started and cleans up cut mockups, browser and computer-use state.
+- **Switch agents.** Move a chat to another agent or account mid-way; it applies cleanly on your next
+  message from a deterministic hand-off.
+- **Dictate.** Press the mic and talk. The optional **Voice** integration runs an offline Parakeet speech
+  model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
 - **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,
   files and long pastes.
 - **The / menu and !** Commands, skills, MCP prompts and tools; start a message with ! to run it in the
@@ -291,19 +298,20 @@ once and every agent gets it in new sessions. [Plugins](https://brigadier.sh/doc
 
 ## Your agents, your sign-ins
 
-Brigadier runs the official coding CLIs, unmodified, under your own sign-ins: Claude Code, Codex and
-OpenCode. OpenCode runs on your OpenCode subscription from its console (OpenCode Go or Zen), on any
-provider you give it a key for, or on local models through ollama, LM Studio or vLLM with no sign-in.
+Brigadier runs the official coding CLIs, unmodified, under your own sign-ins: **Claude Code**, **Codex**,
+**OpenCode** and **Google Antigravity** (`agy` over ACP). OpenCode runs built-in free models, your
+OpenCode subscription (OpenCode Go or Zen), any provider you give it a key for, or local models through
+ollama, LM Studio or vLLM with no sign-in.
 [Agents](https://brigadier.sh/docs/agents) · [Permissions](https://brigadier.sh/docs/permissions) ·
 [Privacy](https://brigadier.sh/docs/privacy)
 
 - Setup installs a missing agent with its vendor's own installer and signs it in with its own sign-in,
   so no credential is copied.
-- Sessions keep your CLAUDE.md or AGENTS.md and project settings, and reach your skills and MCP
-  servers through Brigadier's library.
+- Control whether sessions load your global rules, project rules, hooks and plugins, and agents' own
+  memory under **Settings › Permissions**, and commit/PR styles under **Settings › Git**.
 - Ask, Auto or Full access per session, mapped to each CLI's own modes; a project marked untrusted
   runs at Ask.
 - Runs locally. No Brigadier account, no telemetry, and Brigadier's servers never see your code.
-- Free and MIT. Brigadier checks for updates every hour; one pill holds them with your agents' own, an
-  update downloads in the background and lands on Restart to update, with sessions still running.
-  Every release ships GPG-signed checksums.
+- Free and MIT. Brigadier checks for updates every hour; one pill holds them with your agents' own,
+  downloads support **Cancel** and transfer speed readouts, and updates land on Restart to update with
+  sessions still running. Every release ships GPG-signed checksums.

@@ -4,9 +4,10 @@
 
 <h1 align="center">Brigadier</h1>
 
-<p align="center">A desktop app where your coding agents work as a team, under your own sign-ins.</p>
+<p align="center"><strong>Command a brigade of coding agents—Claude Code, Codex, OpenCode and Google Antigravity—working in parallel under your own logins.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/syncra-studio/brigadier/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.0-black" alt="Release v0.2.0"></a>
   <a href="https://github.com/syncra-studio/brigadier/actions/workflows/ci.yml"><img src="https://github.com/syncra-studio/brigadier/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
@@ -14,10 +15,10 @@
 <p align="center">
   <a href="https://brigadier.sh">Website</a> ·
   <a href="https://brigadier.sh/docs">Docs</a> ·
-  <a href="FEATURES.md">Features</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#verify-a-download">Verify a download</a> ·
-  <a href="#contributing">Contributing</a> ·
+  <a href="FEATURES.md">Every Feature</a> ·
+  <a href="#install">Download 0.2.0</a> ·
+  <a href="https://apps.apple.com/app/id6840001253">iPhone App</a> ·
+  <a href="#verify-a-download">Verify</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 
@@ -25,88 +26,84 @@
   <img src=".github/assets/screenshot.png" width="800" alt="An illustration of Brigadier on made-up data: felt mascots in officer's caps around the desktop app, where a session has merged a worker's branch and waits on the other worker. Beside it, the Changes and Workers panels, and the iPhone app asking to run the tests.">
 </p>
 
-Brigadier runs the coding agents you already use, Claude Code, Codex and OpenCode, each one's own
-command-line tool, unmodified and signed in by you, and shows their work as a chat. There is no
-Brigadier account. You start a **session** for each task. A session can start **workers**: sessions of
-their own that take a part of it. In a git project each worker, and each session unless you choose
-otherwise, gets a **worktree**: a separate copy of the project's files on its own git branch, so they
-don't overwrite each other. It runs on Mac, Windows and Linux, and a free iPhone app follows and
-drives your sessions from anywhere.
+One coding agent in a terminal is a start. **Brigadier turns all of your coding CLIs into one coordinated team**—on Mac, Windows, Linux, and a free iPhone companion app.
+
+Bring your existing **Claude Code**, **Codex**, **OpenCode**, and **Google Antigravity** installs (unmodified, on your own subscriptions, API keys, or local models). There is **no Brigadier account, no API markup, and zero telemetry**. Every task runs in its own isolated git worktree, splits big jobs across parallel workers, gets adversarially reviewed by a rival company's model, and keeps running in the background even if you quit, update, or crash the app.
 
 > [!NOTE]
-> Brigadier is in active development and has no stable release yet.
+> Brigadier is in active development and ships frequent pre-1.0 releases.
 
-## Why Brigadier
+---
 
-An agent in a window is a start. Brigadier gives you a brigade, and here is where it beats the rest.
+## Why developers switch to Brigadier
 
-- **Every agent, one team.** A vendor's own app runs its own agent. Brigadier runs all of yours side by
-  side, and one session hands parts of a job to workers on any of them, each in its own worktree,
-  then merges their branches back with plain git.
-- **The best phone app of any of them.** Brigadier for iPhone is not a remote: start sessions, follow
-  their workers, watch the agent's browser tab live and take it over, type in its terminal, comment
-  on diff lines, pick a mockup and merge the pull request, from anywhere. Free, end-to-end encrypted.
-- **Your browser's sign-ins, brought in.** Import a profile from Safari, Chrome, Arc, Brave, Edge and
-  more, with its cookies and site data, and agent tabs open already signed in: no signing in again
-  for your agents. (Current Chrome on Windows locks its cookies to itself, so it brings few.)
-- **An agent in your browser, done better.** Like Claude in Chrome, only better: every agent you run,
-  in tabs of its own behind yours, never in the browser you browse in. It opens your dev server,
-  clicks, types and reads the console and the network while you watch, take over, or drive it from
-  your phone, a click on a quiet page in about a quarter of a second. Screenshot a page or pick its
-  parts into the chat. Password fields stay closed at every level.
-- **Computer use, faster and quieter.** Background lanes, so your pointer never moves and your window
-  usually keeps focus. It reads each app as text, about 370 tokens where a screenshot costs 1.9k to
-  4.2k, does eight clicks and a read in 1.3 s, runs 32 steps in one command, pauses at your own
-  input, and lets one session drive at a time.
-- **Simulators your agents drive.** Agents boot iOS simulators and Android emulators, tap, type and
-  read the screen in 38 ms, each action proven on the device, while you watch live in the real model's
-  body and take over with a click. Point at the screen to put it in the chat, and set Face ID,
-  location, battery and more. Android sets up in about 4 minutes, with no Android Studio.
-- **Mockups before the big change.** Before a big UI change the lead offers live mockups, A, B and C,
-  to click through and pick from. You choose; it builds that one, and has it reviewed.
-- **Reviewed by a rival company.** Adversarial review is on by default: another company's model than
-  the author's tries to break the risky changes before you get them. In testing it caught 24 of 24
-  planted bugs. One review, one fix pass, never a loop.
-- **Routing by quota.** Each job picks its model and account by what's left on their 5-hour and weekly
-  windows, and falls through to the next the moment one runs out, even on another agent.
-- **Switches at a limit by itself.** A Claude Code or Codex chat at its usage limit moves to your next
-  account with room on its own, in the same conversation, in seconds; then it waits for the reset or
-  moves to the next agent, your choice.
-- **Sessions that never end, better than any of them.** Past a full context, a chat compacts between
-  turns, never cutting one, and renews from a hand-off that points back to your exact words, not a
-  summary of a summary. Quit, update or crash the app and your agents keep working.
-- **A night's work, with proof.** Overnight asks everything up front, works on at Full access, and
-  leaves a Good morning card with each result's proof.
-- **Your CLIs, your logins.** The official coding CLIs, unmodified, on your own subscriptions, local
-  models too. Free and MIT-licensed, on Mac, Windows and Linux. No account, no telemetry, and
-  Brigadier's servers never see your code.
+Vendor apps lock you into one provider. Thin wrappers just put tabs around a terminal. Brigadier gives every agent the full engineering environment it actually needs to finish real work:
 
-## Features
+### 1. Every top agent, working as one team
+Run **Claude Code, Codex, OpenCode, and Google Antigravity** side by side in one workspace. One session leads the job, spawns parallel **workers** on whichever agent fits best (each in its own copy-on-write git worktree so nothing collides), and merges verified branches back with plain git. Switch a chat to another agent or account mid-way without losing context.
 
-- Workers on any agent, each in its own worktree, that message each other across agents
-- Adversarial review by another company's model, on by default
-- Routing by quota, several Claude Code and Codex accounts, and automatic moves at a usage limit
-- Never-ending chats, and sessions that outlive the app
-- Brigadier for iPhone, over Wi-Fi, the free relay or Tailscale
-- A built-in browser with your imported sign-ins, iOS simulators and Android emulators, and
-  computer use on Mac and Windows
-- Mockups, Overnight, pull requests from one inbox, and one plugin library for every agent
-- Queue or steer, fork, rewind and switch agents, dictation, terminal tabs and notes
+### 2. Rival-company adversarial review, on by default
+Never rely on an agent grading its own homework. Risky worker changes (build/dependency edits, removed tests, large diffs, auth/security/billing changes) and plans are automatically sent to a model from **another company** (Anthropic, OpenAI, or Google) tasked with breaking them using real commands and exact line quotes. **Caught 24 of 24 planted bugs in testing**—one review, one fix pass, never an infinite loop.
 
-**[See every feature in FEATURES.md](FEATURES.md).**
+### 3. Sessions that never hit a wall—or die with the app
+Every session lives in its own detached background process: quit, update, or crash Brigadier and your agents keep shipping. When context fills up, Brigadier renews **silently** between turns from a deterministic hand-off built straight from your session log—preserving your rules, corrections, card answers, recent work, and live workboard with **zero LLM summary drift** and **never cutting a running turn**.
+
+### 4. A built-in browser that's already signed in + encrypted Brigadier Vault
+Stop signing in for your agents. Import profiles **live without quitting** from Safari, Firefox, Chrome, Arc, Brave, Edge, and more (cookies, history, bookmarks, and saved passwords). Store logins and 2FA codes in encrypted **Brigadier Vault** (AES-256-GCM sealed by Keychain, DPAPI, or Secret Service with Touch ID): agents sign in **by reference without ever seeing a plaintext password**. Watch live narration, hand tabs over in one click, take over anytime, or drive the tab from your phone.
+
+### 5. Real iOS simulators & Android emulators, driven by your agents
+Agents boot real iOS simulators and Android emulators, install your build, tap, type, swipe, and read the UI tree in **38 ms** (29× faster than Android's own tool), proving every action on screen while you watch live at ~60 fps in the real device body. Click or drag in **Point mode** to drop cropped, named UI elements straight into your prompt. Android sets up in **~4 minutes** with one click—no Android Studio, no JDK.
+
+### 6. Background computer use that never steals your mouse
+Need an agent to test a native Mac or Windows app? Brigadier drives apps through **background lanes and accessibility trees** (~370 tokens vs. 1.9k–4.2k for screenshots; 8 clicks + read in 1.3 s). Your cursor stays yours, your own typing pauses the agent automatically, one session drives at a time, and password fields stay off limits.
+
+### 7. Interactive replies (A2UI) & clickable live mockups
+Agents don't just dump walls of markdown. When structured input or data exploration beats plain text, agents embed **interactive forms, searchable/sortable tables, SVG charts, stat grids, and sliders** directly inside chat threads on desktop and iPhone. Before big UI changes, leads propose clickable **A, B, and C mockups** built from your project's own components—pin notes on a variant, pick the winner, and let it build and review.
+
+### 8. Quota-aware routing & multi-account failover
+Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with live 5-hour and weekly usage bars at the foot of the sidebar. Configure ordered model lists per job (*Write code, Look into the codebase, Research, Review, Images*, plus your own custom jobs) so workers automatically pick the first model and account with room—and opt in to **Auto-continue at limit** so running chats move to another account or agent instead of stalling.
+
+### 9. Hand it the night—or command it from your iPhone
+- **Overnight:** Answer every clarifying question up front, press *Start night*, and walk away. Brigadier runs at Full access, answers its own workers, waits out usage limits, verifies every result with adversarial review, and leaves a **Good morning** card with proof of what shipped.
+- **Brigadier for iPhone (free):** Not a toy remote—start sessions, watch workers live, drive the agent's browser tab, type in its terminal, interact with A2UI widgets, comment on diff lines, pick a mockup, and merge pull requests from anywhere. End-to-end encrypted over Wi-Fi, Brigadier's free relay, or Tailscale.
+
+---
+
+## Everything in the box
+
+| Area | What you get |
+| --- | --- |
+| **Multi-agent brigade** | Parallel workers on Claude Code, Codex, OpenCode & Google Antigravity; fast CoW worktrees; cross-agent messaging; disk-verified checks (`PASSED` / `STALE` / `FAILED`); adversarial cross-company review |
+| **Browser & Vault** | Built-in agent browser with live import (no quitting) from Safari, Firefox & Chromium browsers; encrypted Brigadier Vault with Touch ID, password-manager CSV/JSON import, TOTP & zero-leak agent sign-in; one-click handoffs, Screenshot & Element Pick |
+| **Devices & desktop** | Agent-driven iOS simulators (Apple silicon) & Android emulators (Mac/Win/Linux) with ~60 fps live views, real device frames & Point mode; background computer use on Mac & Windows |
+| **Rich chat & UI** | Interactive A2UI replies (forms, tables, charts, sliders); live clickable mockups; Mermaid diagrams; offline 25-language voice dictation; queue & steer; fork, rewind & Redo; instant `⌘K` search across archived chats |
+| **Routing & capabilities** | Quota-aware job routing & custom jobs; multi-account usage meters & opt-in limit failover; installable **Capabilities** (Voice, Computer Use, Simulators, Phone Connections) + one shared library of Skills & MCP servers |
+| **Git, PRs & workspace** | Multi-account GitHub PR inbox (review, comment, merge, 1-click *Fix*); turn-by-turn diff comments; integrated agent-readable terminals, project notes & PDF viewer; zero-trace session delete |
+| **Mobile & privacy** | Free end-to-end encrypted iPhone & iPad app (Wi-Fi, free relay, Tailscale); 100% local execution; no account; no telemetry; MIT license; GPG-signed releases |
+
+**[Read the full breakdown in FEATURES.md →](FEATURES.md)**
+
+---
 
 ## Install
 
-Download 0.1.7 from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
+Download **0.2.0** from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
 
-- **Mac**, macOS 13 or later, signed and notarized: [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) or
-  [Intel](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-x64.dmg). Or `brew install --cask syncra-studio/tap/brigadier`.
-- **Windows**, x64: [Brigadier-Setup.exe](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-Setup.exe). It isn't code-signed yet: if
-  SmartScreen stops it, choose **More info**, then **Run anyway**.
-- **Linux**, x64: [AppImage](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier.AppImage), [.deb](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb) or
-  [.rpm](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier.x86_64.rpm).
+- **Mac** (macOS 13 Ventura or later, signed and notarized):
+  [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) ·
+  [Intel](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-x64.dmg) ·
+  or `brew install --cask syncra-studio/tap/brigadier`
+- **Windows** (x64):
+  [Brigadier-Setup.exe](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-Setup.exe)
+  *(Not code-signed yet: if SmartScreen warns you, choose **More info** → **Run anyway**.)*
+- **Linux** (x64):
+  [AppImage](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier.AppImage) ·
+  [.deb](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb) ·
+  [.rpm](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier.x86_64.rpm)
+- **iPhone & iPad** (free companion app):
+  [Download on the App Store](https://apps.apple.com/app/id6840001253)
 
-Computer use is on Mac and Windows. To check a download, see [Verify a download](#verify-a-download).
+Computer use is available on Mac and Windows. To check a download's signature, see [Verify a download](#verify-a-download).
 
 ### Build from source
 
@@ -116,7 +113,7 @@ You need:
 - Apple's command line tools: `xcode-select --install`;
 - [rustup](https://rustup.rs), [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io), at the
   versions pinned in `rust-toolchain.toml`, `.node-version` and `package.json`;
-- at least one agent from [the list below](#supported-agents); Brigadier's setup can install it;
+- at least one agent from [Supported agents](#supported-agents) (Brigadier's setup can install it for you);
 - `gh`, GitHub's command-line tool, for pull requests and sending feedback.
 
 ```sh
@@ -149,11 +146,12 @@ Then check your download's checksum is in `SHA256SUMS`:
 
 ## Supported agents
 
-| Agent | Models |
+| Agent | Models & accounts |
 | --- | --- |
-| [Claude Code](https://code.claude.com/docs) | Claude |
-| [Codex](https://developers.openai.com/codex/cli) | OpenAI |
-| [OpenCode](https://opencode.ai/docs) | Your OpenCode subscription from its console (OpenCode Go or Zen), any provider you give it a key for, and local models with no sign-in |
+| [Claude Code](https://code.claude.com/docs) | Claude · multiple accounts with live 5-hour and weekly usage |
+| [Codex](https://developers.openai.com/codex/cli) | OpenAI · multiple accounts or API keys with live usage |
+| [OpenCode](https://opencode.ai/docs) | Built-in free models, OpenCode Zen or Go, any provider API key, and local models (ollama, LM Studio, vLLM) with no sign-in |
+| [Google Antigravity](https://antigravity.google) | Gemini, Claude and OpenAI models over ACP (`agy`) · multiple accounts or `GEMINI_API_KEY` with per-pool usage |
 
 ## Contributing
 
