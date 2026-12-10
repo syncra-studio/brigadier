@@ -95,7 +95,7 @@ fn at_lull(spec: &Spec, f: &Fold) -> bool {
 /// True when the session has sat idle long enough for prompt cache expiry (`>= 55 min` default)
 /// with context already at or above the idle renewal floor (60k default, or 35% of smaller window).
 fn idle_expired(spec: &Spec, f: &Fold) -> bool {
-    if !crate::handoff::skeleton::on() || began_past(spec, f) || compacting(f) {
+    if !crate::handoff::skeleton::on() || began_past(spec, f) || compacting(f) || busy(f) {
         return false;
     }
     let ms = idle_renew_ms();

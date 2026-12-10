@@ -317,7 +317,10 @@ pub fn build(
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
     if skeleton::on() && matches!(why, "rebirth" | "cut" | "lost") {
-        return Ok(skeleton::packet(spec, f, &p, pending));
+        let room = room::room(spec, f, to, model, pending);
+        return Ok(skeleton::packet(
+            spec, f, &p, why, last, pending, ahead, room,
+        ));
     }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {
@@ -346,7 +349,6 @@ pub fn build(
     );
     out.insert_str(out.len() - 2, &stale);
 
-    let newest = p.entries.iter().rev().find(|e| said(e));
     // A fork in a folder of its own: the record's paths are the source's (O50).
     let was =
         crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
@@ -428,31 +430,7 @@ pub fn build(
     }
 
     // The next step, by a fixed rule.
-    let step = match why {
-        // Another agent picked carries on a turn the window refused as a cut does.
-        "cut" | "switched" if why == "cut" || last["outcome"] != "done" => {
-            let tool = p.entries.iter().rev().find(|e| e.from == "tool" && !e.who.is_empty());
-            let at = tool.map_or(String::new(), |t| format!(", its last step {} ({id}#{})", t.who, t.at));
-            let asked = newest.map_or(String::new(), |n| format!(" of the newest message ({id}#{})", n.at));
-            // Only a git checkout has a status to check.
-            let check = if branch.is_empty() { "Carry on" } else { "Check `git status` first, then carry on" };
-            // One sentence for each cause (O50, NF-2).
-            let cause = match why {
-                _ if last["outcome"] == "failed" && last["why"] == "context" => format!("The model's window refused your last turn{at}: the old conversation was too full to go on"),
-                _ => format!("Brigadier stopped your last turn mid-way{at} to renew its full context"),
-            };
-            // Only a step its completion record says Brigadier cut is called stopped (O50, A7).
-            let cut = p.entries.iter().rev().take_while(|e| !said(e)).any(|e| e.from == "cut");
-            let cut = if cut { " A step it stopped while starting is listed as stopped: redo it if still needed." } else { "" };
-            format!("{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again.")
-        }
-        // A native command goes alone, after this, or its CLI never runs it [D210].
-        "lost" | "picked" | "forked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
-        "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => FOLLOWS.into(),
-        _ if last["outcome"] == "done" => "Your last turn was done. Look at \"Before you go on\" below, then say only that you're ready for the next message.".into(),
-        _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
-        _ => "The last message wasn't worked on yet. Do it now.".into(),
-    };
+    let step = skeleton::next_step(id, &p, why, last, &branch, pending, ahead);
     // A step the user's Stop cut reads as refused in its CLI's words; it wasn't [D170].
     if p.stopped {
         out += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";

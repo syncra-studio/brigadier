@@ -1426,6 +1426,7 @@ async function skeletonDrill() {
   delete process.env.BRIGADIER_LULL_AT
   delete process.env.BRIGADIER_IDLE_RENEW_MS
   process.env.BRIGADIER_REBIRTH_AT = '50000'
+  process.env.BRIGADIER_DUMP_RENEWAL = '1'
   freshData('skeleton')
   startDaemon()
   const id = 'k1', r = {}
@@ -1486,6 +1487,7 @@ async function skeletonDrill() {
   })
   r.leftovers = cleanup()
   delete process.env.BRIGADIER_IDLE_RENEW_MS
+  delete process.env.BRIGADIER_DUMP_RENEWAL
   log({ drill: 'skeleton', ...r, packet: packet.slice(0, 4000) })
   verdict('skeleton', {
     nothing_at_turn_end: r.renewed_at_turn_end === 0,
@@ -4084,7 +4086,10 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
     const wid = wids[w], log = wid ? cli(['read', wid]).all : [], res = result(w)
     const at = log.findLastIndex((x) => x.kind === 'tool' && /cargo test/.test(`${x.command ?? ''} ${JSON.stringify(x.input ?? '')}`))
     const done = at < 0 ? null : log.find((x) => x.kind === 'tool_done' && x.id === log[at].id)
-    const commits = +(res?.text?.match(/Merged into [^:]+: (?:yes, |no, )(\d+) commits/)?.[1] ?? 0)
+    const branch = res?.text?.match(/Its branch (\S+), from (\S+):/)
+    const commits = branch
+      ? +(spawnSync('git', ['rev-list', '--count', `${branch[2]}..${branch[1]}`], { cwd: dir, encoding: 'utf8' }).stdout.trim() || 0)
+      : +(res?.text?.match(/Merged into [^:]+: (?:yes, |no, )(\d+) commits/)?.[1] ?? 0)
     const stale = !!done && log.slice(log.indexOf(done) + 1).some((x) => x.kind === 'tool' && JSON.stringify(x).includes(dir))
     return [w, { wid, state: st[wid]?.state ?? null, merged: /\bmerged=/.test(res?.origin ?? ''), commits, test: done ? done.ok !== false : null, stale }]
   }))

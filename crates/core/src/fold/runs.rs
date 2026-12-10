@@ -66,7 +66,7 @@ impl Run {
             n => format!("{n} files edited after it"),
         };
         let status = match (self.exit, self.after.is_empty(), longer) {
-            (Some(0), true, false) => "VERIFIED",
+            (Some(0), true, false) => "PASSED",
             (Some(0), true, true) => "NOT VERIFIED SEPARATELY",
             (Some(0), false, _) => "STALE (invalidated by later edits)",
             (Some(_), _, _) => "FAILED",

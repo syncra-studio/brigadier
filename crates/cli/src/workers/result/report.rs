@@ -174,7 +174,9 @@ pub(in crate::workers) fn write_as(
         };
         let extra = match commits {
             0 => String::new(),
-            _ => format!(" (commit subjects omitted; git log: `brigadier read {wid}`)"),
+            _ => format!(
+                " (commit subjects omitted; run `git log --oneline {base}..{branch}` to inspect)"
+            ),
         };
         text += &format!("Its branch {branch}, from {base}: {n}{extra}\n");
         // Its own changes: from where it forked, the base's upstream when it rebased onto that [D456].
