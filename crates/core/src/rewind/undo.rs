@@ -10,6 +10,7 @@ use super::{Op, checkout_locks, folded, refused};
 use crate::{Spec, session, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -90,14 +91,14 @@ pub(super) fn put_back(
         true => Some(made(&store.git.join("index"))?),
         false => None,
     };
-    let mut held = holds_many(store, &target.tree, modes.as_ref(), paths, made);
+    let mut held = holds_many(store, &target.tree, modes.as_ref(), paths, made)?;
     // A rollback cut short too has put some back, all but their permissions.
     if made.is_some() {
         let rest: BTreeSet<String> = paths.difference(&held).cloned().collect();
         if !rest.is_empty() {
             let before = store.modes(pre)?;
-            let with_cut = holds_many(store, &pre.tree, before.as_ref(), &rest, made);
-            let exact = holds_many(store, &pre.tree, before.as_ref(), &with_cut, None);
+            let with_cut = holds_many(store, &pre.tree, before.as_ref(), &rest, made)?;
+            let exact = holds_many(store, &pre.tree, before.as_ref(), &with_cut, None)?;
             held.extend(with_cut.difference(&exact).cloned());
         }
     }
@@ -106,18 +107,43 @@ pub(super) fn put_back(
     Ok(paths.difference(&back).cloned().collect())
 }
 
+type DigestKey = (u64, [u8; 32]);
+
+fn hash_bytes(bytes: &[u8]) -> DigestKey {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    (bytes.len() as u64, h.finalize().into())
+}
+
+fn hash_file(path: &Path, buf: &mut [u8]) -> io::Result<DigestKey> {
+    let mut file = fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut total = 0u64;
+    loop {
+        let n = file.read(buf)?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        h.update(&buf[..n]);
+    }
+    Ok((total, h.finalize().into()))
+}
+
 /// Batched check of which `paths` on disk still match `tree` (type, mode, and bytes) using
-/// chunked `git ls-tree -z` + a single `git cat-file --batch` instead of 2N subprocesses.
+/// chunked `git ls-tree -z` + streaming SHA-256 over a single `git cat-file --batch` so large
+/// restored trees never buffer 2x file bytes in RAM.
 fn holds_many(
     store: &Store,
     tree: &str,
     modes: Option<&Modes>,
     paths: &BTreeSet<String>,
     cut: Option<u32>,
-) -> BTreeSet<String> {
+) -> io::Result<BTreeSet<String>> {
     if paths.is_empty() {
-        return BTreeSet::new();
+        return Ok(BTreeSet::new());
     }
+    let _shared = store.lock_shared()?;
     let index = store.git.join("index");
     let mut entries: HashMap<String, (String, String, String)> = HashMap::new();
     let list: Vec<&str> = paths.iter().map(String::as_str).collect();
@@ -125,13 +151,8 @@ fn holds_many(
         // `-r -t` emits both nested blobs and tree entries even when `chunk` names both `b` and `b/c.txt`.
         let mut args = vec!["ls-tree", "-r", "-t", "-z", tree, "--"];
         args.extend_from_slice(chunk);
-        let Ok(raw) = store.run(&index, &args) else {
-            return BTreeSet::new();
-        };
-        let Ok(lines) = split(raw) else {
-            return BTreeSet::new();
-        };
-        for line in lines {
+        let raw = store.read_unlocked(&args)?;
+        for line in split(raw)? {
             if let Some((meta, path)) = line.split_once('\t') {
                 let mut parts = meta.split(' ');
                 if let (Some(mode), Some(kind), Some(oid)) =
@@ -149,7 +170,8 @@ fn holds_many(
         )
     };
     let mut ok = BTreeSet::new();
-    let mut check_blobs: Vec<(String, String, Vec<u8>)> = vec![];
+    let mut check_blobs: Vec<(String, String, DigestKey)> = vec![];
+    let mut buf = vec![0u8; 64 * 1024];
     for path in paths {
         // Under another letter case it's some other path's file.
         let disk = match store.spelled(path).is_some_and(|there| there != *path) {
@@ -174,11 +196,13 @@ fn holds_many(
         if kind != "blob" {
             continue;
         }
-        let bytes = match mode.as_str() {
+        let digest = match mode.as_str() {
             "120000" if disk.is_symlink() => fs::read_link(store.cwd().join(path))
-                .map(|l| l.into_os_string().into_encoded_bytes()),
+                .map(|l| hash_bytes(&l.into_os_string().into_encoded_bytes())),
             // Git on Windows with no symlinks checks a link out as a file of its text.
-            "120000" if cfg!(windows) && disk.is_file() => fs::read(store.cwd().join(path)),
+            "120000" if cfg!(windows) && disk.is_file() => {
+                hash_file(&store.cwd().join(path), &mut buf)
+            }
             "100644" | "100755" if disk.is_file() => {
                 #[cfg(unix)]
                 let now = disk.mode() & 0o777;
@@ -187,37 +211,41 @@ fn holds_many(
                 if !plain(mode).is_some_and(|p| same(modes, path, p, now, cut)) {
                     continue;
                 }
-                fs::read(store.cwd().join(path))
+                hash_file(&store.cwd().join(path), &mut buf)
             }
             _ => continue,
         };
-        if let Ok(bytes) = bytes {
-            check_blobs.push((path.clone(), oid.clone(), bytes));
+        if let Ok(digest) = digest {
+            check_blobs.push((path.clone(), oid.clone(), digest));
         }
     }
     if check_blobs.is_empty() {
-        return ok;
+        return Ok(ok);
     }
     let unique: BTreeSet<&str> = check_blobs.iter().map(|(_, oid, _)| oid.as_str()).collect();
-    let blobs = read_blobs(store, &index, &unique);
-    for (path, oid, bytes) in check_blobs {
-        if blobs.get(&oid).is_some_and(|stored| *stored == bytes) {
+    let blobs = read_blob_hashes(store, &index, &unique, &mut buf)?;
+    for (path, oid, digest) in check_blobs {
+        if blobs.get(&oid).is_some_and(|stored| *stored == digest) {
             ok.insert(path);
         }
     }
-    ok
+    Ok(ok)
 }
 
-/// Reads all requested `oids` from `store` in a single `git cat-file --batch` invocation.
-fn read_blobs(store: &Store, index: &Path, oids: &BTreeSet<&str>) -> HashMap<String, Vec<u8>> {
+/// Streams all requested `oids` from `store` in a single `git cat-file --batch` invocation,
+/// hashing each blob in 64 KiB chunks into `(len, sha256)` without holding blob bytes in RAM.
+fn read_blob_hashes(
+    store: &Store,
+    index: &Path,
+    oids: &BTreeSet<&str>,
+    buf: &mut [u8],
+) -> io::Result<HashMap<String, DigestKey>> {
     let mut out = HashMap::new();
     let mut cmd = store.store(index, &["cat-file", "--batch"]);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let Ok(mut child) = cmd.spawn() else {
-        return out;
-    };
+    let mut child = cmd.spawn()?;
     let req: String = oids.iter().map(|oid| format!("{oid}\n")).collect();
     let stdin = child.stdin.take();
     let writer = std::thread::spawn(move || {
@@ -230,28 +258,32 @@ fn read_blobs(store: &Store, index: &Path, oids: &BTreeSet<&str>) -> HashMap<Str
         let mut header = String::new();
         for oid in oids {
             header.clear();
-            if reader.read_line(&mut header).unwrap_or(0) == 0 {
+            if reader.read_line(&mut header)? == 0 {
                 break;
             }
             let parts: Vec<&str> = header.trim_end().split(' ').collect();
             if parts.len() == 3
-                && let Ok(size) = parts[2].parse::<usize>()
+                && let Ok(size) = parts[2].parse::<u64>()
             {
-                let mut buf = vec![0u8; size];
-                if reader.read_exact(&mut buf).is_err() {
-                    break;
+                let mut h = Sha256::new();
+                let mut left = size;
+                while left > 0 {
+                    let take = left.min(buf.len() as u64) as usize;
+                    reader.read_exact(&mut buf[..take])?;
+                    h.update(&buf[..take]);
+                    left -= take as u64;
                 }
                 let mut nl = [0u8; 1];
                 let _ = reader.read_exact(&mut nl);
                 if parts[1] == "blob" {
-                    out.insert((*oid).to_string(), buf);
+                    out.insert((*oid).to_string(), (size, h.finalize().into()));
                 }
             }
         }
     }
     let _ = writer.join();
     let _ = child.wait();
-    out
+    Ok(out)
 }
 
 /// Undoes the restore that rewind `op` made, under the fence a turn start takes and the exclusive

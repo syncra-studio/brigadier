@@ -3,8 +3,8 @@
 //! a later run of the app, which holds no undo for it, once an hour has passed (an agent's new image
 //! waits that long for the text that names it).
 
+use super::flags::Flags;
 use super::{MAX_BYTES, locate};
-use crate::flag;
 use brigadier_core as core;
 use brigadier_core::message::{self, notes};
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ pub(super) fn add(
     dir: &Path,
     note: &Path,
     name: &str,
-    args: &[String],
+    flags: &Flags<'_>,
 ) -> io::Result<Value> {
     if !notes::plain_name(name) {
         return Err(io::Error::other("This image has no name to keep it by."));
@@ -35,7 +35,7 @@ pub(super) fn add(
             MAX_BYTES >> 20
         ))
     };
-    let from = match (flag(args, "--path"), flag(args, "--from")) {
+    let from = match (flags.get("--path"), flags.get("--from")) {
         (Some(path), _) => Some(PathBuf::from(path)),
         (None, Some(from)) => {
             let (other, name) =
@@ -49,9 +49,13 @@ pub(super) fn add(
         }
         (None, None) => None,
     };
-    let bytes = match (from, flag(args, "--data")) {
+    let bytes = match (from, flags.get("--data")) {
         (Some(path), _) => {
-            if fs::metadata(&path)?.len() > MAX_BYTES {
+            let meta = fs::metadata(&path)?;
+            if !meta.is_file() {
+                return no("That isn't a regular image file.".into());
+            }
+            if meta.len() > MAX_BYTES {
                 return large();
             }
             fs::read(path)?
@@ -93,7 +97,7 @@ fn named(note: &Path, text: &str) -> BTreeSet<PathBuf> {
 /// Images `now` no longer shows are kept an hour from here.
 pub(super) fn dropped(note: &Path, was: &str, now: &str) {
     for path in named(note, was).difference(&named(note, now)) {
-        if let Ok(file) = fs::File::open(path) {
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
             let _ = file.set_modified(SystemTime::now());
         }
     }
@@ -129,7 +133,13 @@ pub(super) fn sweep(note: &Path, text: &str) {
             && dir != own
             && real(&dir)
             && !dir.with_extension("md").exists();
-        if left && files(&dir).iter().all(|p| old(p)) {
+        let entries = files(&dir);
+        let stale = if entries.is_empty() {
+            old(&dir)
+        } else {
+            entries.iter().all(|p| old(p))
+        };
+        if left && stale {
             let _ = fs::remove_dir_all(dir);
         }
     }
@@ -148,15 +158,49 @@ pub(super) fn remove(note: &Path) -> io::Result<()> {
     }
 }
 
+/// Byte offset in `whole` (`![alt](<./old.images/...>)`) where `<old>.images/` starts.
+fn dest_start(whole: &str) -> Option<usize> {
+    let mut chars = whole.get(2..)?.char_indices();
+    while let Some((off, c)) = chars.next() {
+        match c {
+            ']' => {
+                let after = 2 + off + 1;
+                let rest = whole.get(after..)?.strip_prefix('(')?;
+                let mut skip = 1;
+                let rest = match rest.strip_prefix('<') {
+                    Some(angled) => {
+                        skip += 1;
+                        angled
+                    }
+                    None => rest,
+                };
+                if rest.starts_with("./") {
+                    skip += 2;
+                }
+                return Some(after + skip);
+            }
+            '\\' => {
+                chars.next()?;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// A note's Markdown with `old`'s images read as `new`'s: the same note under another id.
 pub(super) fn renamed(text: &str, old: &str, new: &str) -> String {
     let mut out = text.to_string();
+    let prefix = format!("{old}.images/");
     for found in notes::find(text).into_iter().rev() {
         if found.note == old {
             let whole = &text[found.at.clone()];
-            let path = whole.rfind(&format!("{old}.images/")).unwrap_or(0);
-            let at = found.at.start + path;
-            out.replace_range(at..at + old.len(), new);
+            if let Some(off) = dest_start(whole)
+                && whole.get(off..).is_some_and(|s| s.starts_with(&prefix))
+            {
+                let at = found.at.start + off;
+                out.replace_range(at..at + old.len(), new);
+            }
         }
     }
     out

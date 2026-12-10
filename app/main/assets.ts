@@ -43,7 +43,16 @@ export async function sentRaster(dataDir: string, pathname: string): Promise<str
   }
 }
 
+const MAX_NOTE_IMAGE_FOLDERS = 500;
 const noteImageFolders = new Map<string, string>();
+function cacheNoteImageFolder(note: string, folder: string): void {
+  noteImageFolders.delete(note);
+  noteImageFolders.set(note, folder);
+  while (noteImageFolders.size > MAX_NOTE_IMAGE_FOLDERS) {
+    const oldest = noteImageFolders.keys().next().value;
+    if (oldest !== undefined) noteImageFolders.delete(oldest);
+  }
+}
 /**
  * A note's image, by `/note-image/<note>/<name>`: only from that note's own `<note>.images/`, in whichever notes folder
  * holds it, as Rust finds a note; never through a link.
@@ -71,7 +80,10 @@ export async function noteImage(dataDir: string, pathname: string): Promise<stri
   const cached = noteImageFolders.get(note);
   if (cached) {
     const hit = await check(cached);
-    if (hit) return hit;
+    if (hit) {
+      cacheNoteImageFolder(note, cached);
+      return hit;
+    }
     noteImageFolders.delete(note);
   }
   const under = async (parent: string) => {
@@ -85,7 +97,7 @@ export async function noteImage(dataDir: string, pathname: string): Promise<stri
   for (const notes of roots) {
     const hit = await check(notes);
     if (hit) {
-      noteImageFolders.set(note, notes);
+      cacheNoteImageFolder(note, notes);
       return hit;
     }
   }

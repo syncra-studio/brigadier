@@ -3,18 +3,27 @@
 use super::Repo;
 use super::prs::Key;
 use serde_json::Value;
-use std::fs;
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
-/// What a host CLI's `pr` command does that looks at one PR in detail, making it one the session
-/// touched [D175, D213]; `list`, `status` and `gh search prs` list many and never add one.
-const DETAIL: [&str; 15] = [
+const MAX_CACHE: usize = 512;
+
+/// What a host CLI's `pr`/`mr` command does that looks at one PR/MR in detail, making it one the
+/// session touched [D175, D213]; `list`, `status` and `gh search prs` list many and never add one.
+const DETAIL: [&str; 18] = [
     "view",
     "diff",
     "checks",
     "checkout",
     "review",
     "comment",
+    "note",
+    "approve",
+    "revoke",
     "merge",
     "edit",
     "ready",
@@ -25,6 +34,17 @@ const DETAIL: [&str; 15] = [
     "lock",
     "unlock",
 ];
+
+#[derive(Clone)]
+struct Cached {
+    len: u64,
+    scanned: u64,
+    mtime: Option<SystemTime>,
+    keys: Vec<Key>,
+}
+
+type CacheKey = (PathBuf, String, String);
+static CACHE: LazyLock<Mutex<HashMap<CacheKey, Cached>>> = LazyLock::new(Mutex::default);
 
 /// Where a command says it ran: in the one `cd` it starts with, its path written out in full; None
 /// when it says so any other way, or may have moved on.
@@ -46,47 +66,93 @@ pub(super) fn ran_in(input: &str) -> Option<PathBuf> {
 }
 
 /// The PRs the session's own commands looked at in detail, in any repository on `repo`'s server
-/// [D175, D213]: a `pr <verb>` naming one by number or URL (its repository from `--repo`, else the
-/// session's, by `own`), an API call on `repos/<owner>/<name>/pulls/<n>`, and the URL a `pr create` printed;
-/// each with its `owner/name` when it isn't the session's. Read from the session's saved rows, so
-/// a command counts once its turn has ended.
-// shortcut: gh's command shape only (no glab `mr` or MCP tools), a number only as its first
-// non-option argument, and a single-repository session's bare number read as its repository's even
-// after a `cd` elsewhere, until a host or agent is seen doing it another way.
+/// [D175, D213], read incrementally from `thread/rows` by seeking past already-scanned bytes.
 pub(super) fn touched(
     dir: &Path,
     repo: &Repo,
     own: &dyn Fn(&str) -> Option<Option<String>>,
 ) -> Vec<Key> {
-    let Ok(rows) = fs::read(dir.join("thread").join("rows")) else {
+    let path = dir.join("thread").join("rows");
+    let Ok(meta) = fs::metadata(&path) else {
         return Vec::new();
     };
-    // `owner/name` or `host/owner/name`: None off this server; Some(None) for the session's own.
+    let new_len = meta.len();
+    let new_mtime = meta.modified().ok();
+    let cache_key: CacheKey = (path.clone(), repo.host.clone(), repo.path.clone());
+    let (start_offset, mut keys) = {
+        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.get(&cache_key) {
+            Some(c) if c.len == new_len && c.mtime == new_mtime && c.scanned == new_len => {
+                return c.keys.clone();
+            }
+            Some(c) if new_len >= c.len && (c.mtime.is_none() || new_mtime >= c.mtime) => {
+                (c.scanned, c.keys.clone())
+            }
+            _ => (0, Vec::new()),
+        }
+    };
+    let Ok(mut file) = File::open(&path) else {
+        return keys;
+    };
+    if start_offset > 0 && file.seek(SeekFrom::Start(start_offset)).is_err() {
+        return keys;
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return keys;
+    }
+    // Only advance the cached offset through complete newline-terminated records.
+    let complete = buf.iter().rposition(|b| *b == b'\n').map_or(0, |p| p + 1);
+    scan(&buf[..complete], repo, own, &mut keys);
+    let new_scanned = start_offset + complete as u64;
+    let mut out = keys.clone();
+    if complete < buf.len() {
+        scan(&buf[complete..], repo, own, &mut out);
+    }
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= MAX_CACHE && !guard.contains_key(&cache_key) {
+        guard.clear();
+    }
+    guard.insert(
+        cache_key,
+        Cached {
+            len: start_offset + buf.len() as u64,
+            scanned: new_scanned,
+            mtime: new_mtime,
+            keys,
+        },
+    );
+    out
+}
+
+fn scan(
+    bytes: &[u8],
+    repo: &Repo,
+    own: &dyn Fn(&str) -> Option<Option<String>>,
+    found: &mut Vec<Key>,
+) {
+    // `<slug>` or `<host>/<slug>`: None off this server; Some(None) for the session's own.
     let on = |path: &str| -> Option<Option<String>> {
         let path = path.trim_matches(['"', '\'', '/']);
-        let path = match path.split('/').collect::<Vec<_>>()[..] {
-            [host, _, _] if host.eq_ignore_ascii_case(&repo.host) => path.split_once('/')?.1,
-            [_, _] => path,
-            _ => return None,
+        let path = match path.split_once('/') {
+            Some((host, rest)) if host.eq_ignore_ascii_case(&repo.host) => rest,
+            _ if super::hosted_slug(path) => return None,
+            _ => path,
         };
         super::slug(path).then(|| (!path.eq_ignore_ascii_case(&repo.path)).then(|| path.into()))
     };
     let url = |word: &str| -> Option<Key> {
         let word = word.trim_matches(['"', '\'', '(', ')', '<', '>', ',', '.']);
-        let rest = word.split_once("://").map_or(word, |(_, rest)| rest);
-        let mut parts = rest.split('/');
-        let (host, owner, name) = (parts.next()?, parts.next()?, parts.next()?);
-        if !host.eq_ignore_ascii_case(&repo.host) || parts.next()? != "pull" {
+        let (host, path, tail) = super::split_pr_url(word)?;
+        if !host.eq_ignore_ascii_case(&repo.host) {
             return None;
         }
-        let n = parts.next()?.split(['#', '?']).next()?.parse().ok()?;
-        Some((on(&format!("{owner}/{name}"))?, n))
+        let n = tail.split(['/', '#', '?']).next()?.parse().ok()?;
+        Some((on(path)?, n))
     };
-    // gh fills `{owner}/{repo}` in with the checkout's own.
+    // gh/glab/bkt API URLs referencing a single PR or MR.
     let api = |word: &str, input: &str| -> Option<Key> {
         let word = word.trim_matches(['"', '\'']);
-        let at = word.find("repos/")?;
-        // A whole URL names its server: `api.` before it, or after it `/api/v3`.
         if let Some((_, rest)) = word.split_once("://") {
             let host = rest.split('/').next()?;
             if ![repo.host.clone(), format!("api.{}", repo.host)]
@@ -96,23 +162,43 @@ pub(super) fn touched(
                 return None;
             }
         }
-        let mut parts = word[at + "repos/".len()..].split('/');
-        let (owner, name) = (parts.next()?, parts.next()?);
-        if parts.next()? != "pulls" {
-            return None;
+        if let Some(at) = word.find("repos/") {
+            let mut parts = word[at + "repos/".len()..].split('/');
+            let (owner, name) = (parts.next()?, parts.next()?);
+            if parts.next()? != "pulls" {
+                return None;
+            }
+            let n = parts.next()?.split(['?', '#']).next()?.parse().ok()?;
+            let there = match (owner, name) {
+                ("{owner}", "{repo}") => own(input)?,
+                _ => on(&format!("{owner}/{name}"))?,
+            };
+            return Some((there, n));
         }
-        let n = parts.next()?.split(['?', '#']).next()?.parse().ok()?;
-        let there = match (owner, name) {
-            ("{owner}", "{repo}") => own(input)?,
-            _ => on(&format!("{owner}/{name}"))?,
-        };
-        Some((there, n))
+        if let Some(at) = word.find("merge_requests/") {
+            let tail = &word[at + "merge_requests/".len()..];
+            let n = tail.split(['/', '?', '#']).next()?.parse().ok()?;
+            return Some((own(input)?, n));
+        }
+        if let Some(at) = word.find("pullrequests/") {
+            let tail = &word[at + "pullrequests/".len()..];
+            let n = tail.split(['/', '?', '#']).next()?.parse().ok()?;
+            return Some((own(input)?, n));
+        }
+        None
     };
     let has = |line: &[u8], what: &[u8]| line.windows(what.len()).any(|w| w == what);
-    let mut found = Vec::new();
-    for line in rows.split(|b| *b == b'\n') {
-        // Most rows aren't a command's, and most commands no PR's: those aren't parsed.
-        if !has(line, b"\"step\":\"run\"") || !(has(line, b"pr ") || has(line, b"/pulls/")) {
+    for line in bytes.split(|b| *b == b'\n') {
+        // Most rows aren't a command's, and most commands no PR/MR's: those aren't parsed.
+        if !has(line, b"\"step\":\"run\"")
+            || !(has(line, b"pr ")
+                || has(line, b"mr ")
+                || has(line, b"/pulls/")
+                || has(line, b"/-/merge_requests/")
+                || has(line, b"/pull-requests/")
+                || has(line, b"merge_requests/")
+                || has(line, b"pullrequests/"))
+        {
             continue;
         }
         let Ok(row) = serde_json::from_slice::<Value>(line) else {
@@ -139,8 +225,10 @@ pub(super) fn touched(
             if words.contains(&"api") && !hostname.is_some_and(other) {
                 found.extend(words.iter().filter_map(|w| api(w, input)));
             }
-            let Some(at) = (words.windows(2)).position(|w| w[0] == "pr" && DETAIL.contains(&w[1]))
+            let Some(at) = (words.windows(2))
+                .position(|w| matches!(w[0], "pr" | "mr") && DETAIL.contains(&w[1]))
             else {
+                found.extend(words.iter().filter_map(|w| url(w)));
                 continue;
             };
             let (mut rest, mut first, mut there) = (words[at + 2..].iter(), None, None);
@@ -170,5 +258,4 @@ pub(super) fn touched(
             }
         }
     }
-    found
 }

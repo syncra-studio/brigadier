@@ -7,12 +7,14 @@ mod seed;
 mod snapshot;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
+pub(super) use cow::clone_file;
 pub(super) use seed::kept;
 use seed::{BUILT, REBUILT};
 pub(crate) use seed::{Place, seed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use snapshot::fingerprint;
+use snapshot::same;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -39,7 +41,8 @@ fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathB
 /// The folders with one of `names` in `path`, a worktree of `repo` or `repo` itself, none holding
 /// a repository.
 fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathBuf>> {
-    let all = found_missing(path, repo, picks, names, None)?;
+    let mut selected = None;
+    let all = found_missing(path, repo, picks, names, None, &mut selected)?;
     Ok(all
         .into_iter()
         .filter(|p| !repo_inside(p, &cargo_artifact_dirs(p)))
@@ -54,6 +57,7 @@ fn found_missing(
     picks: &[String],
     names: &[&str],
     skip_in: Option<&Path>,
+    selected_cache: &mut Option<Vec<String>>,
 ) -> io::Result<Vec<PathBuf>> {
     let ignored = git(
         path,
@@ -74,7 +78,10 @@ fn found_missing(
         .filter(|rel| seed::made_by_tool(&path.join(rel)))
         .collect();
     if !found.is_empty() {
-        let copied = copy::selected(repo, picks)?;
+        let copied = match selected_cache {
+            Some(c) => c,
+            None => selected_cache.insert(copy::selected(repo, picks)?),
+        };
         found.retain(|rel| !copied.iter().any(|c| Path::new(c).starts_with(rel)));
     }
     let top = brigadier_frames::canonical(path)?;
@@ -108,7 +115,15 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         .collect();
     let top = brigadier_frames::canonical(src)?;
     let mut copied = 0;
-    for dir in found_missing(src, Path::new(&a.repo), picks, &names, Some(dst))? {
+    let mut selected_cache = None;
+    for dir in found_missing(
+        src,
+        Path::new(&a.repo),
+        picks,
+        &names,
+        Some(dst),
+        &mut selected_cache,
+    )? {
         let Ok(rel) = dir.strip_prefix(src) else {
             continue;
         };
@@ -133,7 +148,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         }
     }
     if copied > 0 {
-        seed::sync_source_mtimes(src, dst)?;
+        cow::sync_source_mtimes(src, dst, None)?;
     }
     Ok(copied)
 }
@@ -174,8 +189,8 @@ fn configs(path: &Path) -> io::Result<BTreeSet<String>> {
 }
 
 /// Cargo's internal artifact directories inside a `Cargo.toml`-backed `target/` (`deps`,
-/// `incremental`, `.fingerprint`): never hold nested git repos or source symlinks, and can contain
-/// hundreds of thousands of build files.
+/// `incremental`, `.fingerprint`, `build`): never hold nested git repos or source symlinks, and
+/// can contain hundreds of thousands of build files.
 fn cargo_artifact_dirs(dir: &Path) -> Vec<PathBuf> {
     if dir.file_name().and_then(|n| n.to_str()) != Some("target")
         || !dir.parent().is_some_and(|p| p.join("Cargo.toml").is_file())
@@ -189,6 +204,7 @@ fn cargo_artifact_dirs(dir: &Path) -> Vec<PathBuf> {
                 p.join("deps"),
                 p.join("incremental"),
                 p.join(".fingerprint"),
+                p.join("build"),
             ]
         })
         .collect()
@@ -219,14 +235,18 @@ fn foreign(dir: &Path, tops: &[&Path]) -> bool {
                     // As a repository's own `objects` or `HEAD` may be a link.
                     objects |= name == "objects" && path.is_dir();
                     head |= name == "HEAD" && path.is_file();
-                    // A relative one names the copy's own.
-                    let to = fs::read_link(&path).unwrap_or_default();
-                    let full = brigadier_frames::canonical(&to).unwrap_or(to.clone());
-                    if to.is_absolute()
-                        && tops
-                            .iter()
-                            .any(|t| to.starts_with(t) || full.starts_with(t))
-                    {
+                    let Ok(to) = fs::read_link(&path) else {
+                        continue;
+                    };
+                    // A relative symlink names the copy's own; skip `canonical` to avoid thousands
+                    // of failing `realpath` syscalls inside `node_modules/.bin` and `.pnpm`.
+                    if !to.is_absolute() {
+                        continue;
+                    }
+                    let full = brigadier_frames::canonical(&to).unwrap_or_else(|_| to.clone());
+                    if tops.iter().any(|t| {
+                        crate::os::path_starts_with(&to, t) || crate::os::path_starts_with(&full, t)
+                    }) {
                         return true;
                     }
                 }
@@ -243,20 +263,6 @@ fn foreign(dir: &Path, tops: &[&Path]) -> bool {
         }
     }
     false
-}
-
-/// Whether `rel` is the same in both folders: a link to the same place, or a file with the same bytes.
-fn same(a: &Path, b: &Path, rel: &str) -> bool {
-    let (a, b) = (a.join(rel), b.join(rel));
-    match (fs::symlink_metadata(&a), fs::symlink_metadata(&b)) {
-        (Ok(x), Ok(y)) if x.is_symlink() && y.is_symlink() => fs::read_link(&a)
-            .ok()
-            .is_some_and(|l| fs::read_link(&b).ok() == Some(l)),
-        (Ok(x), Ok(y)) if x.is_file() && y.is_file() && x.len() == y.len() => fs::read(&a)
-            .ok()
-            .is_some_and(|bytes| fs::read(&b).ok() == Some(bytes)),
-        _ => false,
-    }
 }
 
 /// The tracked files git is told not to look at (assume-unchanged, skip-worktree) that hold an edit:

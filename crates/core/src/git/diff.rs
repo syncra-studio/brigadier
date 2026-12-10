@@ -3,10 +3,11 @@
 //! the patches; the UI only draws them [D71]. Hunks keep an id while their lines don't change, so
 //! a comment names the hunk the user saw [D30, D1043].
 
+pub(super) use super::listed::{Hunk, Patch, shape};
 use super::listed::{listed, review_of};
-use super::{Checkout, err, inside, lock, read};
+use super::{Checkout, READ_SECS, err, inside, lock, read};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
 use std::sync::atomic::AtomicBool;
@@ -16,6 +17,8 @@ use std::sync::atomic::AtomicBool;
 pub(super) const LARGE_LINES: u64 = 1500;
 /// Proposed: a side bigger than this isn't sent; the file says why instead.
 pub(super) const SIDE_MAX: u64 = 4 * 1024 * 1024;
+/// Cap how many bytes of an untracked file `list` scans for line counts.
+const UNTRACKED_COUNT_MAX: u64 = 256 * 1024;
 /// A NUL in a file's first bytes makes it binary, as git and the old viewer decide.
 const BINARY_PROBE: usize = 8000;
 
@@ -58,6 +61,11 @@ pub(super) fn base(
     scope: Scope,
     stop: &AtomicBool,
 ) -> io::Result<Vec<String>> {
+    match scope {
+        Scope::Unstaged => return Ok(vec![]),
+        Scope::Branch(since) => return Ok(vec![since.into()]),
+        Scope::Uncommitted | Scope::Staged => {}
+    }
     // A branch with no commit yet compares with the empty tree.
     let head = match read(
         &checkout.root,
@@ -68,7 +76,7 @@ pub(super) fn base(
         Err(_) => {
             let out = read(
                 &checkout.root,
-                &["hash-object", "-t", "tree", "/dev/null"],
+                &["hash-object", "-t", "tree", "--stdin"],
                 stop,
             )?;
             String::from_utf8_lossy(&out).trim().to_string()
@@ -77,18 +85,16 @@ pub(super) fn base(
     Ok(match scope {
         Scope::Uncommitted => vec![head],
         Scope::Staged => vec!["--cached".into(), head],
-        Scope::Unstaged => vec![],
-        Scope::Branch(since) => vec![since.into()],
+        _ => unreachable!(),
     })
 }
 
-fn diff(
+fn diff_with(
     checkout: &Checkout,
-    scope: Scope,
+    base: &[String],
     extra: &[&str],
     stop: &AtomicBool,
 ) -> io::Result<Vec<u8>> {
-    let base = base(checkout, scope, stop)?;
     let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"];
     args.extend(base.iter().map(String::as_str));
     args.extend(extra);
@@ -109,18 +115,84 @@ fn untracked(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Vec<String>> 
         .collect())
 }
 
-/// A file's bytes as far as `max`, and whether it held more.
-fn bytes_of(checkout: &Checkout, rel: &str, max: u64) -> io::Result<Option<(Vec<u8>, bool)>> {
+/// A file's bytes as far as `max`, and whether it held more; handles symlinks and submodules.
+fn bytes_of(
+    checkout: &Checkout,
+    rel: &str,
+    max: u64,
+    stop: &AtomicBool,
+) -> io::Result<Option<(Vec<u8>, bool)>> {
     let path = inside(checkout, rel)?;
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(&path)?;
+        return Ok(Some((
+            target.to_string_lossy().into_owned().into_bytes(),
+            false,
+        )));
+    }
+    if meta.is_dir() {
+        let oid = read(&path, &["rev-parse", "HEAD"], stop)
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string())
+            .filter(|s| !s.is_empty());
+        let text = match oid {
+            Some(oid) => format!("Subproject commit {oid}\n"),
+            None => "Subproject directory\n".into(),
+        };
+        return Ok(Some((text.into_bytes(), false)));
+    }
+    if !meta.is_file() {
+        return Ok(None);
+    }
     let file = match fs::File::open(&path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    let size = file.metadata()?.len();
+    let size = meta.len();
     let mut bytes = vec![];
     file.take(max).read_to_end(&mut bytes)?;
     Ok(Some((bytes, size > max)))
+}
+
+/// Counts an untracked file's lines in bounded chunks without reading 4 MiB into RAM.
+fn untracked_info(checkout: &Checkout, rel: &str) -> Option<(u64, bool, bool)> {
+    let path = inside(checkout, rel).ok()?;
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if meta.file_type().is_symlink() {
+        return Some((1, false, false));
+    }
+    if !meta.is_file() {
+        return None;
+    }
+    let mut file = fs::File::open(&path).ok()?.take(UNTRACKED_COUNT_MAX);
+    let mut buf = [0u8; 16384];
+    let (mut total, mut lines, mut last) = (0usize, 0u64, b'\n');
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        if total == 0 && binary(&buf[..n]) {
+            return Some((0, true, false));
+        }
+        lines += buf[..n].iter().filter(|&&b| b == b'\n').count() as u64;
+        last = buf[n - 1];
+        total += n;
+    }
+    if total > 0 && last != b'\n' {
+        lines += 1;
+    }
+    Some((
+        lines,
+        false,
+        meta.len() > UNTRACKED_COUNT_MAX || lines > LARGE_LINES,
+    ))
 }
 
 pub(super) fn binary(bytes: &[u8]) -> bool {
@@ -135,24 +207,19 @@ pub(super) fn text(bytes: Vec<u8>) -> String {
 /// deletions}`. `staged` on a file: every change of it is in the index, so its action is Unstage.
 pub fn list(checkout: &Checkout, scope: Scope, stop: &AtomicBool) -> io::Result<Value> {
     let _shared = lock(checkout, false, stop)?;
-    let names = diff(checkout, scope, &["--name-status", "-z"], stop)?;
-    let counts = diff(checkout, scope, &["--numstat", "-z"], stop)?;
+    let base = base(checkout, scope, stop)?;
+    let names = diff_with(checkout, &base, &["--name-status", "-z"], stop)?;
+    let counts = diff_with(checkout, &base, &["--numstat", "-z"], stop)?;
     let mut files = listed(&names, &counts, scope == Scope::Staged);
     if scope != Scope::Staged {
         for path in untracked(checkout, stop)? {
-            let Ok(Some((bytes, _))) = bytes_of(checkout, &path, SIDE_MAX) else {
+            let Some((lines, is_binary, is_large)) = untracked_info(checkout, &path) else {
                 continue;
-            };
-            let is_binary = binary(&bytes);
-            let lines = if is_binary {
-                0
-            } else {
-                text(bytes).lines().count() as u64
             };
             files.insert(
                 path.clone(),
                 json!({"path": path, "from": null, "status": "untracked", "insertions": lines,
-                       "deletions": 0, "binary": is_binary, "staged": false, "large": false}),
+                       "deletions": 0, "binary": is_binary, "staged": false, "large": is_large}),
             );
         }
     }
@@ -160,76 +227,13 @@ pub fn list(checkout: &Checkout, scope: Scope, stop: &AtomicBool) -> io::Result<
         // A file with nothing left between the index and the files is wholly staged.
         let out = read(&checkout.root, &["diff", "--name-only", "-z"], stop)?;
         let unstaged = String::from_utf8_lossy(&out);
-        let unstaged: Vec<&str> = unstaged.split('\0').collect();
+        let unstaged: HashSet<&str> = unstaged.split('\0').filter(|p| !p.is_empty()).collect();
         for (path, file) in files.iter_mut() {
             file["staged"] =
-                (file["status"] != "untracked" && !unstaged.contains(&path.as_str())).into();
+                (file["status"] != "untracked" && !unstaged.contains(path.as_str())).into();
         }
     }
     Ok(review_of(scope.name(), files))
-}
-
-/// One hunk of a patch as git cut it: its `@@` line, where it sits on each side, and its lines.
-#[derive(Clone, Debug)]
-pub(super) struct Hunk {
-    pub header: String,
-    pub old: (u64, u64),
-    pub new: (u64, u64),
-    pub lines: Vec<String>,
-}
-
-impl Hunk {
-    /// Lines `a..a+n` on one side, or for none the gap after line `a`, meet lines `b..b+m`.
-    fn meets(a: (u64, u64), b: (u64, u64)) -> bool {
-        let span = |(start, n): (u64, u64)| match n {
-            0 => (start * 2 + 1, start * 2 + 1),
-            n => (start * 2, (start + n - 1) * 2),
-        };
-        let ((a0, a1), (b0, b1)) = (span(a), span(b));
-        a0 <= b1 + 1 && b0 <= a1 + 1
-    }
-
-    pub fn meets_new(&self, other: &Hunk) -> bool {
-        Hunk::meets(self.new, other.new)
-    }
-}
-
-/// A file's patch: the lines before its first hunk (which say what the file is) and its hunks.
-#[derive(Clone, Debug, Default)]
-pub(super) struct Patch {
-    pub head: Vec<String>,
-    pub hunks: Vec<Hunk>,
-}
-
-impl Patch {
-    pub fn parse(bytes: &[u8]) -> Patch {
-        let text = String::from_utf8_lossy(bytes);
-        let mut patch = Patch::default();
-        for line in text.split_inclusive('\n') {
-            let line = line.strip_suffix('\n').unwrap_or(line);
-            if let Some(rest) = line.strip_prefix("@@ -") {
-                let range = |word: &str| -> (u64, u64) {
-                    let mut it = word.splitn(2, ',');
-                    let start = it.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-                    (start, it.next().and_then(|n| n.parse().ok()).unwrap_or(1))
-                };
-                let mut words = rest.split(' ');
-                let old = range(words.next().unwrap_or(""));
-                let new = range(words.next().unwrap_or("").trim_start_matches('+'));
-                patch.hunks.push(Hunk {
-                    header: line.into(),
-                    old,
-                    new,
-                    lines: vec![],
-                });
-            } else if let Some(hunk) = patch.hunks.last_mut() {
-                hunk.lines.push(line.into());
-            } else {
-                patch.head.push(line.into());
-            }
-        }
-        patch
-    }
 }
 
 /// A hunk's id: its lines, numbered among the file's hunks with the same lines, so it holds while
@@ -263,6 +267,7 @@ pub(super) fn ids_in(scope: &str, path: &str, hunks: &[Hunk]) -> Vec<String> {
 fn patch(
     checkout: &Checkout,
     scope: Scope,
+    base: &[String],
     path: &str,
     from: Option<&str>,
     context: u8,
@@ -272,18 +277,21 @@ fn patch(
     let mut args = vec![context.as_str(), "--"];
     args.extend(from);
     args.push(path);
-    let patch = Patch::parse(&diff(checkout, scope, &args, stop)?);
+    let patch = Patch::parse(&diff_with(checkout, base, &args, stop)?);
     if !patch.head.is_empty()
         || scope == Scope::Staged
         || !untracked(checkout, stop)?.iter().any(|p| p == path)
     {
         return Ok(patch);
     }
-    let after = match bytes_of(checkout, path, SIDE_MAX)? {
+    let after = match bytes_of(checkout, path, SIDE_MAX, stop)? {
         Some((bytes, false)) if !binary(&bytes) => text(bytes),
         _ => return Ok(patch),
     };
     let lines: Vec<String> = after.lines().map(|l| format!("+{l}")).collect();
+    if lines.is_empty() {
+        return Ok(Patch::default());
+    }
     Ok(Patch {
         head: vec![],
         hunks: vec![Hunk {
@@ -293,6 +301,35 @@ fn patch(
             lines,
         }],
     })
+}
+
+/// Probes git object specs in one `cat-file --batch-check` call (falling back to conflict stages).
+fn probe_object(
+    checkout: &Checkout,
+    spec: &str,
+    stop: &AtomicBool,
+) -> Option<(String, String, u64)> {
+    let input = match spec.strip_prefix(':') {
+        Some(rest) => format!("{spec}\n:2:{rest}\n:1:{rest}\n"),
+        None => format!("{spec}\n"),
+    };
+    let mut cmd = crate::worktrees::command(&checkout.root);
+    cmd.env("GIT_OPTIONAL_LOCKS", "0").args([
+        "cat-file",
+        "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+    ]);
+    let out = crate::adapters::setup::run_fed(&mut cmd, READ_SECS, stop, Some(&input)).ok()?;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let mut parts = line.split(' ');
+        if let (Some(oid), Some(kind), Some(size), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+            && matches!(kind, "blob" | "commit" | "tree" | "tag")
+            && let Ok(size) = size.parse::<u64>()
+        {
+            return Some((oid.to_string(), kind.to_string(), size));
+        }
+    }
+    None
 }
 
 /// One side of a file: a blob git holds (`HEAD:path`, `:path`), or the file itself.
@@ -305,26 +342,31 @@ fn side(
     let too_big = || Ok(Err("This file is too big to show here.".to_string()));
     let bytes = match spec {
         Some(spec) => {
-            let size = read(&checkout.root, &["cat-file", "-s", &spec], stop);
-            let Ok(size) = size else {
+            let Some((oid, kind, size)) = probe_object(checkout, &spec, stop) else {
                 return Ok(Ok(String::new()));
             };
-            if String::from_utf8_lossy(&size)
-                .trim()
-                .parse::<u64>()
-                .unwrap_or(0)
-                > SIDE_MAX
-            {
+            if kind == "commit" {
+                return Ok(Ok(format!("Subproject commit {oid}\n")));
+            }
+            if kind != "blob" {
+                return Ok(Ok(String::new()));
+            }
+            if size > SIDE_MAX {
                 return too_big();
             }
-            read(&checkout.root, &["cat-file", "blob", &spec], stop)?
+            read(&checkout.root, &["cat-file", "blob", &oid], stop)?
         }
-        None => match bytes_of(checkout, path, SIDE_MAX)? {
+        None => match bytes_of(checkout, path, SIDE_MAX, stop)? {
             None => vec![],
             Some((_, true)) => return too_big(),
             Some((bytes, false)) => bytes,
         },
     };
+    if binary(&bytes) {
+        return Ok(Err(
+            "This file is binary and can't be shown here.".to_string()
+        ));
+    }
     Ok(Ok(text(bytes)))
 }
 
@@ -342,15 +384,13 @@ pub fn file(
     if let Some(from) = from {
         inside(checkout, from)?;
     }
-    let head = base(checkout, scope, stop)?.pop();
+    let base = base(checkout, scope, stop)?;
+    let head = base.last().map(String::as_str).unwrap_or("");
     let old = from.unwrap_or(path);
     let (before, after) = match scope {
-        Scope::Uncommitted => (Some(format!("{}:{old}", head.unwrap_or_default())), None),
-        Scope::Staged => (
-            Some(format!("{}:{old}", head.unwrap_or_default())),
-            Some(format!(":{path}")),
-        ),
-        Scope::Unstaged => (Some(format!(":{path}")), None),
+        Scope::Uncommitted => (Some(format!("{head}:{old}")), None),
+        Scope::Staged => (Some(format!("{head}:{old}")), Some(format!(":{path}"))),
+        Scope::Unstaged => (Some(format!(":{old}")), None),
         Scope::Branch(since) => (Some(format!("{since}:{old}")), None),
     };
     let before = side(checkout, before, old, stop)?;
@@ -359,13 +399,13 @@ pub fn file(
         (Ok(before), Ok(after)) => (before, after),
         (Err(why), _) | (_, Err(why)) => return Ok(json!({"error": why})),
     };
-    let patch = patch(checkout, scope, path, from, 3, stop)?;
+    let patch = patch(checkout, scope, &base, path, from, 3, stop)?;
     let staged = match scope {
         Scope::Staged => vec![true; patch.hunks.len()],
         Scope::Unstaged | Scope::Branch(_) => vec![false; patch.hunks.len()],
         // A hunk is staged when nothing between the index and the files touches it.
         Scope::Uncommitted => {
-            let unstaged = patch_of(checkout, Scope::Unstaged, path, stop)?;
+            let unstaged = patch_of(checkout, Scope::Unstaged, &[], path, stop)?;
             (patch.hunks.iter())
                 .map(|h| !unstaged.hunks.iter().any(|u| u.meets_new(h)))
                 .collect()
@@ -379,44 +419,14 @@ pub fn file(
 }
 
 /// The file's changes in `scope` cut to the bone (no context), for matching across scopes.
-fn patch_of(checkout: &Checkout, scope: Scope, path: &str, stop: &AtomicBool) -> io::Result<Patch> {
-    patch(checkout, scope, path, None, 0, stop)
-}
-
-/// A hunk as `ReviewHunk`: its counts; its first new line and the unchanged lines before its first
-/// change, where its bar sits; and the lines it changes, on the new side unless it only deletes.
-pub(super) fn shape(hunk: &Hunk, id: String, staged: bool) -> Value {
-    let (mut old_at, mut new_at) = (hunk.old.0, hunk.new.0);
-    let (mut added, mut removed, mut leading) = (vec![], vec![], None::<u64>);
-    for line in &hunk.lines {
-        match line.as_bytes().first() {
-            Some(b'+') => {
-                added.push(new_at);
-                new_at += 1;
-            }
-            Some(b'-') => {
-                removed.push(old_at);
-                old_at += 1;
-            }
-            Some(b'\\') => continue,
-            _ => {
-                old_at += 1;
-                new_at += 1;
-                if added.is_empty() && removed.is_empty() {
-                    *leading.get_or_insert(0) += 1;
-                    continue;
-                }
-            }
-        }
-        leading.get_or_insert(0);
-    }
-    let (side, lines) = match added.is_empty() {
-        false => ("additions", &added),
-        true => ("deletions", &removed),
-    };
-    json!({"id": id, "header": hunk.header, "insertions": added.len(), "deletions": removed.len(),
-           "staged": staged, "newStart": hunk.new.0.max(1), "leading": leading.unwrap_or(0), "side": side,
-           "start": lines.first().copied().unwrap_or(hunk.new.0), "end": lines.last().copied().unwrap_or(hunk.new.0)})
+fn patch_of(
+    checkout: &Checkout,
+    scope: Scope,
+    base: &[String],
+    path: &str,
+    stop: &AtomicBool,
+) -> io::Result<Patch> {
+    patch(checkout, scope, base, path, None, 0, stop)
 }
 
 /// Where the session's branch left `base`, the commit Branch since base starts from [D1035].

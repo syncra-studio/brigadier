@@ -1,38 +1,40 @@
 //! The daemon's start: an archive, restore or delete cut short finishes or rolls back.
 
-use super::{
-    ARCHIVED, FAILED, Guard, INTENT, clear, delete, holder, intent, shared_claim, sharers, stopped,
-};
+use super::{ARCHIVED, FAILED, Guard, INTENT, clear, delete, hand, intent, shared_claim, stopped};
 use crate::{Spec, data_of, ids, session_dir, worktrees, write_atomic};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
+use std::fs::File;
 use std::path::Path;
 use std::{fs, io};
 
 /// Rolls back a restore cut short: its worktree is freed again, unless another session still
 /// works there unarchived [D1080]; a claim another session works in stays, as archive left it.
-fn undo_restore(spec: &Spec) -> io::Result<()> {
-    let (others, _held) = sharers(spec)?;
-    if others.iter().any(|o| !o.dir.join(ARCHIVED).exists()) {
+fn undo_restore(spec: &Spec, one: File) -> io::Result<()> {
+    let (_locks, others, holder_dir, _held) = hand::lock_with_holder(spec, one)?;
+    if !intent(&spec.dir).is_some_and(|i| i["op"] == "restore") {
         return Ok(());
     }
-    // What a guard kept stays.
-    let may = super::litter::guarded(spec, Guard::Lossless);
-    let free = |rec: &Path| match may(rec) {
-        true => worktrees::free(rec),
-        false => Ok(()),
-    };
-    free(&holder(spec, &others))?;
-    let data = data_of(spec);
-    crate::folder::claims(&spec.dir)
-        .iter()
-        .try_for_each(|(_, rec)| {
-            let _one = worktrees::lock(rec)?;
-            match shared_claim(&data, spec, rec) {
-                true => Ok(()),
-                false => free(rec),
-            }
-        })
+    if !others.iter().any(|o| !o.dir.join(ARCHIVED).exists()) {
+        // What a guard kept stays.
+        let may = super::litter::guarded(spec, Guard::Lossless);
+        let free = |rec: &Path| match may(rec) {
+            true => worktrees::free(rec),
+            false => Ok(()),
+        };
+        free(&holder_dir)?;
+        let data = data_of(spec);
+        crate::folder::claims(&spec.dir)
+            .iter()
+            .try_for_each(|(_, rec)| {
+                let _one = worktrees::lock(rec)?;
+                match shared_claim(&data, spec, rec) {
+                    true => Ok(()),
+                    false => free(rec),
+                }
+            })?;
+    }
+    clear(&spec.dir, INTENT)
 }
 
 /// Whether an archive is begun and not yet finished, nor cancelled by a restore or a delete.
@@ -47,10 +49,10 @@ pub fn finish(
     at: Option<u64>,
     stop: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    let _one = worktrees::lock(&spec.dir)?;
+    let one = worktrees::lock(&spec.dir)?;
     let due = |i: Value| i["op"] == "archive" && at.is_none_or(|at| i["at"].as_u64() == Some(at));
     match intent(&spec.dir).is_some_and(due) {
-        true => stopped(spec, stop),
+        true => stopped(spec, one, stop),
         false => Ok(()),
     }
 }
@@ -103,14 +105,27 @@ fn sweep_orphans(data: &Path) {
             continue;
         }
         let lock_path = path.join("worktree.lock");
-        if lock_path.exists() {
+        let lock = if lock_path.exists() {
             match brigadier_frames::take_lock(&lock_path) {
-                Ok(Some(lock)) => drop(lock),
+                Ok(Some(lock)) => Some(lock),
                 _ => continue,
+            }
+        } else {
+            None
+        };
+        // Clean orphaned worktree registrations, refs, and merged/failed branches if `worktree.json`
+        // survived without `session.json` (unlanded branches stay preserved via `drop: false`).
+        if path.join(worktrees::RECORD).exists() {
+            let _ = worktrees::delete(&path, false);
+        }
+        for (_, rec) in crate::folder::claims(&path) {
+            if rec.join(worktrees::RECORD).exists() {
+                let _ = worktrees::delete(&rec, false);
             }
         }
         worktrees::prune::unregister_under(&path);
         let _ = crate::background::drop_temp(&path);
+        drop(lock);
         let _ = crate::os::trash_aside(data, &path);
     }
 }
@@ -128,15 +143,15 @@ pub fn cut(data: &Path, since: u64, stop: impl Fn(&str) -> io::Result<()>) -> bo
             || intent(&dir).is_some_and(|i| i["at"].as_u64().is_some_and(|at| at >= since));
         if matches!(op().as_deref(), Some("archive" | "restore"))
             && !(op().as_deref() == Some("archive") && theirs())
-            && let Ok(_one) = worktrees::lock(&dir)
+            && let Ok(one) = worktrees::lock(&dir)
             && let Ok(spec) = crate::load(data, &id)
         {
             // Read again: one at work now, which held the lock, has finished since.
             let done = match op().as_deref() {
                 Some("archive") => {
-                    stopped(&spec, || stop(&id)).inspect_err(|e| failed(&dir, e, since))
+                    stopped(&spec, one, || stop(&id)).inspect_err(|e| failed(&dir, e, since))
                 }
-                Some("restore") => undo_restore(&spec).and_then(|()| clear(&dir, INTENT)),
+                Some("restore") => undo_restore(&spec, one),
                 _ => continue,
             };
             if let Err(e) = done {

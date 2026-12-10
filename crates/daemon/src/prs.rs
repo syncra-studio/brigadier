@@ -30,7 +30,7 @@ static POKED: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
 
 fn poke() {
-    *POKED.lock().unwrap() = true;
+    *POKED.lock().unwrap_or_else(|e| e.into_inner()) = true;
     WAKE.notify_one();
 }
 
@@ -38,8 +38,13 @@ fn poke() {
 pub(super) fn evict(id: &str) {
     let prefix = format!("{id}@");
     let drop = |s: &String| s == id || s.starts_with(&prefix);
-    DUE.lock().unwrap().retain(|s| !drop(s));
-    SHOWN.lock().unwrap().retain(|s| !drop(s));
+    DUE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|s| !drop(s));
+    SHOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|s| !drop(s));
 }
 
 /// These sessions' PRs are read now: a turn began or ended.
@@ -48,7 +53,7 @@ pub(super) fn turned(ids: &[&str]) {
         return;
     }
     DUE.lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .extend(ids.iter().map(|id| id.to_string()));
     poke();
 }
@@ -68,7 +73,7 @@ pub(super) fn changed(data: &Path, id: &str) {
 pub(super) fn shown(ids: &[&str]) {
     SHOWN
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .extend(ids.iter().map(|id| id.to_string()));
     turned(ids);
     // A folder chat's card lists its own beside the claimed repo's picked on it [D494].
@@ -97,16 +102,18 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     std::iter::once(id.clone()).chain(repos.collect::<Vec<_>>())
                 })
                 .collect();
-            next.lock().unwrap().retain(|id, _| ids.contains(id));
+            next.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|id, _| ids.contains(id));
             // One being read now may have started before the turn: it stays due for after.
-            let mut due = DUE.lock().unwrap();
+            let mut due = DUE.lock().unwrap_or_else(|e| e.into_inner());
             // Those shown go first, then those made due: one just opened never waits behind the rest.
-            let shown = SHOWN.lock().unwrap().clone();
+            let shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             ids.sort_by_key(|id| (!shown.contains(id), !due.contains(id)));
             let first = due.clone();
             due.retain(|id| {
-                next.lock().unwrap().remove(id);
-                busy.lock().unwrap().contains(id)
+                next.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                busy.lock().unwrap_or_else(|e| e.into_inner()).contains(id)
             });
             drop(due);
             // Made due but every slot is taken: it stays first for when one frees.
@@ -115,11 +122,11 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 let now_at = kept_at(&data, &id);
                 let due = !next
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .get(&id)
                     .is_some_and(|(at, left)| *at > Instant::now() && *left == now_at)
                     || host::moved_on(&data, &id);
-                let mut reading = busy.lock().unwrap();
+                let mut reading = busy.lock().unwrap_or_else(|e| e.into_inner());
                 if due && reading.len() >= AT_ONCE && first.contains(&id) {
                     waiting.push(id.clone());
                 }
@@ -127,12 +134,19 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     continue;
                 }
                 drop(reading);
-                SHOWN.lock().unwrap().retain(|shown| *shown != id);
+                SHOWN
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|shown| *shown != id);
                 let (data, state, next, busy) =
                     (data.clone(), state.clone(), next.clone(), busy.clone());
                 thread::spawn(move || {
                     // A window is open while the app is subscribed.
-                    let window = !state.lock().unwrap().subs.is_empty();
+                    let window = !state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .subs
+                        .is_empty();
                     let owner_id = id.split_once('@').map_or(id.as_str(), |(s, _)| s);
                     let dir = session_dir(&data, owner_id);
                     let kept = match dir.join("archived").exists() {
@@ -140,10 +154,18 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                         false => match host::pr(&data, &id) {
                             Ok(pr) => {
                                 let kept = pr.watch();
-                                // An open PR's tab is read at the same pace, so it opens on a fresh read [D207].
+                                // An open PR's tabs are read concurrently (capped at AT_ONCE) [D207].
                                 if kept.is_some() && window {
-                                    for (other, n) in host::tabbed(&dir) {
-                                        let _ = pr.view(other.as_deref(), n);
+                                    let tabs = host::tabbed(&dir);
+                                    for chunk in tabs.chunks(AT_ONCE) {
+                                        thread::scope(|s| {
+                                            for (other, n) in chunk {
+                                                let pr = &pr;
+                                                s.spawn(move || {
+                                                    let _ = pr.view(other.as_deref(), *n);
+                                                });
+                                            }
+                                        });
                                     }
                                 }
                                 kept
@@ -154,19 +176,21 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     };
                     let at = Instant::now() + every(kept.as_ref(), window);
                     // Under DUE's lock, as the scheduler reads it: a turn noted meanwhile is never lost.
-                    let _due = DUE.lock().unwrap();
+                    let _due = DUE.lock().unwrap_or_else(|e| e.into_inner());
                     next.lock()
-                        .unwrap()
+                        .unwrap_or_else(|e| e.into_inner())
                         .insert(id.clone(), (at, kept_at(&data, &id)));
-                    busy.lock().unwrap().remove(&id);
+                    busy.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                     poke();
                 });
             }
-            DUE.lock().unwrap().extend(waiting);
-            let poked = POKED.lock().unwrap();
+            DUE.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .extend(waiting);
+            let poked = POKED.lock().unwrap_or_else(|e| e.into_inner());
             let (mut poked, _) = WAKE
                 .wait_timeout_while(poked, TICK, |poked| !*poked)
-                .unwrap();
+                .unwrap_or_else(|e| e.into_inner());
             *poked = false;
         }
     });

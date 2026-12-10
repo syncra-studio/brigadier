@@ -106,6 +106,7 @@ export function ThreadImage({
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState<number | null>(null);
+  useEffect(() => setBroken(false), [uri]);
   const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: shape >= 2 ? "100%" : shape > 1.01 ? space(120) : space(100) }] : style;
 
   if (failed || broken) {

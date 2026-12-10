@@ -12,9 +12,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowUpRight, ChevronDown, Compare, DotsHorizontal, FileDocument, Link, Sidebar, Spinner } from "../icons";
 import { Pin } from "../icons/sidebar";
 import { pinned, type PrRow, togglePin } from "../pull-requests/route";
-import { GitHub } from "./icons";
+import { BrandMark } from "../settings/plugins-marks";
 import type { ChangesLook } from "./pr-files";
 import type { PullRequest } from "./pull-requests";
+
+function hostBrandOf(host?: string): "github" | "gitlab" | "bitbucket" | null {
+  const h = (host ?? "").toLowerCase();
+  if (h.includes("github")) return "github";
+  if (h.includes("gitlab")) return "gitlab";
+  if (h.includes("bitbucket")) return "bitbucket";
+  return null;
+}
 
 /** 3100 as 3.1K, a compact count. */
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -144,10 +152,10 @@ export function PrToolbar({
           <Compare />,
           <>
             Changes
-            {pr && (
+            {pr && pr.additions != null && (
               <span className="flex gap-1 font-mono text-xs tracking-tight tabular-nums">
                 <span className="text-success">+{compact.format(pr.additions)}</span>
-                <span className="text-destructive">−{compact.format(pr.deletions)}</span>
+                <span className="text-destructive">−{compact.format(pr.deletions ?? 0)}</span>
               </span>
             )}
           </>,
@@ -183,8 +191,11 @@ export function PrToolbar({
             <TooltipIconButton tooltip="Copy URL" look="toolbar" onClick={() => copyWithToast(pr.url, "link")}>
               <Link />
             </TooltipIconButton>
-            <TooltipIconButton tooltip={`Open in ${pr.host}`} look="toolbar" onClick={() => openLink(pr.url)}>
-              {pr.host === "GitHub" ? <GitHub /> : <ArrowUpRight />}
+            <TooltipIconButton tooltip={pr.host ? `Open on ${pr.host}` : "Open in browser"} look="toolbar" onClick={() => openLink(pr.url)}>
+              {(() => {
+                const brand = hostBrandOf(pr.host);
+                return brand ? <BrandMark brand={brand} /> : <ArrowUpRight />;
+              })()}
             </TooltipIconButton>
           </div>
           {writable && live && (

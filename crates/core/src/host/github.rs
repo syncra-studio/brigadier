@@ -1,11 +1,13 @@
 //! Add project's and onboarding's GitHub: the repositories every signed-in account sees, and a
 //! clone through gh as the account that sees it [D168, D202, D625, D631].
 
-use super::{GH_SECS, Kind, Repo, accounts, avatars, err, failed, setup, token, tool};
+use super::{GH_SECS, Kind, Repo, accounts, avatars, err, failed, find_cli, setup, token, tool};
 use crate::git::{self, Checkout, Target};
 use crate::projects::Project;
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{io, thread};
 
 pub(super) const HOST: &str = "github.com";
@@ -18,9 +20,7 @@ const QUERY: &str = "query($after: String) { viewer { login repositories(first: 
     isPrivate pushedAt owner { login avatarUrl } } pageInfo { hasNextPage endCursor } } } }";
 
 fn gh() -> io::Result<String> {
-    let gh = setup::find("gh", &[])
-        .ok_or_else(|| io::Error::other("The GitHub CLI (gh) isn't installed."))?;
-    Ok(gh.to_string_lossy().into_owned())
+    find_cli("gh").ok_or_else(|| io::Error::other("The GitHub CLI (gh) isn't installed."))
 }
 
 /// Clones GitHub's `owner/name` into `dir` through gh [D168, D202]: as `account` over https, its
@@ -181,8 +181,13 @@ fn remotes(data: &Path, p: &Project) -> Vec<(Checkout, Option<Repo>)> {
             .collect()
     });
     found.sort_by_key(|(_, r)| {
-        let on = r.as_ref().filter(|r| r.kind == Kind::GitHub);
-        (on.is_none(), on.is_none_or(|r| r.host != HOST))
+        let ok = r.as_ref().filter(|r| r.supports_prs());
+        let gh = ok.filter(|r| r.kind == Kind::GitHub);
+        (
+            ok.is_none(),
+            gh.is_none(),
+            gh.is_none_or(|r| r.host != HOST),
+        )
     });
     found
 }
@@ -269,7 +274,8 @@ impl super::Pr {
     }
 }
 
-/// A project's repositories on github.com (`owner/name`), as the Pull Requests page's Project menu scopes its search [D243].
+/// A project's supported repositories (`owner/name` on github.com, `host/path` on other hosts),
+/// as the Pull Requests page's Project menu scopes its search [D243, D1030].
 /// Read from each checkout's remote, as `pr()` needs a branch and a detached HEAD would read as none.
 pub fn project_repos(data: &Path, id: &str) -> Vec<String> {
     let found: Vec<(Checkout, Repo)> = match crate::projects::get(data, id) {
@@ -280,7 +286,65 @@ pub fn project_repos(data: &Path, id: &str) -> Vec<String> {
             .collect(),
     };
     (found.into_iter().map(|(_, r)| r))
-        .filter(|r| r.kind == Kind::GitHub && r.host == HOST)
-        .map(|r| r.path)
+        .filter(|r| r.supports_prs())
+        .map(|r| {
+            if r.kind == Kind::GitHub && r.host == HOST {
+                r.path
+            } else {
+                r.key()
+            }
+        })
         .collect()
+}
+
+/// The Pull Requests page's Project and Account menus [D243, D1030]: accounts and each project's
+/// repositories, scanned concurrently while preserving project order.
+pub fn scopes(data: &Path) -> io::Result<Value> {
+    let list = crate::projects::list(data)?;
+    let results: Mutex<Vec<Option<Value>>> = Mutex::new(vec![None; list.len()]);
+    let next = AtomicUsize::new(0);
+    let workers = list.len().min(8);
+    thread::scope(|s| {
+        for _ in 0..workers {
+            let (list, results, next) = (&list, &results, &next);
+            s.spawn(move || {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(p) = list.get(i) else {
+                        break;
+                    };
+                    let entry =
+                        json!({"id": p.id, "name": p.name, "repos": project_repos(data, &p.id)});
+                    results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(entry);
+                }
+            });
+        }
+    });
+    let projects: Vec<Value> = results
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner())
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut all_accounts = accounts::logins(&accounts::GH, HOST);
+    let mut gl_hosts = accounts::hosts(&accounts::GLAB);
+    if !gl_hosts
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case("gitlab.com"))
+    {
+        gl_hosts.push("gitlab.com".into());
+    }
+    for host in gl_hosts {
+        for login in accounts::logins(&accounts::GLAB, &host) {
+            if !all_accounts.iter().any(|a| a.eq_ignore_ascii_case(&login)) {
+                all_accounts.push(login);
+            }
+        }
+    }
+    for login in super::bitbucket_auth::logins(data) {
+        if !all_accounts.iter().any(|a| a.eq_ignore_ascii_case(&login)) {
+            all_accounts.push(login);
+        }
+    }
+    Ok(json!({"accounts": all_accounts, "projects": projects}))
 }

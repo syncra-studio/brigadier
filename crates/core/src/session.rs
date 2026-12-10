@@ -162,10 +162,10 @@ fn unbegun(dir: &Path, e: io::Error) -> io::Result<()> {
 }
 
 /// The archive recorded, from its stop on.
-fn stopped(spec: &Spec, stop: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+fn stopped(spec: &Spec, one: File, stop: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     // A host that won't exit may still be working in the worktree: nothing goes, nothing is left to finish.
     stop().or_else(|e| unbegun(&spec.dir, e))?;
-    finish_archive(spec)
+    finish_archive(spec, one)
 }
 
 /// The other sessions in this one's folder, and the checkout lock held while there are any, so
@@ -191,13 +191,22 @@ fn shared_claim(data: &Path, spec: &Spec, rec: &Path) -> bool {
     worktrees::folder(rec).is_some_and(|f| !share::in_folder(data, &f, Some(&spec.id)).is_empty())
 }
 
-fn finish_archive(spec: &Spec) -> io::Result<()> {
+fn finish_archive(spec: &Spec, one: File) -> io::Result<()> {
     let dir = &spec.dir;
-    let (others, _held) = sharers(spec)?;
+    let (_locks, others, holder_dir, _held) = hand::lock_with_holder(spec, one)?;
+    if !archiving(dir) {
+        return Ok(());
+    }
+    worktrees::drain_copy(dir);
+    if !crate::os::same_path(&holder_dir, dir) {
+        worktrees::drain_copy(&holder_dir);
+    }
     // None: an archive cut short by an older build.
     let guard = intent(dir).and_then(|i| serde_json::from_value(i["guard"].clone()).ok());
     let may = guarded(spec, guard.unwrap_or(Guard::Named));
-    let holder = going(spec, &others, &may);
+    let holder = (!others.iter().any(|o| !o.dir.join(ARCHIVED).exists()))
+        .then_some(holder_dir)
+        .filter(|rec| may(rec));
     let data = data_of(spec);
     let mut went = false;
     let claims = crate::folder::claims(dir);
@@ -253,14 +262,6 @@ pub fn busy(f: &Fold, live: &Live) -> bool {
     }
 }
 
-/// The worktree an archive now frees, its holder's: another still working there keeps the folder;
-/// the last user archived frees it [D1080].
-fn going(spec: &Spec, others: &[Spec], may: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
-    (!others.iter().any(|o| !o.dir.join(ARCHIVED).exists()))
-        .then(|| holder(spec, others))
-        .filter(|rec| may(rec))
-}
-
 /// Removes the session folder and every recorded path outside it, the branches too that `chosen`
 /// says, or that all landed. Anything left keeps the folder and its record, so the daemon's next
 /// start tries again with the same choice; the reply says what stayed.
@@ -273,7 +274,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         );
         json!({"ok": false, "swept": swept, "removed": [], "left": left, "kept_branches": []})
     };
-    let _one = match worktrees::lock(dir) {
+    let one = match worktrees::lock(dir) {
         Ok(one) => one,
         Err(_) if !dir.join("session.json").exists() => return gone(dir),
         Err(e) => return fail(vec![format!("{}: {e}", dir.display())], 0),
@@ -293,8 +294,12 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     cut["op"] = "delete".into();
     cut["drop_branch"] = json!(chosen);
     cut["stopping"] = false.into(); // Its host is stopped by now.
-    if let Err(e) = record(dir, &cut).and_then(|()| hand_on(spec, &mut cut)) {
-        return fail(vec![format!("{}: {e}", dir.display())], 0);
+    let one = match record(dir, &cut).and_then(|()| hand_on(spec, &mut cut, one)) {
+        Ok(one) => one,
+        Err(e) => return fail(vec![format!("{}: {e}", dir.display())], 0),
+    };
+    if !dir.join("session.json").exists() {
+        return gone(dir);
     }
     let swept = kill_left(f, dir);
     let alive = crate::background::end(dir, f, None, || ()).unwrap_or_default();
@@ -362,7 +367,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     left.extend(crate::writer::forget(spec, f));
     // Wait for any background build copy (`copy.lock`) or rewind repack (`repack.lock`) to finish
     // so neither holds Windows handles open nor resurrects directories during removal.
-    drain_lock(&dir.join(crate::worktree_setup::COPY_LOCK));
+    worktrees::drain_copy(dir);
     drain_lock(&dir.join("repack.lock"));
     for (_, rec) in crate::folder::claims(dir) {
         drain_lock(&rec.join("repack.lock"));
@@ -381,7 +386,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         reply["kept_branches"] = kept_branches.into();
         return reply;
     }
-    match remove(spec, _one) {
+    match remove(spec, one) {
         Ok(()) => {
             crate::kept::evict(dir);
             crate::fold::evict_history(dir);

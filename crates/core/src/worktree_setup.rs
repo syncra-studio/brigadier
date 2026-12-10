@@ -250,10 +250,21 @@ pub fn setup_state(dir: &Path, alive: bool) -> serde_json::Value {
     // The background script's monitor writes its pid into its marker once started.
     // shortcut: a reused pid reads as still running; record its start time if that shows up.
     let monitor = || {
-        let pid = fs::read_to_string(dir.join("background.started")).unwrap_or_default();
-        pid.trim()
-            .parse()
-            .map_or(true, brigadier_frames::procs::alive)
+        let started = dir.join("background.started");
+        let pid = fs::read_to_string(&started).unwrap_or_default();
+        match pid.trim().parse() {
+            Ok(pid) => brigadier_frames::procs::alive(pid),
+            // Empty only during the brief launch window before `printf "$!"`; once the host isn't
+            // alive or the empty marker is stale, report interrupted rather than stuck running.
+            Err(_) => {
+                alive
+                    && fs::metadata(&started)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|m| std::time::SystemTime::now().duration_since(m).ok())
+                        .is_some_and(|age| age < std::time::Duration::from_secs(10))
+            }
+        }
     };
     let scripts = [
         ("setupScript", script_state(dir, "setup", || alive)),

@@ -29,7 +29,14 @@ pub fn update(
         return err("This session's folder is gone.".into());
     };
     let base = format!("refs/heads/{}", owned.base);
-    fast_forward(data, busy, Path::new(&owned.repo), &owned.base, &base)?;
+    fast_forward(
+        data,
+        busy,
+        Path::new(&owned.repo),
+        Path::new(&spec.cwd),
+        &owned.base,
+        &base,
+    )?;
     let here = checkout(data, &Target::Session(id))?;
     if sharing(data, &here).iter().any(|id| busy(id)) {
         return Ok(Some("busy"));
@@ -37,7 +44,7 @@ pub fn update(
     if owned.branch.is_none() || super::branch::at(path).ok() != owned.branch {
         return Ok(Some("branch"));
     }
-    if !git(path, &["status", "--porcelain"])?.is_empty() {
+    if !git(path, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
         return Ok(Some("changes"));
     }
     if git(path, &["merge-base", "--is-ancestor", &base, "HEAD"]).is_ok() {
@@ -72,6 +79,7 @@ fn fast_forward(
     data: &Path,
     busy: &dyn Fn(&str) -> bool,
     repo: &Path,
+    here_cwd: &Path,
     name: &str,
     base: &str,
 ) -> io::Result<()> {
@@ -108,24 +116,33 @@ fn fast_forward(
         let why = format!("brigadier: update from {short}");
         return git(repo, &["update-ref", "-m", &why, base, &new, &old]).map(drop);
     };
-    let there = crate::git::at(data, Path::new(at))?;
+    let at_path = Path::new(at);
+    // Serialize against turns and git operations in `at`; use non-blocking `turn_fence` to avoid
+    // AB/BA deadlock with another `update()` holding `at` while targeting `here_cwd`.
+    let _there_fence = if !crate::os::same_path(at_path, here_cwd) {
+        let Some(fence) = super::names::turn_fence(data, at_path)? else {
+            return err(format!(
+                "A source action is running in {at}, so {name} stays as it is."
+            ));
+        };
+        Some(fence)
+    } else {
+        None
+    };
+    let there = crate::git::at(data, at_path)?;
+    let _there_git = crate::git::lock(&there, true, &AtomicBool::new(false))?;
     if sharing(data, &there).iter().any(|id| busy(id)) {
         return err(format!(
             "An agent is working in {at}, so {name} stays as it is."
         ));
     }
-    if !git(
-        Path::new(at),
-        &["status", "--porcelain", "--untracked-files=no"],
-    )?
-    .is_empty()
-    {
+    if !git(at_path, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
         return err(format!(
             "{name} has uncommitted changes in {at}, so it stays as it is."
         ));
     }
     git(
-        Path::new(at),
+        at_path,
         &[
             "merge",
             "--ff-only",

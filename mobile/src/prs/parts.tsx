@@ -38,8 +38,8 @@ export function Back({ title, onPress }: { title: string; onPress: () => void })
   </Pressable>;
 }
 
-/** A read that failed, as one quiet line: GitHub or the network not answering reads as that, anything else as itself. */
+/** A read that failed, as one quiet line: the git host or network not answering reads as that, anything else as itself. */
 export function calm(error: string, kept: boolean) {
   const away = /HTTP 5\d\d|timed? ?out|could not resolve|connection|network|offline/i.test(error);
-  return `${away ? "GitHub isn't answering right now." : error.split("\n")[0]} ${kept ? "Showing the last read; pull down to try again." : "Pull down to try again."}`;
+  return `${away ? "The git host isn't answering right now." : error.split("\n")[0]} ${kept ? "Showing the last read; pull down to try again." : "Pull down to try again."}`;
 }

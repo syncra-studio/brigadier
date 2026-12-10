@@ -2,17 +2,20 @@
 //! keychain, no process [D624, D625, D629]; and a project's GitHub account [D631].
 
 use super::github::{Covered, covered};
-use super::{Gh, Kind, Repo, reads, token};
+use super::yaml::children;
+use super::{Gh, Kind, Repo, find_cli, reads, token};
 use crate::Spec;
-use crate::adapters::{self, setup};
+use crate::adapters;
 use crate::git::{self, Target, push};
 use crate::projects::Project;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex};
 use std::{env, fs, io, thread};
+
+const MAX_PROBES: usize = 6;
 
 /// A CLI's config file: under this variable, else this under XDG_CONFIG_HOME, else (Windows) this
 /// under APPDATA, else these under home; its hosts' entries at the top (gh) or under `hosts` (glab).
@@ -43,9 +46,16 @@ pub const GLAB: Cli = Cli {
     under: &["hosts"],
 };
 
-/// The logins `cli` keeps for `host`: its active `user` first, then every one under `users`
-/// where it keeps several (gh).
-pub fn logins(cli: &Cli, host: &str) -> Vec<String> {
+pub const BKT: Cli = Cli {
+    dir_var: "BKT_CONFIG_DIR",
+    xdg: "bkt",
+    appdata: "bkt",
+    homes: &[".config/bkt"],
+    file: "config.yml",
+    under: &["hosts"],
+};
+
+fn read_config(cli: &Cli) -> String {
     let home = adapters::home_path("");
     let dirs = (env::var_os(cli.dir_var).map(PathBuf::from).into_iter())
         .chain(env::var_os("XDG_CONFIG_HOME").map(|x| Path::new(&x).join(cli.xdg)))
@@ -54,13 +64,39 @@ pub fn logins(cli: &Cli, host: &str) -> Vec<String> {
                 .map(|a| Path::new(&a).join(cli.appdata)),
         )
         .chain(cli.homes.iter().map(|h| home.join(h)));
-    let file = dirs.map(|d| d.join(cli.file)).find(|p| p.is_file());
-    let text = file
+    dirs.map(|d| d.join(cli.file))
+        .find(|p| p.is_file())
         .and_then(|p| fs::read_to_string(p).ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// Every host configured under `cli.under` in `cli`'s config file.
+pub(super) fn hosts(cli: &Cli) -> Vec<String> {
+    let text = read_config(cli);
+    let mut out = Vec::new();
+    for (k, _) in children(&text, cli.under) {
+        if !k.is_empty() && !out.iter().any(|h: &String| h.eq_ignore_ascii_case(&k)) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// Whether `cli`'s config file contains an entry for `host` (under `cli.under`).
+pub(super) fn has_host(cli: &Cli, host: &str) -> bool {
+    let text = read_config(cli);
+    children(&text, cli.under)
+        .into_iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case(host))
+}
+
+/// The logins `cli` keeps for `host`: its active `user` first, then every one under `users`
+/// where it keeps several (gh).
+pub fn logins(cli: &Cli, host: &str) -> Vec<String> {
+    let text = read_config(cli);
     let entry = [cli.under, &[host]].concat();
-    let active =
-        (children(&text, &entry).into_iter()).filter_map(|(k, v)| (k == "user").then_some(v));
+    let active = (children(&text, &entry).into_iter())
+        .filter_map(|(k, v)| matches!(k.as_str(), "user" | "username").then_some(v));
     let users = (children(&text, &[&entry[..], &["users"]].concat()).into_iter()).map(|(k, _)| k);
     let mut all = vec![];
     for login in active.chain(users) {
@@ -69,34 +105,6 @@ pub fn logins(cli: &Cli, host: &str) -> Vec<String> {
         }
     }
     all
-}
-
-/// The keys and values right under `path` in a YAML file of plain nested maps, as gh and glab write.
-fn children(text: &str, path: &[&str]) -> Vec<(String, String)> {
-    let plain = |s: &str| s.trim().trim_matches(['"', '\'']).to_string();
-    let (mut over, mut out) = (Vec::<(usize, String)>::new(), vec![]);
-    for line in text.lines() {
-        let entry = line.trim_start();
-        let Some((key, value)) = entry.split_once(':') else {
-            continue;
-        };
-        if entry.starts_with(['#', '-']) {
-            continue;
-        }
-        let indent = line.len() - entry.len();
-        while over.last().is_some_and(|(i, _)| *i >= indent) {
-            over.pop();
-        }
-        if over
-            .iter()
-            .map(|(_, k)| k.as_str())
-            .eq(path.iter().copied())
-        {
-            out.push((plain(key), plain(value)));
-        }
-        over.push((indent, plain(key)));
-    }
-    out
 }
 
 /// The push destination of this checkout's current branch, also when HEAD is detached.
@@ -149,47 +157,68 @@ fn ssh(checkout: &git::Checkout) -> bool {
         .map_or_else(|| url.contains(':'), |(scheme, _)| scheme.contains("ssh"))
 }
 
-/// Whether `gh` can read every one of `repos`, asked at once.
-fn reads_all(gh: &Gh, repos: &[&Repo]) -> Option<bool> {
-    std::thread::scope(|s| {
-        let all: Vec<_> = (repos.iter()).map(|r| s.spawn(|| reads(gh, r))).collect();
-        let all: Vec<_> = (all.into_iter())
-            .map(|read| read.join().ok().flatten())
-            .collect();
-        match all.contains(&Some(false)) {
-            true => Some(false),
-            false => all.into_iter().all(|read| read.is_some()).then_some(true),
-        }
-    })
-}
-
 /// Which of `logins` can see every one of `repos`, on one server, None where it couldn't be told
-/// (offline); asked at once.
+/// (offline); bounded to at most `MAX_PROBES` concurrent `gh api` calls.
 fn sees(repos: &[&Repo], logins: &[String]) -> Vec<Option<bool>> {
-    let gh = setup::find("gh", &[]).and_then(|p| Some(p.to_str()?.to_string()));
+    let Some(path) = find_cli("gh") else {
+        return vec![None; logins.len()];
+    };
+    if repos.is_empty() {
+        return vec![Some(true); logins.len()];
+    }
+    let host = &repos[0].host;
+    let ghs: Vec<Option<Gh>> = logins
+        .iter()
+        .map(|login| {
+            token(&path, host, login)
+                .map(|t| Gh::new(path.clone(), host, Some(login.clone()), Some(t)))
+        })
+        .collect();
+    let jobs: Vec<(usize, usize)> = (0..logins.len())
+        .filter(|&li| ghs[li].is_some())
+        .flat_map(|li| (0..repos.len()).map(move |ri| (li, ri)))
+        .collect();
+    let failed: Vec<AtomicBool> = (0..logins.len()).map(|_| AtomicBool::new(false)).collect();
+    let answers: Mutex<Vec<Vec<Option<bool>>>> =
+        Mutex::new(vec![vec![None; repos.len()]; logins.len()]);
+    let cursor = AtomicUsize::new(0);
+    let workers = jobs.len().min(MAX_PROBES);
     thread::scope(|s| {
-        let probes = logins.iter().map(|login| {
-            let gh = gh.as_deref();
+        for _ in 0..workers {
+            let (jobs, ghs, failed, answers, cursor) = (&jobs, &ghs, &failed, &answers, &cursor);
             s.spawn(move || {
-                let path = gh?.to_string();
-                match token(&path, &repos[0].host, login) {
-                    Some(t) => reads_all(
-                        &Gh {
-                            path,
-                            token: Some(t),
-                        },
-                        repos,
-                    ),
-                    // A listed login without a token cannot read, even while GitHub is reachable.
-                    None => Some(false),
+                loop {
+                    let i = cursor.fetch_add(1, Ordering::Relaxed);
+                    let Some(&(li, ri)) = jobs.get(i) else {
+                        break;
+                    };
+                    if failed[li].load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    let Some(gh) = ghs[li].as_ref() else {
+                        continue;
+                    };
+                    let res = reads(gh, repos[ri]);
+                    if res == Some(false) {
+                        failed[li].store(true, Ordering::Relaxed);
+                    }
+                    answers.lock().unwrap_or_else(|e| e.into_inner())[li][ri] = res;
                 }
-            })
-        });
-        let probes: Vec<_> = probes.collect();
-        (probes.into_iter())
-            .map(|p| p.join().ok().flatten())
-            .collect()
-    })
+            });
+        }
+    });
+    let answers = answers.into_inner().unwrap_or_else(|e| e.into_inner());
+    (0..logins.len())
+        .map(|li| {
+            if ghs[li].is_none() || failed[li].load(Ordering::Relaxed) {
+                Some(false)
+            } else if answers[li].iter().all(|r| *r == Some(true)) {
+                Some(true)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// GitHub facts for Project settings, also saved so they show at once after a restart.
@@ -203,7 +232,7 @@ fn kept_path(data: &Path, id: &str) -> PathBuf {
 
 /// `p`'s last GitHub facts, or null before any read of its folder. Publication only uses this cache.
 pub fn known(data: &Path, p: &Project) -> Value {
-    let mut seen = SEEN.lock().unwrap();
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let facts = seen.entry(p.id.clone()).or_insert_with(|| {
         let kept = fs::read(kept_path(data, &p.id)).ok();
         kept.and_then(|b| serde_json::from_slice(&b).ok())
@@ -227,7 +256,9 @@ fn keep(data: &Path, p: &Project, facts: &Value) -> io::Result<()> {
     let path = kept_path(data, &p.id);
     fs::create_dir_all(crate::projects::dir(data, &p.id))?;
     crate::write_atomic(&path, facts.to_string().as_bytes())?;
-    SEEN.lock().unwrap().insert(p.id.clone(), facts.clone());
+    SEEN.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(p.id.clone(), facts.clone());
     Ok(())
 }
 
@@ -286,18 +317,21 @@ pub fn find(data: &Path, id: &str) -> io::Result<()> {
     }
     let key = (p.id.clone(), p.folder.clone());
     {
-        let mut probing = PROBING.lock().unwrap();
+        let mut probing = PROBING.lock().unwrap_or_else(|e| e.into_inner());
         if !probing.insert(key.clone()) {
             drop(
                 PROBED
                     .wait_while(probing, |active| active.contains(&key))
-                    .unwrap(),
+                    .unwrap_or_else(|e| e.into_inner()),
             );
             return Ok(());
         }
     }
     let result = probe(data, &p);
-    PROBING.lock().unwrap().remove(&key);
+    PROBING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&key);
     PROBED.notify_all();
     result
 }
@@ -436,7 +470,7 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
 /// Why `gh(repo, pick)` gave none: a picked account is named, as it's never read as another [D631].
 pub(super) fn no_gh(repo: &Repo, pick: Option<&str>) -> String {
     match pick {
-        Some(login) if repo.kind == Kind::GitHub && setup::find("gh", &[]).is_some() => {
+        Some(login) if repo.kind == Kind::GitHub && find_cli("gh").is_some() => {
             signed_out(login, &repo.host)
         }
         _ => super::NO_GH.into(),

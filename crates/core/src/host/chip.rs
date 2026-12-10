@@ -65,11 +65,13 @@ pub fn chip(dir: &Path, kept: &Value) -> Value {
         (_, Some("ready")) => "ready",
         _ => "open",
     };
-    let seen = || seen_merged(dir);
+    let seen = std::cell::OnceCell::new();
     let unseen = |p: &&Value| {
         mark(p) == "merged"
             && p["head"] == kept["head"]
-            && p["number"].as_u64().is_some_and(|n| !seen().contains(&n))
+            && p["number"]
+                .as_u64()
+                .is_some_and(|n| !seen.get_or_init(|| seen_merged(dir)).contains(&n))
     };
     let chip = (["checks_failed", "conflict", "changes_asked", "ready"].into_iter())
         .find(|chip| rows.iter().any(|p| mark(p) == *chip))

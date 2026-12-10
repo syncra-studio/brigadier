@@ -21,7 +21,7 @@ export function mergeBlocked(pr: PullRequest): string | null {
   if (pr.checks.some((check) => check.state === "failed")) return "Fix failing checks before merging";
   if (pr.checks.some((check) => check.state === "running")) return "Wait for checks to finish before merging";
   if (pr.mergeState === "blocked") return "This pull request can’t be merged yet";
-  if (!pr.mergeState || pr.mergeState === "unknown") return "GitHub is still checking whether this can be merged";
+  if (!pr.mergeState || pr.mergeState === "unknown") return `${pr.host || "The host"} is still checking whether this can be merged`;
   return null;
 }
 
@@ -96,7 +96,7 @@ export function PrTab({
   const act = (verb: "close" | "reopen" | "draft" | "ready" | "automerge", ...rest: string[]) => {
     setBusy(true);
     prAct(verb, pr, ...rest)
-      .catch((cause: Error) => showToast(cause.message || "GitHub could not update this pull request", { tone: "error" }))
+      .catch((cause: Error) => showToast(cause.message || `${pr.host || "The host"} could not update this pull request`, { tone: "error" }))
       .finally(() => (setBusy(false), sends.onChanged()));
   };
   const blocked = mergeBlocked(pr);

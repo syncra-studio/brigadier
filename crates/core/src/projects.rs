@@ -9,7 +9,6 @@ use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 pub mod icon;
 pub mod logo;
 mod settings;
@@ -243,14 +242,14 @@ fn clean(name: &str) -> io::Result<String> {
 /// worktree gives its main checkout's, so every worktree of one repository is one project.
 pub fn root(dir: &Path) -> Option<PathBuf> {
     let git = |args: &[&str]| {
-        let mut command = Command::new("git");
-        command.arg("-C").arg(dir).args(args);
+        let mut command = crate::worktrees::command(dir);
+        command.args(args);
         let out = setup::run(&mut command, GIT_SECS).ok()?;
         out.status.success().then_some(out.stdout)
     };
     let top = git(&["rev-parse", "--show-toplevel"])?;
     let top = String::from_utf8_lossy(&top)
-        .trim_end_matches('\n')
+        .trim_end_matches(['\r', '\n'])
         .to_string();
     // The first entry is the main checkout, unless the repository is bare.
     let worktrees = git(&["worktree", "list", "--porcelain", "-z"]).unwrap_or_default();

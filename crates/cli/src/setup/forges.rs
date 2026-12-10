@@ -1,8 +1,8 @@
-//! GitHub and GitLab through their own CLIs, gh and glab [D616]: every login each is signed in as
-//! (`host::accounts`, from its own config) [D624, D625], and its own sign-in run in a terminal on a
-//! host as an agent's is (`setup-forge-<name>`), its one-time code and page read from what it prints.
+//! GitHub (`gh`), GitLab (`glab`), and Bitbucket (Brigadier Keychain API token + `bkt` fallback)
+//! forge management [D616, D624, D625, D1030].
 
 use super::{close, in_terminal, run_state, still_running};
+use crate::flag;
 use brigadier_core::adapters::{self, setup as tools};
 use brigadier_core::host::{
     self,
@@ -11,6 +11,7 @@ use brigadier_core::host::{
 use brigadier_core::{SETUP, Spec, session_dir};
 use brigadier_frames::log::{self, Reader};
 use serde_json::{Value, json};
+use std::io::Read;
 use std::path::Path;
 use std::{io, iter, thread};
 
@@ -18,6 +19,8 @@ struct Forge {
     name: &'static str,
     label: &'static str,
     cli: &'static str,
+    auth: &'static str,
+    multi_account: bool,
     docs: &'static str,
     /// Its config file, and the host its logins are kept under there.
     config: &'static Cli,
@@ -25,11 +28,13 @@ struct Forge {
     sign_in: &'static [&'static str],
 }
 
-const FORGES: [Forge; 2] = [
+const FORGES: [Forge; 3] = [
     Forge {
         name: "github",
         label: "GitHub",
         cli: "gh",
+        auth: "cli",
+        multi_account: true,
         docs: "https://cli.github.com/manual/",
         config: &accounts::GH,
         host: "github.com",
@@ -48,6 +53,8 @@ const FORGES: [Forge; 2] = [
         name: "gitlab",
         label: "GitLab",
         cli: "glab",
+        auth: "cli",
+        multi_account: false,
         docs: "https://gitlab.com/gitlab-org/cli",
         config: &accounts::GLAB,
         host: "gitlab.com",
@@ -60,6 +67,17 @@ const FORGES: [Forge; 2] = [
             "--git-protocol",
             "https",
         ],
+    },
+    Forge {
+        name: "bitbucket",
+        label: "Bitbucket",
+        cli: "bkt",
+        auth: "token",
+        multi_account: true,
+        docs: "https://support.atlassian.com/bitbucket-cloud/docs/api-tokens/",
+        config: &accounts::BKT,
+        host: "bitbucket.org",
+        sign_in: &["auth", "login", "--web"],
     },
 ];
 
@@ -74,26 +92,83 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let f = (FORGES.iter().find(|f| f.name == name))
         .ok_or_else(|| io::Error::other(format!("unknown forge {name}")))?;
     let id = format!("{SETUP}forge-{}", f.name);
+    if f.name == "bitbucket" {
+        return match args.get(2).map(String::as_str) {
+            Some("sign-in") => bitbucket_sign_in(data, args),
+            Some("sign-out") => {
+                let account = flag(args, "--account");
+                host::bitbucket_sign_out(data, account)?;
+                Ok(json!({"ok": true}))
+            }
+            Some("bkt-sign-in") => sign_in(data, f, &id),
+            Some("close") => close(data, &id).map(|()| json!({"ok": true})),
+            _ => Err(io::Error::other(
+                "usage: brigadier forges bitbucket sign-in --email <email> [--token <token>] | sign-out [--account <login>] | bkt-sign-in | close",
+            )),
+        };
+    }
     match args.get(2).map(String::as_str) {
         Some("sign-in") => sign_in(data, f, &id),
         Some("close") => close(data, &id).map(|()| json!({"ok": true})),
         _ => Err(io::Error::other(
-            "usage: brigadier forges [github|gitlab sign-in|close]",
+            "usage: brigadier forges [github|gitlab sign-in|close | bitbucket sign-in|sign-out|bkt-sign-in|close]",
         )),
     }
 }
 
+fn bitbucket_sign_in(data: &Path, args: &[String]) -> io::Result<Value> {
+    let email = flag(args, "--email").unwrap_or("");
+    let token = match flag(args, "--token") {
+        Some(t) => t.to_string(),
+        None => {
+            let mut buf = String::new();
+            io::stdin().read_to_string(&mut buf)?;
+            buf.trim().to_string()
+        }
+    };
+    if token.is_empty() {
+        return Err(io::Error::other(
+            "Pass --token <token> or provide the Bitbucket API token on stdin.",
+        ));
+    }
+    let mut info = host::bitbucket_sign_in(data, email, &token)?;
+    info["ok"] = true.into();
+    Ok(info)
+}
+
 fn card(data: &Path, f: &Forge) -> Value {
     let exe = tools::find(f.cli, &[]);
-    let logins = match exe {
-        Some(_) => accounts::logins(f.config, f.host),
-        None => vec![],
+    let has_cli = exe.is_some();
+    let logins = if f.name == "bitbucket" {
+        host::bitbucket_logins(data)
+    } else if has_cli {
+        accounts::logins(f.config, f.host)
+    } else {
+        vec![]
     };
     if f.name == "github" && !logins.is_empty() {
         host::keep_github_logins(&data.join("avatars"), &logins);
     }
-    json!({"name": f.name, "label": f.label, "cli": exe.is_some(), "logins": logins, "docs": f.docs,
-        "setup": state(data, &format!("{SETUP}forge-{}", f.name))})
+    let mut out = json!({
+        "name": f.name,
+        "label": f.label,
+        "cli": has_cli,
+        "cli_name": f.cli,
+        "auth": f.auth,
+        "multi_account": f.multi_account,
+        "logins": logins,
+        "docs": f.docs,
+        "setup": state(data, &format!("{SETUP}forge-{}", f.name)),
+    });
+    if f.name == "bitbucket" {
+        out["bkt"] = host::bitbucket_has_bkt().into();
+        let token_logins: Vec<String> = host::bitbucket_accounts(data)
+            .into_iter()
+            .map(|a| a.login)
+            .collect();
+        out["token_logins"] = token_logins.into();
+    }
+    out
 }
 
 /// Its sign-in's state, with the one-time code and its page while it waits for them.
@@ -147,6 +222,8 @@ fn sign_in(data: &Path, f: &Forge, id: &str) -> io::Result<Value> {
     // No questions in its own prompt, no colours or terminal queries: its code and page print at once.
     let quiet = [
         ("GH_PROMPT_DISABLED", "1"),
+        ("GLAB_NO_PROMPT", "1"),
+        ("NO_PROMPT", "1"),
         ("NO_COLOR", "1"),
         ("TERM", "dumb"),
     ];

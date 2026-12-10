@@ -39,6 +39,13 @@ struct Seen {
 struct Watched {
     seen: Arc<Mutex<Seen>>,
     watch: Watch,
+    has_base: bool,
+}
+
+fn drop_async(watches: Vec<Watched>) {
+    if !watches.is_empty() {
+        std::thread::spawn(move || drop(watches));
+    }
 }
 
 /// By the checkout's top folder. Locked before any `Seen`. A watch is only dropped (which waits for
@@ -67,11 +74,13 @@ fn deliver(seen: &Mutex<Seen>, read: io::Result<Status>) -> bool {
         Ok(status) => status,
         Err(e) => {
             seen.subs.retain_mut(|sub| {
-                let error = match sub.waiting {
-                    true => json!({"re": sub.re, "ok": false, "error": e.to_string()}),
-                    false => json!({"git": sub.name, "watch": sub.re, "error": e.to_string()}),
-                };
-                sub.waiting = false;
+                if sub.waiting {
+                    let error = json!({"re": sub.re, "ok": false, "error": e.to_string()});
+                    let _ = sub.out.send(error.to_string());
+                    // Its initial RPC already received its final error reply; don't push deltas to it.
+                    return false;
+                }
+                let error = json!({"git": sub.name, "watch": sub.re, "error": e.to_string()});
                 sub.out.send(error.to_string()).is_ok()
             });
             seen.failed = true;
@@ -79,15 +88,14 @@ fn deliver(seen: &Mutex<Seen>, read: io::Result<Status>) -> bool {
         }
     };
     let delta = if seen.failed {
-        let gone: Vec<_> = seen
-            .last
-            .iter()
-            .flat_map(|s| s.files.keys())
-            .filter(|path| !status.files.contains_key(*path))
-            .collect();
-        Some(
-            json!({"head": status.head, "files": status.files.values().collect::<Vec<_>>(), "gone": gone}),
-        )
+        seen.last.as_ref().map(|old| {
+            let gone: Vec<_> = old
+                .files
+                .keys()
+                .filter(|path| !status.files.contains_key(*path))
+                .collect();
+            json!({"head": status.head, "files": status.files.values().collect::<Vec<_>>(), "gone": gone})
+        })
     } else {
         seen.last.as_ref().and_then(|old| status.delta(old))
     };
@@ -146,6 +154,7 @@ pub(super) fn subscribe(
         super::prs::shown(&[name]);
     }
     let checkout = git::checkout(data, &target);
+    let base = git::base_of(data, &target);
     let mut all = WATCHED.lock().unwrap();
     if gitting.load(Ordering::SeqCst) != mine {
         return;
@@ -155,7 +164,7 @@ pub(super) fn subscribe(
         Ok(checkout) => checkout,
         Err(e) => {
             drop(all);
-            drop(left);
+            drop_async(left);
             let error = match e.kind() {
                 io::ErrorKind::NotFound => "not_found".to_string(),
                 _ => e.to_string(),
@@ -171,7 +180,13 @@ pub(super) fn subscribe(
         out: out.clone(),
         waiting: true,
     });
-    if let Some(w) = all.get(&checkout.root) {
+    if let Some(w) = all.get_mut(&checkout.root) {
+        if let Some(base) = base.clone()
+            && !w.has_base
+        {
+            w.watch.set_base(base);
+            w.has_base = true;
+        }
         // Under its lock, so it can't end between the look and the join.
         let mut seen = w.seen.lock().unwrap();
         {
@@ -196,24 +211,28 @@ pub(super) fn subscribe(
         }));
         let shared = seen.clone();
         let root = checkout.root.clone();
-        let base = git::base_of(data, &target);
+        let has_base = base.is_some();
         let watch = Watch::start(checkout, base, move |read| deliver(&shared, read));
-        left.extend(all.insert(root, Watched { seen, watch }));
+        left.extend(all.insert(
+            root,
+            Watched {
+                seen,
+                watch,
+                has_base,
+            },
+        ));
     }
     drop(all);
-    drop(left);
+    drop_async(left);
 }
 
-/// The connection closed, or its watch was asked to end.
+/// The connection closed, or its watch was asked to end. Drops watchers off-thread.
 pub(super) fn leave(conn: u64) {
     let left = sweep(&mut WATCHED.lock().unwrap(), conn);
-    drop(left);
+    drop_async(left);
 }
 
-/// Immediately tears down any git watcher rooted at or under `prefix` (e.g. a session directory
-/// being deleted or archived). Releases Windows `ReadDirectoryChangesW` directory handles BEFORE
-/// `set_aside` rename / `remove_tree` so deletion never fails with `ERROR_ACCESS_DENIED`.
-pub(super) fn drop_under(prefix: &Path) {
+fn take_under(prefix: &Path) -> Vec<Watched> {
     let canon = brigadier_frames::canonical(prefix).unwrap_or_else(|_| prefix.to_path_buf());
     let mut all = WATCHED.lock().unwrap();
     let doomed: Vec<PathBuf> = all
@@ -224,9 +243,19 @@ pub(super) fn drop_under(prefix: &Path) {
         })
         .cloned()
         .collect();
-    let dropped: Vec<Watched> = doomed.iter().filter_map(|k| all.remove(k)).collect();
-    drop(all);
-    drop(dropped);
+    doomed.iter().filter_map(|k| all.remove(k)).collect()
+}
+
+/// Immediately tears down any git watcher rooted at or under `prefix` (e.g. a session directory
+/// being deleted or archived). Releases Windows `ReadDirectoryChangesW` directory handles BEFORE
+/// `set_aside` rename / `remove_tree` so deletion never fails with `ERROR_ACCESS_DENIED`.
+pub(super) fn drop_under(prefix: &Path) {
+    drop(take_under(prefix));
+}
+
+/// Non-blocking teardown for already-gone sessions on the daemon's main tick loop.
+pub(super) fn drop_under_async(prefix: &Path) {
+    drop_async(take_under(prefix));
 }
 
 /// Proposed: auto-fetch's least gap, however often the window takes focus.

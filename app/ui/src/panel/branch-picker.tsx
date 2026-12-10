@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import type { BranchRead } from "./source/branch-ops";
 import type { SourceData, SourceOps } from "./source/data";
@@ -17,21 +17,35 @@ export function useBranchPicker({ data, ops, nowMs, anchor, trigger }: { data: S
   // What the quick pick lists; undefined while it's read.
   const [read, setRead] = useState<BranchRead | null | undefined>(undefined);
   const [from, setFrom] = useState<string | null>(null);
+  const readGen = useRef(0);
   const branchOps = ops.branch;
   const state = data.source;
   const folder = state?.checkout === "folder";
   const setPicker = (next: Picker) => {
+    const gen = ++readGen.current;
     setPickerNow(next);
     if (!next || next === "create" || !folder || !branchOps) return;
     setRead(undefined);
-    // A read that failed has said why: the pick closes rather than load for ever.
-    branchOps.read((answer) => (answer ? setRead(answer) : setPickerNow(null)));
+    // A read that failed has said why: the pick closes rather than load for ever (ignored if superseded/closed).
+    branchOps.read((answer) => {
+      if (readGen.current !== gen) return;
+      if (answer) setRead(answer);
+      else setPickerNow(null);
+    });
   };
-  // The pickers float outside the card's inert part: a disconnect closes them.
+  // The pickers float outside the card's inert part: a disconnect, target change, or unmount cancels in-flight reads.
   const offline = data.offline ?? false;
   useEffect(() => {
-    if (offline) setPickerNow(null);
+    if (offline) {
+      readGen.current += 1;
+      setPickerNow(null);
+    }
   }, [offline]);
+  useEffect(() => {
+    readGen.current += 1;
+    setPickerNow(null);
+  }, [folder]);
+  useEffect(() => () => { readGen.current += 1; }, []);
 
   const pickers = state && (
     <>

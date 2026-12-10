@@ -92,8 +92,12 @@ pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Re
         }
         let git_dir = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"])?;
         let folder = crate::git::folder_lock(Path::new(&git_dir))?;
-        if let Err(TryLockError::WouldBlock) = folder.try_lock() {
-            return err("A source action is running, so the branch stays as it is.".into());
+        match folder.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                return err("A source action is running, so the branch stays as it is.".into());
+            }
+            Err(TryLockError::Error(e)) => return Err(e),
         }
         match git(
             path,
@@ -125,7 +129,13 @@ pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Re
 fn elsewhere(repo: &Path, branch: &str, mine: &Path) -> io::Result<Option<String>> {
     let listed = git(repo, &["worktree", "list", "--porcelain"])?;
     let full = format!("branch refs/heads/{branch}");
-    let same = |p: &str| fs::canonicalize(p).is_ok_and(|p| p == mine) || Path::new(p) == mine;
+    let mine_canon = brigadier_frames::canonical(mine).unwrap_or_else(|_| mine.to_path_buf());
+    let same = |p: &str| {
+        let p = Path::new(p);
+        crate::os::same_path(p, mine)
+            || crate::os::same_path(p, &mine_canon)
+            || brigadier_frames::canonical(p).is_ok_and(|c| crate::os::same_path(&c, &mine_canon))
+    };
     Ok((listed.split("\n\n"))
         .filter(|entry| entry.lines().any(|l| l == full))
         .filter_map(|entry| entry.lines().find_map(|l| l.strip_prefix("worktree ")))

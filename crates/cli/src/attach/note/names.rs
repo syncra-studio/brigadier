@@ -60,18 +60,24 @@ pub(super) fn plain(line: &str) -> &str {
     if fence { "" } else { line }
 }
 
-/// The name in a note's `# ` line, without the emoji that may lead it, one before a space as the
-/// page reads it; empty: it was never renamed.
-pub(super) fn named(head: &str) -> &str {
+/// A note's `# ` line as its leading emoji (one drawn grapheme before a space) and its name.
+/// Empty name: it was never renamed.
+pub(super) fn split_head(head: &str) -> (&str, &str) {
     let head = head.trim();
     let first = head.split_whitespace().next().unwrap_or("");
     let emoji = first.starts_with(|c: char| !c.is_ascii() && !c.is_alphanumeric())
         && core::title::one_drawn(first);
     if emoji {
-        head[first.len()..].trim()
+        (first, head[first.len()..].trim())
     } else {
-        head
+        ("", head)
     }
+}
+
+/// The name in a note's `# ` line, without the emoji that may lead it, one before a space as the
+/// page reads it; empty: it was never renamed.
+pub(super) fn named(head: &str) -> &str {
+    split_head(head).1
 }
 
 /// A note's emoji and name, as its chip and menu row show it.
@@ -80,7 +86,7 @@ pub(crate) fn shown_name(note: &Value) -> String {
         note["head"].as_str().unwrap_or(""),
         note["title"].as_str().unwrap_or(""),
     );
-    let emoji = head[..head.len() - named(head).len()].trim();
+    let (emoji, _) = split_head(head);
     let title = if title.is_empty() {
         "Untitled note"
     } else {

@@ -277,7 +277,7 @@ export function CommentCard({
     prAct("comment-delete", pr, node!)
       .then(
         () => showToast("Comment deleted"),
-        (cause: Error) => showToast(cause.message || "GitHub could not delete this comment", { tone: "error" }),
+        (cause: Error) => showToast(cause.message || `${pr.host || "The host"} could not delete this comment`, { tone: "error" }),
       )
       .finally(() => (setBusy(false), setDeleting(false), sends.onChanged()));
   };
@@ -363,7 +363,7 @@ export function CommentCard({
         open={deleting}
         onOpenChange={setDeleting}
         title="Delete comment"
-        description="This comment will be permanently deleted from GitHub"
+        description={`This comment will be permanently deleted from ${pr.host || "the host"}`}
         cancel="Cancel"
         confirm={busy ? "Deleting..." : "Delete comment"}
         destructive

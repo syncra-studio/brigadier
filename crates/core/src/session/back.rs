@@ -1,7 +1,7 @@
 //! Restore: an archived session back, its worktree and claims on their branches, its work
 //! uncommitted again, or why it stays a commit [D180].
 
-use super::{ARCHIVED, FAILED, INTENT, SETUP, clear, holder, intent, record, sharers};
+use super::{ARCHIVED, FAILED, INTENT, SETUP, clear, hand, intent, record};
 use crate::{Spec, projects, worktrees, write_atomic};
 use brigadier_frames::log::now_ms;
 use serde_json::json;
@@ -35,7 +35,9 @@ fn restore_claims(dir: &Path, picks: &[String]) -> io::Result<Vec<String>> {
 
 /// Brings an archived session back: its worktree again on its branch, with its files to copy.
 pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
-    let _one = worktrees::lock(&spec.dir)?;
+    // Lock `spec.dir` and its shared worktree holder in canonical order BEFORE the checkout lock.
+    let (_locks, others, holder, _held) =
+        hand::lock_with_holder(spec, worktrees::lock(&spec.dir)?)?;
     // One still archiving is called off, marked archived as it began: one that fails stays archived [D32].
     let called_off = !spec.dir.join(ARCHIVED).exists();
     if called_off {
@@ -46,9 +48,6 @@ pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
         write_atomic(&spec.dir.join(ARCHIVED), at.to_string().as_bytes())?;
     }
     record(&spec.dir, &json!({"op": "restore"}))?;
-    // A shared worktree comes back for any of its users, from its holder's record [D1080].
-    let (others, _held) = sharers(spec)?;
-    let holder = holder(spec, &others);
     let was = worktrees::present(&holder);
     // An archive cut short may have left a killed git's lock in the folder [D32]; one still held stays.
     let _ = worktrees::checkpoint::index_settled(&holder);

@@ -5,7 +5,7 @@ import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
+import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, splitHead, splitNoteBody, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago, type Project } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { Bug, Chat, Chats, ChevronDown, ChevronLeft, ChevronRight, DotsHorizontal, EditPencil, ImageSquare, ListBullets, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
@@ -86,11 +86,21 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
     if (!home || project !== ALL) return then(home ? project : "");
     void picker({ title: NOTE_WORDS.newIn, options: projects.map((each) => each.name) }).then((at) => at !== null && projects[at] && then(projects[at].id));
   };
+  const dirtyRef = useRef(false);
+  const close = () => {
+    if (!dirtyRef.current) return onClose();
+    void confirm({ title: "Discard changes?", body: "Your unsaved edits will be lost.", confirm: "Discard", destructive: true }).then((ok) => {
+      if (ok) {
+        dirtyRef.current = false;
+        onClose();
+      }
+    });
+  };
   return <ProjectScope.Provider value={open?.project || undefined}>
-    <Sheet title="Notes" onClose={onClose}>
+    <Sheet title="Notes" onClose={close}>
       <View style={st.tab}>
         {home && !open ? <Choice label="Project" value={project} options={[{value: ALL, label: NOTE_WORDS.all}, ...projects.map((p) => ({value: p.id, label: p.name})), {value: "", label: "Chats without a project"}]} onChange={(next) => (keepAs("notes.project", next), setSaved(next))} /> : null}
-        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
+        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} dirtyRef={dirtyRef} onBack={() => (dirtyRef.current = false, setOpen(null))} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
       </View>
     </Sheet>
   </ProjectScope.Provider>;
@@ -122,12 +132,27 @@ function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; id
   const act = (row: NoteRow, args: string[]) => void runIn(row.project)(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
   // A laid-out note being written: a second tap waits for it, not a second note.
   const writing = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const start = (head: string, body: string) => into((project) => {
     const note = newId();
     if (!head) return onOpen(project, note);
     if (writing.current) return;
     writing.current = true;
-    void runIn(project)(["note", id, "write", note, head, body]).then((r) => ((writing.current = false), r.ok ? onOpen(project, note) : Alert.alert(failure(r))));
+    void runIn(project)(["note", id, "write", note, head, body])
+      .then((r) => {
+        if (!mounted.current) return;
+        if (r.ok) onOpen(project, note);
+        else Alert.alert(failure(r));
+      })
+      .finally(() => {
+        writing.current = false;
+      });
   });
   const create = () => (templates ? void picker({ title: NOTE_WORDS.new, options: NOTE_STARTERS.map((each) => each.name) }).then((at) => at !== null && NOTE_STARTERS[at] && start(NOTE_STARTERS[at].head, NOTE_STARTERS[at].body)) : start("", ""));
   const pick = (then: () => void) => setNext(() => then);
@@ -214,18 +239,23 @@ function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; id
   );
 }
 
-function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBack: () => void; onChat: (note: string, name: string, chat: string | null) => void }) {
-  const { run } = useNoteRun();
+function NotePage({ id, note, dirtyRef, onBack, onChat }: { id: string; note: string; dirtyRef: { current: boolean }; onBack: () => void; onChat: (note: string, name: string, chat: string | null) => void }) {
+  const { run, project } = useNoteRun();
   const [read, setRead] = useState<Read | { error: string } | null>(null);
   const [edit, setEdit] = useState<{ title: string; body: string; emoji?: string } | null>(null);
   const [conflict, setConflict] = useState<Read | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
-  const [selection, setSelection] = useState({start: 0, end: 0});
-  const {project} = useNoteRun();
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  useEffect(() => { void run(["note", id, "chats"]).then((r) => r.ok && setHistory(r.chats)); }, [id, note]);
+  useEffect(() => {
+    let live = true;
+    void run(["note", id, "chats"]).then((r) => live && r.ok && setHistory(r.chats));
+    return () => {
+      live = false;
+    };
+  }, [id, note, project]); // eslint-disable-line react-hooks/exhaustive-deps
   const take = (reply: Record<string, any>): Read => ({ head: reply.head, body: reply.body, revision: reply.revision, title: reply.title, chat: reply.chat ?? null });
   useEffect(() => {
     let live = true;
@@ -235,24 +265,45 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
       // A new note starts in its text, as the desktop's.
       if (reply.ok && !reply.head && !reply.body) setEdit({ title: "", body: "" });
     });
-    return () => void (live = false);
-  }, [id, note]);
+    return () => {
+      live = false;
+    };
+  }, [id, note, project]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { emoji, title } = read && !("error" in read) ? splitHead(read.head) : { emoji: null, title: "" };
+  const dirty = Boolean(
+    edit &&
+      read &&
+      !("error" in read) &&
+      (edit.body !== read.body || edit.title.trim() !== title || (edit.emoji ?? emoji ?? "") !== (emoji ?? "")),
+  );
+  dirtyRef.current = dirty;
+  useEffect(() => () => { dirtyRef.current = false; }, [dirtyRef]);
   if (!read) return <Skeleton words="Reading note…" />;
   if ("error" in read) return <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>;
-  const { emoji, title } = splitHead(read.head);
   const name = read.title || UNTITLED_NOTE;
+  const confirmDiscard = (then: () => void) => {
+    if (!dirty) return then();
+    void confirm({ title: "Discard changes?", body: "Your unsaved edits will be lost.", confirm: "Discard", destructive: true }).then((ok) => ok && then());
+  };
   // Kept on `base`; refused when the note changed since, with what it holds now.
   const save = async (base: string | null, mine = edit) => {
     if (!mine) return;
     setBusy(true);
     setError(null);
-    const reply = await run(["note", id, "write", note, headOf({ emoji: mine.emoji ?? emoji, title: mine.title.trim() }), mine.body, ...(base ? ["--base", base] : [])]);
+    const nextHead = headOf({ emoji: mine.emoji ?? emoji, title: mine.title.trim() });
+    const reply = await run(["note", id, "write", note, nextHead, mine.body, ...(base ? ["--base", base] : [])]);
     setBusy(false);
     if (reply.conflict) return setConflict(take(reply));
     if (!reply.ok) return setError(failure(reply));
     setConflict(null);
     setEdit(null);
-    setRead({ ...read, head: headOf({ emoji: mine.emoji ?? emoji, title: mine.title.trim() }), body: mine.body, revision: reply.revision, title: reply.title });
+    dirtyRef.current = false;
+    // Emptying a note removes it on disk: navigate back to the list.
+    if (!nextHead.trim() && !mine.body.trim()) {
+      onBack();
+      return;
+    }
+    setRead({ ...read, head: nextHead, body: mine.body, revision: reply.revision, title: reply.title });
   };
   const theirs = (their: Read) => (setConflict(null), setRead(their), setEdit(null));
   // Typing waits while a save or an image is under way, so neither lands on words it didn't see.
@@ -261,26 +312,31 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
     await addImage(run, id, note, (md) => setEdit((was) => was && { ...was, body: `${was.body.trimEnd()}\n\n${md}\n` }), id === "@home" && project ? `@home:${project}` : id);
     setBusy(false);
   };
-  const earlier = () => picker({ title: "Earlier note chats", options: history.map((c) => rows.find((r) => r.id === c)?.title || c), Icon: Chat }).then((at) => {
+  const earlierChats = history.filter((c) => c !== read.chat);
+  const earlier = () => picker({ title: "Earlier note chats", options: earlierChats.map((c) => rows.find((r) => r.id === c)?.title || c), Icon: Chat }).then((at) => {
     if (at === null) return;
-    const chat = history[at]; if (!chat) return;
+    const chat = earlierChats[at]; if (!chat) return;
     void signed(["note", id, "chat", note, chat, "--open", ...(project ? ["--project", project] : [])]).then((r) => r.ok ? onChat(note, name, chat) : Alert.alert(failure(r)));
   });
   const format = (before: string, after = "") => {
     if (!edit) return;
-    setEdit({...edit, body: edit.body.slice(0, selection.start) + before + edit.body.slice(selection.start, selection.end) + after + edit.body.slice(selection.end)});
+    const len = edit.body.length;
+    const start = Math.max(0, Math.min(selection.start, len));
+    const end = Math.max(start, Math.min(selection.end, len));
+    setEdit({ ...edit, body: edit.body.slice(0, start) + before + edit.body.slice(start, end) + after + edit.body.slice(end) });
+    setSelection({ start: start + before.length, end: end + before.length });
   };
   return (
     <>
       <View style={st.bar}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+        <Pressable accessibilityRole="button" onPress={() => confirmDiscard(onBack)} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
           <ChevronLeft width={17} height={17} color={color.link} />
           <Text style={group.backText}>All notes</Text>
         </Pressable>
         <View style={st.grow} />
         {edit ? null : (
           <>
-            {history.length ? <DialogButton title="History" size="sm" variant="soft" onPress={earlier} /> : null}
+            {earlierChats.length ? <DialogButton title="History" size="sm" variant="soft" onPress={earlier} /> : null}
             <DialogButton title="Edit" variant="link-blue" size="lg" onPress={() => setEdit({ title, body: read.body })} />
             <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.chat} onPress={() => onChat(note, name, read.chat)} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
               <Chat width={20} height={20} color={color.link} />
@@ -309,13 +365,15 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
               <ImageSquare width={20} height={20} color={color.link} />
             </Pressable>
             <View style={st.grow} />
-            <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={() => (setEdit(null), setConflict(null), setError(null))} />
+            <DialogButton title="Cancel" variant="secondary" size="lg" disabled={busy} onPress={() => confirmDiscard(() => (setEdit(null), setConflict(null), setError(null)))} />
             <DialogButton title="Done" size="lg" busy={busy} onPress={() => void save(read.revision)} />
           </View>
         </View>
       ) : (
         <View style={st.page}>
-          <Text style={st.title}>{emoji ? `${emoji} ` : ""}{title || name}</Text>
+          {emoji || title || !read.body ? (
+            <Text style={st.title}>{emoji ? `${emoji} ` : ""}{title || (!read.body ? UNTITLED_NOTE : "")}</Text>
+          ) : null}
           <NoteBody id={id === "@home" && project ? `@home:${project}` : id} body={read.body} />
         </View>
       )}
@@ -325,16 +383,10 @@ function NotePage({ id, note, onBack, onChat }: { id: string; note: string; onBa
 
 /**
  * A note's text drawn as an answer's, its own images whole between the words around them.
- * shortcut: an image splits the Markdown it sits in (a list, a table, a fence), so one inside a list ends that list; draw images inline in Markdown.tsx if notes put many there.
+ * shortcut: an image splits the Markdown it sits in (a list, a table), so one inside a list ends that list; draw images inline in Markdown.tsx if notes put many there.
  */
 function NoteBody({ id, body }: { id: string; body: string }) {
-  const pieces: (string | Picture)[] = [];
-  let at = 0;
-  for (const match of body.matchAll(new RegExp(NOTE_IMAGE.source, "gi"))) {
-    pieces.push(body.slice(at, match.index), pictureOf(match));
-    at = match.index + match[0].length;
-  }
-  pieces.push(body.slice(at));
+  const pieces = splitNoteBody(body);
   return (
     <AnswerRefs text={body} done>
       {pieces.map((piece, index) =>

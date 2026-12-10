@@ -10,10 +10,28 @@ use brigadier_core::{self as core, check_id, fold::Owner, projects};
 use brigadier_frames::procs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+/// Data folders whose migration plan is already completely settled in this process.
+static SETTLED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+
+fn settled_set() -> &'static Mutex<HashSet<PathBuf>> {
+    SETTLED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn is_settled(data: &Path) -> bool {
+    settled_set().lock().is_ok_and(|set| set.contains(data))
+}
+
+fn mark_settled(data: &Path) {
+    if let Ok(mut set) = settled_set().lock() {
+        set.insert(data.to_path_buf());
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Move {
@@ -38,20 +56,31 @@ fn plan_file(data: &Path) -> PathBuf {
 
 /// Moves what can move now: planned on the first run, then each run moves what still waits.
 pub(crate) fn settle(data: &Path) -> io::Result<()> {
+    if is_settled(data) {
+        return Ok(());
+    }
     let path = plan_file(data);
-    let mut plan: Plan = match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Plan::default(),
-        Err(e) => return Err(e),
-    };
-    if plan.moves.iter().all(|m| m.done) && path.exists() {
+    if let Ok(bytes) = fs::read(&path)
+        && let Ok(plan) = serde_json::from_slice::<Plan>(&bytes)
+        && plan.moves.iter().all(|m| m.done)
+    {
+        mark_settled(data);
         return Ok(());
     }
     let _lock = projects::lock(data, "notes-moves.lock")?;
-    // Planned once, and kept before the first file moves.
-    if !path.exists() {
-        plan = planned(data)?;
-        core::write_atomic(&path, &serde_json::to_vec_pretty(&plan)?)?;
+    // Re-read under lock to avoid TOCTOU with concurrent startup callers.
+    let mut plan: Plan = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let created = planned(data)?;
+            core::write_atomic(&path, &serde_json::to_vec_pretty(&created)?)?;
+            created
+        }
+        Err(e) => return Err(e),
+    };
+    if plan.moves.iter().all(|m| m.done) {
+        mark_settled(data);
+        return Ok(());
     }
     let all = procs::all();
     for i in 0..plan.moves.len() {
@@ -73,11 +102,17 @@ pub(crate) fn settle(data: &Path) -> io::Result<()> {
         plan.moves[i].done = true;
         core::write_atomic(&path, &serde_json::to_vec_pretty(&plan)?)?;
     }
+    if plan.moves.iter().all(|m| m.done) {
+        mark_settled(data);
+    }
     Ok(())
 }
 
 /// A note not moved yet, by its id: where it still is.
 pub(crate) fn waiting(data: &Path, note: &str) -> Option<PathBuf> {
+    if is_settled(data) {
+        return None;
+    }
     let plan: Plan = serde_json::from_slice(&fs::read(plan_file(data)).ok()?).ok()?;
     let m = plan.moves.into_iter().find(|m| !m.done && m.id == note)?;
     Some(m.from.join(format!("{note}.md")))
@@ -85,6 +120,9 @@ pub(crate) fn waiting(data: &Path, note: &str) -> Option<PathBuf> {
 
 /// The notes still waiting to move into `to`.
 pub(crate) fn waiting_into(data: &Path, to: &Path) -> Vec<PathBuf> {
+    if is_settled(data) {
+        return vec![];
+    }
     let Some(plan) = fs::read(plan_file(data))
         .ok()
         .and_then(|b| serde_json::from_slice::<Plan>(&b).ok())

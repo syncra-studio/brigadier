@@ -224,7 +224,7 @@ export function mergePr(host: string, target: string, ref: string | null) {
 // shortcut: the card drawn last wins; with two sessions side by side, ⌘K acts on the later one.
 export const frontBranch: { current: (CreateAsk & { remote: boolean; open: Pr | null }) | null } = { current: null };
 
-/** ⌘K's PR commands for the session in front: Create PR and Create draft PR, or Merge PR and Open PR on GitHub. */
+/** ⌘K's PR commands for the session in front: Create PR and Create draft PR, or Merge PR and Open PR in browser. */
 export function prCommands(): { id: string; title: string }[] {
   const at = frontBranch.current;
   if (!at || window.location.hash !== `#thread/${encodeURIComponent(at.owner)}` || !at.remote) return [];
@@ -235,7 +235,7 @@ export function prCommands(): { id: string; title: string }[] {
     ];
   return [
     { id: "pr-merge", title: "Merge PR" },
-    { id: "pr-open", title: "Open PR on GitHub" },
+    { id: "pr-open", title: "Open PR in browser" },
   ];
 }
 

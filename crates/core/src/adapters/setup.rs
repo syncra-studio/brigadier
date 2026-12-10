@@ -261,21 +261,22 @@ pub fn run_fed(
             }
         }
     };
-    // Drain pipes first; only scan and kill the process tree if a stray child holds a pipe open.
-    let cap = |max: Duration| max.min(deadline.saturating_duration_since(Instant::now()));
-    let (mut stdout, mut stderr) = (
-        out.recv_timeout(cap(Duration::from_millis(50))).ok(),
-        err.recv_timeout(cap(Duration::from_millis(50))).ok(),
-    );
-    if stdout.is_none() || stderr.is_none() {
-        brigadier_frames::spawn::kill_tree(child.id());
-        stdout = stdout.or_else(|| out.recv_timeout(cap(Duration::from_secs(secs))).ok());
-        stderr = stderr.or_else(|| err.recv_timeout(cap(Duration::from_secs(secs))).ok());
-    }
+    // Drain pipes cleanly once the child has exited; never call `kill_tree(child.id())` after
+    // `try_wait` already reaped the child (the PID may have been reused), and never silently
+    // return empty output on timeout.
+    let drain = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_secs(5));
+    let stdout = out
+        .recv_timeout(drain)
+        .map_err(|_| format!("timed out draining stdout after {secs} s"))?;
+    let stderr = err
+        .recv_timeout(drain)
+        .map_err(|_| format!("timed out draining stderr after {secs} s"))?;
     Ok(Output {
         status,
-        stdout: stdout.unwrap_or_default(),
-        stderr: stderr.unwrap_or_default(),
+        stdout,
+        stderr,
     })
 }
 

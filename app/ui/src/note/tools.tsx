@@ -109,6 +109,16 @@ export type SendTo = "note" | "chat";
 /** The selection as a Markdown quote, for a composer. */
 export const quoted = (text: string) => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
 
+function sameToolbar(a: Toolbar | null, b: Toolbar): boolean {
+  if (!a || a.top !== b.top || a.left !== b.left || a.link !== b.link || a.block !== b.block || a.text !== b.text || a.formats.size !== b.formats.size) {
+    return false;
+  }
+  for (const format of b.formats) {
+    if (!a.formats.has(format)) return false;
+  }
+  return true;
+}
+
 /** Above a selection of text: B I U S, code, link, the block's kind, and with `onSend` Ask in chat and Send to chat. */
 export function SelectionToolbar({ onSend }: { onSend?: (text: string, to: SendTo) => void }) {
   const [editor] = useLexicalComposerContext();
@@ -129,7 +139,7 @@ export function SelectionToolbar({ onSend }: { onSend?: (text: string, to: SendT
     if (!found || !native || native.rangeCount === 0 || !root || !root.contains(native.anchorNode)) {
       // Focus moving into the toolbar itself keeps it.
       if (!element.current?.contains(document.activeElement)) {
-        setBar(null);
+        setBar((was) => (was === null ? was : null));
         setLinking(null);
       }
       return;
@@ -137,7 +147,8 @@ export function SelectionToolbar({ onSend }: { onSend?: (text: string, to: SendT
     const rect = native.getRangeAt(0).getBoundingClientRect();
     // Kept whole on screen: its centre stays half its width from either edge.
     const half = (element.current?.offsetWidth ?? 0) / 2 + 8;
-    setBar({ top: Math.round(rect.top), left: Math.round(Math.min(Math.max(rect.left + rect.width / 2, half), window.innerWidth - half)), ...found });
+    const next: Toolbar = { top: Math.round(rect.top), left: Math.round(Math.min(Math.max(rect.left + rect.width / 2, half), window.innerWidth - half)), ...found };
+    setBar((was) => (sameToolbar(was, next) ? was : next));
   }, [editor]);
   useEffect(
     () =>
@@ -161,16 +172,25 @@ export function SelectionToolbar({ onSend }: { onSend?: (text: string, to: SendT
       ),
     [editor, refresh],
   );
+  const hasBar = bar !== null;
   useEffect(() => {
-    if (!bar) return;
-    const moved = () => refresh();
+    if (!hasBar) return;
+    let raf = 0;
+    const moved = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        refresh();
+      });
+    };
     window.addEventListener("scroll", moved, true);
     window.addEventListener("resize", moved);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       window.removeEventListener("scroll", moved, true);
       window.removeEventListener("resize", moved);
     };
-  }, [bar, refresh]);
+  }, [hasBar, refresh]);
   if (!bar) return null;
   const finishLink = () => {
     const url = linkTarget(linking ?? "");
@@ -279,18 +299,37 @@ export function DragHandles({ anchor }: { anchor: HTMLElement | null }) {
   const [block, setBlock] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  const lineHeights = useRef(new Map<string, number>());
+
   useEffect(() => {
     if (!anchor || dragging) return;
+    let raf = 0;
+    let lastX = 0;
+    let lastY = 0;
     const move = (event: MouseEvent) => {
       if (handle.current?.contains(event.target as Node)) return;
-      const box = anchor.getBoundingClientRect();
-      const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
-      setBlock(inside ? blockAt(editor, event.clientY) : null);
+      lastX = event.clientX;
+      lastY = event.clientY;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const box = anchor.getBoundingClientRect();
+        const inside = lastX >= box.left && lastX <= box.right && lastY >= box.top && lastY <= box.bottom;
+        const next = inside ? blockAt(editor, lastY) : null;
+        setBlock((was) => (was === next ? was : next));
+      });
     };
-    const leave = () => setBlock(null);
+    const leave = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      setBlock(null);
+    };
     anchor.addEventListener("mousemove", move);
     anchor.addEventListener("mouseleave", leave);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       anchor.removeEventListener("mousemove", move);
       anchor.removeEventListener("mouseleave", leave);
     };
@@ -300,7 +339,12 @@ export function DragHandles({ anchor }: { anchor: HTMLElement | null }) {
     const dots = handle.current;
     if (!anchor || !dots) return;
     if (!block) return dots.removeAttribute("data-shown");
-    const lineHeight = Number.parseFloat(getComputedStyle(block).lineHeight);
+    const styleKey = `${block.tagName}:${block.className}`;
+    let lineHeight = lineHeights.current.get(styleKey);
+    if (lineHeight === undefined) {
+      lineHeight = Number.parseFloat(getComputedStyle(block).lineHeight);
+      lineHeights.current.set(styleKey, lineHeight);
+    }
     const rect = block.getBoundingClientRect();
     const height = Number.isNaN(lineHeight) ? rect.height : lineHeight;
     dots.setAttribute("data-y", String(Math.round(rect.top - anchor.getBoundingClientRect().top + (height - dots.offsetHeight) / 2)));
@@ -316,19 +360,34 @@ export function DragHandles({ anchor }: { anchor: HTMLElement | null }) {
     setDragging(true);
     source.classList.add("note-block-dragging");
     let drop: { target: HTMLElement; before: boolean } | null = null;
+    let dragRaf = 0;
+    let dragY = 0;
+    let lastGapTarget: HTMLElement | null = null;
+    let lastGapBefore = false;
+    let lastGap = 0;
     const move = (pointer: PointerEvent) => {
-      const target = blockAt(editor, pointer.clientY);
-      const marker = line.current;
-      if (!target || !marker) return;
-      const rect = target.getBoundingClientRect();
-      const before = pointer.clientY < rect.top + rect.height / 2;
-      drop = { target, before };
-      const gap = Number.parseFloat(getComputedStyle(target)[before ? "marginTop" : "marginBottom"]) || 0;
-      const edge = (before ? rect.top : rect.bottom) - anchor.getBoundingClientRect().top;
-      marker.setAttribute("data-y", String(Math.round(edge + (before ? -gap : gap) / 2 - marker.offsetHeight / 2)));
-      marker.setAttribute("data-shown", "");
+      dragY = pointer.clientY;
+      if (dragRaf) return;
+      dragRaf = requestAnimationFrame(() => {
+        dragRaf = 0;
+        const target = blockAt(editor, dragY);
+        const marker = line.current;
+        if (!target || !marker) return;
+        const rect = target.getBoundingClientRect();
+        const before = dragY < rect.top + rect.height / 2;
+        drop = { target, before };
+        if (target !== lastGapTarget || before !== lastGapBefore) {
+          lastGapTarget = target;
+          lastGapBefore = before;
+          lastGap = Number.parseFloat(getComputedStyle(target)[before ? "marginTop" : "marginBottom"]) || 0;
+        }
+        const edge = (before ? rect.top : rect.bottom) - anchor.getBoundingClientRect().top;
+        marker.setAttribute("data-y", String(Math.round(edge + (before ? -lastGap : lastGap) / 2 - marker.offsetHeight / 2)));
+        marker.setAttribute("data-shown", "");
+      });
     };
     const end = (pointer: PointerEvent) => {
+      if (dragRaf) cancelAnimationFrame(dragRaf);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);

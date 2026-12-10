@@ -3,7 +3,7 @@
 //! what the menu offers and what the command does (proposed). The crash record is the source's
 //! `fork.json`, in rewind's phases, finished or rolled back by rewind's settle [D35, D54, D1089].
 
-use crate::adapters::{self, Failed, Forked};
+use crate::adapters;
 use crate::fold::Fold;
 use crate::rewind::{fork as rf, now_of, write_shot};
 use crate::{CallIn, Spec, as_run, projects, session, session_dir, worktrees, write_atomic};
@@ -103,23 +103,31 @@ fn inherits(dir: &Path, at: &str) -> bool {
 
 /// Whose turn `at` is: an inherited answer forks from its source while that's there [D1079].
 pub fn source(data: &Path, spec: &Spec, at: &str) -> io::Result<Source> {
-    let f = crate::fold(&spec.dir, true)?.fold;
-    let mine = Source {
-        src: spec.clone(),
-        gone: false,
-    };
-    if f.boundaries
-        .iter()
-        .any(|b| b.cid == at && b.origin != "fork")
-        || !inherits(&spec.dir, at)
-    {
-        return Ok(mine);
-    }
-    let from = record(&spec.dir).and_then(|r| r["source"].as_str().map(String::from));
-    match from.map(|id| crate::load(data, &id)) {
-        // An archived or retired source counts as gone [D1079].
-        Some(Ok(src)) if session::retired(&src.dir).is_none() => source(data, &src, at),
-        _ => Ok(Source { gone: true, ..mine }),
+    let (mut cur, mut seen) = (spec.clone(), std::collections::HashSet::new());
+    loop {
+        seen.insert(cur.id.clone());
+        let f = crate::fold(&cur.dir, true)?.fold;
+        let own = f
+            .boundaries
+            .iter()
+            .any(|b| b.cid == at && b.origin != "fork");
+        if own || !inherits(&cur.dir, at) {
+            return Ok(Source {
+                src: cur,
+                gone: false,
+            });
+        }
+        let from = record(&cur.dir).and_then(|r| r["source"].as_str().map(String::from));
+        let next = from.filter(|id| !seen.contains(id) && seen.len() < 64);
+        match next.map(|id| crate::load(data, &id)) {
+            Some(Ok(src)) if session::retired(&src.dir).is_none() => cur = src,
+            _ => {
+                return Ok(Source {
+                    src: cur,
+                    gone: true,
+                });
+            }
+        }
     }
 }
 
@@ -447,7 +455,7 @@ fn build(
     }
     let forked = match other {
         Some(_) => None,
-        None => conversation(src, f, op, &run, &cwd)?,
+        None => repos::conversation(src, f, op, &run, &cwd)?,
     };
     let mut inherited: Vec<&str> = order
         .iter()
@@ -466,35 +474,4 @@ fn build(
     made(data, &op.record, call_in)?;
     rf::clear(src)?;
     Ok(json!({"ok": true, "session": ask.fork}))
-}
-
-/// The adapter's own fork where it can; None: the fork begins from the hand-off [D43, D90]. An
-/// uncertain one is cleared up before any other conversation starts [D54].
-fn conversation(
-    src: &Spec,
-    f: &Fold,
-    op: &mut rf::Op,
-    run: &Spec,
-    cwd: &Path,
-) -> io::Result<Option<Forked>> {
-    let (Some(at), Some(a)) = (
-        op.at.clone(),
-        adapters::get(&op.backend).and_then(|a| a.forking()),
-    ) else {
-        return Ok(None);
-    };
-    let Some(before) = a.forks(run, &at.conv) else {
-        return Ok(None);
-    };
-    op.before = before;
-    rf::write(src, op, "conversation")?;
-    let next = f.boundaries.iter().skip_while(|b| b.cid != at.cid).nth(1);
-    match a.fork(run, &at, next, cwd) {
-        Ok(forked) => Ok(Some(forked)),
-        Err(Failed::Refused(_)) => Ok(None),
-        Err(Failed::Uncertain(why)) => {
-            rf::unfork(src, op).map_err(|e| io::Error::other(format!("{why}; {e}")))?;
-            Ok(None)
-        }
-    }
 }

@@ -8,17 +8,11 @@
 use super::allow::{Ctx, Fail, Flags, REFUSED, plain, words};
 use super::fresh::{self, Need};
 
-/// A PR named whole, as attach and detach take it: `host/owner/name#n`, each part a plain name.
+/// A PR named whole, as attach and detach take it: `<host>/<slug>#n` (including multi-segment paths).
 fn named(t: &str) -> Result<(), Fail> {
-    let (path, n) = t.split_once('#').ok_or(REFUSED)?;
-    let part = |p: &str| {
-        let ok = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-        !p.is_empty() && !p.starts_with(['.', '-']) && p.chars().all(ok)
-    };
-    let parts: Vec<&str> = path.split('/').collect();
-    let number = n.parse::<u64>().is_ok_and(|x| x > 0 && x.to_string() == n);
-    (parts.len() == 3 && parts.iter().all(|p| part(p)) && number)
-        .then_some(())
+    brigadier_core::host::qualified(t)
+        .filter(|(_, n)| *n > 0)
+        .map(|_| ())
         .ok_or(REFUSED)
 }
 
@@ -87,32 +81,11 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
     match (a(0)?, a(2).unwrap_or(""), n) {
         ("mockup", "", 2) => Ok(None),
-        // The phone's Mockup sheet, as the desktop's tab (`mockup/live.tsx`) [phone-polish D66, D73, D142]:
-        // its draft kept as the Mac's autosave, the hold while it's open and a one-file page read;
-        // what asks its worker for work or stops it, signed.
-        ("mockup", "draft", 4) if !page => words(a(3)?).map(|_| None),
-        ("mockup", "hold", 3) if !page => Ok(None),
         ("mockup", "page", 5) if !page => {
-            number(a(3)?)?;
+            plain(a(3)?)?;
             plain(a(4)?)?;
             Ok(None)
         }
-        ("mockup", "send", 4) if !page => {
-            words(a(3)?)?;
-            Ok(fresh::signed(args))
-        }
-        ("mockup", "use", 5) if !page => {
-            plain(a(3)?)?;
-            words(a(4)?)?;
-            Ok(fresh::signed(args))
-        }
-        // A recheck may tell its idle worker its page stopped loading, which starts a turn.
-        ("mockup", "again" | "dismiss" | "recheck", 5) if !page => {
-            number(a(3)?)?;
-            plain(a(4)?)?;
-            Ok(fresh::signed(args))
-        }
-        ("mockup", "end", 3) if !page => Ok(fresh::signed(args)),
         ("host", "base", 3) if !page => Ok(None),
         ("host", "search", _) if !page => review(args).map(|_| None),
         ("host", "compare", 5) if !page => {
@@ -205,7 +178,7 @@ fn write(args: &[String]) -> Result<(), Fail> {
         ("ready" | "draft" | "close" | "reopen" | "review-discard", 4) => Ok(()),
         ("merge", 7) if matches!(a(4)?, "squash" | "merge" | "rebase") && a(5)? == "--head" => {
             let sha = a(6)?;
-            (matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+            ((7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
                 .then_some(())
                 .ok_or(REFUSED)
         }

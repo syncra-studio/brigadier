@@ -31,6 +31,7 @@ const POLL: Duration = Duration::from_secs(10);
 enum Msg {
     Fs(notify::Result<notify::Event>),
     Poke,
+    Base(String),
 }
 
 /// A watched checkout. Dropping it stops the watch and waits for its thread, at most about one
@@ -96,6 +97,11 @@ impl Watch {
     pub fn poke(&self) {
         let _ = self.tx.send(Msg::Poke);
     }
+
+    /// Upgrades the watched base branch when a later subscriber provides one.
+    pub fn set_base(&self, base: String) {
+        let _ = self.tx.send(Msg::Base(base));
+    }
 }
 
 impl Drop for Watch {
@@ -134,33 +140,41 @@ fn run(
         ..Filter::default()
     };
     let mut last: Option<Status> = None;
+    let mut base_at = (serde_json::Value::Null, serde_json::Value::Null);
     let mut due = Instant::now() + if watcher.is_some() { FIRST } else { POLL };
-    let (mut pending, mut read_at) = (true, Instant::now() - SETTLE);
+    let (mut pending, mut refs_dirty, mut read_at) = (true, true, Instant::now() - SETTLE);
     while !stop.load(Ordering::SeqCst) {
         if pending && read_at.elapsed() >= SETTLE {
             pending = false;
             read_at = Instant::now();
             let read = status(&checkout, stop).and_then(|mut s| {
-                // The base's upstream too: a fetch moves only that, and the card's "N behind" reads it [D1193].
-                for (key, name) in (filter.base.iter()).flat_map(|b| {
-                    [
-                        ("baseAt", b.clone()),
-                        ("baseUpstreamAt", format!("{b}@{{upstream}}")),
-                    ]
-                }) {
-                    let at = read(
-                        &checkout.root,
-                        &["rev-parse", "-q", "--verify", &format!("{name}^{{commit}}")],
-                        stop,
-                    );
-                    s.head[key] = at
-                        .ok()
-                        .map(|at| String::from_utf8_lossy(&at).trim().to_string())
-                        .into();
+                // Only re-query baseAt/baseUpstreamAt when refs/git changed or on timer/poke, not on pure file edits.
+                if let Some(b) = filter.base.as_deref() {
+                    if refs_dirty {
+                        let rev = |name: &str| -> serde_json::Value {
+                            read(
+                                &checkout.root,
+                                &["rev-parse", "-q", "--verify", &format!("{name}^{{commit}}")],
+                                stop,
+                            )
+                            .ok()
+                            .map(|at| String::from_utf8_lossy(&at).trim().to_string())
+                            .into()
+                        };
+                        base_at = (rev(b), rev(&format!("{b}@{{upstream}}")));
+                        refs_dirty = false;
+                    }
+                    s.head["baseAt"] = base_at.0.clone();
+                    s.head["baseUpstreamAt"] = base_at.1.clone();
+                } else {
+                    refs_dirty = false;
                 }
                 let moved = filter.update(&checkout, &s, stop, watcher.as_mut())?;
                 // A new watch restarts the stream, which can drop events on their way: read again.
-                pending |= moved;
+                if moved {
+                    pending = true;
+                    refs_dirty = true;
+                }
                 Ok(s)
             });
             match read {
@@ -187,6 +201,7 @@ fn run(
                 if Instant::now() >= due {
                     due = Instant::now() + if watcher.is_some() { EVERY } else { POLL };
                     pending = true;
+                    refs_dirty = true;
                 }
                 continue;
             }
@@ -203,25 +218,38 @@ fn run(
         }
         for msg in batch {
             match msg {
-                Msg::Poke => pending = true,
+                Msg::Poke => (pending, refs_dirty) = (true, true),
+                Msg::Base(b) if filter.base.as_deref() != Some(b.as_str()) => {
+                    filter.base = Some(b);
+                    filter.found_for = None;
+                    (pending, refs_dirty) = (true, true);
+                }
+                Msg::Base(_) => {}
                 Msg::Fs(Err(e)) => {
                     // A backend that fails after starting falls back to the poll.
                     eprintln!("brigadier: watching {}: {e}", checkout.root.display());
                     watcher = None;
                     due = Instant::now() + POLL;
-                    pending = true;
+                    (pending, refs_dirty) = (true, true);
                 }
                 Msg::Fs(Ok(event)) => {
-                    #[cfg(target_os = "linux")]
-                    if let Some(w) = watcher.as_mut()
-                        && matches!(event.kind, EventKind::Create(_))
+                    if matches!(event.kind, EventKind::Create(_))
+                        && event.paths.iter().any(|p| p.is_dir())
                     {
-                        for p in &event.paths {
-                            if p.is_dir() && filter.counts_path(p) {
+                        filter.ignored_at = None;
+                        #[cfg(target_os = "linux")]
+                        if let Some(w) = watcher.as_mut() {
+                            for p in event
+                                .paths
+                                .iter()
+                                .filter(|p| p.is_dir() && filter.counts_path(p))
+                            {
                                 let _ = watch_linux_tree(w, p);
                             }
                         }
                     }
+                    refs_dirty |=
+                        event.need_rescan() || event.paths.iter().any(|p| filter.is_git_event(p));
                     pending |= filter.counts(&event);
                 }
             }
@@ -241,15 +269,23 @@ struct Filter {
     refs: Vec<PathBuf>,
     /// The branch and upstream `refs` was found for.
     found_for: Option<(String, String)>,
-    /// The folders above `refs` being watched.
-    watched: Vec<PathBuf>,
-    /// Ignored folders, from the checkout's top. An ignored file still counts.
+    /// The folders above `refs` being watched, with their recursive mode.
+    watched: Vec<(PathBuf, RecursiveMode)>,
+    /// Ignored folders and files, from the checkout's top.
     ignored: Vec<PathBuf>,
     /// When `ignored` was last refreshed: avoids spawning `git ls-files --ignored` every 250 ms.
     ignored_at: Option<Instant>,
 }
 
 impl Filter {
+    fn is_git_event(&self, path: &Path) -> bool {
+        self.refs.iter().any(|f| crate::os::same_path(f, path))
+            || !crate::os::path_starts_with(path, &self.root)
+            || path
+                .components()
+                .any(|c| c == Component::Normal(".git".as_ref()))
+    }
+
     fn counts(&self, event: &notify::Event) -> bool {
         if matches!(event.kind, EventKind::Access(_)) {
             return false;
@@ -311,8 +347,9 @@ impl Filter {
             ];
             let listed = read(&checkout.root, &args, stop)?;
             self.ignored = (listed.split(|b| *b == 0))
-                .filter_map(|entry| entry.strip_suffix(b"/"))
-                .map(|folder| PathBuf::from(String::from_utf8_lossy(folder).into_owned()))
+                .filter(|entry| !entry.is_empty())
+                .map(|entry| entry.strip_suffix(b"/").unwrap_or(entry))
+                .map(|path| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
                 .collect();
             self.ignored_at = Some(Instant::now());
         }
@@ -320,18 +357,28 @@ impl Filter {
             return Ok(false);
         }
         // `config` too: a first push (`-u`) sets the branch's upstream there, and its PRs are read then [D200].
-        let mut names = vec![
-            "index".to_string(),
-            "HEAD".into(),
-            "packed-refs".into(),
-            "config".into(),
-        ];
+        let mut names: Vec<String> = [
+            "index",
+            "HEAD",
+            "packed-refs",
+            "config",
+            "FETCH_HEAD",
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "rebase-merge",
+            "rebase-apply",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
         if let Some((branch, _)) = now.as_ref().filter(|(b, _)| !b.is_empty()) {
             names.push(format!("refs/heads/{branch}"));
-            // HEAD's branch's upstream: `refs/heads/<b>@{upstream}` isn't a name git takes.
+        }
+        let mut push_ref = |spec: &str| {
             let full = read(
                 &checkout.root,
-                &["rev-parse", "--symbolic-full-name", "@{upstream}"],
+                &["rev-parse", "--symbolic-full-name", spec],
                 stop,
             );
             if let Ok(full) = full.map(|f| String::from_utf8_lossy(&f).trim().to_string())
@@ -339,18 +386,13 @@ impl Filter {
             {
                 names.push(full);
             }
+        };
+        if now.as_ref().is_some_and(|(b, _)| !b.is_empty()) {
+            // HEAD's branch's upstream: `refs/heads/<b>@{upstream}` isn't a name git takes.
+            push_ref("@{upstream}");
         }
         for base in (self.base.iter()).flat_map(|b| [b.clone(), format!("{b}@{{upstream}}")]) {
-            let full = read(
-                &checkout.root,
-                &["rev-parse", "--symbolic-full-name", &base],
-                stop,
-            );
-            if let Ok(full) = full.map(|f| String::from_utf8_lossy(&f).trim().to_string())
-                && full.starts_with("refs/")
-            {
-                names.push(full);
-            }
+            push_ref(&base);
         }
         let mut args = vec!["rev-parse", "--path-format=absolute"];
         names
@@ -371,23 +413,32 @@ impl Filter {
             let Some(existing) = dir.ancestors().find(|d| d.is_dir()) else {
                 continue;
             };
+            // macOS/Windows watch `root` recursively (covering `.git`), while Linux skips `.git`
+            // in `watch_linux_tree` so `.git` metadata dirs must still be watched explicitly.
+            #[cfg(not(target_os = "linux"))]
             if crate::os::path_starts_with(existing, &self.root) {
                 continue;
             }
-            if !desired
-                .iter()
-                .any(|(d, _): &(PathBuf, _)| crate::os::same_path(d, existing))
+            let mode = match existing == dir {
+                true => RecursiveMode::NonRecursive,
+                false => RecursiveMode::Recursive,
+            };
+            if let Some((_, prev)) = desired
+                .iter_mut()
+                .find(|(d, _): &&mut (PathBuf, _)| crate::os::same_path(d, existing))
             {
-                let mode = match existing == dir {
-                    true => RecursiveMode::NonRecursive,
-                    false => RecursiveMode::Recursive,
-                };
+                if mode == RecursiveMode::Recursive {
+                    *prev = RecursiveMode::Recursive;
+                }
+            } else {
                 desired.push((existing.to_path_buf(), mode));
             }
         }
-        // Unwatch ref dirs that are no longer needed after branch switches.
-        self.watched.retain(|old| {
-            let keep = desired.iter().any(|(d, _)| crate::os::same_path(d, old));
+        // Unwatch ref dirs that are no longer needed or need a mode upgrade (NonRecursive -> Recursive).
+        self.watched.retain(|(old, old_mode)| {
+            let keep = desired
+                .iter()
+                .any(|(d, m)| crate::os::same_path(d, old) && m == old_mode);
             if !keep {
                 let _ = watcher.unwatch(old);
             }
@@ -398,13 +449,13 @@ impl Filter {
             if self
                 .watched
                 .iter()
-                .any(|w| crate::os::same_path(w, &existing))
+                .any(|(w, m)| crate::os::same_path(w, &existing) && *m == mode)
             {
                 continue;
             }
             match watcher.watch(&existing, mode) {
                 Ok(()) => {
-                    self.watched.push(existing);
+                    self.watched.push((existing, mode));
                     added = true;
                 }
                 Err(e) => eprintln!("brigadier: watching {}: {e}", existing.display()),
@@ -414,75 +465,5 @@ impl Filter {
     }
 }
 
-/// Watches `root`: native recursive watch on macOS (FSEvents) and Windows (ReadDirectoryChangesW);
-/// on Linux, registers non-recursive inotify watches while skipping `.git`, `node_modules`,
-/// `target`, and other heavy build directories so we never exhaust `fs.inotify.max_user_watches`.
-fn watch_root(watcher: &mut RecommendedWatcher, root: &Path) -> notify::Result<()> {
-    #[cfg(not(target_os = "linux"))]
-    {
-        watcher.watch(root, RecursiveMode::Recursive)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        watch_linux_tree(watcher, root)
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn watch_linux_tree(watcher: &mut RecommendedWatcher, root: &Path) -> notify::Result<()> {
-    const SKIP: &[&str] = &[
-        ".git",
-        "node_modules",
-        "target",
-        "dist",
-        "build",
-        "out",
-        ".next",
-        ".nuxt",
-        ".svelte-kit",
-        ".turbo",
-        ".parcel-cache",
-        ".cache",
-        ".vite",
-        "coverage",
-        "__pycache__",
-        ".pytest_cache",
-        ".mypy_cache",
-        ".ruff_cache",
-        ".venv",
-        "venv",
-        ".gradle",
-    ];
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        watcher.watch(&dir, RecursiveMode::NonRecursive)?;
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                    let name = entry.file_name();
-                    if !name.to_str().is_some_and(|n| SKIP.contains(&n)) {
-                        stack.push(entry.path());
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// A path as events name it, links resolved (`/private/tmp`, not `/tmp`), also when its last parts
-/// aren't there yet.
-pub(crate) fn resolved(path: &Path) -> PathBuf {
-    for existing in path.ancestors() {
-        if let (Ok(base), Ok(rest)) = (
-            brigadier_frames::canonical(existing),
-            path.strip_prefix(existing),
-        ) {
-            return match rest.as_os_str().is_empty() {
-                true => base,
-                false => base.join(rest),
-            };
-        }
-    }
-    path.to_path_buf()
-}
+pub(crate) use super::watch_fs::resolved;
+use super::watch_fs::watch_root;

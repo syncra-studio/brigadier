@@ -6,8 +6,8 @@ use super::{CHAT_BYTES, MAX_BYTES, MAX_FILES, file_in, is_image, kind, mime, sen
 use crate::adapters::{self, Adapter};
 use crate::{Spec, check_id, data_of, session_dir};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -214,9 +214,9 @@ pub fn unlinked(data: &Path, id: &str) -> bool {
 }
 
 fn hashed(bytes: &[u8]) -> String {
-    let mut hash = DefaultHasher::new();
-    bytes.hash(&mut hash);
-    format!("{KEPT}{:016x}", hash.finish())
+    let d = Sha256::digest(bytes);
+    let n = u64::from_be_bytes(d[..8].try_into().unwrap());
+    format!("{KEPT}{n:016x}")
 }
 
 /// Keeps `bytes` as `name` under the session's sent files, once; its id there.

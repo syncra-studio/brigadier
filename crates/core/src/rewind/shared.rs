@@ -13,12 +13,36 @@ use std::path::{Path, PathBuf};
 /// One or more per-folder checkout locks held in deterministic sorted order (deadlock-free).
 pub struct CheckoutLocks(#[allow(dead_code)] Vec<File>);
 
+/// Canonicalizes `folder` when it exists, or canonicalizes its deepest existing ancestor and
+/// re-appends the remaining path tail so lock keys match before creation, while live, and after free.
+fn canonical_key(folder: &Path) -> PathBuf {
+    if let Ok(canon) = brigadier_frames::canonical(folder) {
+        return canon;
+    }
+    let mut tail = vec![];
+    let mut cur = folder;
+    while let Some(name) = cur.file_name() {
+        tail.push(name);
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        cur = parent;
+        if let Ok(mut base) = brigadier_frames::canonical(cur) {
+            for part in tail.into_iter().rev() {
+                base.push(part);
+            }
+            return base;
+        }
+    }
+    folder.to_path_buf()
+}
+
 /// Lock file path scoped to `folder`'s canonical share key so unrelated projects/worktrees never
 /// contend on a single global `checkout.lock`.
 pub(crate) fn checkout_lock_path(data: &Path, folder: &Path) -> io::Result<PathBuf> {
     let dir = data.join("locks");
     fs::create_dir_all(&dir)?;
-    let key = crate::share::key(folder).to_string_lossy().into_owned();
+    let key = canonical_key(folder).to_string_lossy().into_owned();
     #[cfg(any(windows, target_os = "macos"))]
     let key = key.to_lowercase();
     let mut h: u64 = 0xcbf29ce484222325;

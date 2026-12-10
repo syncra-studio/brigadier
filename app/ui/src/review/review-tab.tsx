@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { branchSince, REVIEW_SCOPES, REVIEW_WORDS } from "../../../shared/words";
 import { ChevronDown, ChevronDownUp, ChevronUpDown, Compare, Reload, Text } from "../icons";
@@ -35,8 +35,10 @@ export type ReviewTabProps = {
   /** The daemon is there: off, the diff stays (D30). */
   connected: boolean;
   onRefresh: () => void;
-  /** Ask for a large file's contents, when it's opened (D1036). */
-  onLoad: (path: string) => void;
+  /** Ask for a file's contents when it's opened or retried (D1036). */
+  onLoad: (path: string, force?: boolean) => void;
+  /** Reports currently expanded file paths so refreshes only reload visible diffs. */
+  onExpanded?: (paths: ReadonlySet<string>) => void;
   onOpenIn?: (path: string, where: OpenIn) => void;
   comments: readonly DiffComment[];
   /** None where a comment couldn't reach the agent: no line picking then. */
@@ -83,12 +85,20 @@ export function ReviewTab(props: ReviewTabProps) {
     setOpened((current) => new Set([...current, ...shown.map((file) => file.path)]));
     setFolded((current) => new Set([...current].filter((path) => !shown.some((file) => file.path === path))));
   };
-  // An opened large file without its contents asks for them: when opened, again when a refresh drops them, and on a
-  // reconnect (D1036).
+  const look = useMemo(() => ({ numbered: true, split, wrap, words: true }), [split, wrap]);
+  const expanded = useMemo(() => {
+    const set = new Set<string>();
+    for (const file of files) if (!folded.has(file.path) && (opened.has(file.path) || props.draft?.path === file.path)) set.add(file.path);
+    return set;
+  }, [files, opened, folded, props.draft?.path]);
+  useEffect(() => {
+    props.onExpanded?.(expanded);
+  }, [expanded]);
+  // Any opened non-binary file without its contents asks for them lazily on expand, refresh, or reconnect (D1036).
   useEffect(() => {
     if (loading || !connected) return;
-    for (const file of files) if (file.large && !isCollapsed(file) && !contents.has(file.path)) props.onLoad(file.path);
-  }, [review, contents, loading, connected, opened, folded, props.draft?.path]);
+    for (const file of files) if (!file.binary && expanded.has(file.path) && !contents.has(file.path)) props.onLoad(file.path);
+  }, [review, contents, loading, connected, expanded]);
   // A night is offered where its morning card opened it.
   const scopes = scope.startsWith("night:") ? [{ value: scope, label: () => "Overnight" }, ...SCOPES] : SCOPES;
   const label = props.picked ?? scopes.find((entry) => entry.value === scope)?.label(review?.base ?? null);
@@ -154,11 +164,11 @@ export function ReviewTab(props: ReviewTabProps) {
               key={file.path}
               file={file}
               contents={contents.get(file.path)}
-              look={{ numbered: true, split, wrap, words: true }}
+              look={look}
               collapsed={isCollapsed(file)}
               onToggle={() => (isCollapsed(file) ? open([file]) : setFolded((current) => new Set([...current, file.path])))}
               connected={connected}
-              onRetry={() => props.onLoad(file.path)}
+              onRetry={() => props.onLoad(file.path, true)}
               onOpenIn={props.onOpenIn}
               comments={props.comments.filter((comment) => comment.path === file.path)}
               onComment={props.onComment}

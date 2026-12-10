@@ -34,13 +34,21 @@ const MAX_SHARE = 0.75;
 // Home's note keeps them as it comes into the session [D287].
 const views = new Map<string, { view: View; share: number }>();
 
-// Each chat's thread as last peeked, so it shows again at once, with no empty column while Rust's comes [D288].
-// shortcut: one page per chat, never dropped while the app runs; bound it as daemon.ts's kept threads if chats grow many.
+// Each chat's thread as last peeked, LRU-capped so it shows again at once without unbounded growth [D288].
+const MAX_SNAPSHOTS = 20;
 const snapshots = new Map<string, Session>();
+function rememberSnapshot(id: string, session: Session): void {
+  snapshots.delete(id);
+  snapshots.set(id, session);
+  while (snapshots.size > MAX_SNAPSHOTS) {
+    const oldest = snapshots.keys().next().value;
+    if (oldest !== undefined) snapshots.delete(oldest);
+  }
+}
 const peek = (id: string) =>
   new Promise<Session | null>((done) =>
     ask({ op: "peek", session: id }, (reply) => {
-      if (reply.ok) snapshots.set(id, reply.session);
+      if (reply.ok) rememberSnapshot(id, reply.session);
       done(reply.ok ? reply.session : null);
     }),
   );
@@ -60,31 +68,60 @@ export function NoteWithChat({ owner, note, offline, onChat, children }: { owner
     });
   // The chat's id, made by Rust on first open.
   const [chat, setChat] = useState<{ id: string } | { error: string } | null>(null);
+  const opening = useRef(false);
+  const pendingThen = useRef<((chat: string) => void) | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   // Home's chat runs on what the new chat has picked [D287]; on the Notes page, on its project's, Home's draft not drawn.
   const page = useContext(NotesProject);
   const homeModel = useHomeDraft().model;
   const model = page ? page.model : homeModel;
+  const modelsLoading = Boolean(owner === HOME && page?.modelsLoading);
   const project = useNotesProject(owner);
-  const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...(project ? ["--project", project] : [])] : null;
+  const projectArgs = owner === HOME && project ? ["--project", project] : [];
+  const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...projectArgs] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     set({ view: "split" });
     if (chat && "id" in chat && !how) return then?.(chat.id);
-    if (!pick) return setChat({ error: "Pick a model for the new chat first." });
+    if (opening.current) return;
+    // Reopening an earlier chat (`--open`) never needs a model pick; wait if models are still loading on `#notes`.
+    const reopen = typeof how === "object";
+    if (!reopen && !pick) {
+      if (modelsLoading && !how) {
+        if (then) pendingThen.current = then;
+        return;
+      }
+      pendingThen.current = null;
+      return setChat({ error: "Pick a model for the new chat first." });
+    }
+    const callback = then ?? pendingThen.current ?? undefined;
+    pendingThen.current = null;
     // A reopened chat replaces the one shown only once its thread is in, so it never shows empty.
-    if (typeof how !== "object") setChat(null);
-    const args = typeof how === "object" ? [how.reopen, "--open"] : [newId(), ...(how ? [how] : [])];
-    void daemonRun(["note", owner, "chat", note, ...args, ...pick]).then(async (reply) => {
-      if (reply.ok && typeof how === "object" && !snapshots.has(reply.chat)) await peek(reply.chat);
-      setChat(reply.ok ? { id: reply.chat } : { error: failure(reply) });
-      if (reply.ok) (onChat(reply.chat), then?.(reply.chat));
-    });
+    if (!reopen) setChat(null);
+    const args = reopen ? [how.reopen, "--open", ...projectArgs] : [newId(), ...(how ? [how] : []), ...(pick ?? [])];
+    opening.current = true;
+    void daemonRun(["note", owner, "chat", note, ...args])
+      .then(async (reply) => {
+        if (reply.ok && reopen && !snapshots.has(reply.chat)) await peek(reply.chat);
+        if (!live.current) return;
+        setChat(reply.ok ? { id: reply.chat } : { error: failure(reply) });
+        if (reply.ok) (onChat(reply.chat), callback?.(reply.chat));
+      })
+      .finally(() => {
+        opening.current = false;
+      });
   };
-  // Reopened, the chat it had comes back as it was.
+  // Reopened, or once async models finish loading on `#notes`, the chat comes back as it was.
   useEffect(() => {
-    if (view !== "hidden" && chat === null) open();
-    // Only as the tab first shows.
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (view !== "hidden" && chat === null && !modelsLoading && !opening.current) open();
+    // Only when the view is open without a chat yet, or models just finished loading.
+  }, [modelsLoading, view]); // eslint-disable-line react-hooks/exhaustive-deps
   const row = useRef<HTMLDivElement>(null);
   const id = chat && "id" in chat ? chat.id : null;
   return (
@@ -115,7 +152,7 @@ export function NoteWithChat({ owner, note, offline, onChat, children }: { owner
               <X />
             </TooltipIconButton>
           </div>
-          {chat && "error" in chat ? <ErrorLine size="sm" error={chat.error} className="p-4" /> : id && <ChatThread key={id} id={id} offline={offline} />}
+          {chat && "error" in chat ? <ErrorLine size="sm" error={chat.error} className="p-4" /> : id && <ChatThread key={id} id={id} offline={offline} visible={view === "split"} />}
         </div>
       )}
       {view === "minimized" && <ChatStrip id={id} onClick={() => open()} />}
@@ -228,10 +265,12 @@ function Divider({ share, row, onShare }: { share: number; row: React.RefObject<
  * The chat's thread and composer: Rust's snapshot of it, asked again each time its row changes, as the Workers
  * panel reads a worker's, so the session's own thread stays the one the app follows.
  */
-function ChatThread({ id, offline }: { id: string; offline: boolean }) {
+function ChatThread({ id, offline, visible }: { id: string; offline: boolean; visible: boolean }) {
   const row = useChatRow(id);
   const source = useMemo(() => {
-    let session = snapshots.get(id) ?? null;
+    const cached = snapshots.get(id) ?? null;
+    if (cached) rememberSnapshot(id, cached);
+    let session = cached;
     const listeners = new Set<() => void>();
     return {
       subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
@@ -244,12 +283,13 @@ function ChatThread({ id, offline }: { id: string; offline: boolean }) {
   }, [id]);
   const updated = row?.updated;
   useEffect(() => {
+    if (!visible) return;
     let live = true;
     void peek(id).then((session) => live && session && source.set(session));
     return () => {
       live = false;
     };
-  }, [id, updated, source]);
+  }, [id, updated, source, visible]);
   const shown = useSyncExternalStore(source.subscribe, source.get);
   // A message on its way shows under the thread until Rust's has it, as the session's does.
   const sending = useSending(id);

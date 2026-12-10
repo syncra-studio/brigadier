@@ -37,7 +37,9 @@ pub fn write_shot(spec: &Spec, shot: &Shot, into: &Path) -> io::Result<Vec<Strin
 /// The same from any store: a folder chat's claimed repo's [D3105].
 pub fn write_into(store: &Store, shot: &Shot, into: &Path) -> io::Result<Vec<String>> {
     let store = store.over(into)?;
-    let now = store.capture()?;
+    // Use an ephemeral index + exclude file so capturing the fork worktree never mutates the
+    // source session's `rewind.git/index` or `rewind.git/info/exclude`.
+    let now = store.capture_ephemeral()?;
     let modes = store.modes_differ(&now, shot)?;
     let wanted: BTreeSet<String> = (store.diff(&now, shot)?.into_iter().chain(modes))
         .filter(|p| !shot.out.contains_key(p))
@@ -78,8 +80,8 @@ pub fn clear(spec: &Spec) -> io::Result<()> {
     }
 }
 
-/// A half-made fork goes whole: its worktree, registration and branch through wave 1's removal,
-/// then its folder [D35].
+/// A half-made fork goes whole: its worktree, registration and branch discarded directly without
+/// running `checkpoint::keep`, then its folder [D35].
 pub fn remove(data: &Path, id: &str) -> io::Result<()> {
     let dir = session_dir(data, id);
     if !dir.exists() {
@@ -87,8 +89,11 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
     }
     {
         let _one = worktrees::lock(&dir)?;
-        worktrees::delete(&dir, true)?;
-        crate::folder::delete(&dir, &crate::session::Chosen::All(true))?;
+        worktrees::discard(&dir)?;
+        for (_, rec) in crate::folder::claims(&dir) {
+            let _claim = worktrees::lock(&rec)?;
+            worktrees::discard(&rec)?;
+        }
     }
     crate::os::remove_tree(&dir)
 }
