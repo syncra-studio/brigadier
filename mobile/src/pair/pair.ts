@@ -59,8 +59,11 @@ export async function keepRoute(pk: string, route: { away?: unknown; addresses?:
 
 // Each computer's system as its last `hello` said, this run.
 const systems = new Map<string, unknown>();
+/** The computer's OS as its last `hello` said ("macos" | "windows" | "linux"); defaults to "macos" until known. */
+export const osOf = (pk = macNow()) => String(systems.get(pk) ?? "macos");
 /** Whether the computer (the one signed in to, by default) is a Mac: until its `hello` says, and from a daemon too old to say, yes [D131]. */
-export const isMac = (pk = macNow()) => (systems.get(pk) ?? "macos") === "macos";
+export const isMac = (pk = macNow()) => osOf(pk) === "macos";
+export const isLinux = (pk = macNow()) => osOf(pk) === "linux";
 
 /**
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket

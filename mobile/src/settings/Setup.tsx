@@ -15,7 +15,7 @@ import { st, type useChanges } from "./parts";
 export const SIZE = ["--cols", "500", "--rows", "10"];
 
 export const setupArgs = (agent: string, action: Run["action"], account?: string) => ["setup", agent, action, ...(account ? ["--account", account] : []), ...SIZE];
-const closeArgs = (agent: string, account?: string) => ["setup", agent, "close", ...(account ? ["--account", account] : [])];
+const closeArgs = (agent: string, account?: string) => ["setup", agent, "close", ...(account ? ["--account", account] : []), "--cancel"];
 
 export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }: { agent: Agent; run: Run | null | undefined; account?: string; changes: ReturnType<typeof useChanges>; onRetry?: () => void; onChanged: () => void }) {
   const [code, setCode] = useState("");

@@ -13,7 +13,7 @@ import { forMac } from "./state";
 import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, type ListedCommand, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
-import { isMac } from "../pair/pair";
+import { isLinux } from "../pair/pair";
 export { fuzzyMatch };
 export type { Mention };
 
@@ -22,8 +22,8 @@ export type Command = { id: string; kind: CommandKind; label: string; descriptio
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
-/** Those the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
-export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || isMac());
+/** Those the computer signed in to has: computer use is macOS and Windows only (not Linux). */
+export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || !isLinux());
 
 /** The desktop's session/side.tsx NEW_SESSION and sessions/overnight.ts OVERNIGHT. */
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };

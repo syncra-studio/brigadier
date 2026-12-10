@@ -206,10 +206,10 @@ export const st = StyleSheet.create({
 });
 
 /** A saved text value, kept locally while editing; Save sends only the user's explicit change. */
-export function TextSetting({ label, value, line, error, multiline, draft, secure, onSave }: { label: string; value: string; line?: string; error?: string; multiline?: boolean; draft?: boolean; secure?: boolean; onSave: (value: string) => void }) {
+export function TextSetting({ label, value, line, placeholder, maxLength, error, multiline, draft, secure, onSave }: { label: string; value: string; line?: string; placeholder?: string; maxLength?: number; error?: string; multiline?: boolean; draft?: boolean; secure?: boolean; onSave: (value: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   return <Row label={label} line={line} error={error} below={<View style={{ gap: space(2) }}>
-    <Input label={label} value={draft ? value : typed ?? value} onChange={draft ? onSave : setTyped} multiline={multiline} secure={secure} autoCapitalize="none" autoCorrect={false} />
-    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => onSave(typed)} /> : null}
+    <Input label={label} placeholder={placeholder} maxLength={maxLength} value={draft ? value : typed ?? value} onChange={draft ? onSave : setTyped} multiline={multiline} secure={secure} autoCapitalize="none" autoCorrect={false} />
+    {!draft && typed !== null && typed !== value ? <DialogButton title="Save" size="sm" onPress={() => { const next = typed; setTyped(null); onSave(next); }} /> : null}
   </View>} />;
 }

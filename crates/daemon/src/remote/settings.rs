@@ -13,24 +13,11 @@ use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
-const KEYS: [&str; 18] = [
-    "default_level",
-    "notify_finished",
-    "notify_needs_you",
-    "sound",
-    "notice_sound",
-    "commit_style",
-    "pr_style",
-    "omit_ai_coauthors",
-    "global_rules",
-    "project_rules",
-    "commit_rules",
-    "memory",
-    "user_hooks",
-    "awake_lid",
-    "web_links_in",
-    "local_links_in",
-    "computer_cursor",
+const KEYS: [&str; 21] = [
+    "default_level", "notify_finished", "notify_needs_you", "sound", "notice_sound",
+    "commit_style", "pr_style", "omit_ai_coauthors", "global_rules", "project_rules",
+    "commit_rules", "memory", "user_hooks", "awake_lid", "web_links_in", "local_links_in",
+    "agent_tab_cleanup_mins", "computer_cursor", "vault_enabled", "vault_agent_access",
     brigadier_core::a2ui::KEY,
 ];
 
@@ -296,8 +283,15 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 }
                 _ => return Err(REFUSED),
             };
-            let spec = [("--account", true), ("--cols", true), ("--rows", true)];
-            let f = Flags::parse(rest(from), &spec[..if sized { 3 } else { 1 }])?;
+            let spec = [("--account", true), ("--cancel", false), ("--cols", true), ("--rows", true)];
+            let allowed = if sized {
+                &[spec[0], spec[2], spec[3]][..]
+            } else if a(2)? == "close" {
+                &spec[..2]
+            } else {
+                &spec[..1]
+            };
+            let f = Flags::parse(rest(from), allowed)?;
             f.get("--account").map(plain).transpose()?;
             if sized {
                 size(&f)?;
@@ -412,6 +406,14 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             }
             Ok(fresh::power("paths", args))
         }
+        ("projects", 7) if a(1)? == "set" => {
+            cx.project(a(2)?)?;
+            let ok = a(3)? == "--default-agent"
+                && super::start::valid_default_agent(a(4)?)
+                && a(5)? == "--default-model"
+                && super::start::valid_default_model(a(6)?);
+            ok.then(write).ok_or(REFUSED)?
+        }
         ("projects", 5) if a(1)? == "set" => {
             cx.project(a(2)?)?;
             let value = a(4)?;
@@ -451,6 +453,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 }
                 "--github-account" => value.is_empty() || plain(value).is_ok(),
                 "--default-agent" => super::start::valid_default_agent(value),
+                "--default-model" => super::start::valid_default_model(value),
                 // An existing worktree only one the project lists, as a start's `--cwd`.
                 "--work-in" => match value.split_once(':') {
                     Some(("existing", path)) => super::rows::branches(cx, a(2)?)?["worktrees"]
@@ -476,14 +479,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
 }
 
 /// What `storage KIND` measures.
-const STORAGE: [&str; 6] = [
-    "build",
-    "worktrees",
-    "temp",
-    "history",
-    "browser",
-    "programs",
-];
+const STORAGE: [&str; 6] = ["build", "worktrees", "temp", "history", "browser", "programs"];
 
 /// An install's scope: all projects, or only projects this phone can see.
 fn scope(cx: &Ctx, v: &Value) -> Result<(), Fail> {
