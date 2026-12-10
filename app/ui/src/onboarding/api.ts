@@ -31,13 +31,15 @@ export type UpdateStatus = {
   status:
     | { state: "off"; why: string }
     | { state: "idle" | "checking" | "latest" }
-    | { state: "available"; version: string; error?: string }
-    | { state: "downloading"; version: string; percent: number }
+    | { state: "available"; version: string; size?: number; error?: string }
+    | { state: "downloading"; version: string; percent: number; transferred?: number; total?: number; speed?: number }
     | { state: "ready"; version: string; error?: string }
     | { state: "error"; message: string };
   channel: string;
   /** The restart waits for computer use to end. */
   waiting: boolean;
+  /** The packaged app's version (`app.getVersion()`). */
+  appVersion?: string;
 };
 
 declare global {
@@ -103,6 +105,7 @@ declare global {
       appUpdate(): Promise<AppUpdate>;
       onAppUpdate(listener: (update: AppUpdate) => void): () => void;
       downloadUpdate(): void;
+      cancelUpdateDownload(): void;
       restartToUpdate(): void;
       updateStatus(): Promise<UpdateStatus>;
       onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
@@ -166,6 +169,10 @@ let seq = 0;
 let quietShown = 0;
 // In-flight live full check shared across boot + onboarding + updates so two callers never double-probe.
 let liveAll: Promise<void> | null = null;
+let lastFullCheck = 0;
+
+/** Epoch ms of the most recent completed full live agent check, or 0 if none yet. */
+export const lastAgentCheckAt = () => lastFullCheck;
 
 function check(args: string[], name = "*", quiet = false): Promise<void> {
   const cached = args.includes("--cached");
@@ -191,7 +198,7 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
       if (before && !before.git_writer && reply.git_writer) {
         profile.set({ value: { ...before, git_writer: reply.git_writer } });
       }
-      const fresh = (reply.agents as Agent[]).filter((agent) => (cached ? (shown.get(agent.name) ?? 0) === 0 : mine > (shown.get(agent.name) ?? 0)));
+      const fresh = (reply.agents as Agent[]).filter((agent) => (cached && name === "*" ? (shown.get(agent.name) ?? 0) === 0 : mine > (shown.get(agent.name) ?? 0)));
       if (!quiet && !cached) for (const agent of fresh) shown.set(agent.name, mine);
       const list = agents.get().list;
       if (name === "*") {
@@ -211,7 +218,15 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
  * `cached`, the last checks Rust kept land first, at once [D30]. Coalesces concurrent live checks.
  */
 export function checkAll(cached = false): Promise<void> {
-  const live = liveAll ?? (liveAll = check(["agents"]).finally(() => { liveAll = null; }));
+  const live =
+    liveAll ??
+    (liveAll = check(["agents"])
+      .then(() => {
+        lastFullCheck = Date.now();
+      })
+      .finally(() => {
+        liveAll = null;
+      }));
   return cached ? Promise.all([check(["agents", "--cached"], "*", true), live]).then(() => {}) : live;
 }
 /** Every agent's card as Rust last kept it, which its keeper checks in the background: no probe, nothing shown checking [D213]. */

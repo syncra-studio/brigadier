@@ -39,10 +39,11 @@ pub use told::{notice as told_notice, shell as told_shell, take as told_take, ta
 /// The most of its last message a result carries [D3006].
 const LAST: usize = 16 << 10;
 
-/// How long a turn that ended with background work still running waits for that work to wake it
-/// before it reports as it ended; a wake later than this reports by itself (`unsaid`). shortcut:
-/// work left running for good (a dev server) holds the result this long; upgrade if it shows.
+/// How long a turn that ended with silent background work still running waits for that work to
+/// wake it before reporting (e.g. a dev server left running); active background work (emitting
+/// output) may continue up to `MAX_WAKE_MS` so long test suites aren't cut short.
 const WAKE_MS: u64 = 10 * 60_000;
+const MAX_WAKE_MS: u64 = 45 * 60_000;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub(super) struct Res {
@@ -370,7 +371,9 @@ pub(super) fn holds(f: &fold::Fold, turn: &str) -> bool {
         return false;
     }
     let (since, done) = f.end(turn).map_or((0, true), |e| (e.at, e.how == "done"));
-    let soon = log::now_ms().saturating_sub(since) < WAKE_MS;
+    let now = log::now_ms();
+    let activity = since.max(f.last_out);
+    let soon = now.saturating_sub(activity) < WAKE_MS && now.saturating_sub(since) < MAX_WAKE_MS;
     woken(f, turn) || (done && soon && wakes(f))
 }
 

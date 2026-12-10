@@ -70,6 +70,10 @@ pub struct Job {
     pub roots: Vec<(i32, u64)>,
 }
 
+/// How long an expected wake (`due`) stays live without a turn actually starting; if the
+/// background task was killed or finished silently, `due` expires so idle-stop isn't blocked forever.
+const DUE_MS: u64 = 30_000;
+
 /// What the live child's CLI runs in the background, by id, as it last listed it: each one's end
 /// wakes its agent, so a worker's turn that ended meanwhile hasn't reported yet.
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -77,6 +81,9 @@ pub struct Pending {
     pub ids: BTreeSet<String>,
     /// One of those, or a subagent, ended with no turn open: the wake it starts is on its way.
     pub due: bool,
+    /// When `due` was set (ms); 0 on folds from older builds (treated as expired).
+    #[serde(default)]
+    pub due_at: u64,
     /// Each one, and each subagent, by the turn that started it, the one it reports in.
     #[serde(default)]
     pub by: BTreeMap<String, String>,
@@ -90,12 +97,12 @@ pub struct Pending {
 
 impl Pending {
     /// Its CLI's new list, with the turns open now: the first, if any, started what's new in it.
-    pub(super) fn listed(&mut self, item: &serde_json::Value, turn: Option<&super::Turn>) {
+    pub(super) fn listed(&mut self, item: &serde_json::Value, turn: Option<&super::Turn>, ts: u64) {
         let open = turn.map(super::Turn::report);
         let ids = item["ids"].as_array().into_iter().flatten();
         let now: BTreeSet<String> = ids.filter_map(|i| i.as_str().map(String::from)).collect();
         if let Some(gone) = self.ids.iter().find(|i| !now.contains(*i)).cloned() {
-            self.ended(&gone, open.is_none());
+            self.ended(&gone, open.is_none(), ts);
         }
         if let Some(t) = open {
             let new = now.iter().filter(|i| !self.ids.contains(*i));
@@ -105,16 +112,17 @@ impl Pending {
     }
 
     /// One of them or a subagent ended; `idle`: no turn is open, so it wakes its agent.
-    pub(super) fn ended(&mut self, id: &str, idle: bool) {
+    pub(super) fn ended(&mut self, id: &str, idle: bool, ts: u64) {
         if idle {
             self.due = true;
+            self.due_at = ts;
             self.woke = self.by.get(id).cloned().unwrap_or_default();
         }
     }
 
     /// Whether its agent will be woken by it.
     pub fn wakes(&self) -> bool {
-        !self.ids.is_empty() || self.due
+        !self.ids.is_empty() || (self.due && log::now_ms().saturating_sub(self.due_at) < DUE_MS)
     }
 }
 

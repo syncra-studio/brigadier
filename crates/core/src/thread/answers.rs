@@ -59,7 +59,7 @@ impl Thread {
         let Some(id) = last.filter(|_| user && !item["control"].is_object()) else {
             return;
         };
-        let holds = self.helpers(id) > 0 || self.working();
+        let holds = self.helpers(id) > 0;
         if let Some((o, work)) = (self.held.get_mut(id)).filter(|(o, _)| holds && !o.cut()) {
             o.answers.followed = true;
             // Kept to carry on from, as the held one is.

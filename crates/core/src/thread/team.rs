@@ -99,7 +99,9 @@ impl Thread {
     fn kept_as(&mut self, row: Value, id: Option<String>) -> usize {
         self.break_group();
         let at = self.add_as(row, id);
-        if let Some(o) = self.open.as_mut() {
+        if self.items[at]["hidden"] != true
+            && let Some(o) = self.open.as_mut()
+        {
             o.kept.push(at as u64 + 1);
         }
         at
@@ -152,7 +154,12 @@ impl Thread {
                 }
                 // Any reviewer, a mockup's or a worker's: its line is under what it reviews, no row
                 // of its own [D48, D77]; by the fold's own index, no old rows read back [D503].
-                if item["of"].is_string() {
+                // Also recognize older logs recorded before `of` was written on reviewer starts.
+                let review = item["of"].is_string()
+                    || item["title"]
+                        .as_str()
+                        .is_some_and(|t| t.starts_with("Adversarial review of "));
+                if review {
                     self.fold
                         .mockups
                         .reviewers

@@ -49,6 +49,8 @@ fn main() -> io::Result<()> {
     );
     // Noted first, so an update landing while this host starts still counts as a change.
     let exe = env::current_exe()?;
+    #[cfg(unix)]
+    let watch_exe = current_link(&exe).unwrap_or_else(|| exe.clone());
     let born = stamp(&exe);
     // A host moving to a new build hands its session lock through exec, still held, so no other
     // host can take the session in between.
@@ -130,7 +132,7 @@ fn main() -> io::Result<()> {
             let mut born = born;
             loop {
                 thread::sleep(Duration::from_secs(1));
-                let now = stamp(&exe);
+                let now = stamp(&watch_exe);
                 if now.is_none() || now == born {
                     continue;
                 }
@@ -147,7 +149,7 @@ fn main() -> io::Result<()> {
                 }
                 unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
                 proxy::keep(proxy);
-                let error = Command::new(&exe)
+                let error = Command::new(&watch_exe)
                     .arg(&dir)
                     .arg(format!("--lock-fd={fd}"))
                     .arg(format!("--proxy-fd={proxy}"))
@@ -266,6 +268,18 @@ fn adopt(fd: i32) -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// The `bin/current/brigadier-host` symlink beside this build's folder, when run from an installed
+/// build. Linux's `/proc/self/exe` resolves symlinks to the old build's path, so watching and
+/// exec'ing through `current` ensures idle hosts migrate when `bin/current` moves.
+#[cfg(unix)]
+fn current_link(exe: &Path) -> Option<PathBuf> {
+    let name = exe.file_name()?;
+    let link = exe.parent()?.parent()?.join("current");
+    (fs::symlink_metadata(&link).ok()?.file_type().is_symlink())
+        .then(|| link.join(name))
+        .filter(|p| p.is_file())
 }
 
 /// The executable file's identity: an update that replaces it changes this.

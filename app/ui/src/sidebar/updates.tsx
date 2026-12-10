@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
-import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
@@ -11,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { ProgressLine } from "../components/progress-line";
 import { ArrowRotateCw, Check, DownloadSimple, Spinner } from "../icons";
 import { BrigadierMark } from "../onboarding/mark";
-import { type Agent, type AppUpdate, checkAll, store, useAgents } from "../onboarding/api";
+import { type Agent, type AppUpdate, checkAll, lastAgentCheckAt, store, useAgents } from "../onboarding/api";
 import { runFailure, useAgentSetup } from "../onboarding/agents";
 import { versionText } from "../accounts/parts";
 import { useDaemon } from "../daemon";
@@ -32,9 +31,9 @@ type UpdateItem = {
   mark: string | null;
   current: string;
   latest: string;
-  action: { type: "run" } | { type: "download" } | { type: "restart"; waiting: boolean } | { type: "manual"; command: string };
+  action: { type: "run" } | { type: "download" } | { type: "restart"; waiting: boolean };
   /** Brigadier's download counts its bytes; an agent's own updater doesn't say. */
-  progress: { type: "available" } | { type: "updating"; percent?: number; transferred?: number; total?: number; speed?: number } | { type: "updated" } | { type: "failed"; error: string };
+  progress: { type: "available" } | { type: "updating"; percent?: number; transferred?: number; total?: number; speed?: number; line?: string } | { type: "updated" } | { type: "failed"; error: string };
   /** Bytes to download, where known. */
   size?: number;
   /** The release notes' points, where they came with it (Brigadier's own). */
@@ -105,7 +104,7 @@ function itemOf(agent: Agent, skipped: readonly string[], failed: string | undef
   const error = runFailure(run, agent.label) ?? (agent.outdated ? failed : undefined);
   const updated = done && !agent.outdated;
   if (!updating && !error && !updated && (!agent.outdated || skipped.includes(`${agent.name}@${agent.latest}`))) return null;
-  const progress = updating ? ({ type: "updating" } as const) : error ? ({ type: "failed", error } as const) : ({ type: updated ? "updated" : "available" } as const);
+  const progress = updating ? ({ type: "updating", line: run?.reason ?? undefined } as const) : error ? ({ type: "failed", error } as const) : ({ type: updated ? "updated" : "available" } as const);
   return {
     target: agent.name,
     name: agent.label,
@@ -219,7 +218,7 @@ function tabDot(item: UpdateItem) {
 }
 
 /** One update, the menu's open tab: its mark, name and versions, What's new, its download or run, then Skip and its action. */
-function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () => void; onSkip: () => void }) {
+function UpdatePane({ item, onUpdate, onCancel, onSkip }: { item: UpdateItem; onUpdate: () => void; onCancel: () => void; onSkip: () => void }) {
   const { progress, action } = item;
   const app = item.target === "app";
   const counted = progress.type === "updating" && progress.total && progress.transferred !== undefined && progress.transferred < progress.total ? progress : null;
@@ -247,8 +246,8 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
         <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
           <span className="text-xs font-medium text-muted-foreground">What's new in {item.latest}</span>
           <ul className="flex list-disc flex-col gap-0.5 ps-4 text-xs text-foreground">
-            {item.notes.map((line) => (
-              <li key={line}>{line}</li>
+            {item.notes.map((line, i) => (
+              <li key={`${i}:${line}`}>{line}</li>
             ))}
           </ul>
         </div>
@@ -259,8 +258,8 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
         progress.type === "updating" && (
           // A cached download, Squirrel.Mac unpacking it after 100%, and an agent's own updater count no bytes.
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Spinner aria-hidden className="size-icon-sm animate-spin motion-reduce:animate-none" />
-            {app ? "Getting the update ready…" : "Updating…"}
+            <Spinner aria-hidden className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />
+            <span className="truncate">{app ? "Getting the update ready…" : progress.line || "Updating…"}</span>
           </span>
         )
       )}
@@ -275,13 +274,11 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
         <span className="text-xs text-muted-foreground">Downloaded. Your sessions keep working while Brigadier restarts.</span>
       )}
       {!app && (progress.type === "updating" || progress.type === "updated") && <span className="text-xs text-muted-foreground">Sessions already running keep the version they started with.</span>}
-      {action.type === "manual" && progress.type === "available" && (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">Run this in a terminal to update:</span>
-          <div className="flex items-center gap-1 rounded-sm bg-setup-raised ps-2">
-            <code className="min-w-0 flex-1 truncate font-mono text-xs">{action.command}</code>
-            <CopyButton text={action.command} tooltip="Copy the command" />
-          </div>
+      {progress.type === "updating" && (
+        <div className="flex items-center justify-end">
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onCancel}>
+            Cancel
+          </Button>
         </div>
       )}
       {pressable && (
@@ -289,12 +286,10 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
           <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onSkip}>
             Skip this version
           </Button>
-          {action.type !== "manual" && (
-            <Button size="sm" variant={action.type === "restart" ? "default" : "outline"} disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
-              {progress.type === "failed" ? "Try again" : action.type === "restart" ? "Restart to update" : action.type === "download" ? "Download" : "Update"}
-              {action.type === "download" && progress.type === "available" && item.size !== undefined && <span className="text-muted-foreground tabular-nums">{Math.round(item.size / MB)} MB</span>}
-            </Button>
-          )}
+          <Button size="sm" variant={action.type === "restart" ? "default" : "outline"} disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
+            {progress.type === "failed" ? "Try again" : action.type === "restart" ? "Restart to update" : action.type === "download" ? "Download" : "Update"}
+            {action.type === "download" && progress.type === "available" && item.size !== undefined && <span className="text-muted-foreground tabular-nums">{Math.round(item.size / MB)} MB</span>}
+          </Button>
         </div>
       )}
     </div>
@@ -318,7 +313,8 @@ export function UpdatesRow() {
     if (!online) return;
     if (++updateWatchers === 1) {
       firstTimer = window.setTimeout(() => {
-        void checkAll(true);
+        // Skip the 1-minute recheck if boot's `loadProfile()` already ran a live check recently.
+        if (Date.now() - lastAgentCheckAt() > 5 * 60_000) void checkAll(true);
         repeatTimer = window.setInterval(() => void checkAll(), CHECK_EVERY_MS);
       }, FIRST_CHECK_MS);
     }
@@ -332,13 +328,30 @@ export function UpdatesRow() {
     };
   }, [online]);
   const [updated, setUpdated] = useState<readonly string[]>([]);
-  const items = [...(app ? [app] : []), ...(list ?? []).flatMap((agent) => itemOf(agent, skipped, setup.failed[agent.name], setup.starting[agent.name] === "update", updated.includes(agent.name)) ?? [])];
+  const [unchanged, setUnchanged] = useState<Readonly<Record<string, string>>>({});
+  const items = [...(app ? [app] : []), ...(list ?? []).flatMap((agent) => itemOf(agent, skipped, setup.failed[agent.name] ?? unchanged[agent.name], setup.starting[agent.name] === "update", updated.includes(agent.name)) ?? [])];
   // One that was updating and is now neither there nor outdated went through. Before paint, so the pill never starts to leave first.
   const updating = items.filter((item) => item.progress.type === "updating").map((item) => item.target).join(" ");
   const before = useRef(updating);
+  const cancelledRef = useRef<Set<string>>(new Set());
   useLayoutEffect(() => {
-    const done = before.current.split(" ").filter((name) => !items.some((item) => item.target === name) && list?.some((agent) => agent.name === name && agent.outdated === false));
+    const prev = before.current.split(" ").filter(Boolean);
+    const done = prev.filter((name) => !items.some((item) => item.target === name) && list?.some((agent) => agent.name === name && agent.outdated === false));
+    // Updater exited 0 but the resolved binary is still on the older version (e.g. another install on PATH or custom path).
+    const stuck = prev.filter((name) => {
+      if (name === "app" || cancelledRef.current.has(name)) return false;
+      const now = items.find((item) => item.target === name);
+      return now?.progress.type === "available";
+    });
+    for (const name of prev) if (!items.some((item) => item.target === name && item.progress.type === "updating")) cancelledRef.current.delete(name);
     before.current = updating;
+    if (stuck.length) {
+      setUnchanged((all) => {
+        const next = { ...all };
+        for (const name of stuck) next[name] = "The updater finished, but the active CLI is still on the older version. Check its Location in Settings › Providers.";
+        return next;
+      });
+    }
     if (!done.length) return;
     setUpdated((all) => [...all, ...done]);
     setTimeout(() => setUpdated((all) => all.filter((name) => !done.includes(name))), UPDATED_MS);
@@ -350,28 +363,39 @@ export function UpdatesRow() {
       else window.brigadier?.restartToUpdate();
       return Promise.resolve(true);
     }
+    setUnchanged(({ [item.target]: _, ...rest }) => rest);
     const agent = list?.find((each) => each.name === item.target);
     return agent ? setup.begin(agent, "update") : Promise.resolve(false);
   };
+  const cancel = (item: UpdateItem) => {
+    if (item.target === "app") {
+      window.brigadier?.cancelUpdateDownload();
+      return;
+    }
+    cancelledRef.current.add(item.target);
+    void setup.close(item.target);
+  };
   const skip = (item: UpdateItem) => {
     const agent = list?.find((each) => each.name === item.target);
-    // The version is hidden until a newer one comes out; an agent's failed run is closed with it.
+    // Keep only the latest skipped version per target so localStorage never grows unbounded.
+    const replaceSkip = (prefix: string, entry: string) => {
+      const next = [...skippedVersions.get().filter((each) => !each.startsWith(`${prefix}@`)), entry];
+      localStorage.setItem(SKIPPED, JSON.stringify(next));
+      skippedVersions.set(next);
+    };
     if (item.target === "app") {
-      const next = [...skippedVersions.get(), `app@${item.latest.slice(1)}`];
-      localStorage.setItem(SKIPPED, JSON.stringify(next));
-      skippedVersions.set(next);
+      replaceSkip("app", `app@${item.latest.slice(1)}`);
     } else if (agent) {
+      setUnchanged(({ [item.target]: _, ...rest }) => rest);
       if (item.progress.type === "failed") void setup.close(item.target);
-      const next = [...skippedVersions.get(), `${agent.name}@${agent.latest}`];
-      localStorage.setItem(SKIPPED, JSON.stringify(next));
-      skippedVersions.set(next);
+      replaceSkip(agent.name, `${agent.name}@${agent.latest}`);
     }
   };
   const [open, setOpen] = useState(false);
   // Kept while the chip leaves, so it doesn't empty as it shrinks.
-  const [last, setLast] = useState(items);
-  if (items.length > 0 && JSON.stringify(items) !== JSON.stringify(last)) setLast(items);
-  const shown = items.length > 0 ? items : last;
+  const lastRef = useRef(items);
+  if (items.length > 0) lastRef.current = items;
+  const shown = items.length > 0 ? items : lastRef.current;
   const busy = shown.some((item) => item.progress.type === "updating");
   // The download's percent, beside the spinner while its bytes move.
   const percent = shown.map(counting).find((each) => each !== null) ?? null;
@@ -419,7 +443,7 @@ export function UpdatesRow() {
             </Tabs.List>
             {current && (
               <Tabs.Panel value={current.target} className="flex min-h-0 flex-col outline-none">
-                <UpdatePane key={current.target} item={current} onUpdate={() => void update(current)} onSkip={() => skip(current)} />
+                <UpdatePane key={current.target} item={current} onUpdate={() => void update(current)} onCancel={() => cancel(current)} onSkip={() => skip(current)} />
               </Tabs.Panel>
             )}
           </Tabs.Root>

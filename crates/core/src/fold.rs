@@ -349,7 +349,7 @@ impl Fold {
                     None => self.images.push(image),
                 }
             }
-            "pending" => self.pending.listed(item, self.turn.as_ref()),
+            "pending" => self.pending.listed(item, self.turn.as_ref(), ts),
             // A command or watch sent to the background, by what the agent said it does [D187].
             "background" => {
                 self.tasks.push((ts, str_of("task")));
@@ -387,7 +387,7 @@ impl Fold {
                     }
                 }
                 if item["parent"].is_null() && self.agents.remove(&str_of("id")) {
-                    self.pending.ended(&str_of("id"), self.turn.is_none());
+                    self.pending.ended(&str_of("id"), self.turn.is_none(), ts);
                     // The turn open now deals with its end, unless it started it; with none, or a
                     // held one, its wake does [D48]. An ask's or a summary's turn takes it in but tells
                     // nothing, and leaves no flag a later wake for other work could take: a held

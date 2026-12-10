@@ -379,14 +379,9 @@ pub fn reason(out: &[u8]) -> Option<String> {
 }
 
 /// The version npm's `tag` of `package` names, as its updater installs it; None offline or on any
-/// failure, so nothing is offered then.
+/// failure, so nothing is offered then. Cached in memory to avoid redundant `curl` calls.
 pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
-    let url = format!("https://registry.npmjs.org/-/package/{package}/dist-tags");
-    let mut command = Command::new(find("curl", &[])?);
-    command.args(["-sSfL", "--max-time", "5", &url]);
-    let out = run(&mut command, 8).ok().filter(|o| o.status.success())?;
-    let tags: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    tags[tag].as_str().map(String::from)
+    crate::version::npm_latest(package, tag)
 }
 
 /// Whether `latest` is a newer version than `current`, each as its CLI words it ("2.1.322 (Claude

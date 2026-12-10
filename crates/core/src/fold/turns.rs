@@ -297,12 +297,11 @@ impl Fold {
         }
     }
 
-    /// Whether its answered turn's block is still open on what that turn started: its agent's
-    /// subagents, while their process lives, or workers not `over`. The one answer for the
-    /// thread, the row, a send, a Steer, the queue and results [D118, D151, D521].
-    pub fn holding(&self, child: bool, over: impl Fn(&str) -> bool) -> bool {
-        let agents = child && !self.agents.is_empty();
-        self.turn.is_none() && (agents || self.workers.iter().any(|w| !over(w)))
+    /// Whether its answered turn's block is still open on its own live CLI subagents. Independent
+    /// background workers live in their own sessions and strip, so they don't hold the lead's
+    /// completed turn open or queue new user messages behind them.
+    pub fn holding(&self, child: bool, _over: impl Fn(&str) -> bool) -> bool {
+        self.turn.is_none() && child && !self.agents.is_empty()
     }
 
     /// One logged item, and the time its turn waits on an answer, which a worker's measured
@@ -440,6 +439,7 @@ impl Fold {
     /// turn whose work's end woke it, else the turn that ended last, or what that one did.
     pub(super) fn woke_of(&mut self) -> String {
         self.pending.due = false;
+        self.pending.due_at = 0;
         let woke = std::mem::take(&mut self.pending.woke);
         let of = |l: &Value| {
             l[if l["origin"] == "agent" { "of" } else { "id" }]

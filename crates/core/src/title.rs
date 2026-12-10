@@ -66,26 +66,38 @@ pub fn of(text: &str, parts: &Value, folders: &[PathBuf]) -> String {
     }
     let read =
         |id: &str| (folders.iter()).find_map(|f| fs::read_to_string(message::file_in(f, id)?).ok());
+    let files = parts["files"].as_array().map_or(&[][..], Vec::as_slice);
     let pasted = (chips.iter().filter(|p| p["kind"] == "paste"))
-        .filter_map(|p| read(p["attachmentId"].as_str()?))
+        .filter_map(|p| p["attachmentId"].as_str())
+        .chain(files.iter().filter_map(|f| {
+            let name = f["name"].as_str().unwrap_or("");
+            let is_paste = f["pasted"] == true || name.starts_with("Pasted text");
+            is_paste.then(|| f["id"].as_str().or(f["attachmentId"].as_str()))?
+        }))
+        .filter_map(read)
         .map(|words| from(&words))
         .find(|title| !title.is_empty());
     let tile = (parts["attachmentIds"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
         .find_map(|id| folders.iter().find_map(|f| message::file_in(f, id)));
+    let file_name = files
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .find(|n| !n.is_empty());
     let images = chips.iter().filter(|p| p["kind"] == "image").count();
-    match (pasted, tile, images) {
-        (Some(title), _, _) => title,
+    match (pasted, tile, file_name, images) {
+        (Some(title), _, _, _) => title,
         // A mention's or command's label.
         _ if !title.is_empty() => title,
-        (_, Some(path), _) => path
+        (_, Some(path), _, _) => path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into(),
-        (_, _, 0) => String::new(),
-        (_, _, 1) => "Image".into(),
-        (_, _, n) => format!("{n} images"),
+        (_, _, Some(name), _) => name.into(),
+        (_, _, _, 0) => String::new(),
+        (_, _, _, 1) => "Image".into(),
+        (_, _, _, n) => format!("{n} images"),
     }
 }
 
