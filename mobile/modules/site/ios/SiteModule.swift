@@ -86,15 +86,35 @@ enum Stores {
 class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     let onPage = EventDispatcher()
     let onLocal = EventDispatcher()
-    var session = "" { didSet { load() } }
-    var url = "" { didSet { load() } }
+    var session = "" { didSet { scheduleLoad() } }
+    var url = "" { didSet { scheduleLoad() } }
     /// A mockup's page as the Mac's frame lays it out, 1280 wide, shrunk to fit and pinch-zoomed [phone-polish D139].
-    var desktop = false
+    var desktop = false {
+        didSet {
+            guard desktop != oldValue, let web else { return }
+            if desktop {
+                web.configuration.userContentController.addUserScript(Self.wide)
+                web.evaluateJavaScript(Self.wide.source, completionHandler: nil)
+            }
+        }
+    }
     /// A one-file mockup page, shown as the Mac's `mockup://` does: Brigadier's CSP, no network, no way out [mockup-rebuild D14].
-    var html = "" { didSet { load() } }
+    var html = "" { didSet { scheduleLoad() } }
     private var granted = Set<Int>()
     private(set) var web: WKWebView?
     private var loaded = ""
+    private var pendingLoad = false
+
+    /// Coalesces React prop updates (session, url, html, desktop) onto the next main tick so `desktop` is always set before WKWebView creation.
+    private func scheduleLoad() {
+        guard !pendingLoad else { return }
+        pendingLoad = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingLoad = false
+            self.load()
+        }
+    }
 
     private func load() {
         if !html.isEmpty { return show() }
