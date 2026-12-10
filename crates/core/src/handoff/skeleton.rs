@@ -212,7 +212,9 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let (mut kept, mut left) = (vec![], cap);
     for (_, line) in items.into_iter().rev() {
         if line.len() > left {
-            out += &format!("(older ones: `brigadier read {id} --user`)\n");
+            out += &format!(
+                "(older user instructions omitted — before acting, run `brigadier read {id} --user` to read the original goal and any constraints needed for your next step)\n"
+            );
             break;
         }
         left -= line.len();
@@ -317,8 +319,9 @@ fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> Strin
     };
     tail_block += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
     let body_cap = cap.saturating_sub(tail_block.len()).max(512);
+    let as_of = super::records::when(p.end);
     format!(
-        "\n=== 4. LIVE STATE & WORKBOARD (AUTHORITATIVE — CURRENT TRUTH) ===\n{}{tail_block}",
+        "\n=== 4. LIVE STATE & WORKBOARD (SNAPSHOT AS OF {as_of} — RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{}{tail_block}",
         head(&body, body_cap)
     )
 }
@@ -388,32 +391,50 @@ fn render(
     out
 }
 
-/// The full renewal/switch/fork packet for a fresh conversation, fitted to `room` estimated tokens.
+/// The full renewal/switch/fork packet for a fresh conversation, strictly fitted to `room` tokens.
 pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: usize) -> String {
-    let all = blocks(&spec.id, p);
+    let id = spec.id.as_str();
+    let minimal = || {
+        let mut s = format!(
+            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `brigadier read {id} --user` for full history and rules.]",
+            reason(ctx.why, ctx.from)
+        );
+        if !ctx.pending.is_empty() && !ctx.ahead {
+            s += "\n\n=== CURRENT INPUT ===";
+        }
+        s
+    };
+    if room == 0 {
+        return minimal();
+    }
+    let all = blocks(id, p);
     let mut caps = (RULES, FACT_BANK, HISTORY, LIVE);
     let mut out = render(spec, f, p, &all, ctx, caps);
     // Fit to the destination model's token room: trim history -> fact bank -> rules -> live body.
-    for _ in 0..10 {
+    for _ in 0..12 {
         let used = super::estimate::tokens(&out);
-        if used <= room || room == 0 {
-            break;
+        if used <= room {
+            return out;
         }
         let excess_chars = (used - room).saturating_mul(3).max(1_024);
         if caps.2 > 0 {
             caps.2 = caps.2.saturating_sub(excess_chars);
         } else if caps.1 > 0 {
             caps.1 = caps.1.saturating_sub(excess_chars);
-        } else if caps.0 > 1_024 {
-            caps.0 = caps.0.saturating_sub(excess_chars).max(1_024);
-        } else if caps.3 > 1_536 {
-            caps.3 = caps.3.saturating_sub(excess_chars).max(1_536);
+        } else if caps.0 > 0 {
+            caps.0 = caps.0.saturating_sub(excess_chars);
+        } else if caps.3 > 512 {
+            caps.3 = caps.3.saturating_sub(excess_chars).max(512);
         } else {
             break;
         }
         out = render(spec, f, p, &all, ctx, caps);
     }
-    out
+    if super::estimate::tokens(&out) <= room {
+        out
+    } else {
+        minimal()
+    }
 }
 
 /// Emergency post-compaction recovery block: never reads any CLI's compaction summary text.

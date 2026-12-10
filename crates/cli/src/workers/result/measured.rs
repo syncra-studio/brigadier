@@ -31,8 +31,9 @@ fn mtime_ms(path: &Path) -> Option<u64> {
 }
 
 /// Counts files in a git worktree whose working-tree state changed after `at_ms` (catching
-/// shell/formatter/checkout edits not emitted as structured edit tool calls). Returns `None`
-/// outside a git checkout so non-git workers stay labeled `PASSED` rather than `VERIFIED`.
+/// shell/formatter/checkout edits not emitted as structured edit tool calls). Uses
+/// `core.quotepath=false` for non-ASCII filenames and checks `.git/HEAD` / `.git/index` mtimes
+/// for clean checkouts or resets.
 fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
     if cwd.is_empty()
         || git(cwd, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true")
@@ -44,11 +45,22 @@ fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
     let index_newer = git(cwd, &["rev-parse", "--git-path", "index"])
         .and_then(|p| mtime_ms(&root.join(p)))
         .is_some_and(|m| m > at_ms);
-    if let Some(status) = git(cwd, &["status", "--porcelain", "-uall"]) {
+    let head_newer = git(cwd, &["rev-parse", "--git-path", "HEAD"])
+        .and_then(|p| mtime_ms(&root.join(p)))
+        .is_some_and(|m| m > at_ms);
+    if let Some(status) = git(
+        cwd,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "status",
+            "--porcelain",
+            "-uall",
+        ],
+    ) {
         for line in status.lines().filter(|l| l.len() > 3) {
             let code = &line[..2];
-            let raw = line[3..].split(" -> ").last().unwrap_or(&line[3..]);
-            let rel = raw.trim_matches('"');
+            let rel = line[3..].split(" -> ").last().unwrap_or(&line[3..]);
             let deleted = code.contains('D');
             if (deleted && index_newer) || mtime_ms(&root.join(rel)).is_some_and(|m| m > at_ms) {
                 changed.insert(rel.to_string());
@@ -58,7 +70,14 @@ fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
     let since = format!("--since={}", at_ms / 1000);
     if let Some(log) = git(
         cwd,
-        &["log", &since, "--name-status", "--pretty=format:%ct"],
+        &[
+            "-c",
+            "core.quotepath=false",
+            "log",
+            &since,
+            "--name-status",
+            "--pretty=format:%ct",
+        ],
     ) {
         let mut commit_after = false;
         for line in log.lines() {
@@ -71,11 +90,7 @@ fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
                 continue;
             }
             if let Some((kind, rest)) = line.split_once('\t') {
-                let rel = rest
-                    .split('\t')
-                    .next_back()
-                    .unwrap_or(rest)
-                    .trim_matches('"');
+                let rel = rest.split('\t').next_back().unwrap_or(rest);
                 if (kind.starts_with('D') && commit_after)
                     || mtime_ms(&root.join(rel)).is_some_and(|m| m > at_ms)
                 {
@@ -83,6 +98,11 @@ fn disk_edits_after(cwd: &str, at_ms: u64) -> Option<usize> {
                 }
             }
         }
+    }
+    // A clean `git checkout` or `git reset --hard` to an older commit moves HEAD without leaving
+    // dirty status entries or newer commits; flag HEAD movement as a tree change.
+    if changed.is_empty() && head_newer {
+        changed.insert("HEAD".into());
     }
     Some(changed.len())
 }

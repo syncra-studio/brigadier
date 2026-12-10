@@ -1490,7 +1490,7 @@ async function skeletonDrill() {
   const stale_check = wres.find((t) => t.startsWith('Worker Stale ')) ?? ''
   const clean_check = wres.find((t) => t.startsWith('Worker Clean ')) ?? ''
   const shell_stale_ok = stale_check.includes('Checks: STALE (invalidated by later edits)') && stale_check.includes('modified on disk after it')
-  const clean_verified_ok = clean_check.includes('Checks: VERIFIED')
+  const clean_verified_ok = clean_check.includes('Checks: PASSED') && clean_check.includes('no file edits recorded or detected on disk after it')
   Object.assign(r, {
     packets: files.length, bytes: packet.length, reply,
     kept_word_for_word: !!reply && packet.includes(`[Turn 1 | Assistant]\n${reply}\n`),
@@ -4112,9 +4112,12 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
     const at = log.findLastIndex((x) => x.kind === 'tool' && /cargo test/.test(`${x.command ?? ''} ${JSON.stringify(x.input ?? '')}`))
     const done = at < 0 ? null : log.find((x) => x.kind === 'tool_done' && x.id === log[at].id)
     const branch = res?.text?.match(/Its branch (\S+), from (\S+):/)
-    const commits = branch
-      ? +(spawnSync('git', ['rev-list', '--count', `${branch[2]}..${branch[1]}`], { cwd: dir, encoding: 'utf8' }).stdout.trim() || 0)
-      : +(res?.text?.match(/Merged into [^:]+: (?:yes, |no, )(\d+) commits/)?.[1] ?? 0)
+    let commits = +(res?.text?.match(/Merged into [^:]+: (?:yes, |no, )(\d+) commits/)?.[1] ?? 0)
+    if (branch) {
+      const rev = spawnSync('git', ['rev-list', '--count', `${branch[2]}..${branch[1]}`], { cwd: repo, encoding: 'utf8' })
+      if (rev.status !== 0) throw new Error(`git rev-list failed for ${w} (${branch[2]}..${branch[1]}): ${rev.stderr}`)
+      commits = +(rev.stdout.trim() || 0)
+    }
     const stale = !!done && log.slice(log.indexOf(done) + 1).some((x) => x.kind === 'tool' && JSON.stringify(x).includes(dir))
     return [w, { wid, state: st[wid]?.state ?? null, merged: /\bmerged=/.test(res?.origin ?? ''), commits, test: done ? done.ok !== false : null, stale }]
   }))

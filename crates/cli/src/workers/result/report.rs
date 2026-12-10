@@ -175,7 +175,7 @@ pub(in crate::workers) fn write_as(
         let extra = match commits {
             0 => String::new(),
             _ => format!(
-                " (commit subjects omitted; run `git log --oneline {base}..{branch}` to inspect)"
+                " (commit subjects omitted; run `git log --oneline {from}..{branch}` to inspect)"
             ),
         };
         text += &format!("Its branch {branch}, from {base}: {n}{extra}\n");

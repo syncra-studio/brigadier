@@ -75,13 +75,12 @@ impl Run {
             (1, _) => "1 file edited after it".into(),
             (n, _) => format!("{n} files edited after it"),
         };
-        let status = match (self.exit, clean, longer, disk_after) {
-            (Some(0), true, false, Some(0)) => "VERIFIED",
-            (Some(0), true, false, None) => "PASSED",
-            (Some(0), true, true, _) => "NOT VERIFIED SEPARATELY",
-            (Some(0), false, _, _) => "STALE (invalidated by later edits)",
-            (Some(_), _, _, _) => "FAILED",
-            (None, _, _, _) => "UNVERIFIED",
+        let status = match (self.exit, clean, longer) {
+            (Some(0), true, false) => "PASSED",
+            (Some(0), true, true) => "NOT VERIFIED SEPARATELY",
+            (Some(0), false, _) => "STALE (invalidated by later edits)",
+            (Some(_), _, _) => "FAILED",
+            (None, _, _) => "UNVERIFIED",
         };
         let suffix = match (self.exit, clean, longer) {
             (Some(0), false, _) => "; no check covers the final code",
