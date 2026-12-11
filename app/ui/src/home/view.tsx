@@ -298,7 +298,7 @@ export function HomeView(props: HomeProps) {
   if (props.review) return composer;
   return (
     <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* Hero and compact starter tiles centred in the space above the composer; composer stays pinned at the bottom. */}
+      {/* The hero and its starter pills centred in the space above the composer, pinned at the bottom. */}
       <div className="flex min-h-fit flex-1 flex-col items-center justify-center gap-6 px-4 py-8">
         <div className="flex flex-col items-center gap-5 select-none">
           <BrigadierMark spinOnHover className="hero-mark size-14 text-foreground opacity-60 hover:opacity-100" />

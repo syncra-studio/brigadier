@@ -49,6 +49,8 @@
   /* The default border, on edges and the lines between parts. */
   --color-border: rgb(255 255 255 / 8.4%);
   --color-divider: rgb(255 255 255 / 8.4%);
+  /* Home's starter pills' edge (the design's). */
+  --color-starter-edge: rgb(255 255 255 / 12%);
   /* Find's marks: every match washed yellow, the one gone to orange; the text keeps its colour. */
   --color-find-match: oklch(0.86 0.17 95 / 38%);
   --color-find-match-active: oklch(0.66 0.18 50 / 85%);
