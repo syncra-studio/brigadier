@@ -281,6 +281,7 @@ impl Thread {
             row["answers"] = reply.map_or(answers.into(), |_| Value::Null);
             row["files"] = c["files"].clone();
             row["withdrawn"] = false.into();
+            row["cid"] = cid.into();
             if let Some(o) = self.open.as_mut().filter(|o| o.asked == Some(at)) {
                 o.asked = None;
             }

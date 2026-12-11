@@ -74,10 +74,10 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     // Logged: the thread shows the turn and how it ended; a queue add that went is Rust's queue's row.
     const went = reply.ok || reply.logged === true || reply.result === "logged";
     if (went && entry.kind === "queue") return void forget(id, entry.cid);
-    // A send Rust queued instead (a turn began, or workers hold the block, before the app's row said so): the queue's
-    // row from now on, so its bubble and the thread's space for it go, never both shown [D30].
+    // A send Rust queued instead (a turn began, or workers hold the block, before the app's row said so), or routed into
+    // a pending question card (`question`), leaves no user bubble of its own: its pending bubble goes at once [D30].
     // An edited one sent or deleted from another client meanwhile (`gone`) isn't sent: its bubble goes too.
-    if (entry.kind === "send" && reply.ok && (reply.result === "queued" || reply.gone)) {
+    if (entry.kind === "send" && reply.ok && (reply.result === "queued" || reply.gone || reply.question)) {
       sendFailed(entry.cid);
       return void forget(id, entry.cid);
     }
