@@ -199,7 +199,7 @@ export const actionWords = (name: string) =>
     .trim();
 
 /** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line,
- * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose page in Capabilities fixes it. */
+ * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose page in Extensions fixes it. */
 export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Turn on" | "Retry"; agent: string | null; extension: "sim" | "computer" | null };
 export function toolFix(command: string, output: string): ToolFix | null {
   if (!/\bbrigadier\s+(skill\s+run|mcp|sim|computer)\b/.test(command)) return null;

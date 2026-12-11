@@ -5,7 +5,7 @@ import { type ComponentProps, type ReactNode, type RefObject, useEffect, useLayo
 import { createPortal } from "react-dom";
 
 import { Paperclip, Plus } from "../../icons";
-import { openCapabilities } from "../../settings/plugins-nav";
+import { openExtensions } from "../../settings/plugins-nav";
 import { cx } from "../cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, itemClasses, MenuRow } from "../menu";
 import type { ComposerFieldHandle } from "./field";
@@ -194,14 +194,14 @@ function ComposerMenuOption({ selected, disabled, className, ...props }: Compone
   );
 }
 
-/** The last row of the + and / menus: Capabilities, on Add [D138]. */
+/** The last row of the + and / menus: Extensions, on Add [D138]. */
 const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" hint="Services, skills, MCP servers and extensions" />;
 function BrowseOption() {
   const [over, setOver] = useState(false);
   return (
     <>
       <div role="separator" className="mx-1 my-1 h-px bg-border" />
-      <ComposerMenuOption selected={over} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onClick={() => openCapabilities("catalog")}>
+      <ComposerMenuOption selected={over} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onClick={() => openExtensions("catalog")}>
         {BROWSE}
       </ComposerMenuOption>
     </>
@@ -447,7 +447,7 @@ export function PlusMenu({
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => openCapabilities("catalog")}>{BROWSE}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => openExtensions("catalog")}>{BROWSE}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <input

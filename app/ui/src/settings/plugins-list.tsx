@@ -19,7 +19,7 @@ import { PluginMark } from "./plugins-marks";
 import { setCapsView, type Show, type Way } from "./plugins-nav";
 
 /*
- * Capabilities, as one list [D138]: what needs the user first, each with its fix where the cause is known; the
+ * Extensions, as one list [D138]: what needs the user first, each with its fix where the cause is known; the
  * Extensions not installed yet, as cards that say what they bring; then what the agents have, a service once with its
  * server and skills inside; then the Brigadier extensions installed.
  */

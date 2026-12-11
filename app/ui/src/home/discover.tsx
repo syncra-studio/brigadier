@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { Plugin, Shuffle, X } from "../icons";
+import { Plug, Shuffle, X } from "../icons";
 import { Sparkle } from "../icons/thread";
 import { openSettings } from "../settings/shell";
 
@@ -51,9 +51,9 @@ const CARDS = [
   },
   {
     id: "capabilities",
-    icon: Plugin,
+    icon: Plug,
     tone: "bg-group-orange",
-    title: "Capabilities",
+    title: "Extensions",
     line: "Voice, Computer Use, Simulators & MCPs.",
     prompt: null,
   },

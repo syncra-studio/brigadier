@@ -13,7 +13,7 @@ export function Connect({ onScan, onCode, onHelp, onClose, onBack, found, paused
   const steps = [
     "Open Brigadier on your computer.",
     // The code shows by itself only on a computer with no phone yet; after one, behind Add phone.
-    `Go to Settings › Capabilities › Phone Connections. If you don’t see a code, click ${REACH_WORDS.add}.`,
+    `Go to Extensions › Phone Connections. If you don’t see a code, click ${REACH_WORDS.add}.`,
     "Tap Scan code and point this iPhone at it.",
   ];
   return (

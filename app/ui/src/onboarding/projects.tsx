@@ -2,7 +2,7 @@ import type { Source } from "../projects/store";
 import { HERE, StepFooter, StepHeader } from "./parts";
 import { useProjectSources } from "./sources";
 
-/** Onboarding's Projects step: the sources [D676], and a button that adds what's picked and moves to Capabilities. */
+/** Onboarding's Projects step: the sources [D676], and a button that adds what's picked and moves to Extensions. */
 export function ProjectsStep({ source, offline, onBack, onContinue }: { source: Source; offline: boolean; onBack: () => void; onContinue: () => void }) {
   const { body, total, single, hint, adding, cloning, disabled, finish } = useProjectSources({
     source,

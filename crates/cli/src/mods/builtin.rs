@@ -1,4 +1,4 @@
-//! First-party optional integrations surfaced in Settings › Capabilities › Integrations:
+//! First-party optional integrations surfaced in Extensions:
 //! Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
 
 use brigadier_core::mods::{self, State};

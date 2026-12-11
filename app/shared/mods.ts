@@ -1,4 +1,4 @@
-// Settings › Capabilities › Integrations as Rust's `mods` gives it, shared by both apps.
+// Extensions as Rust's `mods` gives it, shared by both apps.
 
 import type { Scope } from "./plugins";
 

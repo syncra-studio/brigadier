@@ -49,7 +49,7 @@ import { FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { CapabilitiesNav } from "./settings/plugins-nav";
+import { ExtensionsNav } from "./settings/plugins-nav";
 import { listenToSettingsKeys, SettingsNav, SettingsView, settingsPageOf } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
@@ -261,8 +261,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
             else newChat();
           }}
           rail={rail}
-          // Capabilities is a Settings page with its own sidebar, the sidebar's Capabilities row its way there [D138].
-          nav={settings?.startsWith("plugins") ? <CapabilitiesNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
+          // Extensions is a Settings page with its own sidebar, the sidebar's Extensions tile its way there [D138].
+          nav={settings?.startsWith("plugins") ? <ExtensionsNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
           page={home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null}
         />
         {/* Settings' page is the main area too. */}

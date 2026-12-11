@@ -1,6 +1,6 @@
 // The computer's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's
 // pages (settings/pages.ts) that mean something away from the computer, each a native page over the last, Back to it,
-// Done to leave; and each project's settings. Not here: Capabilities (phone pairing & plugins stay on the computer),
+// Done to leave; and each project's settings. Not here: Extensions (phone pairing & plugins stay on the computer),
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";

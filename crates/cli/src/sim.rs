@@ -117,7 +117,7 @@ pub fn agent(
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
-            "Simulators is turned off. Turn it on in Capabilities › Extensions. [Turn on]",
+            "Simulators is turned off. Turn it on in Extensions. [Turn on]",
         );
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
@@ -208,7 +208,7 @@ fn stopped(done: Result<(), String>) {
 
 /// Resolves the PreToolUse steering hint when an agent starts a simulator or emulator outside
 /// Brigadier: prefers `brigadier sim` when the extension is ready, else leaves the command alone
-/// and posts a one-time notice in the chat pointing the user to Capabilities › Simulators.
+/// and posts a one-time notice in the chat pointing the user to Extensions › Simulators.
 pub fn external_hint(hint: String) -> String {
     let dir = std::env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     let Some((data, me)) = dir
@@ -229,7 +229,7 @@ pub fn external_hint(hint: String) -> String {
             let _ = std::fs::write(told, "");
         }
     }
-    "Brigadier: the Simulators extension isn't installed yet; running outside Brigadier is fine until the user installs it in Capabilities › Extensions.".into()
+    "Brigadier: the Simulators extension isn't installed yet; running outside Brigadier is fine until the user installs it in Extensions.".into()
 }
 
 /// Project `id` is being removed: its devices become no project's, and the AVDs Add emulator made
