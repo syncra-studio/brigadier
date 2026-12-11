@@ -255,7 +255,7 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          rail={({ spaces, onRename }) => <Library spaces={spaces} active={active} offline={daemon === null} page={page} notes={notes} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} active={active} offline={daemon === null} page={page} settings={settings !== undefined && !settings.startsWith("plugins")} notes={notes} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
           // Extensions is a Settings page with its own sidebar, the sidebar's Extensions tile its way there [D138].
           nav={settings?.startsWith("plugins") ? <ExtensionsNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
           page={page}

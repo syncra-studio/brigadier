@@ -178,7 +178,7 @@ export function UsagePane() {
         ) : entries.length === 0 ? (
           <p className="text-xs text-muted-foreground">No agent has reported usage yet.</p>
         ) : (
-          entries.map(({ name, label, limits = [], status }) => {
+          entries.map(({ name, label, limits = [], status, limitedUntil }) => {
             const agent = agents?.find((each) => each.name === name);
             const plan = activePlan(agent, accounts.agents?.find((each) => each.name === name));
             const go = () => (window.location.hash = agentHref(name));
@@ -188,7 +188,7 @@ export function UsagePane() {
                   <span className="text-sm font-medium">{label}</span>
                   {plan && <span className="text-xs text-muted-foreground">{planName(plan)} subscription</span>}
                   <span className="flex-1" />
-                  {status === "limited" && <Badge variant="warning">At limit</Badge>}
+                  {(status === "limited" || limits.some((limit) => limit.used >= 100)) && <Badge variant="warning">At limit</Badge>}
                 </div>
                 {status === "signIn" || status === "unavailable" ? (
                   <div className="flex items-center gap-2">
@@ -197,6 +197,8 @@ export function UsagePane() {
                       {status === "signIn" ? "Sign in" : "Open"}
                     </Button>
                   </div>
+                ) : status === "limited" ? (
+                  limitedUntil && <span className="text-xs text-muted-foreground">{resetsWords(limitedUntil, now)}</span>
                 ) : (
                   limits.map((limit) => (
                     <div key={limit.name} className="flex flex-col gap-1.5">

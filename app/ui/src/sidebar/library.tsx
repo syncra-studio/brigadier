@@ -1,7 +1,7 @@
-import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
-import { useSidebar } from "../components/sidebar";
+import { useNarrowWindow, useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ask, useDaemon } from "../daemon";
 import { openFeedback } from "../feedback/dialog";
@@ -36,7 +36,12 @@ export type Pane = "extensions" | "projects" | "notes" | "awake" | "usage" | "ar
 type Shown = { pane: Pane; tucked: boolean };
 const KEY = "library";
 const shown = store<Shown>({ pane: "projects", tucked: false, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Shown>) });
-export const useLibrary = shown.use;
+/** Tucked by hand, or by a narrow window, where the sidebar hides to make room. */
+export function useLibrary() {
+  const now = shown.use();
+  const narrow = useNarrowWindow();
+  return { ...now, tucked: now.tucked || narrow };
+}
 function show(next: Partial<Shown>) {
   const now = { ...shown.get(), ...next };
   localStorage.setItem(KEY, JSON.stringify(now));
@@ -70,12 +75,14 @@ const PARTS: { pane: Pane; label: string; icon: ReactNode; open?: () => void }[]
   { pane: "archive", label: "Archive", icon: <Archive /> },
 ];
 
-export function Library({ spaces, active, offline, page, notes, onOpen, onRename, onSpace }: {
+export function Library({ spaces, active, offline, page, settings, notes, onOpen, onRename, onSpace }: {
   spaces: Space[];
   active: string | null;
   offline: boolean;
   /** The page showing: Notes' or Extensions' lights its part. */
   page: Page | null;
+  /** A Settings page but Extensions: its nav shows in the sidebar, however it was reached [D2004]. */
+  settings: boolean;
   notes: OpenNote | null | undefined;
   onOpen: (id: string) => void;
   onRename: (row: SessionRow) => void;
@@ -87,6 +94,10 @@ export function Library({ spaces, active, offline, page, notes, onOpen, onRename
   useEffect(() => {
     if (page === "notes" || page === "extensions") show({ pane: page });
   }, [page]);
+  const unfold = useEffectEvent(() => setOpen(true));
+  useEffect(() => {
+    if (settings) unfold();
+  }, [settings]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "library")) return;
@@ -110,7 +121,7 @@ export function Library({ spaces, active, offline, page, notes, onOpen, onRename
             className="library-tile"
             onClick={() => {
               show(each.pane === pane ? { tucked: !tucked } : { pane: each.pane, tucked: false });
-              each.open?.();
+              if (page !== each.pane) each.open?.();
             }}
           >
             {each.icon}
@@ -128,7 +139,7 @@ export function Library({ spaces, active, offline, page, notes, onOpen, onRename
           <FootButton tip="Show sidebar" shortcut={keysOf("sidebar")[0]} onClick={() => setOpen(true)}>
             <ArrowRight />
           </FootButton>
-          <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => (setOpen(true), openSettings("general"))}>
+          <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings("general")}>
             <Settings />
           </FootButton>
         </div>
@@ -291,8 +302,11 @@ function ArchivePane() {
     ask({ op: "archived", query, kind: "all", project: "all", order: "updated" }, (frame) => {
       if (!live) return;
       if (!frame.ok) return frame.error !== "disconnected" && setError(frame.message ?? frame.error);
-      setReply(frame as unknown as Reply);
+      const next = frame as unknown as Reply;
+      setReply(next);
       setError(null);
+      const there = new Set(next.groups.flatMap((group) => group.rows.map((row) => row.id)));
+      setRestoring((now) => new Set([...now].filter((id) => there.has(id))));
     });
     return () => {
       live = false;

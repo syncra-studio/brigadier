@@ -36,6 +36,8 @@ function subscribeResize(onChange: () => void) {
   return () => removeEventListener("resize", onChange);
 }
 const isNarrow = () => innerWidth < px("--spacing-narrow-window");
+/** Narrower than --spacing-narrow-window, where the sidebar hides to make room. */
+export const useNarrowWindow = () => useSyncExternalStore(subscribeResize, isNarrow);
 
 export function SidebarProvider({
   open: wideOpen,
@@ -54,7 +56,7 @@ export function SidebarProvider({
   onWidthChange?: (width: number | null) => void;
 }) {
   // In a narrow window it hides, and the toggle shows it only until the window changes again.
-  const narrow = useSyncExternalStore(subscribeResize, isNarrow);
+  const narrow = useNarrowWindow();
   const [narrowOpen, setNarrowOpen] = useState(false);
   const [seenNarrow, setSeenNarrow] = useState(narrow);
   if (seenNarrow !== narrow) {
