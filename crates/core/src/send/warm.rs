@@ -9,8 +9,15 @@ use serde_json::{Value, json};
 
 /// Marks a session opened ahead of its first message: listed nowhere, deleted when not taken.
 pub const WARM: &str = "warm";
+/// Marks a warm session while `start` is replacing its spec: still hidden from lists until written.
+pub const CLAIMED: &str = "warm.start";
 /// The mark the daemon's sweep took from one never taken, before its delete: still listed nowhere.
 pub const SWEPT: &str = "warm.gone";
+
+/// Whether a session directory is still in its hidden warm-up/claim/sweep phase.
+pub fn hidden(dir: &std::path::Path) -> bool {
+    [WARM, CLAIMED, SWEPT].iter().any(|f| dir.join(f).exists())
+}
 
 /// Launches `spec`'s agent with no message, in `cwd` (its project's folder: the worktree is made at
 /// Enter, its first turn moving the thread there), and notes what it runs with, so Enter's message

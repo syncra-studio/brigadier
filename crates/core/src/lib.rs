@@ -68,7 +68,7 @@ pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
 pub use atomic::write_atomic;
 pub use kept::{fold, keep};
-pub use send::warm::{SWEPT, WARM, warm};
+pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
 };
@@ -311,8 +311,7 @@ pub fn ids(data: &Path) -> Vec<String> {
 pub fn sessions(data: &Path) -> Vec<String> {
     let mut ids = ids(data);
     let dir = |id: &String| session_dir(data, id);
-    let ahead = |id: &String| dir(id).join(WARM).exists() || dir(id).join(SWEPT).exists();
-    ids.retain(|id| dir(id).join("session.json").exists() && !ahead(id));
+    ids.retain(|id| dir(id).join("session.json").exists() && !send::warm::hidden(&dir(id)));
     ids
 }
 

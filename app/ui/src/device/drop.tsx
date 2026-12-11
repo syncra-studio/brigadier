@@ -8,7 +8,6 @@ import { ask } from "../daemon";
 import { useFilesOver } from "../shell/folder-drop";
 import { Spinner } from "../icons";
 import { DEVICE_TOOL_WORDS as T } from "../../../shared/device-tools";
-import { useViews } from "./views";
 
 /*
  * A file dropped on a device's view, from Finder, as Xcode's and Android Studio's take one (crates/cli/src/sim/dropped.rs):
@@ -24,7 +23,6 @@ const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? pa
 const isApp = (name: string) => /\.(app|apk)$/i.test(name);
 
 export function useDeviceDrop(device: { id: string; platform: string }, enabled: boolean) {
-  const { project } = useViews();
   const zone = useRef<HTMLDivElement>(null);
   const over = useFilesOver(zone) && enabled;
   const [work, setWork] = useState<Work | null>(null);
@@ -39,7 +37,7 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
     if (!path) return setWork(null);
     const name = nameOf(path);
     setWork({ name, app: isApp(name) });
-    ask({ op: "sim_control", project, device: device.id, control: "drop", path }, (reply) => {
+    ask({ op: "sim_control", device: device.id, control: "drop", path }, (reply) => {
       if (reply.ok) showToast(String(reply.text), { tone: "success" });
       else setFailed((all) => [...all, { name, error: String(reply.error) }]);
       next();

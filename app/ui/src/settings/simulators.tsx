@@ -9,10 +9,15 @@ import { Skeleton } from "../components/skeleton";
 import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
+import { showToast } from "../components/toast";
+import { ask, useDaemon } from "../daemon";
+import { useAddDevice } from "../device/add";
+import { MAC } from "../device/menus";
+import { useDeviceList } from "../device/views";
 import { ArrowUpRight } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "./parts";
-import { type Kept, percent, type Setup, SIMULATOR_WORDS as W } from "../../../shared/device";
+import { DEVICE_WORDS as DW, type Kept, type Listed, type Platform, percent, type Setup, SIMULATOR_WORDS as W } from "../../../shared/device";
 import { gb } from "../../../shared/storage";
 
 /** `brigadier sim status`, as Rust says it. `helper` is null in a build without the download. */
@@ -40,9 +45,15 @@ const known = (next: Status, last: Status): Status => ({ ...next, ...Object.from
 
 /** Settings › Simulators, read from Rust every 2 s (0.5 s while something runs); a click shows as going at once. */
 export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}) {
+  const { daemon } = useDaemon();
   const [status, setStatus] = useState<Status>(keptStatus);
   const [error, setError] = useState<string | null>(null);
+  const [listed, listDevices] = useDeviceList();
+  const adder = useAddDevice(listDevices);
   const going = useRef(false);
+  useEffect(() => {
+    if (daemon) listDevices();
+  }, [daemon, listDevices]);
   const load = () =>
     run(["sim", "status"]).then(
       (reply) => {
@@ -84,9 +95,45 @@ export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}
     },
     removeCodec: () => run(["sim", "remove", "openh264"]).then(load, fail),
   };
+  const deleteDevice = (device: Listed) =>
+    new Promise<void>((done) => {
+      ask({ op: "sim_delete", device: device.id }, (reply) => {
+        if (reply.ok) {
+          showToast(`Deleted ${device.name}`, { tone: "success" });
+          listDevices();
+        } else {
+          showToast(String(reply.error), { tone: "error" });
+        }
+        done();
+      });
+    });
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView embedded={embedded} helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} jdk={status.jdk} jdkHome={status.jdk_home} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined} error={error} acts={acts} />;
+  const devices = Array.isArray(listed) ? listed : undefined;
+  return (
+    <>
+      {adder.dialog}
+      <SimulatorsView
+        embedded={embedded}
+        helper={helper}
+        size={status.size}
+        kept={W.kept(status.kept, gb)}
+        xcode={status.xcode}
+        runtime={status.runtime}
+        android={status.android}
+        jdk={status.jdk}
+        jdkHome={status.jdk_home}
+        removable={status.removable}
+        ios={status.ios}
+        codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined}
+        devices={devices}
+        onAdd={(platform) => adder.open(platform)}
+        onDelete={deleteDevice}
+        error={error}
+        acts={acts}
+      />
+    </>
+  );
 }
 
 /**
@@ -107,6 +154,9 @@ export function SimulatorsView({
   ios = true,
   removing = false,
   codec,
+  devices,
+  onAdd,
+  onDelete,
   error,
   acts,
 }: {
@@ -129,12 +179,18 @@ export function SimulatorsView({
   removing?: boolean;
   /** Linux's OpenH264 row and switch; Windows' switch alone (D87, D91). */
   codec?: { setup?: Setup; on: boolean; owned: boolean };
+  /** All real simulators and emulators on this machine, for creation and cleanup. */
+  devices?: Listed[];
+  onAdd?: (platform: Platform) => void;
+  onDelete?: (device: Listed) => Promise<void>;
   error?: string | null;
   acts?: Acts;
 }) {
   const [asking, setAsking] = useState(removing);
   const [busy, setBusy] = useState(false);
   const [codecBusy, setCodecBusy] = useState(false);
+  const [deleting, setDeleting] = useState<Listed | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   // Android's Install: Google's licence, read when asked, then accepted or not.
   const [licence, setLicence] = useState<{ text?: string; error?: string } | null>(null);
   const readLicence = () => {
@@ -233,6 +289,55 @@ export function SimulatorsView({
           </ConfirmDialog>
         </SettingsCard>
       </SettingsSection>
+      {onAdd && (
+        <SettingsSection title={DW.devices}>
+          <SettingsCard>
+            <SettingsRow label="Create a device" description="New devices are shared across all sessions.">
+              <div className="flex items-center gap-2">
+                {MAC && ios && (
+                  <Button variant="soft" size="sm" disabled={runtime.kind !== "ready"} onClick={() => onAdd("ios")}>
+                    {DW.newSimulator}
+                  </Button>
+                )}
+                <Button variant="soft" size="sm" disabled={android.kind !== "ready"} onClick={() => onAdd("android")}>
+                  {DW.newEmulator}
+                </Button>
+              </div>
+            </SettingsRow>
+            {devices && devices.length > 0 ? (
+              devices.map((each) => (
+                <SettingsRow
+                  key={each.id}
+                  label={each.name}
+                  description={`${each.os} · ${each.booted ? DW.booted : DW.shutDownTitle}`}
+                >
+                  {onDelete && (
+                    <Button variant="ghost" size="sm" onClick={() => setDeleting(each)}>
+                      {DW.delete}
+                    </Button>
+                  )}
+                </SettingsRow>
+              ))
+            ) : (
+              <SettingsRow label={DW.none} description="Install a runtime or Android SDK above, then create a device." />
+            )}
+          </SettingsCard>
+          <ConfirmDialog
+            open={deleting !== null}
+            onOpenChange={(open) => !open && !deleteBusy && setDeleting(null)}
+            title={deleting ? DW.deleteDeviceTitle(deleting.name) : ""}
+            description={DW.deleteDeviceBody}
+            confirm={DW.delete}
+            destructive
+            busy={deleteBusy}
+            onConfirm={() => {
+              if (!deleting || !onDelete) return;
+              setDeleteBusy(true);
+              void onDelete(deleting).finally(() => (setDeleteBusy(false), setDeleting(null)));
+            }}
+          />
+        </SettingsSection>
+      )}
     </>
   );
   return embedded ? sections : <SettingsPage title={W.title} description={error ?? W.description}>{sections}</SettingsPage>;

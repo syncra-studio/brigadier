@@ -451,6 +451,8 @@ impl Adapter for OpenCode {
     /// Deletes the session and its child sessions from OpenCode's store; one already gone counts
     /// as deleted. Never touches credentials or other sessions.
     fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+        static DELETE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = DELETE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match self.run(spec, &["session", "delete", resume]) {
             Err(e) if !e.contains("Session not found") => Err(format!("OpenCode: {}", e.trim())),
             _ => Ok(()),

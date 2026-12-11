@@ -60,9 +60,9 @@ function UserRow({ id, cid, text, time, dated, files, draft, older, under }: { o
 type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "step">;
 
 /**
- * The group line for every run of steps: the thread's, a worker's in its panel, a skill's [D697]. Live,
- * it is one line saying what it does now: its running step, its thought, or Thinking while it is the running
- * turn's latest run. Once the run ends, the line says what its steps did [D755, D762].
+ * The group line for every run of steps: the thread's, a worker's in its panel, a skill's [D697]. Once steps
+ * finish, its summary line stays visible (and expandable) while the live step, thought, or working word draws
+ * under it [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
   const going = turn?.status === "running" || turn?.held === true;
@@ -70,10 +70,11 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
   const now = live?.kind === "reasoning" ? line && <LiveLine line={line} heading={live.heading} turn={turn?.id} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line && <LiveLine line={line} turn={turn?.id} />;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
-  if (!now && !ended.length) return null;
+  const summary = ended.length > 0 && (!now || ended.some((member) => member.kind !== "reasoning"));
+  if (!now && !summary) return null;
   return (
-    <>
-      {now || <GroupRow item={item} members={ended} open={open} onToggle={onToggle} />}
+    <div className="flex min-w-0 flex-col">
+      {summary && <GroupRow item={item} members={ended} open={open} onToggle={onToggle} />}
       {/* Opened: all its steps 12 apart, under the words, on a guide line under the line's icon [D95, D762]. */}
       {open && steps.length > 0 && (
         <div className={STEPS}>
@@ -85,7 +86,8 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
           ))}
         </div>
       )}
-    </>
+      {now && (summary ? <div className="pt-3">{now}</div> : now)}
+    </div>
   );
 }
 

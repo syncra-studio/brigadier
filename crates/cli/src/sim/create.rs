@@ -1,7 +1,7 @@
 //! Add simulator… and Add emulator… (simulator.md "Controls", D58): what can be made, and making it;
 //! and which devices are booting now, whoever asked, so every view shows them booting, not booted.
 
-use super::{lock, owners, records, simctl};
+use super::{holder, lock, records, setup, simctl, verbs, views};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -39,9 +39,46 @@ pub fn create(data: &Path, req: &Value) -> Value {
         Some("android") => Err("Pick a model to make.".into()),
         _ => Err("iOS or Android.".into()),
     };
-    let project = req["project"].as_str().unwrap_or("");
-    match made.and_then(|(id, name)| owners::claim(data, project, &id).map(|()| (id, name))) {
-        Ok((id, name)) => json!({"ok": true, "device": id, "name": name}),
+    match made {
+        Ok((id, name)) => {
+            verbs::forget();
+            json!({"ok": true, "device": id, "name": name})
+        }
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// `{"op": "sim_delete", "device"}`: stops the simulator or AVD if running, clears its views and
+/// leases, and deletes it from disk.
+pub fn delete(data: &Path, req: &Value) -> Value {
+    let id = req["device"].as_str().unwrap_or("");
+    if id.is_empty() {
+        return json!({"ok": false, "error": "Pick a device to delete."});
+    }
+    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id));
+    let d = match found {
+        Ok(Some(d)) => d,
+        Ok(None) => return json!({"ok": false, "error": format!("No device {id}.")}),
+        Err(e) => return json!({"ok": false, "error": e}),
+    };
+    let busy = holder::one_at_a_time(id);
+    let _one = lock(&busy);
+    let done = if d.android() {
+        setup::remove_avd(data, id)
+    } else {
+        if d.booted {
+            let _ = simctl::shutdown(id);
+        }
+        simctl::run(&["delete", id], 60).map(drop)
+    };
+    match done {
+        Ok(()) => {
+            records::unbooted(data, id);
+            holder::clear_device(id);
+            views::remove_device(data, id);
+            verbs::forget();
+            json!({"ok": true})
+        }
         Err(e) => json!({"ok": false, "error": e}),
     }
 }

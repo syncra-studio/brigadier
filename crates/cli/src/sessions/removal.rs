@@ -96,12 +96,6 @@ pub(crate) fn removal(
     {
         left.push(format!("a note's chat: {e}. Run Remove again.").into());
     }
-    // The emulators Add made for it go while it's still marked, so a failure keeps it to retry.
-    if left.is_empty()
-        && let Err(e) = crate::sim::project_removed(data, id)
-    {
-        left.push(format!("{}. Run Remove again.", e.trim_end_matches('.')).into());
-    }
     if left.is_empty() {
         // The CLIs' own trust entries go back first; a failed one keeps its record and the
         // project, so Remove again retries it [D35, D166].

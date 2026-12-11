@@ -27,8 +27,8 @@ import { pressOf, strokeOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device, type DeviceButton, type DeviceState, type LogLine, type Platform, type Toggles, percent } from "../../../shared/device";
 import { DEVICE_TOOL_WORDS as T } from "../../../shared/device-tools";
 
-/** Where a device view sits (simulator.md "Several device views at once"): a main-area tab (D56), the Devices panel (D64), a picture in picture or a window of its own (D57). */
-export type Place = "tab" | "panel" | "pip" | "window";
+/** Where a device view sits: the Devices panel, a picture in picture, or a detached window. */
+export type Place = "panel" | "pip" | "window";
 /** "fit" fills the card; "pixel" shows one device pixel per screen pixel; a number is the size against Point accurate (1: one CSS pixel per device point). */
 export type Zoom = "fit" | "pixel" | number;
 export type Mod = "shift" | "ctrl" | "alt" | "meta";
@@ -68,6 +68,7 @@ export type DeviceActions = {
   /** The driver's tag's Take over: the owner has the device, as at a first touch. */
   takeOver?: () => void;
   stop?: () => void;
+  useHere?: () => void;
   action?: () => void;
 };
 
@@ -90,7 +91,7 @@ const EDIT: Record<"undo" | "redo" | "cut" | "copy" | "selectAll", [string, Mod[
 export function DeviceTab({
   devices,
   device,
-  place = "tab",
+  place = "panel",
   driving,
   driven,
   apps,
@@ -134,17 +135,16 @@ export function DeviceTab({
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
-  // A PiP's place over the chat: which side its buttons go, and whether it's a bubble (places.tsx).
+  // A PiP's place over the chat: which side its buttons go (places.tsx).
   const floating = useContext(PipWidth);
   // Reconnecting keeps its last frame on the screen (live.tsx).
-  const notice = live || state.kind === "reconnecting" ? null : <Notice state={state} action={on.action} />;
+  const notice = live || state.kind === "reconnecting" ? null : <Notice state={state} action={on.action} useHere={on.useHere} />;
   const ios = device.platform === "ios";
   // Pixel accurate: a device pixel to each of the display's, whichever display it's on now.
   const density = useDensity();
   const width = zoom !== "fit" && physical ? physical * (zoom === "pixel" ? (scale ?? 1) / density : zoom) : undefined;
   const onButton = live ? on.bodyButton : undefined;
-  // Every view's Logs toggle opens the one list; the wide main-area tab starts with it open.
-  const [showLogs, setShowLogs] = useState(place === "tab");
+  const [showLogs, setShowLogs] = useState(false);
   const logsButton = (
     <Icon tip={showLogs ? T.hideLogs : T.showLogs} pressed={showLogs} onClick={() => setShowLogs(!showLogs)}>
       <Terminal />
@@ -188,44 +188,11 @@ export function DeviceTab({
   }
 
   if (place === "pip") {
-    // A bubble: its screen in a circle ringed in its driver's hue, the agent's cursor on it; a click opens it (places.tsx).
-    if (floating?.bubble)
-      return (
-        // Focusable, so Enter or Space opens it as a click does; its screen inert, so no key reaches the device.
-        <div
-          data-pane="device"
-          data-place="pip"
-          role="button"
-          tabIndex={0}
-          aria-label={W.fromBubble(device.name)}
-          onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), floating.toBubble?.(false))}
-          className="relative flex w-18 flex-col items-center gap-1 rounded-full outline-none focus-visible:focus-ring"
-        >
-          <div data-hue={driving?.hue} className="device-bubble relative size-18 overflow-hidden rounded-full bg-surface-under">
-            <div inert className="absolute -top-2 left-1/2 w-28 -translate-x-1/2">
-              <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} className="w-full">
-                {notice ? null : screen}
-              </DeviceFrame>
-            </div>
-            {/* Over the screen, so a press drags or opens the bubble and never reaches the device. */}
-            <div className="absolute inset-0" />
-          </div>
-          {driving && (
-            <span className="absolute -end-1 top-12 flex size-6 items-center justify-center rounded-full bg-menu shadow-overlay">
-              <AgentCursor />
-            </span>
-          )}
-          <span className="max-w-24 truncate rounded-capsule bg-menu px-1.5 text-2xs shadow-overlay">{driving ? driving.title : device.name}</span>
-        </div>
-      );
     return (
       <MenuDevice value={device.id}>
       <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip relative flex min-h-0 flex-1 flex-col items-center gap-2 outline-none">
         {/* Its buttons beside the phone, never over it, brighter while the pointer is near; its drag handle moves it (places.tsx). */}
         <div className={cx("absolute top-6 z-10 flex flex-col gap-0.5 rounded-capsule border border-border bg-menu p-0.5 opacity-40 shadow-overlay transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100", { before: "-start-10", after: "-end-10", inside: "end-1" }[floating?.bar ?? "after"])}>
-          <Icon tip={W.toBubble} round onClick={() => floating?.toBubble?.(true)}>
-            <Minus />
-          </Icon>
           <Icon tip={showLogs ? T.hideLogs : T.showLogs} round pressed={showLogs} onClick={() => setShowLogs(!showLogs)}>
             <Terminal />
           </Icon>
@@ -390,8 +357,8 @@ function Icon({ tip, keys, round, pressed, className, onClick, children }: { tip
 
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner className={cx(className, "motion-safe:animate-spin")} />;
 
-/** What the screen shows while there's no screen yet: what's happening, or what's wrong and the one thing to do. */
-function Notice({ state, action }: { state: DeviceState; action?: () => void }) {
+/** What the screen shows while there's no screen yet: what's happening, or what's wrong and the action to take. */
+function Notice({ state, action, useHere }: { state: DeviceState; action?: () => void; useHere?: () => void }) {
   if (state.kind === "live" || state.kind === "paused" || state.kind === "reconnecting") return null;
   if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds, state.step)} />;
   if (state.kind === "starting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.starting} detail={W.startingLine} />;
@@ -421,9 +388,16 @@ function Notice({ state, action }: { state: DeviceState; action?: () => void }) 
     // EmptyState's own padding spaces the button.
     <div className="flex flex-col items-center">
       <EmptyState variant="centered" icon={icon} title={title} detail={detail} />
-      <Button size="sm" variant={state.kind === "inUse" ? "soft" : "default"} onClick={action}>
-        {label}
-      </Button>
+      <div className="flex items-center gap-2">
+        {state.kind === "inUse" && useHere && (
+          <Button size="sm" onClick={useHere}>
+            {W.useHere}
+          </Button>
+        )}
+        <Button size="sm" variant={state.kind === "inUse" ? "soft" : "default"} onClick={action}>
+          {label}
+        </Button>
+      </div>
     </div>
   );
 }

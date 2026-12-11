@@ -3,7 +3,7 @@ import type { Agent, SwitchAgent } from "../../../app/shared/accounts";
 import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
-import { asGroups, type ModelChoice, type ModelGroup, type ModelRow, startModel } from "../../../app/shared/session/model";
+import { asGroups, choiceOf, type ModelChoice, type ModelGroup, type ModelRow, startModel } from "../../../app/shared/session/model";
 import type { Runner } from "../../../app/shared/session/run";
 import { pick } from "../ask";
 
@@ -31,7 +31,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const agentOptions = useProjectAgents(run, connected).filter((each) => !each.disabled);
   const [picked, setPicked] = useState<ModelChoice | null>(null);
   const [override, setOverride] = useState<Override | null>(null);
-  const [listed, setListed] = useState<{ key: string; groups: LevelGroup[] }>();
+  const [listed, setListed] = useState<{ key: string; groups: LevelGroup[]; fresh: boolean }>();
   const id = project?.id;
   const defaultAgent = project?.default_agent;
   const defaultAccount = defaultAgent ? project?.default_account ?? undefined : undefined;
@@ -41,23 +41,27 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     if (!connected) return;
     let current = true;
     let refreshed = false;
-    const args = ["models", ...(id ? ["--project", id] : []), ...accountArgs];
-    const land = (reply: Awaited<ReturnType<Runner>>) => {
-      if (current && reply.ok) setListed({ key, groups: asGroups(reply.groups) });
+    const args = ["models", ...(id ? ["--project", id] : []), "--older", ...accountArgs];
+    const land = (reply: Awaited<ReturnType<Runner>>, fresh: boolean) => {
+      if (current && reply.ok) setListed({ key, groups: asGroups(reply.groups), fresh });
     };
-    void run(args).then((reply) => { if (!refreshed) land(reply); });
+    void run(args).then((reply) => { if (!refreshed) land(reply, false); });
     if (defaultAgent || override) void run([...args, "--fresh"]).then((reply) => {
       refreshed = reply.ok === true;
-      if (refreshed) land(reply);
+      if (refreshed) land(reply, true);
     });
     return () => { current = false; };
   }, [connected, key, run]);
   const groups = listed?.key === key ? listed.groups : null;
+  const fresh = listed?.key === key && listed.fresh;
+  const lastChoice = last ? choiceOf(last) : null;
   const preferred = picked?.provider ?? override?.provider ?? defaultAgent;
   const sameGroups = preferred ? groups?.filter((each) => each.provider === preferred) : groups;
   // The project's own model and effort, till one is picked here; one no longer listed falls back as before.
   const own = !picked && !override && defaultAgent && project?.default_model ? { provider: defaultAgent, model: project.default_model, effort: project.default_effort ?? null } : null;
-  const started = startModel(picked ?? own, preferred && last?.backend !== preferred ? undefined : last, sameGroups, groups !== null);
+  const started = picked
+    ? picked
+    : startModel(own, preferred && lastChoice?.provider !== preferred ? undefined : last, sameGroups, fresh);
   const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);
   // An effort the model no longer has falls back to its default, as the desktop's: the Mac refuses it.
   const listedModel = started ? found(started) : undefined;
@@ -71,7 +75,8 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const actual = agent?.provider === override?.provider ? override?.account
     : agent?.provider === defaultAgent ? defaultAccount ?? agent?.account : agent?.account;
   const label = agentOptions.find((each) => each.provider === agent?.provider && each.account === (actual ?? null))?.label;
-  const blocked = groups && preferred && !choice
+  const badPick = Boolean(picked && fresh && (!agent || agent.unavailable || !listedModel));
+  const blocked = (groups && preferred && !choice) || badPick
     ? "Choose an available agent and account to start this chat." : undefined;
   const pickAgent = () => {
     const labels = agentOptions.map((each) => each.label);

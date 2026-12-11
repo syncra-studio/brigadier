@@ -22,7 +22,6 @@ mod layout;
 pub mod live;
 #[cfg(target_os = "linux")]
 mod openh264;
-pub mod owners;
 mod reader;
 mod records;
 mod screen;
@@ -152,10 +151,12 @@ fn gone(id: &str) {
     holder::release(id);
 }
 
-/// Session `id` was deleted: its hold and asks go, and so do the apps it installed and the devices
-/// the feature booted that no live session uses (D88).
+/// Session `id` was deleted: its hold, sticky leases, views, and asks go, and so do the apps it
+/// installed and the devices the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
     gone(id);
+    holder::unlease_session(id);
+    views::remove_session(data, id);
     records::gone(data, id);
     let devices = records::let_go(data, id);
     let data = data.to_path_buf();
@@ -166,12 +167,10 @@ pub fn removed(data: &Path, id: &str) {
     });
 }
 
-/// Session `id`'s archive began: once it's done, the devices the feature booted that no live
-/// session uses shut down (D88). An Undo in its grace keeps them.
+/// Session `id`'s archive began: its sticky leases release right away, and once the archive
+/// finishes its detached windows close and any unused devices the feature booted shut down (D88).
 pub fn archived(data: &Path, id: &str) {
-    if !records::uses(data, id) {
-        return;
-    }
+    holder::unlease_session(id);
     let (data, id) = (data.to_path_buf(), id.to_string());
     // Done once no archive, restore or delete is under way: archived then, or called off. However
     // long it takes; a daemon restart meanwhile finds the row archived and looks again.
@@ -185,8 +184,12 @@ pub fn archived(data: &Path, id: &str) {
             }
             match brigadier_core::session::lifecycle(&dir) {
                 (Some(_), Value::Null) => {
-                    let devices = records::let_go(&data, &id);
-                    return stopped(verbs::stop(&data, devices, true));
+                    views::clear_windows(&data, &id);
+                    if records::uses(&data, &id) {
+                        let devices = records::let_go(&data, &id);
+                        stopped(verbs::stop(&data, devices, true));
+                    }
+                    return;
                 }
                 (None, Value::Null) => return,
                 _ => std::thread::sleep(Duration::from_secs(2)),
@@ -230,11 +233,4 @@ pub fn external_hint(hint: String) -> String {
         }
     }
     "Brigadier: the Simulators extension isn't installed yet; running outside Brigadier is fine until the user installs it in Capabilities › Extensions.".into()
-}
-
-/// Project `id` is being removed: its devices become no project's, and the AVDs Add emulator made
-/// for it are stopped and deleted. Add simulator's iPhones are the user's (D58), so they stay. Run
-/// before the project's record goes, so a failure leaves it for Remove again.
-pub fn project_removed(data: &Path, id: &str) -> Result<(), String> {
-    owners::removed(data, id)
 }

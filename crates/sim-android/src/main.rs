@@ -8,6 +8,7 @@
 // (D27, D40, D60, D91).
 mod adb;
 mod device;
+mod frames;
 #[cfg(target_os = "macos")]
 mod h264;
 #[cfg(target_os = "linux")]
@@ -30,6 +31,7 @@ mod pb {
 }
 
 use base64::Engine;
+use frames::{capped_side, next_frame, stream, update_view, valid_rgb};
 use input::{combo, key, partly, text, touch};
 use pb::emulator_controller_client::EmulatorControllerClient;
 use pb::{
@@ -67,11 +69,12 @@ pub(crate) const TURNED: &str = "turned";
 /// the part of it the pictures show (a foldable's folded is less: device.rs reads it again; the
 /// owner's presses are on it), and the turns Rotate made.
 struct Emu {
+    key: String,
     client: Client,
     size: Mutex<(f64, f64)>,
     view: Mutex<(f64, f64)>,
     turns: Mutex<u32>,
-    input: Mutex<Option<tokio::sync::mpsc::UnboundedSender<pb::InputEvent>>>,
+    input: Arc<Mutex<Option<tokio::sync::mpsc::UnboundedSender<pb::InputEvent>>>>,
 }
 
 static EMUS: Mutex<Option<HashMap<String, Arc<Emu>>>> = Mutex::new(None);
@@ -99,6 +102,13 @@ fn words(s: tonic::Status) -> String {
     }
 }
 
+pub(crate) fn evict(e: &Emu) {
+    if let Some(emus) = lock(&EMUS).as_mut() {
+        emus.remove(&e.key);
+    }
+    *lock(&e.input) = None;
+}
+
 async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     let at = req["grpc"].as_str().ok_or("No emulator given.")?;
     let token = req["token"].as_str().ok_or("No gRPC token given.")?;
@@ -116,6 +126,11 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
         // Room for a raw frame in flight (Expo's serve-emu uses 8 MiB windows).
         .initial_stream_window_size(8 << 20)
         .initial_connection_window_size(16 << 20)
+        .tcp_nodelay(true)
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .http2_keep_alive_interval(std::time::Duration::from_secs(10))
+        .keep_alive_timeout(std::time::Duration::from_secs(5))
+        .keep_alive_while_idle(true)
         .connect()
         .await
         .map_err(|e| format!("The emulator's gRPC at {at} didn't connect: {e}"))?;
@@ -135,11 +150,12 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
         px("hw.lcd.height").unwrap_or(2400.0),
     );
     let e = Arc::new(Emu {
+        key: key.clone(),
         client,
         size: Mutex::new(size),
         view: Mutex::new(size),
         turns: Mutex::new(0),
-        input: Mutex::new(None),
+        input: Arc::new(Mutex::new(None)),
     });
     let mut emus = lock(&EMUS);
     let emus = emus.get_or_insert_default();
@@ -149,40 +165,12 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     Ok(e)
 }
 
-async fn stream(
-    e: &Emu,
-    format: ImgFormat,
-    shown: u32,
-) -> Result<tonic::Streaming<pb::Image>, String> {
-    // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. No more
-    // than the views show (D127), up to the screen's own size for Pixel accurate; half with none said.
-    let size = *lock(&e.view);
-    let full = size.0.max(size.1) as u32;
-    let side = if shown > 0 { shown.min(full) } else { full / 2 };
-    let format = pb::ImageFormat {
-        format: format as i32,
-        width: side,
-        height: side,
-        ..Default::default()
-    };
-    let frames = e.client.clone().stream_screenshot(format).await;
-    Ok(frames.map_err(words)?.into_inner())
-}
-
-// A fold can change the picture's shape outside Brigadier. Read the fold's visible size again for touches.
-async fn update_view(e: &Emu, (w, h, rot): (u32, u32, i32)) {
-    let (w, h) = if rot % 2 == 1 { (h, w) } else { (w, h) };
-    let (w, h, view) = (w as f64, h as f64, *lock(&e.view));
-    if (w * view.1 - h * view.0).abs() > 0.02 * w * view.1 {
-        let _ = device::resize(e).await;
-    }
-}
-
 /// A view's frames, until unwatched or the stream ends. Raw frames encoded to H.264 as the iOS helper
 /// does; PNG at half size where H.264 is off or the encoder refuses.
 async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
     let mut raw = h264::wanted();
     let (sized, mut resized) = tokio::sync::watch::channel(shown);
+    let mut active_side = capped_side(&e, shown);
     let format = |raw| {
         if raw {
             ImgFormat::Rgb888
@@ -202,34 +190,46 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
         let error = loop {
             // A key frame asked for on a still screen is the last frame again.
             let (img, key) = tokio::select! {
-                got = frames.message() => match got {
+                got = next_frame(&mut frames) => match got {
                     Ok(Some(img)) => (img, false),
                     Ok(None) => break "The emulator ended the stream.".to_string(),
-                    Err(s) => break words(s),
+                    Err(s) => {
+                        evict(&e);
+                        break words(s);
+                    }
                 },
                 () = asked.notified(), if raw => match last.take() {
                     Some(img) => (img, true),
                     None => continue,
                 },
-                // Another size: the stream again at it, and a new encoder, which starts with a key frame
-                // even when the size is capped to the same.
+                // Another size: reopen the stream only if the capped size changed; otherwise emit a fresh key frame.
                 Ok(()) = resized.changed() => {
-                    (last, enc) = (None, None);
                     let side = *resized.borrow_and_update();
-                    match stream(&e, format(raw), side).await {
-                        Ok(s) => frames = s,
-                        Err(err) => break err,
+                    let next_side = capped_side(&e, side);
+                    if next_side == active_side {
+                        let Some(img) = last.take() else { continue };
+                        (img, true)
+                    } else {
+                        active_side = next_side;
+                        (last, enc) = (None, None);
+                        match stream(&e, format(raw), side).await {
+                            Ok(s) => frames = s,
+                            Err(err) => break err,
+                        }
+                        continue;
                     }
-                    continue;
                 }
             };
             let f = img.format.clone().unwrap_or_default();
+            if f.width == 0 || f.height == 0 || (raw && !valid_rgb(f.width, f.height, &img.image)) {
+                continue;
+            }
             let rot = f.rotation.map_or(0, |r| r.rotation);
             // Frames of another shape than the view's, as a fold opens or closes from the emulator's own
             // controls: the view again, so the owner's presses land on the screen shown.
             if seen != (f.width, f.height, rot) {
                 seen = (f.width, f.height, rot);
-                update_view(&e, seen).await;
+                update_view(&e, seen);
             }
             if raw {
                 if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
@@ -470,9 +470,13 @@ async fn main() {
             tokio::spawn(async move { reply(&req, handle(&req).await) });
             continue;
         }
-        // A key frame or size asked for doesn't wait behind an agent's swipe.
-        let at = match req["op"] == "keyframe" || req["op"] == "size" {
-            true => "keyframe".into(),
+        // Stream control ops never wait behind an agent's swipe or slow RPC.
+        let fast = matches!(
+            req["op"].as_str(),
+            Some("keyframe" | "size" | "share" | "unwatch")
+        );
+        let at = match fast {
+            true => "control".into(),
             false => (req["grpc"].as_str().or(req["serial"].as_str()))
                 .unwrap_or("")
                 .to_string(),

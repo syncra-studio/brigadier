@@ -12,7 +12,7 @@ import { ask } from "../daemon";
 import { Archive, Trash, Unarchive } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import type { Project } from "../sidebar/words";
-import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed } from "../../../shared/session/actions";
+import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed, deleteFailureReason, listed } from "../../../shared/session/actions";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { restore } from "../sidebar/actions";
 import { ArchivedActions } from "../sidebar/flyout";
@@ -168,9 +168,15 @@ function deleteRows(rows: Deleted[]) {
   leaveIfOpen(rows.map((row) => row.id));
   for (const row of rows) hideDeleting(row.id, true);
   const failed: { row: Deleted; reply: Record<string, any> }[] = [];
+  const kept = new Set<string>();
   let cursor = 0;
   let remaining = rows.length;
   const finish = () => {
+    const keptList = [...kept];
+    if (keptList.length > 0) {
+      const noun = keptList.length === 1 ? "branch" : `${keptList.length} branches`;
+      showToast(`Kept ${noun} with unlanded work: ${listed(keptList)}`);
+    }
     if (failed.length === 0) return;
     if (failed.length === 1) {
       const { row, reply } = failed[0]!;
@@ -178,12 +184,18 @@ function deleteRows(rows: Deleted[]) {
       return;
     }
     const retryRows = failed.map((f) => f.row);
-    showToast(`Couldn't delete ${failed.length} sessions`, { tone: "error", actions: [{ label: "Retry", run: () => deleteRows(retryRows) }] });
+    showToast(`Couldn't delete ${failed.length} sessions: ${deleteFailureReason(failed[0]!.reply)}`, {
+      tone: "error",
+      actions: [{ label: "Retry", run: () => deleteRows(retryRows) }],
+    });
   };
   const pump = () => {
     const row = rows[cursor++];
     if (!row) return;
     ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
+      if (Array.isArray(reply.kept_branches)) {
+        for (const branch of reply.kept_branches) kept.add(String(branch));
+      }
       if (!reply.ok) {
         hideDeleting(row.id, false);
         failed.push({ row, reply });

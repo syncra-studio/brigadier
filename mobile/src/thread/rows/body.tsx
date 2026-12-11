@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { liveLine } from "../../../../app/shared/session/turn";
 import { lists, thread } from "../../mac/mac";
-import type { Item, Turn } from "../../../../app/shared/thread";
+import type { Item, StepKind, Turn } from "../../../../app/shared/thread";
 import { type Group, running, type StepLine } from "../../../../app/shared/lines";
 import { ApprovalRow, QuestionRow } from "./asks";
 import { FileChangeItem } from "./file-change";
@@ -89,8 +89,8 @@ function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
 }
 
 /**
- * The group line for every run of steps [D697]. Live, it is one line saying what it does now: its running step, its
- * thought, or Thinking while it is the running turn's latest run. Once the run ends, what its steps did [D755, D762].
+ * The group line for every run of steps [D697]. Once steps finish, its summary line stays visible (and
+ * expandable) while the live step, thought, or working word draws under it [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
@@ -98,15 +98,18 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   const going = (turn?.status === "running" || turn?.held === true) && thinks;
   const now = live?.kind === "reasoning" ? thinks && <ThinkingLine heading={live.heading} turn={turn?.id} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine turn={turn?.id} /> : null;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
-  if (!now && !ended.length) return null;
+  const summary = ended.length > 0 && (!now || ended.some((member) => member.kind !== "reasoning"));
+  if (!now && !summary) return null;
   const words = groupWords(ended);
-  const kind = ORDER.find((k) => item.steps.some((step) => step.kind === k));
+  const kinds = ended.map((m): StepKind | null => (m.kind === "fileChange" ? "edit" : m.kind === "childAgent" ? "agent" : m.kind === "tool" ? (m.step ?? "other") : null));
+  const kind = ORDER.find((k) => kinds.includes(k));
+  const mcp = kind === "other" && ended.every((m) => m.kind !== "tool" || Boolean(m.server));
   return (
     <View>
-      {now || (
+      {summary && (
         <Toggle open={open} label={words} onPress={() => onToggle(item.id)}>
           {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-          <StepIcon kind={kind} icon={!kind ? Lightbulb : kind === "other" && item.steps.every((step) => step.server) ? Mcp : undefined} />
+          <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />
           <Words verb={words} />
         </Toggle>
       )}
@@ -117,6 +120,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
           ))}
         </View>
       )}
+      {now && (summary ? <View style={{ paddingTop: 12 }}>{now}</View> : now)}
     </View>
   );
 }
