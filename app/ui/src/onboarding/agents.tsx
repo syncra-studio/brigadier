@@ -270,6 +270,7 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
                   onCancel={() => agent && void close(agent.name)}
                   onRetry={() => agent && void checkOne(agent.name)}
                   onRetest={untested[agent.name] && !untested[agent.name].login ? () => forget(agent, true) : undefined}
+                  glass
                 />
               ))}
             </ul>
@@ -294,7 +295,7 @@ export const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
  * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
  */
-export function AgentCard({ agent, online, starting, retrying, failed, testing = false, onAction, onCancel, onRetry, onRetest }: {
+export function AgentCard({ agent, online, starting, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
   agent: Agent | undefined;
   online: boolean;
   starting: boolean;
@@ -302,6 +303,8 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
   failed: string | undefined;
   /** Its test prompt is out [D617]. */
   testing?: boolean;
+  /** Over the onboarding glow: unbranded (loading, installing) it's see-through, like the other steps' cards. */
+  glass?: boolean;
   onAction: (action: "install" | "sign-in") => void;
   onCancel: () => void;
   onRetry: () => void;
@@ -365,7 +368,7 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
       data-brand={brand ?? undefined}
       className={cx(
         "agent-card flex min-h-36 min-w-0 flex-col gap-4 rounded-settings border p-5",
-        brand ? "border-transparent" : "border-border bg-card",
+        brand ? "border-transparent" : glass ? "border-border bg-fill-subtle" : "border-border bg-card",
         !online && "opacity-disabled",
       )}
     >
