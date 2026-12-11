@@ -70,7 +70,7 @@ export const showProject = (id: string, group = true) => show(id, group);
 export const setShowProject = (next: (id: string, group: boolean) => void) => (show = next);
 
 /**
- * Folders picked with ⌘O: each repository is added at once, a project already added shows, and a
+ * Folders picked with ⇧⌘O: each repository is added at once, a project already added shows, and a
  * folder in no repository opens Add project on it, which says what adding it does (the old app's).
  */
 export async function openFolders(source: Source, paths: readonly string[]): Promise<void> {
@@ -115,6 +115,6 @@ export const daemonSource: Source = {
   pick: async (at) => ((await window.brigadier?.pickFolders({ at })) ?? [])[0] ?? null,
 };
 
-/** The app menu's View › Add project… and File › Open Folder… (⌘O) [D165]; called once by the app. */
+/** The app menu's View › Add project… and File › Open Folder… (⇧⌘O) [D165]; called once by the app. */
 export const listenToMenu = () =>
   window.brigadier?.onMenu((command, paths) => (command === "add-project" ? openAddProject() : command === "open-folders" && void connected().then(() => openFolders(daemonSource, paths ?? []))));

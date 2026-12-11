@@ -11,7 +11,7 @@ import { closeAddProject, daemonSource, showProject, type Source, useAddProject 
 
 /*
  * Add project as onboarding's Projects step [D668, D676]: the same sources, several at a time across them, with Cancel.
- * ⌘O's folder comes in picked; a project already added shows itself instead.
+ * ⇧⌘O's folder comes in picked; a project already added shows itself instead.
  */
 
 export { shortPath } from "../onboarding/sources";

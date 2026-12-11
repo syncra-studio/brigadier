@@ -1113,12 +1113,6 @@
 /* A part placed in another: a key hint on a button or in a tooltip. */
 @custom-variant in-button (:where([data-slot="button"]) &);
 @custom-variant in-tooltip (:where([data-slot="tooltip"]) &);
-/* The sidebar's foot too narrow for the update pill's every mark: four icons and the pill at its widest. */
-@custom-variant foot-narrow {
-  @container sidebar-foot (width < 15.25rem) {
-    @slot;
-  }
-}
 /* The chat's reading column inside an element: its rows and the composer (the old app's thread-column). */
 @custom-variant reading-column (& .max-w-reading);
 /* The thread's pane as its own width lays the summary card out, set the moment it's measured (summary-card.tsx, the
@@ -1610,11 +1604,6 @@
   &[data-axis="y"][data-open] {
     grid-template-rows: 1fr;
   }
-}
-
-/* The sidebar's foot as a row, whose width `foot-narrow` reads. */
-@utility sidebar-foot-row {
-  container: sidebar-foot / inline-size;
 }
 
 /* Space held for the scrollbar whether or not it's needed, so nothing moves when a view starts to scroll. */
@@ -2306,7 +2295,7 @@
     }
   }
   /* Until the tabs read on opening have drawn, they don't grow in [D423]. */
-  &:not([data-settled]) :is(.session-tab, .session-tab-spacer) {
+  &:not([data-settled]) .session-tab {
     transition: none;
   }
 }
@@ -2462,26 +2451,9 @@
   }
 }
 
-/* "+", 28 square, a little past the last tab [D44]; with only the chat at the row's end, 6 before its buttons as theirs [D196]. */
+/* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
 .session-tab-new {
   margin-inline-start: calc(var(--spacing) * -1);
-}
-.session-tab-spacer[data-bare] ~ .session-tab-new {
-  margin-inline-end: calc(var(--spacing) * -0.5);
-}
-
-/* Between the tabs and "+", its gap taken back: nothing, or with no tabs (New chat) all the room, so "+" slides to the
-   row's end and back [D831 D836]. */
-@utility session-tab-spacer {
-  flex: 0 0 0;
-  margin-inline-start: calc(var(--spacing) * -2);
-  transition: flex-grow var(--duration-session-tab) var(--ease-session-tab);
-  &[data-bare] {
-    flex-grow: 1;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 }
 
 /* An agent's tab group, a browser's [mockup-rebuild D12]: a pill chip in its colour left of its tabs, its name in the

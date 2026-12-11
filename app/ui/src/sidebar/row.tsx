@@ -205,6 +205,8 @@ export const SessionRowItem = memo(function SessionRowItem({
           >
             {/* A chat with no project: the OpenAI SDK Chat icon, as its tab [D218 D214]. */}
             {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {/* A favourite in its project's list, under its pin (iKtFT). */}
+            {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>

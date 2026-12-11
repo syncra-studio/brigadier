@@ -181,7 +181,7 @@ export function AppSidebar({
         "next-waiting": nextNeedingYou,
         "next-session": () => step(1),
         "previous-session": () => step(-1),
-        "show-space": !matches(event, "show-tab") && digit >= 1 && digit <= 9 && (() => goSpace(digit - 1)),
+        "show-space": digit >= 1 && digit <= 9 && (() => goSpace(digit - 1)),
         clear: cur.current.project && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
@@ -248,12 +248,12 @@ export function AppSidebar({
     >
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
-        <div inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
+        <div inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
           <TopPill active={active} />
           <Tiles page={page} />
           <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-clip">
             <SpaceHeader spaces={spaces} current={current} active={active} onSpace={onSpace} />
-            <div ref={list} className="sidebar-list scroll-edge-fade scroll-gutter flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div ref={list} className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
               {shown === undefined ? (
                 <Loading />
               ) : project && current.rows.length === 0 ? (

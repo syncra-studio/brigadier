@@ -413,7 +413,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   );
 }
 
-// View › Add project… and File › Open Folder… (⌘O) [D165].
+// View › Add project… and File › Open Folder… (⇧⌘O) [D165].
 listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();

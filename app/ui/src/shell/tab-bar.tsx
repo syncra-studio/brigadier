@@ -387,8 +387,6 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
               </DragDropProvider>
             </div>
           </div>
-          {/* With only the chat, "+" slides to the end, with the chat's buttons [D39 D831 D836 D196]. */}
-          <span aria-hidden data-bare={bare || undefined} className="session-tab-spacer" />
           {newTab}
           {reconnecting}
         </div>
