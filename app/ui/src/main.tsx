@@ -56,7 +56,7 @@ import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { tintOf } from "./sidebar/row";
 import { ALL } from "./sidebar/space";
-import { Strip } from "./sidebar/strip";
+import { Library, useLibrary } from "./sidebar/library";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
@@ -90,8 +90,6 @@ window.addEventListener("hashchange", () => window.location.hash.startsWith("#se
 function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
-  // Where it started: a page entered while it loads is told from one it launched on.
-  const [launched] = useState(hash);
   const open = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
   // Rust's rows, with the sessions Home is still starting [D30].
   const rows = useStartingRows(open);
@@ -148,7 +146,7 @@ function App() {
   const settings = settingsPageOf(hash);
   if (settings !== null) {
     return (
-      <Shell hash={hash} launched={launched} active={null} rows={rows} settings={settings}>
+      <Shell hash={hash} active={null} rows={rows} settings={settings}>
         <SettingsView page={settings} />
       </Shell>
     );
@@ -160,7 +158,7 @@ function App() {
     // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
     const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
     return (
-      <Shell hash={hash} launched={launched} active={live ?? null} rows={rows} prs={prs}>
+      <Shell hash={hash} active={live ?? null} rows={rows} prs={prs}>
         <Suspense fallback={null}>
         {prs ? (
           <PrPage key={prs} target={prs} chat={live}>
@@ -176,7 +174,7 @@ function App() {
   const notes = notesPageOf(hash);
   if (notes !== null) {
     return (
-      <Shell hash={hash} launched={launched} active={null} rows={rows} notes={notes || null}>
+      <Shell hash={hash} active={null} rows={rows} notes={notes || null}>
         <Suspense fallback={null}>
           <NotesPage open={notes || null} />
         </Suspense>
@@ -185,13 +183,13 @@ function App() {
   }
   if (open !== null) {
     return (
-      <Shell hash={hash} launched={launched} active={open} rows={rows}>
+      <Shell hash={hash} active={open} rows={rows}>
         <SessionThread id={open} rows={rows} offline={daemon === null} />
       </Shell>
     );
   }
   return (
-    <Shell hash={hash} launched={launched} active={null} rows={rows}>
+    <Shell hash={hash} active={null} rows={rows}>
       <Home>
         <HomeDraft />
       </Home>
@@ -199,10 +197,10 @@ function App() {
   );
 }
 
-// The strip and sidebar beside every screen after onboarding [D173, D174]; shown and its width kept across launches. The
-// shell [D69]: no frame, the strip and sidebar flush at the window's start and the main area from its edge to the window's
+// The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
+// launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both. Settings keeps the sidebar shown with its nav in place of the sessions [D2004].
-function Shell({ hash, launched, active, rows, settings, prs, notes, children }: { hash: string; launched: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
+function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
   const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -226,15 +224,12 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
   // One tab bar for every page but Settings, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
-  // The Pull Requests page lights its strip button [D194].
+  // The Pull Requests page lights its tile [D194].
   const pulls = hash.startsWith("#pull-requests");
   const home = active === null && settings === undefined && prs === undefined && notes === undefined;
-  const rail = (squares?: ReactNode) => (
-    <Strip hash={hash} launched={launched} pulls={pulls} settings={settings}>
-      {squares}
-    </Strip>
-  );
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
+  const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null;
+  const { tucked } = useLibrary();
   return (
     <div
       className="fixed inset-0"
@@ -243,7 +238,7 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={tucked ? "strip" : "pane"}>
         {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
@@ -260,10 +255,10 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          rail={rail}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} active={active} offline={daemon === null} page={page} notes={notes} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
           // Extensions is a Settings page with its own sidebar, the sidebar's Extensions tile its way there [D138].
           nav={settings?.startsWith("plugins") ? <ExtensionsNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
-          page={home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null}
+          page={page}
         />
         {/* Settings' page is the main area too. */}
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>

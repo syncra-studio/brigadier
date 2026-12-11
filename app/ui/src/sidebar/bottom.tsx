@@ -1,71 +1,31 @@
-import { type ComponentProps, type DragEvent, type ReactNode, useEffect, useState } from "react";
+import { type DragEvent, type ReactNode, useState } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Archive, FolderPlus, Plus, X } from "../icons";
+import { FolderPlus, Plus, X } from "../icons";
 import { Globe, Terminal } from "../icons/thread";
 import { Stack, StickyNote } from "../icons/tab";
 import { openAddProject } from "../projects/store";
 import { newId } from "../session/store";
-import { openSettings } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
-import { keysOf, matches } from "../shortcuts";
-import { StripFoot } from "./foot";
+import { keysOf } from "../shortcuts";
+import { FootButton, openLibrary } from "./library";
 import { held, ROW_DRAG } from "./row";
 import { type Space, SpaceBadge } from "./space";
 import { attentionOf } from "../../../shared/rows";
 
 /*
- * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, every space's icon, and the plus menu. Until the Library page
- * exists, its icon opens what the old foot had: Archive, then Settings, Feedback, Keep awake, Usage and updates (kgdsG).
+ * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, every space's icon, and the plus menu.
  */
 
-/** A 28 foot button with its tip; pressed, it gives a little (sidebar-foot-button). */
-function FootButton({ tip, shortcut, ...props }: ComponentProps<"button"> & { tip: string; shortcut?: string }) {
+/** The Library: the sidebar hides and the Library shows beside the content (RH2Xw); ⇧⌘L does the same. */
+function LibraryButton() {
+  const { setOpen } = useSidebar();
   return (
-    <Tooltip>
-      <TooltipTrigger render={<button type="button" aria-label={tip} className="sidebar-foot-button" {...props} />} />
-      <TooltipContent side="top">
-        {tip}
-        {shortcut && <span className="ms-2 text-faint-foreground">{shortcut}</span>}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** The Library: for now Archive and the old foot's buttons, Settings' gear among them; ⇧⌘L opens it. */
-function Library({ off }: { off: boolean }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (off || !matches(event, "library")) return;
-      event.preventDefault();
-      setOpen((now) => !now);
-    };
-    addEventListener("keydown", onKeyDown);
-    return () => removeEventListener("keydown", onKeyDown);
-  }, [off]);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<FootButton tip="Library" shortcut={keysOf("library")[0]} />}>
-        <Stack />
-      </PopoverTrigger>
-      <PopoverContent side="top" align="start" padded={false} className="flex flex-col gap-1 p-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            openSettings("archived");
-          }}
-          className="flex h-7.5 cursor-pointer items-center gap-2 rounded-menu-item px-2 text-sm hover:bg-fill focus-visible:focus-ring"
-        >
-          <Archive className="size-icon-md text-muted-foreground" />
-          Archive
-        </button>
-        <StripFoot row onPick={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
+    <FootButton tip="Library" shortcut={keysOf("library")[0]} onClick={() => openLibrary(setOpen)}>
+      <Stack />
+    </FootButton>
   );
 }
 
@@ -164,13 +124,11 @@ function PlusMenu({ owner, onNewSession }: { owner: string; onNewSession: () => 
   );
 }
 
-export function SidebarBottom({ spaces, current, active, owner, off, onSpace, onOrder, onJoin, onNewSession }: {
+export function SidebarBottom({ spaces, current, active, owner, onSpace, onOrder, onJoin, onNewSession }: {
   spaces: Space[];
   current: string;
   active: string | null;
   owner: string;
-  /** Settings or Notes hold the sidebar: the foot is hidden. */
-  off: boolean;
   onSpace: (id: string) => void;
   onOrder: (ids: string[]) => void;
   onJoin: (session: string, project: string) => void;
@@ -178,7 +136,7 @@ export function SidebarBottom({ spaces, current, active, owner, off, onSpace, on
 }) {
   return (
     <div className="flex h-7.5 shrink-0 items-center gap-1 px-0.5">
-      <Library off={off} />
+      <LibraryButton />
       <span className="flex-1" />
       <SpaceIcons spaces={spaces} current={current} active={active} onSpace={onSpace} onOrder={onOrder} onJoin={onJoin} />
       <span className="flex-1" />

@@ -1,7 +1,7 @@
 import { Button, type ButtonProps } from "./button";
 import { cx } from "./cx";
 import { Kbd } from "./kbd";
-import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 // A titlebar or pane-toolbar icon: a dim glyph that brightens on hover and shows pressed with a faint fill.
 const TOOLBAR = cx(
@@ -30,13 +30,13 @@ export type TooltipIconButtonProps = ButtonProps & {
   side?: "top" | "bottom" | "left" | "right";
   /**
    * `ghost`: a quiet icon in a card, row or composer; its tip shows at once. `toolbar` and `strip` take their tip timing
-   * from the provider around them (TitlebarTips, the sidebar). `rail`: the strip's 36 square, its tip a 30-tall pill 2px
-   * beside it on one line, as wide as its words up to a cap, the foot's too [D11 D204 D279 D280]. `head`: the sidebar header's 29×28 [D23 D24]. `bar`: the tab bar's and the chat's own 28
+   * from the provider around them (TitlebarTips, the sidebar).
+   * `head`: the sidebar header's 29×28 [D23 D24]. `bar`: the tab bar's and the chat's own 28
    * square (its …, Toggle pinned summary), `round` the 32 one at the row's end, the Files toggle; a rounded square, not
    * a circle [D39 D40 D44 D200 D213]. `chip`: the foot's update pill, an outlined round chip filled only on
-   * hover, its box the caller's; its tip as the rail's.
+   * hover, its box the caller's; its tip a 30-tall pill on one line, as wide as its words up to a cap [D279 D280].
    */
-  look?: "ghost" | "toolbar" | "strip" | "rail" | "chip" | "head" | "bar" | "round";
+  look?: "ghost" | "toolbar" | "strip" | "chip" | "head" | "bar" | "round";
   /** Switched on (aria-pressed). */
   pressed?: boolean;
   /** A small dot on the icon, in this background class ("bg-warning"). */
@@ -60,7 +60,7 @@ export function TooltipIconButton({
   ...props
 }: TooltipIconButtonProps) {
   const ghost = look === "ghost";
-  const flat = look === "strip" || look === "rail" || look === "chip" || look === "head" || look === "bar" || look === "round";
+  const flat = look === "strip" || look === "chip" || look === "head" || look === "bar" || look === "round";
   const button = (
     <Button
       variant={flat ? null : (variant ?? "ghost")}
@@ -73,7 +73,6 @@ export function TooltipIconButton({
         flat && (look === "round" || look === "bar" ? CHAT_BAR : STRIP),
         look === "strip" && "h-7.5 min-w-8 rounded-icon-button",
         look === "head" && "h-7 w-7.25 justify-center rounded-icon-button",
-        look === "rail" && "size-9 rounded-icon-button",
         look === "chip" && "rounded-capsule border border-border",
         look === "bar" && "size-7 justify-center rounded-icon-button",
         look === "round" && "size-8 justify-center rounded-icon-button",
@@ -95,9 +94,9 @@ export function TooltipIconButton({
   return (
     <Tooltip>
       <TooltipTrigger delay={ghost ? 0 : undefined} render={button} />
-      <TooltipContent side={side} {...(look === "rail" && { sideOffset: spacingPx() / 2 })} {...((look === "rail" || look === "chip") && { className: "h-7.5 max-w-96" })}>
+      <TooltipContent side={side} {...(look === "chip" && { className: "h-7.5 max-w-96" })}>
         {/* The strip's tip stays on one line, a long name cut with … [D279 D280]. */}
-        {look === "rail" || look === "chip" ? <span className="min-w-0 truncate">{tooltip}</span> : tooltip}
+        {look === "chip" ? <span className="min-w-0 truncate">{tooltip}</span> : tooltip}
         {shortcut && <Kbd>{shortcut}</Kbd>}
       </TooltipContent>
     </Tooltip>

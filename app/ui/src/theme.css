@@ -2019,26 +2019,55 @@
   background-color: var(--color-link);
   outline: 1.5px solid var(--color-ground);
 }
-/* The strip, the sidebar folded [D11 D226]. */
-@utility rail {
-  position: relative;
-  width: var(--spacing-rail);
+/* The Library beside the content while the sidebar is hidden (RH2Xw): its strip and pane, or the strip alone, tucked. */
+[data-library="pane"] {
+  --spacing-rail: calc(var(--spacing) * 104.5);
 }
-/* The strip's rules: 24 wide, the border's hairline [D189 D191]. */
-@utility strip-rule {
-  flex-shrink: 0;
-  width: calc(var(--spacing) * 6);
-  height: 1px;
-  background: var(--color-border);
+[data-library="strip"] {
+  --spacing-rail: calc(var(--spacing) * 26);
 }
-/* The strip's squares scroll between its actions and its foot; the foot's rule shows only while they can: their
-   scroll timeline (scroll-fade-source, the strip its scope) is active only then [D191 D284]. Its range is
-   twice the scroll, so it never finishes, or Chromium would hold it. */
-@utility strip-foot-rule {
-  opacity: 0;
-  animation: can-scroll linear both;
-  animation-timeline: --scroll-fade;
-  animation-range: 0% 200%;
+/* A Library part in its strip: the icon over its name, lit while its pane shows (RH2Xw). */
+@utility library-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 1.25);
+  height: calc(var(--spacing) * 14);
+  border-radius: var(--radius-row);
+  color: var(--color-strip-foreground);
+  font-size: var(--text-2xs);
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-sidebar-hover),
+    color var(--duration-sidebar-hover),
+    scale var(--duration-sidebar-press);
+  & svg {
+    width: var(--spacing-icon-md);
+    height: var(--spacing-icon-md);
+  }
+  &:hover {
+    background-color: var(--color-fill);
+    color: var(--color-foreground);
+  }
+  &[aria-current="page"] {
+    background-color: var(--color-fill-hover);
+    color: var(--color-foreground);
+    font-weight: var(--font-weight-semibold);
+  }
+  &:active {
+    scale: var(--scale-press-button);
+  }
+  &:focus-visible {
+    @apply focus-ring;
+  }
+}
+/* A project's card in the Library's Projects: a wash and an edge of its colour (data-tint) (RH2Xw). */
+@utility library-card {
+  border: 1px solid color-mix(in srgb, var(--tint) 35%, transparent);
+  border-radius: var(--radius-surface);
+  background-color: color-mix(in srgb, var(--tint) 14%, transparent);
 }
 /* Files' width: where it was dragged (data-width on it) or the default, kept in its range and leaving the chat its least
    room beside the left sidebar, as the old workspace-pane-width. */

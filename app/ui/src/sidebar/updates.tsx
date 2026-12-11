@@ -8,16 +8,16 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { ProgressLine } from "../components/progress-line";
+import { spacingPx } from "../components/tooltip";
 import { ArrowRotateCw, Check, DownloadSimple, Spinner } from "../icons";
 import { BrigadierMark } from "../onboarding/mark";
 import { type Agent, type AppUpdate, checkAll, lastAgentCheckAt, store, useAgents } from "../onboarding/api";
 import { runFailure, useAgentSetup } from "../onboarding/agents";
 import { versionText } from "../accounts/parts";
 import { useDaemon } from "../daemon";
-import { useFootPlacement } from "./foot";
 
 /*
- * The update pill at the foot, after Usage in the row and above it in the strip [D57]: one, whatever kinds of update
+ * The update pill at the Library strip's foot [D57]: one, whatever kinds of update
  * there are; a click opens its menu, one update at a time under a tab each [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
  * after launch and every six hours, as the old app did; Update runs the agent's own, as its page's does. Brigadier's own
  * shows once main finds it: Download fetches it, its bytes and speed counted, then "Restart to update", which waits while an agent uses the computer or waits in line for it (app/main/update.ts) [D2003, D1].
@@ -300,12 +300,13 @@ let updateWatchers = 0;
 let firstTimer: number | undefined;
 let repeatTimer: number | undefined;
 
-/** The foot's one update pill, there only while something has a newer version: an outlined chip of what it does and the marks, lying along the row or standing up in the strip. */
+/** The foot's one update pill, there only while something has a newer version: an outlined chip of what it does and the marks, standing up in the Library strip. */
 export function UpdatesRow() {
   const online = Boolean(useDaemon().daemon);
   const { list } = useAgents();
   const setup = useAgentSetup(list, online);
-  const { row, ...placement } = useFootPlacement();
+  // Beside the Library strip's foot, as the old strip's [D56].
+  const placement = { side: "right", align: "end", sideOffset: () => spacingPx() * 3 } as const;
   const skipped = skippedVersions.use();
   const app = appItem(appUpdate.use(), skipped);
   useEffect(() => {
@@ -411,14 +412,14 @@ export function UpdatesRow() {
   const [chosen, setChosen] = useState<string | null>(null);
   const current = items.find((item) => item.target === chosen) ?? items[0];
   return (
-    <BarItem show={!empty || open} axis={row ? "x" : "y"}>
+    <BarItem show={!empty || open} axis="y">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          render={<TooltipIconButton look="chip" side={placement.side} tooltip={percent === null ? rowLabel(shown) : `${rowLabel(shown)} · ${percent}%`} className={row ? "h-7.5 px-2" : "mb-1 w-8 flex-col py-2"} />}
+          render={<TooltipIconButton look="chip" side={placement.side} tooltip={percent === null ? rowLabel(shown) : `${rowLabel(shown)} · ${percent}%`} className="mb-1 w-8 flex-col py-2" />}
         >
           {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : finished ? <Check aria-hidden /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />}
           {percent !== null && <span className="text-2xs font-medium tabular-nums">{percent}%</span>}
-          <Marks items={shown} column={!row} />
+          <Marks items={shown} column />
         </PopoverTrigger>
         {/* One update at a time, a tab each along the top wearing its state [D1]. */}
         <PopoverContent {...placement} padded={false} className="flex max-h-available w-96 max-w-available flex-col">

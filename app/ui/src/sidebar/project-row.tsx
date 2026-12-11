@@ -17,6 +17,8 @@ import { fileManager } from "../../../shared/files";
 
 /** The project a rename asks about. */
 const asking = store<{ project: Project } | null>(null);
+/** Opens the rename box for a project, as its menu's Rename does. */
+export const askProjectRename = (project: Project) => asking.set({ project });
 
 /** A project's actions, in this order [D29 D30]. */
 export function ProjectMenuItems({ project, chats }: { project: Project; chats: SessionRow[] }) {

@@ -15,7 +15,6 @@ import { ask } from "../daemon";
 import { showToast } from "../components/toast";
 import { askRename, join, pin, place, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
-import { attentionOf, ChatsFlyout, ProjectSquare } from "./flyout";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { ProjectAsk } from "./project-row";
@@ -97,8 +96,8 @@ export function AppSidebar({
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The strip, given its squares and lists, which only the sidebar has the rows for. */
-  rail?: (squares: ReactNode) => ReactNode;
+  /** The Library shown while hidden, given the spaces and the rename, which only the sidebar has the rows for. */
+  rail?: (sidebar: { spaces: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
 }) {
@@ -279,14 +278,7 @@ export function AppSidebar({
   const project = current.project;
   return (
     <SidebarPanel
-      rail={rail?.(
-        <>
-          {projects.map((each) => (
-            <ProjectSquare key={each.id} project={each} attention={attentionOf(spaces.find((one) => one.id === each.id)?.rows ?? NO_ROWS, active)} chats={spaces.find((one) => one.id === each.id)?.rows ?? NO_ROWS} active={active} offline={offline} onOpen={onOpen} onRename={setRenaming} />
-          ))}
-          <ChatsFlyout chats={shown?.filter((each) => each.project === null) ?? NO_ROWS} active={active} offline={offline} onOpen={onOpen} onRename={setRenaming} />
-        </>,
-      )}
+      rail={rail?.({ spaces, onRename: setRenaming })}
     >
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
@@ -328,7 +320,7 @@ export function AppSidebar({
               )}
             </div>
           </div>
-          <SidebarBottom off={Boolean(nav)} spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={onSpace} onOrder={orderProjects} onJoin={(id, project) => {
+          <SidebarBottom spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={onSpace} onOrder={orderProjects} onJoin={(id, project) => {
               const dropped = shown?.find((each) => each.id === id);
               if (dropped && dropped.project !== project) join(dropped, project);
             }} onNewSession={() => (project ? newSession(project.id) : newChat())} />
