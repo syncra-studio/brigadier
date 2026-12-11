@@ -208,16 +208,20 @@ export function GitHubList({
     if (highlight >= 0) document.getElementById(`${listId}-${highlight}`)?.scrollIntoView({ block: "nearest" });
   }, [listId, highlight]);
 
+  const enterItem = highlight >= 0 ? choices[highlight] : typed ? choices[0] : query.trim() && choices.length === 1 ? choices[0] : undefined;
+  const ownsEnter = Boolean(enterItem || query.trim());
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") setHighlight((at) => Math.min(choices.length - 1, at + 1));
     else if (event.key === "ArrowUp") setHighlight((at) => Math.max(-1, at - 1));
-    else if (event.key === "Enter" && highlight >= 0 && !event.metaKey) {
-      const item = choices[highlight];
-      if (!item) return;
+    else if (event.key === "Enter" && !event.metaKey && !event.nativeEvent.isComposing) {
+      if (!ownsEnter) return;
       event.preventDefault();
       event.stopPropagation();
-      onSelect(item.repo, item.account);
-      setHighlight(-1);
+      if (enterItem) {
+        onSelect(enterItem.repo, enterItem.account);
+        setHighlight(-1);
+      }
       return;
     } else return;
     event.preventDefault();
@@ -235,7 +239,7 @@ export function GitHubList({
           autoComplete="off"
           placeholder="Search or paste a URL"
           aria-label="Search GitHub repositories or paste a URL"
-          data-own-enter={highlight >= 0 || undefined}
+          data-own-enter={ownsEnter || undefined}
           aria-activedescendant={highlight >= 0 ? `${listId}-${highlight}` : undefined}
           onKeyDown={onKeyDown}
           onChange={(event) => {
