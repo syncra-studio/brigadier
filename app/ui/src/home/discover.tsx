@@ -48,7 +48,7 @@ export function HomeDiscover({ fresh, onTry }: { fresh: boolean; onTry: (prompt:
           key={id}
           type="button"
           onClick={() => (prompt ? onTry(prompt) : openSettings("plugins"))}
-          className="flex h-9 cursor-pointer items-center gap-2 rounded-capsule border border-starter-edge px-3.5 text-label text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
+          className="flex h-9 cursor-pointer items-center gap-2 rounded-capsule border border-popover-edge px-3.5 text-label text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
         >
           <Icon aria-hidden className={cx("size-4 shrink-0", tone)} />
           {title}
