@@ -6,18 +6,20 @@ import { cx } from "../components/cx";
 import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { StateDot } from "../components/state-dot";
-import { spacingPx, Tooltip, TooltipTrigger } from "../components/tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
-import { Chat, Comment, DotsHorizontal, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking } from "../icons";
+import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { Chat, Comment, Pin, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking, Unpin } from "../icons";
 import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
+import { pin } from "./actions";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
+/** What a dragged session row carries: its id, dropped on the favourites to pin it or under them to unpin it. */
+export const ROW_DRAG = "application/x-brigadier-session";
 
 /** A row's one mark, no words [D173]: spinner, blue ring, amber ring, blue dot, grey dot, or nothing. `label` names it. */
 export function RowMark({ mark, label }: { mark: Mark; label: string }) {
@@ -60,6 +62,11 @@ export function RowMark({ mark, label }: { mark: Mark; label: string }) {
 
 // Ten playful hues, one per project by its name's hash [D283], or the one picked in its settings.
 export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-tile-violet", "bg-tile-sky", "bg-tile-tangerine", "bg-tile-lime", "bg-tile-pink", "bg-tile-periwinkle", "bg-tile-rose"];
+
+/** A project's colour, its place in `TAGS`: the one picked in its settings, else its name's (the window's tint, frame-ground). */
+export function tintOf(project: Project): number {
+  return project.icon?.startsWith("tag:") ? Number(project.icon.slice(4)) : hueOf(project.name, TAGS.length);
+}
 
 // Every badge's one square and corners, initials or logo, so none is wider than another [D62].
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
@@ -128,16 +135,15 @@ export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
 const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
 // Hovered or focused, a row's mark gives way to its actions over its end, the title making room for them.
 export const HIDE_ON_HOVER = "group-hover/row:hidden group-has-focus-visible/row:hidden group-has-data-popup-open/row:hidden";
-export const ROOM_FOR_TWO = "group-hover/row:pe-14 group-has-focus-visible/row:pe-14 group-has-data-popup-open/row:pe-14";
-// A session row's "…" and Archive, two 22 squares 6 apart, 8 from the end [D302].
+// A session row's Pin and Archive, two 22 squares 6 apart, 8 from the end [D302] (iKtFT).
 const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16 group-has-data-popup-open/row:pe-16";
 
 /**
  * A session on one line [D31]: with `badged` (the one list) its project's badge first, or without one the chat
  * badge View's menu shows; `indent`, under its project, at the project name's x; then its title and its mark. Resting on
  * it, or focusing it, opens a card beside the sidebar with the title, the mark in plain words and the project. The row you
- * are looking at (`active`) draws its thread's mark (`useMark`). Hovered, keyboard-focused or with its menu open, "…" (its
- * actions, as a right-click) then Archive show over its end, in place of the mark [D185, D302].
+ * are looking at (`active`) draws its thread's mark (`useMark`), its title bold. Hovered or keyboard-focused, Pin (Unpin) then
+ * Archive show over its end, in place of the mark (iKtFT); right-click has the rest. A live row drags (ROW_DRAG).
  */
 export const SessionRowItem = memo(function SessionRowItem({
   row,
@@ -179,7 +185,9 @@ export const SessionRowItem = memo(function SessionRowItem({
   const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} />;
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<li data-row-id={row.id} className="group/row relative" />}>
+      <ContextMenuTrigger
+        render={<li data-row-id={row.id} draggable={live} onDragStart={(event) => event.dataTransfer.setData(ROW_DRAG, row.id)} className="group/row relative" />}
+      >
         <Tooltip>
           <TooltipTrigger
             delay={CARD_DELAY_MS}
@@ -187,7 +195,7 @@ export const SessionRowItem = memo(function SessionRowItem({
               <NavRow
                 aria-current={active ? "page" : undefined}
                 data-picked={picked || undefined}
-                className={cx("pe-1.5 data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD, indent && "ps-8")}
+                className={cx("pe-1.5 page-current:font-semibold data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD, indent && "ps-8")}
                 onClick={(event) => {
                   if (onClick) onClick(event, row);
                   else onOpen(row.id);
@@ -235,12 +243,14 @@ export const SessionRowItem = memo(function SessionRowItem({
         </Tooltip>
         {live && (
           <RowActionsSlot thread>
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger render={<RowAction thread aria-label={`Actions for ${title}`} />}>
-                <DotsHorizontal />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">{items}</DropdownMenuContent>
-            </DropdownMenu>
+            {canPin && (
+              <Tooltip>
+                <TooltipTrigger render={<RowAction thread aria-label={row.pinned ? "Unpin" : "Pin"} onClick={() => pin(row, !row.pinned)} />}>
+                  {row.pinned ? <Unpin /> : <Pin />}
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{row.pinned ? "Unpin" : "Pin"}</TooltipContent>
+              </Tooltip>
+            )}
             <ArchiveRowAction row={row} />
           </RowActionsSlot>
         )}

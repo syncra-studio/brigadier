@@ -13,10 +13,12 @@
   --color-chrome: var(--color-card);
   /* The right panel's fill, as the chrome: opaque. */
   --color-card: #262626;
-  /* The strip and sidebar's fill: the page's, one surface with the main area, a 1px line between (main-surface). */
-  --color-sidebar: var(--color-background);
-  /* The sidebar's fill as it shows on screen, opaque, for what lies over it (a ScrollFade) [D282]. */
-  --color-sidebar-solid: var(--color-background);
+  /* The window's ground under the sidebar and the content card (oRRjI, fn0j4): its foot, and the colour it is tinted
+     with while no project is open, graphite (frame-ground). */
+  --color-ground: #131314;
+  --color-ground-graphite: #838389;
+  /* The pill the tabs sit in (uB9LC). */
+  --color-tab-strip: rgb(0 0 0 / 25%);
   /* Menus, popovers, tooltips and the summary card: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
@@ -383,7 +385,7 @@
      [D832]. Tabs from the controls' top down to the row's foot, their content kept on the line by their foot (session-tab) [D848 D937]. */
   --spacing-tab-bar: 2.875rem;
   /* Where every page and the sidebar card start: 6px under the tab bar, one line across the window [D48 D799]. */
-  --spacing-page-top: calc(var(--spacing-tab-bar) + var(--spacing) * 1.5);
+  --spacing-page-top: calc(var(--spacing) * 6);
   /* The titlebar's Back button's start, 88 in, past the traffic lights at 16 (titlebar-nav) [D34]; with none (Windows,
      macOS full screen) 8px in [D861]. */
   --spacing-toggle-start: 5.5rem;
@@ -395,9 +397,8 @@
   --spacing-session-tab-min: 5.625rem;
   --spacing-session-tab-max: 15rem;
   --spacing-session-tab-fade: 2.5rem;
-  --spacing-session-tab-inset: 1px;
   --spacing-session-tab-rule: 1px;
-  --spacing-session-tab-rule-height: 0.75rem;
+  --spacing-session-tab-rule-height: 0.875rem;
   /* A title fades out over its end. */
   --spacing-tab-title-fade: 1.5rem;
   --container-new-tab: 28rem;
@@ -474,10 +475,13 @@
   --spacing-sidebar-min: 20rem;
   --spacing-sidebar-max: 29.25rem;
   --spacing-sidebar-thread-min: 20rem;
-  /* The left sidebar: 279 wide, dragged between 238 and 468 [D21]. */
-  --spacing-left-sidebar: 17.4375rem;
-  --spacing-left-sidebar-min: 14.875rem;
-  --spacing-left-sidebar-max: 29.25rem;
+  /* The left sidebar: 252 wide with its 10 from the window and the card (oRRjI); dragged between 184 and 520 (its column
+     164 to 500), folding under 102, and held at its default within 14 of it (sidebar/motion.ts) [lead's Arc numbers]. */
+  --spacing-left-sidebar: 15.75rem;
+  --spacing-left-sidebar-min: 11.5rem;
+  --spacing-left-sidebar-max: 32.5rem;
+  --spacing-left-sidebar-fold: 6.375rem;
+  --spacing-left-sidebar-snap: 0.875rem;
   /* The strip, the folded sidebar: a 52 rail of 36 buttons 8 in [D11 D226]. */
   --spacing-rail: 3.25rem;
   /* The panel's grab area, over the gap and its card's edge. */
@@ -541,6 +545,8 @@
 
   --radius-sm: 0.375rem;
   --radius-session-tab: 0.5rem;
+  /* The content card beside the sidebar (oRRjI). */
+  --radius-content-card: 0.875rem;
   --radius-xs: 0.1875rem;
   --radius-checkbox: 0.3125rem;
   --radius-icon-button: 0.625rem;
@@ -636,6 +642,17 @@
   --blur-popover: 30px;
   /* A list folding open or shut, the sidebar's spring. */
   --duration-fold: 300ms;
+  /* The ground taking a project's colour as its space opens (aE7YA). */
+  --duration-ground: 400ms;
+  /* Clear's count opening: the quick spring (0.18/0.8) made linear() by sidebar/motion.ts's `spring`, where the
+     sidebar's other springs are tuned [lead's Arc numbers]. */
+  --ease-sidebar-quick: linear(0, 0.051, 0.169, 0.315, 0.461, 0.596, 0.71, 0.802, 0.873, 0.926, 0.962, 0.987, 1.002, 1.01, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.004, 1.003, 1.002, 1);
+  /* A hover, a section header; Clear's count; a foot icon's press (to 95%) and its fill; a drop line. */
+  --duration-sidebar-hover: 100ms;
+  --duration-sidebar-clear: 175ms;
+  --duration-sidebar-press: 130ms;
+  --duration-sidebar-strip: 160ms;
+  --duration-sidebar-drop: 200ms;
   /* A rail card opening from nothing to its height; a queued row fading in. */
   --animate-rail-open: rail-open var(--duration-fold) var(--ease-enter);
   @keyframes rail-open {
@@ -1653,9 +1670,6 @@
   --fade-fill: var(--color-background);
   height: var(--spacing-fade-bottom);
   background-image: linear-gradient(to bottom, var(--fade-fill), transparent);
-  &[data-surface="sidebar"] {
-    --fade-fill: var(--color-sidebar-solid);
-  }
   /* A cut user bubble's foot (message.tsx): a solid band under its Show more, the text dissolving above it [D121]. */
   &[data-surface="bubble"] {
     --fade-fill: var(--color-bubble);
@@ -1683,9 +1697,6 @@
     var(--fade-fill) calc(100% - var(--spacing-fade-bottom)),
     transparent 100%
   );
-  &[data-surface="sidebar"] {
-    --fade-fill: var(--color-sidebar-solid);
-  }
   /* A cut user bubble's foot (message.tsx): a solid band under its Show more, the text dissolving above it [D121]. */
   &[data-surface="bubble"] {
     --fade-fill: var(--color-bubble);
@@ -1734,45 +1745,270 @@
   }
 }
 
-/* The sidebar's fill over the window's, eased as one with it: a background-image can't ease, and dropped at once on
-   hiding it bared the lighter window fill under the closing sidebar for the fold, a flash [D193]. */
-@property --sidebar-layer {
+/* The colour the ground is tinted with (frame-ground), eased as a space opens. */
+@property --tint {
   syntax: "<color>";
-  inherits: false;
+  inherits: true;
   initial-value: transparent;
 }
 /* The sidebar's width, where it was dragged (data-width) or the default, in its range [D21], narrower only where the
-   content beside it would get less than its least room. Expanded, the window behind it is the sidebar's fill; folded,
-   the strip blends into the main area [D20 D69 D226]. */
+   content beside it would get less than its least room. Behind it and the content card, the window's ground. */
 @utility sidebar-width-source {
   --sidebar-open-width: clamp(
     var(--spacing-left-sidebar-min),
     attr(data-width px, var(--spacing-left-sidebar)),
     max(var(--spacing-left-sidebar-min), min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min)))
   );
-  background-color: var(--color-background);
-  background-image: linear-gradient(var(--sidebar-layer), var(--sidebar-layer));
-  transition-property: background-color, --sidebar-layer;
-  transition-duration: var(--duration-fold);
-  transition-timing-function: var(--ease-sidebar);
   /* How wide the sidebar or strip shows beside the content: what a right panel leaves it. */
   --sidebar-shown: var(--spacing-rail);
-  /* The titlebar's Back, Forward, toggle and, hidden, Search (2px apart), and 8px past them; hidden,
-     the rule's 1px (session-tab-bar) and 8px past that [D265 D297 D934]. */
+  /* The titlebar's Back, Forward, toggle and, hidden, Search (2px apart), and 8px past them [D265 D297 D934]. */
   --toggle-room: calc(var(--spacing) * 37.5);
   &[data-state="expanded"] {
     --sidebar-shown: var(--sidebar-open-width);
     --toggle-room: calc(var(--spacing) * 27);
-    --sidebar-layer: var(--color-sidebar);
   }
-  /* Where the titlebar row's tabs start (titlebar-clear); its separator 8px before, the open sidebar's edge. */
-  --tabs-start: max(calc(var(--spacing-toggle-start) + var(--toggle-room)), calc(var(--spacing) * 2 + var(--sidebar-shown)));
+  /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge. */
+  --tabs-start: max(calc(var(--spacing-toggle-start) + var(--toggle-room)), var(--sidebar-shown));
+}
+/* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
+   (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
+@utility frame-ground {
+  --tint: var(--color-ground-graphite);
+  background-color: var(--color-ground);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--tint) 54%, black) 0%,
+    color-mix(in srgb, var(--tint) 22%, var(--color-ground)) 35%,
+    color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
+  );
+  transition: --tint var(--duration-ground) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
 }
+[data-tint="0"] { --tint: var(--color-tile-coral); }
+[data-tint="1"] { --tint: var(--color-tile-mint); }
+[data-tint="2"] { --tint: var(--color-tile-sunflower); }
+[data-tint="3"] { --tint: var(--color-tile-violet); }
+[data-tint="4"] { --tint: var(--color-tile-sky); }
+[data-tint="5"] { --tint: var(--color-tile-tangerine); }
+[data-tint="6"] { --tint: var(--color-tile-lime); }
+[data-tint="7"] { --tint: var(--color-tile-pink); }
+[data-tint="8"] { --tint: var(--color-tile-periwinkle); }
+[data-tint="9"] { --tint: var(--color-tile-rose); }
+/* A swipe between spaces scrubs the tint itself (sidebar/swipe.ts). */
+[data-swiping] {
+  transition: none;
+}
 @utility sidebar-panel-width {
   width: var(--sidebar-open-width);
+}
+/* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
+   Its rows' words are 13, not the nav's 14. */
+@utility sidebar-column {
+  padding: 2px calc(var(--spacing) * 4) calc(var(--spacing) * 3.5);
+  --text-sm: var(--text-label);
+}
+/* The top pill: search, or the open session's branch (oRRjI, iKtFT). */
+@utility sidebar-pill {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  height: calc(var(--spacing) * 8.5);
+  padding-inline: calc(var(--spacing) * 3);
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-fill);
+  font-size: var(--text-xs);
+  transition: background-color var(--duration-sidebar-hover);
+  & > svg {
+    flex-shrink: 0;
+    width: var(--spacing-icon-xs);
+    height: var(--spacing-icon-xs);
+  }
+}
+/* A tile under the pill (oRRjI, qdM80): at rest, hovered, and lit while its page shows. */
+@utility sidebar-tile {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--spacing) * 8.5);
+  border-radius: var(--radius-control);
+  background-color: var(--color-fill);
+  color: var(--color-strip-foreground);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-sidebar-hover),
+    color var(--duration-sidebar-hover),
+    scale var(--duration-sidebar-press);
+  & svg {
+    width: var(--spacing-icon-md);
+    height: var(--spacing-icon-md);
+  }
+  &:hover {
+    background-color: var(--color-fill-hover);
+    color: var(--color-foreground);
+  }
+  &[aria-current="page"] {
+    background-color: var(--color-fill-active);
+    color: var(--color-foreground);
+  }
+  &:active {
+    scale: var(--scale-press-button);
+  }
+  &:focus-visible {
+    @apply focus-ring;
+  }
+}
+/* Pull requests' count, over its icon's top end. */
+@utility sidebar-tile-count {
+  position: absolute;
+  top: calc(var(--spacing) * -1.5);
+  inset-inline-start: calc(var(--spacing) * 3.75);
+  min-width: calc(var(--spacing) * 3.5);
+  height: calc(var(--spacing) * 3.5);
+  padding-inline: var(--spacing);
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-fill-active);
+  color: var(--color-foreground);
+  font-size: var(--text-badge);
+  font-weight: var(--font-weight-bold);
+  line-height: calc(var(--spacing) * 3.5);
+  text-align: center;
+}
+/* Clear on the favourites' line (iKtFT): hovered, it says how many it archives. */
+@utility sidebar-clear {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing);
+  color: var(--color-faint-foreground);
+  font-size: var(--text-2xs);
+  cursor: pointer;
+  transition: color var(--duration-sidebar-clear);
+  &:hover:not(:disabled) {
+    color: var(--color-foreground);
+  }
+  &:disabled {
+    cursor: default;
+  }
+  &:focus-visible {
+    @apply focus-ring;
+  }
+}
+@utility sidebar-clear-more {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  transition:
+    max-width var(--duration-sidebar-clear) var(--ease-sidebar-quick),
+    opacity var(--duration-sidebar-clear);
+  :is(:hover, :focus-visible) > & {
+    max-width: calc(var(--spacing) * 20);
+    opacity: 1;
+  }
+}
+/* Where a dragged row drops: a line in the link colour under the favourites or over the rest. */
+@utility sidebar-drop {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: calc(var(--spacing) * 2.5);
+    height: 2px;
+    border-radius: var(--radius-capsule);
+    background-color: var(--color-link);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-sidebar-drop);
+  }
+  &:first-child::after {
+    bottom: -1px;
+  }
+  &:not(:first-child)::after {
+    top: -1px;
+  }
+  &[data-drop]::after {
+    opacity: 1;
+  }
+}
+/* The foot's Library and + (oRRjI, aE7YA): 28 squares; pressed, they give a little. */
+@utility sidebar-foot-button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--spacing) * 7);
+  height: calc(var(--spacing) * 7);
+  border-radius: var(--radius-control);
+  color: var(--color-strip-foreground);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-sidebar-strip),
+    color var(--duration-sidebar-strip),
+    scale var(--duration-sidebar-press);
+  & svg {
+    width: var(--spacing-icon-md);
+    height: var(--spacing-icon-md);
+  }
+  &:is(:hover, [aria-expanded="true"]) {
+    background-color: var(--color-fill);
+    color: var(--color-foreground);
+  }
+  &:active {
+    scale: var(--scale-press-button);
+  }
+  &:focus-visible {
+    @apply focus-ring;
+  }
+}
+/* A space's icon in the foot (erUtr): the one showing pressed, the others' badges dimmed. */
+@utility sidebar-space-icon {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-sidebar-strip),
+    scale var(--duration-sidebar-press);
+  & > :first-child {
+    opacity: 0.7;
+    transition: opacity var(--duration-sidebar-strip);
+  }
+  &:hover > :first-child,
+  &[aria-pressed="true"] > :first-child {
+    opacity: 1;
+  }
+  &:hover {
+    background-color: var(--color-fill);
+  }
+  &[aria-pressed="true"] {
+    background-color: var(--color-fill-active);
+  }
+  &:active {
+    scale: var(--scale-press-button);
+  }
+  &:focus-visible {
+    @apply focus-ring;
+  }
+}
+/* Something in that space waits on you: a blue dot on its corner, ringed in the ground. */
+@utility sidebar-space-dot {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 19px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-link);
+  outline: 1.5px solid var(--color-ground);
 }
 /* The strip, the sidebar folded [D11 D226]. */
 @utility rail {
@@ -1838,37 +2074,14 @@
   }
 }
 
-/* The hairline between the sidebar and the page, below the titlebar (the old app's). */
-@utility body-divider {
+/* The content card [oRRjI]: below the titlebar row, beside the sidebar, 10 in from the window's end and foot, rounded.
+   What climbs into the titlebar row from it (the right panel's head) still shows: it's clipped at its sides and foot only. */
+@utility content-card {
   position: relative;
-  &::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    top: var(--spacing-titlebar);
-    bottom: 0;
-    width: 0.5px;
-    background: var(--color-divider);
-    pointer-events: none;
-    /* Above the scroll fades (z-10), which would otherwise wash it out at the page's foot [D433]. */
-    z-index: 11;
-  }
-}
-
-/* The main area [D69]: from the sidebar's edge to the window's end and foot, one straight hairline the window's full
-   height and square, so the titlebar row reads as the sidebar's own top, no notch (demo A); folded it blends into the
-   strip, no line [D20]. */
-@utility main-surface {
-  position: relative;
+  margin: var(--spacing-tab-bar) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
+  border-radius: var(--radius-content-card);
   background-color: var(--color-background);
-  border-inline-start: 1px solid var(--color-border);
-  transition: border-color var(--duration-fold) var(--ease-sidebar);
-  [data-state="collapsed"] > & {
-    border-color: transparent;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
+  clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
 }
 
 /* Full screen takes the traffic lights away, and the toggle moves to the titlebar's start. */
@@ -2069,38 +2282,6 @@
 
 /* The tab bar [D360], the row across the window's top [D43 D44]. */
 @utility session-tab-bar {
-  /* A 1px rule under the row across the main area, with tabs and with the chat alone, steady as one turns into
-     the other; none over New chat with no tabs [D201 D219]. Folded, no line: it fades as it keeps to the sidebar's edge,
-     and the tabs' own 1×12 rule (::before, session-tab) fades in between New chat and the first tab, 8 from each; both
-     ease with the sidebar, at once while it's dragged. */
-  &::before,
-  &::after {
-    content: "";
-    position: absolute;
-    background-color: var(--color-border);
-    opacity: 0;
-    pointer-events: none;
-    transition:
-      opacity var(--duration-session-tab) var(--ease-session-tab),
-      inset-inline-start var(--duration-fold) var(--ease-sidebar),
-      background-color var(--duration-fold) var(--ease-sidebar);
-  }
-  &::before {
-    inset-inline-start: calc(var(--tabs-start) - var(--spacing) * 2);
-    inset-block: 0;
-    margin-block: auto;
-    height: var(--spacing-session-tab-rule-height);
-    width: var(--spacing-session-tab-rule);
-  }
-  &::after {
-    inset-inline: var(--sidebar-shown) calc(var(--spacing) * -2);
-    bottom: 0;
-    height: 1px;
-  }
-  &[data-ruled]::before,
-  &[data-ruled]::after {
-    opacity: 1;
-  }
   /* The open right panel's head takes the row's end (mockup A): the row ends at its edge, as it slides and is dragged;
      expanded over the whole area, the row gives way to it. */
   /* titlebar-clear's slide too, which this outweighs. */
@@ -2110,11 +2291,8 @@
       inset-inline-end var(--duration-fold) var(--ease-sidebar);
   }
   &[data-panel="open"] {
-    inset-inline-end: var(--right-panel-shown);
+    inset-inline-end: calc(var(--right-panel-shown) + var(--spacing) * 2.5);
     padding-inline-end: calc(var(--spacing) * 2);
-    &::after {
-      inset-inline-end: 0;
-    }
   }
   &[data-panel="expanded"] {
     visibility: hidden;
@@ -2125,22 +2303,6 @@
   @media (prefers-reduced-motion: reduce) {
     &[data-slot] {
       transition: none;
-    }
-  }
-  [data-slot="sidebar-wrapper"][data-state="expanded"] &::before,
-  [data-slot="sidebar-wrapper"][data-state="collapsed"] &::after {
-    background-color: transparent;
-  }
-  [data-slot="sidebar-wrapper"]:has([data-slot="sidebar-panel"][data-state="expanded"] [data-resizing]) & {
-    &::before,
-    &::after {
-      transition: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    &::before,
-    &::after {
-      transition: opacity var(--duration-session-tab) var(--ease-session-tab);
     }
   }
   /* Until the tabs read on opening have drawn, they don't grow in [D423]. */
@@ -2154,6 +2316,13 @@
    tabs, so "+" follows the last [D835 D310]. */
 @utility session-tab-list {
   position: relative;
+  /* With tabs open, they sit in one dark pill, 2 in, each tab a pill of its own (uB9LC); the chat alone has none. */
+  &:not([data-bare]) {
+    padding: 2px;
+    gap: 2px;
+    border-radius: var(--radius-capsule);
+    background-color: var(--color-tab-strip);
+  }
   --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max));
   /* data-count has Chat in it. */
   --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
@@ -2238,15 +2407,18 @@
     content: "";
     position: absolute;
     inset-block: 0;
-    inset-inline: var(--spacing-session-tab-inset);
+    inset-inline: 0;
     z-index: -1;
-    border-radius: var(--radius-session-tab);
+    border-radius: var(--radius-capsule);
     background-color: var(--color-fill);
     opacity: 0;
     pointer-events: none;
   }
   &:is([data-active], :hover):not([data-closing])::after {
     opacity: 1;
+  }
+  &[data-active]::after {
+    background-color: var(--color-fill-active);
   }
   &[data-fresh] {
     @starting-style {
@@ -2312,12 +2484,12 @@
   }
 }
 
-/* An agent's tab group, a browser's [mockup-rebuild D12]: a chip in its colour left of its tabs, its name in the ink
-   that stands out most on it, and a 2 line in its colour under the chip and its tabs. Folded, its tabs shrink to
-   nothing over the tabs' 200ms, then hide, and the line goes with them; only the chip stays. */
+/* An agent's tab group, a browser's [mockup-rebuild D12]: a pill chip in its colour left of its tabs, its name in the
+   ink that stands out most on it, the chip and its tabs on one pill washed in its colour (uB9LC). Folded, its tabs
+   shrink to nothing over the tabs' 200ms, then hide; only the chip stays. */
 [data-group-color] {
   --group-ink: var(--color-tile-ink);
-  --group-line: linear-gradient(var(--group), var(--group)) left bottom / 100% 2px no-repeat;
+  --group-wash: color-mix(in srgb, var(--group) 18%, transparent);
 }
 [data-group-color="orange"] { --group: var(--color-group-orange); }
 [data-group-color="blue"] { --group: var(--color-group-blue); }
@@ -2332,42 +2504,34 @@
 [data-group-color="cyan"] { --group: var(--color-group-cyan); }
 [data-group-color="brown"] { --group: var(--color-group-brown); }
 [data-group-color="grey"] { --group: var(--color-group-grey); }
-/* 20 tall, 6 round, 6 in, as a browser's group header; its line from its start. */
+/* 20 tall and round, 3 in from its pill's start. */
 .tab-group-chip {
   display: flex;
   flex: none;
   align-items: center;
   align-self: stretch;
-  margin-inline-start: calc(var(--spacing) * 1.5);
-  padding-inline-end: calc(var(--spacing) * 1);
-  /* One line with its tabs': unfolding, the chip's is whole at once and the tabs' grows on from it; folding, the
-     tabs' shrinks into it, then it shrinks into the chip's start. */
-  background: var(--group-line);
+  padding-inline: 3px;
+  border-start-start-radius: var(--radius-capsule);
+  border-end-start-radius: var(--radius-capsule);
+  background: var(--group-wash);
   &[data-folded] {
-    background-size: 0 2px;
-    transition: background-size var(--duration-session-tab-close) var(--ease-session-tab) var(--duration-session-tab);
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
+    border-radius: var(--radius-capsule);
   }
   & > button {
     display: flex;
     align-items: center;
-    gap: calc(var(--spacing) * 1);
+    gap: 5px;
     height: 20px;
     /* Its name cut at 120 with "…", whole in its tip, so a crowd of groups leaves the tabs room. */
     max-width: 120px;
-    padding-inline: 6px;
-    border-radius: 6px;
+    padding-inline: 8px;
+    border-radius: var(--radius-capsule);
     background: var(--group);
     color: var(--group-ink);
-    font-size: var(--text-xs);
+    font-size: var(--text-2xs);
     line-height: 20px;
-    font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-semibold);
     cursor: pointer;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
   }
 }
 /* Its agents waiting on the user: an amber dot; red, one failed; ringed in its ink, so it shows on any colour. */
@@ -2383,7 +2547,12 @@
   }
 }
 .session-tab[data-group-color] {
-  background: var(--group-line);
+  background: var(--group-wash);
+  /* The group's last tab ends its pill. */
+  &:not(:has(+ .session-tab[data-group-color])) {
+    border-start-end-radius: var(--radius-capsule);
+    border-end-end-radius: var(--radius-capsule);
+  }
 }
 /* A group's colour in the tab menu's Add tab to group, as Chrome's. */
 .tab-group-swatch {
@@ -2607,17 +2776,6 @@
     normal;
   animation-direction: normal, reverse, normal;
   animation-fill-mode: both;
-}
-/* An unfolded project's sessions: five rows tall at most, the rest scrolling inside it under its ScrollFades; a row
-   focused or opened past an end scrolls in clear of them [D282]. */
-@utility project-chats {
-  max-height: calc(var(--spacing-nav-row) * var(--chats-rows, 5) + 4px);
-  overflow-y: auto;
-  scroll-padding-block: var(--spacing-fade-bottom);
-}
-/* Chats, the sessions in no project: the same, ten rows tall (owner, 2026-12-03). */
-@utility chats-rows-10 {
-  --chats-rows: 10;
 }
 /* The old sidebar's fade lengths, only while there is more to scroll that way. */
 @utility edge-fade-sidebar {
@@ -3260,8 +3418,7 @@
    screen uses it, grow it into a real light theme when the app gets one. */
 .theme-light {
   --color-background: #ffffff;
-  --color-sidebar: #ffffff;
-  --color-sidebar-solid: #ffffff;
+  --color-ground: #ffffff;
   --color-card: #f4f4f4;
   --color-popover: #ffffff;
   --color-popover-edge: rgb(0 0 0 / 10%);

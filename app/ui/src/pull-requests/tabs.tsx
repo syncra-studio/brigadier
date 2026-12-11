@@ -52,7 +52,7 @@ export function PrTabs({ current }: { current: string }) {
     );
   };
   return (
-    <header data-ruled className={cx(BAR, "session-tab-bar")}>
+    <header className={cx(BAR, "session-tab-bar")}>
       {/* The tabs share its room (session-tab-list); the list takes Chat's width, as a session's Chat tab. */}
       <div className="@container flex min-w-0 flex-1 items-center self-stretch">
         <div role="tablist" aria-label="Pull request tabs" data-count={ids.length} className="session-tab-list app-no-drag hide-scrollbar flex h-8 min-w-0 items-center overflow-x-auto">

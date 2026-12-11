@@ -1,101 +1,22 @@
-import { memo, type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "../components/button";
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
-import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { NavFold, NavList, NavRow } from "../components/nav";
-import { RowAction, RowActionsSlot } from "../components/row-action";
-import { ScrollFade } from "../components/scroll-fade";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { showToast } from "../components/toast";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Archive, ComposeEditSquare, DotsHorizontal, FolderOpen, Pencil, Pin, Settings, Unpin, X } from "../icons";
-import { newSession } from "../home/start";
+import { Archive, FolderOpen, Pencil, Pin, Settings, Unpin, X } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { openProject } from "../projects/store";
 import { pinProject, setProject, type Project } from "../projects/projects";
-import { openRemoveProject, readRemoval } from "../projects/remove";
+import { openRemoveProject } from "../projects/remove";
 import { archiveRows } from "../sessions/archive";
-import { HIDE_ON_HOVER, ProjectBadge, ROOM_FOR_TWO, SidebarMark } from "./row";
 import type { SessionRow } from "./words";
-import { newSessionIn, SIDEBAR_WORDS } from "../../../shared/words";
 import { fileManager } from "../../../shared/files";
 
 /** The project a rename asks about. */
 const asking = store<{ project: Project } | null>(null);
-
-/**
- * A project's row [D28 D30]: its badge, which opens its settings and shows their gear while hovered, and name; a click opens and closes its sessions under it (`children`,
- * at the name's x), five rows tall at most and scrolling past that [D282], "No chats" when it has none. Hovered, "…"
- * (its actions, as a right-click) and New session [D62]. Folded, a dot says a session in it has something new or needs you.
- */
-export const ProjectRow = memo(function ProjectRow({ project, open, onToggle, attention, chats, children }: {
-  project: Project;
-  open: boolean;
-  onToggle: (id: string) => void;
-  attention: boolean;
-  /** Its live sessions, for Archive chats. */
-  chats: SessionRow[];
-  children: ReactNode;
-}) {
-  const items = <ProjectMenuItems project={project} chats={chats} />;
-  return (
-    <li data-project-id={project.id}>
-      <ContextMenu onOpenChange={(next) => next && readRemoval(project.id)}>
-        <ContextMenuTrigger render={<div className="group/row relative" />}>
-          <NavRow aria-expanded={open} className={cx("ps-8 pe-1.5", ROOM_FOR_TWO)} onClick={() => onToggle(project.id)}>
-            <span className="min-w-0 flex-1 truncate">{project.name}</span>
-            <span className={cx("flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>{!open && attention && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}</span>
-          </NavRow>
-          {/* Its logo, else its initials, in place of a folder [D28], over the room the row leaves it: a button can't hold another. */}
-          <Tooltip>
-            <TooltipTrigger render={<RowAction thread aria-label={`Open project settings for ${project.name}`} className="group/badge absolute inset-y-0 start-1.25 my-auto" onClick={() => openProject(project.id)} />}>
-              {/* The row's own colour: an emoji takes its alpha. Hovered or focused, the settings gear it opens takes its place. */}
-              <span className="text-foreground group-hover/badge:hidden group-focus-visible/badge:hidden">
-                <ProjectBadge id={project.id} name={project.name} icon={project.icon} />
-              </span>
-              <Settings className="hidden group-hover/badge:block group-focus-visible/badge:block" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Open project settings</TooltipContent>
-          </Tooltip>
-          <RowActionsSlot>
-            <DropdownMenu modal={false} onOpenChange={(next) => next && readRemoval(project.id)}>
-              <DropdownMenuTrigger render={<RowAction aria-label={`Actions for ${project.name}`} />}>
-                <DotsHorizontal />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">{items}</DropdownMenuContent>
-            </DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger render={<RowAction aria-label={newSessionIn(project.name)} onClick={() => newSession(project.id)} />}>
-                <ComposeEditSquare />
-              </TooltipTrigger>
-              <TooltipContent side="bottom">New session</TooltipContent>
-            </Tooltip>
-          </RowActionsSlot>
-        </ContextMenuTrigger>
-        <ContextMenuContent>{items}</ContextMenuContent>
-      </ContextMenu>
-      <NavFold open={open}>
-        {/* Five rows at most; more scroll inside, faded at an end while there is more that way [D282]. */}
-        <div className="pt-px pb-2">
-          <div className="scroll-fade-scope relative">
-            <div className="project-chats scroll-fade-source hide-scrollbar">
-              <NavList>
-                {children}
-                {chats.length === 0 && <li className="flex h-nav-row items-center ps-8 text-sm text-faint-foreground">{SIDEBAR_WORDS.noChats}</li>}
-              </NavList>
-            </div>
-            <ScrollFade side="top" surface="sidebar" whileMore />
-            <ScrollFade surface="sidebar" whileMore />
-          </div>
-        </div>
-      </NavFold>
-    </li>
-  );
-});
 
 /** A project's actions, in this order [D29 D30]. */
 export function ProjectMenuItems({ project, chats }: { project: Project; chats: SessionRow[] }) {

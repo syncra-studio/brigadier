@@ -324,11 +324,11 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
   return (
     <>
-      <header data-slot="session-tabs" data-settled={settled || undefined} data-ruled={!bare || owner !== HOME || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded"} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
+      <header data-slot="session-tabs" data-settled={settled || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded"} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} className="session-tab-list app-no-drag flex h-7.5 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
             <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">

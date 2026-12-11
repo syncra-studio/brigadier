@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { cx } from "../components/cx";
@@ -30,8 +30,6 @@ import { errorText, readAgents, useAgents } from "../onboarding/api";
 
 // Whether the foot lies as the expanded sidebar's row, or stands in the strip [D226].
 const FootRow = createContext(false);
-/** Archived, the strip's only by list, over the foot's buttons: what `SidebarPanel`'s rail is given goes through the shell's Strip. */
-export const FootArchived = createContext<ReactNode>(null);
 /** Where a foot menu and its tooltips open: beside the strip [D56], or above the expanded sidebar's row. */
 export function useFootPlacement() {
   const row = useContext(FootRow);
@@ -304,11 +302,10 @@ const USAGE_ROW = "flex w-full flex-col gap-1 rounded-menu-item px-2 py-2 text-s
 /**
  * The foot, in the strip top to bottom: updates (only while there are some), Usage, Keep awake, Feedback, Settings, lit
  * while `settings` shows [D56 D57 D18 D19]; the top's size, closer together [D190 D204], under a rule while the top
- * reaches it [D191]; by list, Archived first, over a rule of its own. As the expanded sidebar's `row` the same reversed, Settings first, as the old app's [D226].
+ * reaches it [D191]. As the expanded sidebar's `row` the same reversed, Settings first, as the old app's [D226].
  */
 export function StripFoot({ settings = false, row = false }: { settings?: boolean; row?: boolean }) {
   const { setOpen } = useSidebar();
-  const archived = useContext(FootArchived);
   const side = row ? "top" : "right";
   const items = [
     <UpdatesRow key="updates" />,
@@ -336,13 +333,7 @@ export function StripFoot({ settings = false, row = false }: { settings?: boolea
   return (
     <FootRow.Provider value={row}>
       <div data-slot="sidebar-foot" className={row ? "sidebar-foot-row flex shrink-0 items-center gap-0.5 px-2 pt-1 pb-2" : "flex flex-col items-center gap-0.5"}>
-        {!row && <span aria-hidden className={cx("strip-rule strip-foot-rule mt-2 mb-1.5", Boolean(archived) && "invisible")} />}
-        {!row && archived && (
-          <>
-            {archived}
-            <span aria-hidden className="strip-rule my-1.5" />
-          </>
-        )}
+        {!row && <span aria-hidden className="strip-rule strip-foot-rule mt-2 mb-1.5" />}
         {row ? items.toReversed() : items}
       </div>
     </FootRow.Provider>

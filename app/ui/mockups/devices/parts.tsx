@@ -212,7 +212,7 @@ export function Window({ children, right, size = "w-270 h-175", chat = true, cla
         </span>
       </div>
       <div className="flex min-h-0 flex-1">
-        <div className="w-44 shrink-0 border-e border-divider bg-sidebar p-3 text-xs text-muted-foreground">
+        <div className="w-44 shrink-0 border-e border-divider bg-ground p-3 text-xs text-muted-foreground">
           {["Checkout flow", "Login bug", "Onboarding sound", "Release notes"].map((s, at) => (
             <p key={s} className={cx("rounded-control px-2 py-1.5", at === 0 && "bg-fill text-foreground")}>
               {s}

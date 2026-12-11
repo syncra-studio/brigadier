@@ -8,8 +8,8 @@ import { TooltipProvider } from "./tooltip";
 /*
  * The sidebar panel at the window's start: shown, or folded to the strip [D226, demo A]. It eases between the two (the
  * content beside it moves with it) while the sidebar's and the strip's contents crossfade, each kept at its own width,
- * revealed rather than squeezed. ⌘B (Ctrl elsewhere) toggles it; its edge drags to resize it, and dragged past half its
- * least width it folds to the strip [D21]. In a narrow window it folds by itself, and comes back once there is room [D68].
+ * revealed rather than squeezed. ⌘B (Ctrl elsewhere) toggles it; its edge drags to resize it, holding at the default
+ * near it, a double-click puts it back, and dragged under its fold width it folds to the strip [D21, Arc numbers]. In a narrow window it folds by itself, and comes back once there is room [D68].
  *
  * It holds nothing: open and the width come in, and changes go out (the app remembers them).
  */
@@ -18,7 +18,8 @@ type SidebarContextProps = {
   open: boolean;
   setOpen: (open: boolean) => void;
   toggleSidebar: () => void;
-  onWidthChange: (width: number) => void;
+  /** null: back to the default. */
+  onWidthChange: (width: number | null) => void;
 };
 
 const SidebarContext = createContext<SidebarContextProps | null>(null);
@@ -49,7 +50,7 @@ export function SidebarProvider({
   onOpenChange: (open: boolean) => void;
   /** Where it was dragged to, or null for the default. */
   width?: number | null;
-  onWidthChange?: (width: number) => void;
+  onWidthChange?: (width: number | null) => void;
 }) {
   // In a narrow window it hides, and the toggle shows it only until the window changes again.
   const narrow = useSyncExternalStore(subscribeResize, isNarrow);
@@ -126,6 +127,9 @@ export function SidebarPanel({ rail, className, children, ...props }: ComponentP
           label="Resize sidebar"
           min="--spacing-left-sidebar-min"
           max="--spacing-left-sidebar-max"
+          hideBelow="--spacing-left-sidebar-fold"
+          rest="--spacing-left-sidebar"
+          onReset={() => onWidthChange(null)}
           holder={(handle) => handle.closest('[data-slot="sidebar-wrapper"]')}
           resizing={resizing}
           setResizing={setResizing}

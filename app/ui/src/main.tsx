@@ -54,6 +54,8 @@ import { listenToSettingsKeys, SettingsNav, SettingsView, settingsPageOf } from 
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
+import { tintOf } from "./sidebar/row";
+import { ALL } from "./sidebar/space";
 import { Strip } from "./sidebar/strip";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
@@ -206,7 +208,19 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
   const projects = useProjects();
   const [open, setOpen] = useStored("sidebar.open", true);
   const [width, setWidth] = useStored<number | null>("sidebar.width", null);
-  useSeen(rows?.find((row) => row.id === active));
+  // The sidebar's space: All, or one project, whose colour the window takes (aE7YA).
+  const [stored, setSpace] = useStored<string>("sidebar.space", ALL);
+  const here = projects?.find((project) => project.id === stored);
+  const space = here ? here.id : ALL;
+  // Opening a session in another project goes to its space; All stays All.
+  const followed = useRef<string | null>(null);
+  const activeRow = rows?.find((row) => row.id === active);
+  useEffect(() => {
+    if (!activeRow || followed.current === activeRow.id) return;
+    followed.current = activeRow.id;
+    if (space !== ALL && activeRow.project !== space) setSpace(activeRow.project ?? ALL);
+  }, [activeRow, space, setSpace]);
+  useSeen(activeRow);
   // One tab bar for every page but Settings, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
@@ -227,13 +241,15 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined}>
         {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
           projects={projects ?? []}
           active={active}
+          space={space}
+          onSpace={setSpace}
           offline={daemon === null}
           onOpen={openSession}
           // Archived, its project's draft, or Chats'; deleted, its project no longer known, the draft last open [D184].
@@ -242,14 +258,13 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          onNewChat={newChat}
           rail={rail}
           // Capabilities is a Settings page with its own sidebar, the sidebar's Capabilities row its way there [D138].
           nav={settings?.startsWith("plugins") ? <CapabilitiesNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
-          pulls={pulls}
+          page={home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null}
         />
         {/* Settings' page is the main area too. */}
-        <div className="main-surface flex min-w-0 flex-1 flex-col overflow-clip pt-tab-bar">{children}</div>
+        <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         {/* The Pull Requests page's is its own: the list and its PRs [D237]. */}
         {settings === undefined && prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
         {prs !== undefined && <PrTabs current={prs} />}

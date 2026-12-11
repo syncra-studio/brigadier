@@ -10,14 +10,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { useSidebar } from "../components/sidebar";
 import { spacingPx } from "../components/tooltip";
 import { newSession } from "../home/start";
-import { Archive, ArrowUpRight, Chats, ComposeEditSquare, Settings } from "../icons";
+import { Chats, ComposeEditSquare, Settings } from "../icons";
 import { openProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { readRemoval } from "../projects/remove";
 import { useMark } from "../session/turn";
 import { closed } from "../../../shared/session/actions";
 import { ClosedMenuItems } from "../sessions/archived";
-import { openSettings } from "../settings/shell";
 import { RowMenuItems } from "./menu";
 import { ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SidebarMark } from "./row";
@@ -139,18 +138,6 @@ function Line({ row, pick, active, offline, onOpen, onRename }: Rows & { row: Se
   );
 }
 
-/** What the sidebar says with no projects, its link adding one. */
-export function NoProjects({ onAdd }: { onAdd: () => void }) {
-  return (
-    <span>
-      Projects group sessions on a repository.{" "}
-      <button type="button" className="cursor-pointer text-foreground underline-offset-link hover:underline" onClick={onAdd}>
-        Add a project
-      </button>
-    </span>
-  );
-}
-
 export { attentionOf };
 
 /** A project's square in the strip: its logo or initials, a dot while something in it needs you; a click opens its list,
@@ -188,17 +175,6 @@ export function ProjectSquare({ project, attention, chats, ...rows }: Rows & { p
   );
 }
 
-/** A session's square, smaller than a project's [D805]. */
-export function SessionSquare({ row, project, active, attention, onOpen, onRename }: { row: SessionRow; project: Project | undefined; active: boolean; attention: boolean } & Pick<Rows, "onOpen" | "onRename">) {
-  return (
-    <SquareMenu items={<RowMenuItems row={row} project={project} onRename={() => onRename(row)} />}>
-      <TooltipIconButton look="rail" side="right" tooltip={row.title || "New session"} pressed={active} dot={attention ? "bg-link" : undefined} className={LIT} onClick={() => onOpen(row.id)}>
-        <ProjectBadge id={project?.id} name={project?.name ?? null} icon={project?.icon} size="size-4.5 text-badge" />
-      </TooltipIconButton>
-    </SquareMenu>
-  );
-}
-
 /** The chats: this branch has no chats, so those are the sessions in no project, as View's filter counts them. */
 export function ChatsFlyout({ chats, ...rows }: Rows & { chats: SessionRow[] }) {
   return (
@@ -209,33 +185,6 @@ export function ChatsFlyout({ chats, ...rows }: Rows & { chats: SessionRow[] }) 
             <Line key={row.id} row={row} pick={pick} {...rows} />
           ))}
           {chats.length === 0 && <EmptyState as="li" title="Chats you start appear here." />}
-        </Section>
-      )}
-    </Flyout>
-  );
-}
-
-/** How many are archived, and the arrow to Settings › Archived. */
-export function ArchivedActions({ count }: { count: number }) {
-  return (
-    <>
-      <span className="me-1 text-xs text-faint-foreground tabular-nums">{count}</span>
-      <TooltipIconButton tooltip="Open Settings › Archived" className="text-muted-foreground" onClick={() => openSettings("archived")}>
-        <ArrowUpRight />
-      </TooltipIconButton>
-    </>
-  );
-}
-
-/** The archived sessions, opened read-only as from the Archived section; at the strip's foot, so aligned as its menus. */
-export function ArchivedFlyout({ archived, ...rows }: Rows & { archived: SessionRow[] }) {
-  return (
-    <Flyout label="Archived" icon={<Archive />} align="end">
-      {(pick) => (
-        <Section heading="Archived" actions={<ArchivedActions count={archived.length} />}>
-          {archived.map((row) => (
-            <Line key={row.id} row={row} pick={pick} {...rows} />
-          ))}
         </Section>
       )}
     </Flyout>
