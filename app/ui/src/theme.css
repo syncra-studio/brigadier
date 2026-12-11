@@ -2754,40 +2754,41 @@
 }
 
 /* ── First launch ───────────────────────────────────────────────────────────────────────────
-   The welcome intro and the setup after it (onboarding/), from the old theme as it was. The orb
-   and the window it opens into are drawn by onboarding/intro-canvas.tsx: the orb grows into sight
-   from 0.58 s and idles, swells, then bursts out into the window at 4.07 s, filling it by 4.34 s;
-   the dark comes into focus under it by 4.89 s. The welcome sound's moments match: the music drops
-   at 4.8 s, as the mark is read; its chord rings on under the title from 7.2 s. */
+   The welcome intro and the setup after it (onboarding/). The graphite orb and window background
+   are drawn by onboarding/intro-canvas.tsx: the desktop dims from 0.4 s, the orb fades in from
+   0.5 s, swells and bursts into the window on the music's beat drop at 4.80 s, where the mark
+   lands, its bars light up across the ten project colours one beat later (89 BPM) and drain back
+   to white as it glides up, then the title blurs in word by word and Continue blurs in while the
+   background glow moves through the project colours. */
 :root {
   --radius-window: 0.75rem;
-  /* The intro's mark and title, and the desktop's dim behind the staged window (main's intro.ts). */
+  /* The intro's mark, title, graphite backdrop/orb palette, and desktop dim (main's intro.ts). */
   --color-intro-white: #fff;
+  --color-intro-subtitle: rgb(255 255 255 / 45%);
   --color-intro-dim: #000;
   --color-intro-clear: #00000000;
-  --intro-mark-at: 4.7s;
-  /* The desktop's dim lifts from here, over this long, while the mark is held. */
-  --intro-dim-lift-at: 5.45s;
-  --intro-dim-lift: 0.8s;
-  --intro-held-mark-glow: drop-shadow(0 0 0.5rem rgb(255 255 255 / 0.5)) drop-shadow(0 0 2.5rem rgb(255 255 255 / 0.2));
-  --intro-held-mark-size: clamp(6.5rem, 11vw, 11rem);
-  --intro-mark-size: 6.5rem;
+  --color-intro-bg-0: #3b3b3e;
+  --color-intro-bg-1: #1e1e20;
+  --color-intro-bg-2: #0e0e0f;
+  --color-intro-bg-3: #6a6a72;
+  --color-intro-orb-0: #5c5c63;
+  --color-intro-orb-1: #b4b4bb;
+  --color-intro-orb-2: #f4f4f6;
+  --color-intro-haze: #6e6e75;
+  --intro-held-mark-size: 7rem;
+  --intro-mark-top: max(4.5rem, calc(50vh - 10rem));
+  --intro-mark-gap: 1.5rem;
+  --intro-continue-bottom: 4rem;
   --intro-leave: 0.25s;
   --intro-to-name: 0.6s;
   --intro-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --intro-mark-glide-for: 2.65s;
-  --intro-mark-glide-scale: 0.36;
-  --intro-mark-rise: calc((var(--welcome-title-gap) + var(--spacing-control-lg)) / 2);
-  --intro-part-at: 7.14s;
-  --intro-part-for: 1.3s;
-  --intro-continue-at: 7.7s;
-  --intro-continue-for: 0.6s;
   --onboarding-step-in: 0.35s;
   --onboarding-rise: 0.5rem;
   --onboarding-stagger: 50ms;
-  --welcome-title: clamp(2.75rem, 6vw, 4.75rem);
-  --welcome-title-tracking: -0.035em;
-  --welcome-title-gap: 1.75rem;
+  --welcome-title: 3.375rem;
+  --welcome-title-leading: 4.0625rem;
+  --welcome-title-tracking: -0.028em;
+  --welcome-title-line-gap: 0.125rem;
   --welcome-heading: 3rem;
   --onboarding-heading: 2.75rem;
   --onboarding-heading-tracking: -0.032em;
@@ -2811,67 +2812,6 @@
   --agent-card-ink: #fff;
 }
 
-/* The intro's mark, centred in the window: in over the first 0.14 s of --intro-mark-glide-for, held
-   to 6.09 s, then it glides up to the title's centre, shrinking, by 7 s, and fades out by 7.35 s. */
-@keyframes intro-mark {
-  0% {
-    opacity: 0;
-    scale: 0.97;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
-  }
-  5.28% {
-    opacity: 1;
-    scale: 1;
-  }
-  52.45% {
-    opacity: 1;
-    scale: 1;
-    translate: 0 0;
-    animation-timing-function: cubic-bezier(0.55, 0, 0.15, 1);
-  }
-  80% {
-    opacity: 1;
-  }
-  86.8% {
-    scale: var(--intro-mark-glide-scale);
-    translate: 0 calc(-1 * var(--intro-mark-rise));
-  }
-  100% {
-    opacity: 0;
-    scale: var(--intro-mark-glide-scale);
-    translate: 0 calc(-1 * var(--intro-mark-rise));
-  }
-}
-@keyframes intro-part-up {
-  from {
-    opacity: 0;
-    transform: translateY(50%);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes intro-part-down {
-  from {
-    opacity: 0;
-    transform: translateY(-50%);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes intro-continue-in {
-  from {
-    opacity: 0;
-    transform: translateY(-110%);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @keyframes onboarding-in {
   from {
     opacity: 0;

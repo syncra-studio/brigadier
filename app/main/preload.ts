@@ -123,7 +123,10 @@ contextBridge.exposeInMainWorld("brigadier", {
   openPrivacySettings: (pane: "accessibility" | "screenRecording") => ipcRenderer.send("open-privacy-settings", pane),
   ownWindow: () => ipcRenderer.invoke("own-window"),
   introBegin: () => ipcRenderer.invoke("intro-begin"),
+  introDim: () => ipcRenderer.invoke("intro-dim"),
   introShaped: () => ipcRenderer.invoke("intro-shaped"),
+  introLights: () => ipcRenderer.invoke("intro-lights"),
+  introDimOut: (fadeMs: number) => ipcRenderer.invoke("intro-dim-out", fadeMs),
   introFinish: (fadeMs: number) => ipcRenderer.invoke("intro-finish", fadeMs),
   introRelease: () => ipcRenderer.invoke("intro-release"),
   onIntroEnded: (listener: () => void) => {

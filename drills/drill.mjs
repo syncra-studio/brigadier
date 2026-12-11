@@ -2426,7 +2426,7 @@ async function speed() {
       make(DATA)
       fs.mkdirSync(`${DATA}/sessions`, { mode: 0o700 })
       for (let i = 0; i < size; i++) spawnSync(`${bin(arm)}/brigadier-fake`, ['gen', `${DATA}/sessions/g${String(i).padStart(4, '0')}`, String(i ? 200 << 10 : 50 << 20)])
-      fs.writeFileSync(`${DATA}/profile.json`, JSON.stringify({ name: 'Bench', intro_seen: true, onboarded: true, tour_seen: true }))
+      fs.writeFileSync(`${DATA}/profile.json`, JSON.stringify({ name: 'Bench', intro_version: 2, onboarded: true, tour_seen: true }))
       const t = now()
       spawnSync(`${bin(arm)}/brigadier`, ['index', '--cold'], { env: { ...process.env, BRIGADIER_DATA: data }, timeout: 600000 })
       got[arm].index_cold_ms = now() - t

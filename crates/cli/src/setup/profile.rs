@@ -6,6 +6,10 @@ use brigadier_core::{self as core, adapters, projects, writer};
 use serde_json::{Value, json};
 use std::{fs, io, path::Path};
 
+/// Current intro version stored as `intro_version` in `profile.json` (matched by `app/main/intro.ts`).
+/// Profiles below this — including legacy `intro_seen: true` profiles with no version — play the intro once.
+pub const INTRO_VERSION: u64 = 2;
+
 fn read_profile(data: &Path) -> io::Result<Value> {
     match fs::read(data.join("profile.json")) {
         Ok(bytes) => Ok(Value::Object(serde_json::from_slice(&bytes)?)),
@@ -58,11 +62,11 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
         let value = flag(args, "--git-writer").ok_or_else(|| io::Error::other(crate::USAGE))?;
         p["git_writer"] = json!(writer::parse_choice(serde_json::from_str(value)?)?);
     }
-    for (field, flag) in [
-        ("intro_seen", "--intro"),
-        ("onboarded", "--done"),
-        ("tour_seen", "--tour"),
-    ] {
+    if has("--intro") {
+        p["intro_version"] = INTRO_VERSION.into();
+        p.as_object_mut().unwrap().remove("intro_seen");
+    }
+    for (field, flag) in [("onboarded", "--done"), ("tour_seen", "--tour")] {
         if has(flag) {
             p[field] = true.into();
         }
@@ -75,8 +79,11 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
         core::write_atomic(&data.join("profile.json"), p.to_string().as_bytes())?;
     }
     p.as_object_mut().unwrap().remove("projects");
+    p.as_object_mut().unwrap().remove("intro_seen");
     p["name"] = p["name"].as_str().unwrap_or("").into();
-    for field in ["intro_seen", "onboarded", "tour_seen"] {
+    p["intro_version"] = p["intro_version"].as_u64().unwrap_or(0).into();
+    p["intro_current"] = INTRO_VERSION.into();
+    for field in ["onboarded", "tour_seen"] {
         p[field] = (p[field] == true).into();
     }
     p["ok"] = true.into();

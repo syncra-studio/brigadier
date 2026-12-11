@@ -122,8 +122,8 @@ function App() {
   useFreshAccounts(usage);
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
   useNotices(open);
-  // A window held clear for the first launch's intro (main's intro.ts) shows at once when there's none.
-  const playsIntro = profile.value && !profile.value.onboarded && !profile.value.intro_seen && hash !== "#states";
+  // A window held clear for the intro (main's intro.ts) shows at once when this version has already been seen.
+  const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current && hash !== "#states";
   const knownNot = playsIntro === false || hash === "#states" || Boolean(refused || profile.error);
   useEffect(() => {
     if (knownNot) void intro.release()?.catch((error: unknown) => console.error(error));
@@ -131,7 +131,7 @@ function App() {
   // The launch screen stays until the first screen has loaded under it: the profile, the sidebar's rows and the open
   // chat, so the app appears once, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
   const thread = useThread();
-  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || (saved !== undefined && (open === null || (thread?.id === open && thread.status !== "loading")))));
+  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (saved !== undefined && (open === null || (thread?.id === open && thread.status !== "loading")))));
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
@@ -142,7 +142,7 @@ function App() {
   }, [loaded]);
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
-  if (!profile.value.onboarded) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
+  if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
   const settings = settingsPageOf(hash);
   if (settings !== null) {
     return (

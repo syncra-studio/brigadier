@@ -124,7 +124,10 @@ declare global {
       /** The window the page is in, as macOS names it: main's pid and its CGWindowID, for Test screen access. */
       ownWindow(): Promise<{ pid: number; window: number } | null>;
       introBegin(): Promise<boolean>;
+      introDim(): Promise<void>;
       introShaped(): Promise<void>;
+      introLights(): Promise<void>;
+      introDimOut(fadeMs: number): Promise<void>;
       introFinish(fadeMs: number): Promise<void>;
       introRelease(): Promise<void>;
       onIntroEnded(listener: () => void): () => void;
@@ -139,7 +142,10 @@ declare global {
 /** The first launch's window staging (main's intro.ts); outside the app's window, nothing happens. */
 export const intro = {
   begin: async () => (await window.brigadier?.introBegin()) ?? false,
+  dim: () => window.brigadier?.introDim(),
   shaped: () => window.brigadier?.introShaped(),
+  lights: () => window.brigadier?.introLights(),
+  dimOut: (fadeMs: number) => window.brigadier?.introDimOut(fadeMs),
   finish: (fadeMs: number) => window.brigadier?.introFinish(fadeMs),
   release: () => window.brigadier?.introRelease(),
   onEnded: (listener: () => void) => window.brigadier?.onIntroEnded(listener) ?? (() => {}),
@@ -300,7 +306,7 @@ export async function changeAgentPath(agent: Agent): Promise<void> {
 }
 
 /** What onboarding keeps [D45]: undefined until loaded. */
-export type Profile = { name: string; intro_seen: boolean; onboarded: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
+export type Profile = { name: string; intro_version: number; intro_current: number; onboarded: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
 const profile = store<{ value?: Profile; error?: string }>({});
 export const useProfile = profile.use;
 

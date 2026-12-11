@@ -9,10 +9,14 @@ import path from "node:path";
 
 import { BrowserWindow, ipcMain, screen } from "electron";
 
-/** The intro plays until it has been seen once (profile.json, kept by the CLI): read only to hold the window. */
+/** Current intro version (matches crates/cli/src/setup/profile.rs INTRO_VERSION). */
+export const INTRO_VERSION = 2;
+
+/** True once this intro version has been seen (profile.json, kept by the CLI): read only to hold the window. */
 export function introSeen(dataDir: string): boolean {
   try {
-    return JSON.parse(readFileSync(path.join(dataDir, "profile.json"), "utf8")).intro_seen === true;
+    const stored = JSON.parse(readFileSync(path.join(dataDir, "profile.json"), "utf8")).intro_version;
+    return typeof stored === "number" && stored >= INTRO_VERSION;
   } catch {
     return false;
   }
@@ -21,8 +25,8 @@ export function introSeen(dataDir: string): boolean {
 const HOLD_DEADLINE_MS = 15_000;
 const STAGED_DEADLINE_MS = 20_000;
 const QUICK_FADE_MS = 300;
-const DIM = 0.85;
-const DIM_IN_MS = 700;
+const DIM = 0.86;
+const DIM_IN_MS = 1100;
 
 let held: BrowserWindow | null = null;
 let staged: BrowserWindow | null = null;
@@ -30,21 +34,28 @@ let ends = 0;
 let dim: BrowserWindow | null = null;
 let fadeTimer: ReturnType<typeof setInterval> | undefined;
 
-/** Eases in and out: the opacity at `progress` of a fade. */
-function fadeValue(from: number, to: number, progress: number): number {
+type Easing = "out" | "inOut";
+
+/** Opacity at `progress` of a fade: cubic ease-out for dim-in, cubic ease-in-out for dim-out. */
+function fadeValue(from: number, to: number, progress: number, easing: Easing): number {
   const t = Math.min(1, Math.max(0, progress));
-  const eased = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+  const eased =
+    easing === "out"
+      ? 1 - (1 - t) ** 3
+      : t < 0.5
+        ? 4 * t * t * t
+        : 1 - (-2 * t + 2) ** 3 / 2;
   return from + (to - from) * eased;
 }
 
-function fade(window: BrowserWindow, to: number, ms: number, done?: () => void): void {
+function fade(window: BrowserWindow, to: number, ms: number, easing: Easing, done?: () => void): void {
   clearInterval(fadeTimer);
   const from = window.getOpacity();
   const started = Date.now();
   fadeTimer = setInterval(() => {
     if (window.isDestroyed()) return clearInterval(fadeTimer);
     const progress = ms <= 0 ? 1 : (Date.now() - started) / ms;
-    window.setOpacity(fadeValue(from, to, progress));
+    window.setOpacity(fadeValue(from, to, progress, easing));
     if (progress >= 1) {
       clearInterval(fadeTimer);
       done?.();
@@ -78,14 +89,18 @@ function dimWindow(window: BrowserWindow): BrowserWindow {
 
 function shape(window: BrowserWindow, background: string): void {
   window.setHasShadow(true);
+  window.setBackgroundColor(background);
+}
+
+function showLights(window: BrowserWindow): void {
   window.setWindowButtonVisibility(true);
   // Unhiding them makes AppKit reset their place to its default; Electron places them before unhiding (D121).
   window.setWindowButtonPosition(window.getWindowButtonPosition());
-  window.setBackgroundColor(background);
 }
 
 function restore(window: BrowserWindow, background: string, fadeMs: number): void {
   shape(window, background);
+  showLights(window);
   const lower = () => {
     if (window.isDestroyed()) return;
     window.setAlwaysOnTop(false);
@@ -100,7 +115,7 @@ function restore(window: BrowserWindow, background: string, fadeMs: number): voi
     lower();
   };
   if (fadeMs <= 0) close();
-  else fade(going, 0, fadeMs, close);
+  else fade(going, 0, fadeMs, "inOut", close);
 }
 
 let background = "";
@@ -111,6 +126,7 @@ function end(fadeMs: number, tellPage: boolean): void {
   if (!going) return;
   staged = null;
   ends += 1;
+  clearInterval(fadeTimer);
   if (going.isDestroyed()) {
     // Its window closed while staged: the dim goes too, or it would stay over the desktop.
     if (dim && !dim.isDestroyed()) dim.destroy();
@@ -178,8 +194,6 @@ ipcMain.handle("intro-begin", () => {
   shown.show();
   // Showing brings the title-bar buttons back.
   shown.setWindowButtonVisibility(false);
-  // The dim comes up as the window is staged, ahead of the page's orb, never after it.
-  fade(dim, DIM, DIM_IN_MS);
   const armed = ends;
   setTimeout(() => {
     if (ends !== armed || staged !== shown) return;
@@ -188,8 +202,23 @@ ipcMain.handle("intro-begin", () => {
   }, STAGED_DEADLINE_MS);
   return true;
 });
+ipcMain.handle("intro-dim", () => {
+  if (staged && dim && !dim.isDestroyed()) fade(dim, DIM, DIM_IN_MS, "out");
+});
 ipcMain.handle("intro-shaped", () => {
   if (staged && !staged.isDestroyed()) shape(staged, background);
+});
+ipcMain.handle("intro-lights", () => {
+  if (staged && !staged.isDestroyed()) showLights(staged);
+});
+ipcMain.handle("intro-dim-out", (_event, fadeMs: unknown) => {
+  if (!staged || !dim || dim.isDestroyed()) return;
+  const ms = Math.min(Math.max(Number(fadeMs) || 0, 0), 5000);
+  if (ms <= 0) return end(0, false);
+  const current = staged;
+  fade(dim, 0, ms, "inOut", () => {
+    if (staged === current) end(0, false);
+  });
 });
 ipcMain.handle("intro-finish", (_event, fadeMs: unknown) => end(Math.min(Math.max(Number(fadeMs) || 0, 0), 5000), false));
 ipcMain.handle("intro-release", unhold);

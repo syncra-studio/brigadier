@@ -1,6 +1,8 @@
-import { type RefObject, type SVGProps, useEffect, useRef, useState } from "react";
+import { type RefObject, type SVGProps, useEffect, useId, useRef, useState } from "react";
 
+import { PROJECT_SPECTRUM } from "../../../shared/projects";
 import { cx } from "../components/cx";
+import { easeInOut, easeOut, INTRO_BEAT, INTRO_DROP, INTRO_T, seg } from "./intro-canvas";
 
 /*
  * Brigadier's mark, the old app's striped disc (brand-glyph.tsx): a solid core with bars through it and
@@ -204,4 +206,154 @@ export function BrigadierMark({
   );
   // Keep the cut at its physical size instead of squeezing its stripes back into the caller's box.
   return extent ? <span className={cx("inline-flex items-center justify-center", props.className)}>{mark}</span> : mark;
+}
+
+const LAST_COLUMN_X = FIRST_COLUMN_X + COLUMN_GAP * (STRIPES.length - 1);
+const CORE_ENTRIES = CORE_BARS.flatMap((height, column) => (height > 0 ? [{ column, x: FIRST_COLUMN_X + column * COLUMN_GAP, height }] : []));
+
+/**
+ * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
+ * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
+ * on each beat, then draining back to white as the mark glides up.
+ */
+export function IntroMark({
+  clock,
+  settled,
+  still,
+  className,
+}: {
+  clock: (() => number) | null;
+  settled: boolean;
+  still: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const gradId = `${id}-spectrum`;
+  const maskId = `${id}-mask`;
+  const thinRefs = useRef<(SVGRectElement | null)[]>([]);
+  const fatRefs = useRef<(SVGRectElement | null)[]>([]);
+  const stripRefs = useRef<(SVGRectElement | null)[]>([]);
+
+  useEffect(() => {
+    const rest = () => {
+      STRIPES.forEach((height, i) => setRect(thinRefs.current[i] ?? null, FIRST_COLUMN_X + i * COLUMN_GAP, 4.4, height));
+      CORE_ENTRIES.forEach(({ x, height }, j) => setRect(fatRefs.current[j] ?? null, x, 9.6, height));
+      stripRefs.current.forEach((el) => el?.setAttribute("fill-opacity", "0"));
+    };
+
+    if (settled || still || !clock) {
+      rest();
+      return;
+    }
+
+    let raf = 0;
+    let done = false;
+    const step = () => {
+      raf = 0;
+      if (document.hidden || done) return;
+      const t = clock();
+      if (t >= INTRO_T.markUp[1]) {
+        done = true;
+        rest();
+        return;
+      }
+      if (t >= INTRO_T.markIn[0]) {
+        const mi = easeOut(seg(t, INTRO_T.markIn));
+        const mu = easeInOut(seg(t, INTRO_T.markUp));
+        const amount = mi * (1 - mu);
+
+        STRIPES.forEach((height, i) => {
+          const x = FIRST_COLUMN_X + i * COLUMN_GAP;
+          setRect(thinRefs.current[i] ?? null, x, 4.4, height * (1 + amount * 0.22 * Math.sin(t * 6.5 - i * 0.5)));
+        });
+        CORE_ENTRIES.forEach(({ x, height }, j) => {
+          setRect(fatRefs.current[j] ?? null, x, 9.6, height * (1 + amount * 0.1 * Math.sin(t * 6.5 - j * 0.6 + 1.2)));
+        });
+
+        const phase = ((t - INTRO_DROP) / INTRO_BEAT) % 1;
+        const beat = t >= INTRO_DROP && phase >= 0 ? Math.exp(-phase * 4) : 0;
+        const last = STRIPES.length - 1;
+        for (let i = 0; i < STRIPES.length; i++) {
+          const pos = i / last;
+          const sweepStart = INTRO_DROP + INTRO_BEAT + pos * 0.45;
+          const on = seg(t, [sweepStart, sweepStart + 0.2]) * (1 - mu);
+          stripRefs.current[i]?.setAttribute("fill-opacity", String(on * (1 - 0.25 * beat)));
+        }
+      }
+      raf = requestAnimationFrame(step);
+    };
+    const onVis = () => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!done && !raf) {
+        raf = requestAnimationFrame(step);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    raf = requestAnimationFrame(step);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [clock, settled, still]);
+
+  return (
+    <svg viewBox="0 0 256 256" aria-hidden className={className}>
+      <defs>
+        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={FIRST_COLUMN_X} y1={0} x2={LAST_COLUMN_X} y2={0}>
+          {PROJECT_SPECTRUM.map((colour, index) => (
+            <stop key={colour} offset={index / (PROJECT_SPECTRUM.length - 1)} stopColor={`var(--color-tile-${colour.toLowerCase()})`} />
+          ))}
+        </linearGradient>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x={-16} y={-16} width={288} height={288}>
+          {STRIPES.map((height, i) => (
+            <rect
+              key={`t${i}`}
+              ref={(el) => { thinRefs.current[i] = el; }}
+              fill="currentColor"
+              x={FIRST_COLUMN_X + i * COLUMN_GAP - 2.2}
+              y={128 - height / 2}
+              width={4.4}
+              height={height}
+              rx={2.2}
+            />
+          ))}
+          {CORE_ENTRIES.map(({ x, height }, j) => (
+            <rect
+              key={`f${j}`}
+              ref={(el) => { fatRefs.current[j] = el; }}
+              fill="currentColor"
+              x={x - 4.8}
+              y={128 - height / 2}
+              width={9.6}
+              height={height}
+              rx={4.8}
+            />
+          ))}
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`}>
+        <rect x={-16} y={-16} width={288} height={288} fill="currentColor" />
+        {STRIPES.map((_, i) => {
+          const left = i === 0 ? -16 : FIRST_COLUMN_X + i * COLUMN_GAP - COLUMN_GAP / 2;
+          const right = i === STRIPES.length - 1 ? 272 : FIRST_COLUMN_X + i * COLUMN_GAP + COLUMN_GAP / 2;
+          return (
+            <rect
+              key={`c${i}`}
+              ref={(el) => { stripRefs.current[i] = el; }}
+              x={left}
+              y={-16}
+              width={right - left}
+              height={288}
+              fill={`url(#${gradId})`}
+              fillOpacity={0}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
 }

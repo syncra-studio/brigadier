@@ -37,12 +37,12 @@ export function useFocusOnMount<T extends HTMLElement>(): RefObject<T | null> {
 const PRESS = "inline-flex transition-all motion-safe:active:scale-press-button";
 /** Each step's main button: 36 high, 16 before the words, 8 after its key, which sits in a chip. */
 const PRIMARY_BUTTON = cx(PRESS, "h-9 gap-2.5 rounded-full ps-4 pe-2 text-label font-medium");
-/** The intro's: the steps' own at the large control size, its key's chip grown with it. */
-const INTRO_BUTTON = cx(PRESS, "h-control-lg gap-3 rounded-full ps-5 pe-2.5 text-sm font-medium");
+/** The intro's: 44 high pill with 24 horizontal padding and subtle return glyph. */
+const INTRO_BUTTON = cx(PRESS, "h-11 gap-2 rounded-full px-6 text-base font-semibold");
 /** The key in a button: a capsule tinted with the button's own text colour, as the old app drew it. */
 const KEY = "pointer-events-none inline-flex items-center justify-center rounded-capsule border border-transparent bg-current-wash font-sans leading-none select-none";
 const PRIMARY_KEY = cx(KEY, "h-4.5 min-w-4.5 px-1.5 text-2xs");
-const INTRO_KEY = cx(KEY, "h-5.5 min-w-5.5 px-2 text-xs");
+const INTRO_KEY = "pointer-events-none font-sans font-medium leading-none opacity-50 select-none";
 /** The setup's pill: 30 high, round-ended, the label's type. */
 export const PILL = cx(PRESS, "h-7.5 rounded-full text-label font-medium");
 /** Its quieter ones (Sign in, Install, Add folder…): a raised fill in a hairline, 12 to a side. */

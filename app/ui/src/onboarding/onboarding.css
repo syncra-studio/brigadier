@@ -1,12 +1,13 @@
-/* The first launch, as the old app drew it: the welcome intro, the name, then the setup's steps.
-   Its timings and sizes are the "First launch" tokens and keyframes in theme.css.
+/* The first launch: the welcome intro, the name, then the setup's steps.
+   Sizes and colours live in the "First launch" section of theme.css.
 
-   The intro, from the moment it starts (`data-started` on `.welcome`): the orb, the window it
-   opens into and the waves on the shell's dark are drawn on `.welcome-canvas` (intro-canvas.tsx);
-   the mark comes up, glowing, then glides up to the title's centre, shrinking, and fades out there;
-   the title's two lines start together at that point and part into place; the button slides out
-   from under them last, and its animation ending is what makes it usable. Escape (`data-settled`)
-   and reduced motion show the end of all that at once. */
+   The intro runs off the music's audio clock (welcome.tsx, intro-canvas.tsx, mark.tsx): the
+   graphite orb fades in over the dimmed desktop, swells and bursts into the window on the beat
+   drop at 4.80 s, the mark lands, waves and lights up left to right across the ten project
+   colours one beat later before draining back to white as it glides up above the title, then the
+   headline blurs in word by word and Continue blurs in at the bottom while the background glow
+   slowly moves through the project colours. Escape (`data-settled`) and reduced motion show the
+   resting welcome screen at once. */
 
 .welcome {
   position: absolute;
@@ -18,7 +19,11 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  transition: opacity var(--intro-to-name) var(--intro-ease);
+}
+
+/* While the native frame is still staged during the burst, round the scaled WebGL canvas at full Retina resolution. */
+.welcome-canvas[data-clipped] {
+  border-radius: var(--radius-window);
 }
 
 /* Without WebGL there's nothing to draw: the shell's dark shows, and the title on it. */
@@ -26,79 +31,48 @@
   display: none;
 }
 
-/* Continuing, then behind the name, the waves fade out (then go), leaving the same dark; the
-   title and its button fade out first. */
-.welcome:is([data-leaving], [data-step="name"]) .welcome-canvas {
-  opacity: 0;
-}
-
-.welcome[data-leaving] .welcome-copy {
+/* Continuing fades the welcome title and button out while the mark stays put for the name step;
+   already-onboarded users going straight into the app fade the whole copy out. */
+.welcome[data-leaving][data-keep-mark] :is(.welcome-title, .welcome-continue),
+.welcome[data-leaving]:not([data-keep-mark]) .welcome-copy {
   opacity: 0;
   transition: opacity var(--intro-leave) var(--intro-ease);
 }
 
-/* The name: the mark over the question and its field, between the strip and Continue. */
-.welcome-name {
-  position: absolute;
-  inset: var(--spacing-titlebar) 0 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.welcome-name-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding-inline: calc(var(--spacing) * 8);
-  text-align: center;
-}
-
-.welcome-mark {
-  width: var(--intro-mark-size);
-  height: var(--intro-mark-size);
-  flex-shrink: 0;
-  color: var(--color-foreground);
-  pointer-events: none;
-}
-
-/* The intro's mark at the window's centre, a crisp white with a soft glow: it comes up quickly,
-   to be read just as the music drops, is held, then glides to the title's centre, shrinking, and
-   fades out there (only while the intro plays). */
-.welcome-intro-mark {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: var(--intro-held-mark-size);
-  height: var(--intro-held-mark-size);
-  color: var(--color-intro-white);
-  filter: var(--intro-held-mark-glow);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.welcome[data-started]:not([data-settled]) .welcome-intro-mark {
-  animation: intro-mark var(--intro-mark-glide-for) linear var(--intro-mark-at) both;
-}
-
-/* The welcome's heading and its button, centred. */
+/* Shared welcome + name layout: the mark stays in one fixed spot across Continue. */
 .welcome-copy {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+}
+
+.welcome-hero {
+  flex: 1;
+  min-height: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: var(--intro-mark-top);
   padding-inline: calc(var(--spacing) * 8);
   text-align: center;
 }
 
+.welcome-intro-mark {
+  width: var(--intro-held-mark-size);
+  height: var(--intro-held-mark-size);
+  flex-shrink: 0;
+  color: var(--color-intro-white);
+  pointer-events: none;
+}
+
 .welcome-title {
+  margin: var(--intro-mark-gap) 0 0;
   font-family: var(--font-display);
   font-size: var(--welcome-title);
-  line-height: 1.04;
+  line-height: var(--welcome-title-leading);
   letter-spacing: var(--welcome-title-tracking);
   font-weight: 700;
   color: var(--color-intro-white);
@@ -106,55 +80,55 @@
 
 .welcome-title-line {
   display: block;
+  white-space: nowrap;
 }
 
-/* The name's question: 56 over it, 36 under it. */
+.welcome-title-sub {
+  margin-top: var(--welcome-title-line-gap);
+  color: var(--color-intro-subtitle);
+}
+
+.welcome-title-word {
+  display: inline-block;
+}
+
+.welcome[data-step="intro"] [data-animating] {
+  will-change: filter, transform, opacity;
+}
+
+/* Before it starts, or before an element's own blur-in begins: hidden with no filter or animation. */
+.welcome[data-step="intro"]:not([data-started], [data-settled]) :is(.welcome-intro-mark, .welcome-title-word, .welcome-continue),
+.welcome[data-step="intro"]:not([data-settled]) [data-pending] {
+  opacity: 0;
+}
+
+/* The welcome and name Continue button, centred at the same bottom offset. */
+.welcome-continue {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  padding-bottom: var(--intro-continue-bottom);
+}
+
+/* The name step sits directly under the shared mark. */
+.welcome-name-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+  margin-top: var(--intro-mark-gap);
+}
+
 .welcome-heading {
-  padding: calc(var(--spacing) * 14) 0 calc(var(--spacing) * 9);
+  padding-bottom: calc(var(--spacing) * 7);
   font-size: var(--welcome-heading);
   line-height: 1.2;
   letter-spacing: var(--onboarding-heading-tracking);
   font-weight: 600;
 }
 
-/* The name's Continue, centred 56 above the window's bottom. */
-.welcome-name .welcome-continue {
-  display: flex;
-  flex-shrink: 0;
-  justify-content: center;
-  padding-bottom: calc(var(--spacing) * 14);
-}
-
-.welcome[data-step="intro"] .welcome-continue {
-  margin-top: var(--welcome-title-gap);
-}
-
-/* Before it starts: nothing but the backdrop. */
-.welcome[data-step="intro"]:not([data-started], [data-settled]) :is(.welcome-copy, .welcome-continue) {
-  opacity: 0;
-}
-
-/* Playing: nothing is left on the title or the button once they end (no fill forwards). */
-.welcome[data-step="intro"][data-started]:not([data-settled]) {
-  .welcome-title {
-    position: relative;
-    z-index: 1;
-  }
-
-  .welcome-title-line {
-    animation: intro-part-up var(--intro-part-for) var(--intro-ease) var(--intro-part-at) backwards;
-  }
-
-  .welcome-title-line:nth-child(2) {
-    animation-name: intro-part-down;
-  }
-
-  .welcome-continue {
-    animation: intro-continue-in var(--intro-continue-for) var(--intro-ease) var(--intro-continue-at) backwards;
-  }
-}
-
-.welcome-name > * {
+.welcome-name-form > *,
+.welcome[data-step="name"] .welcome-continue {
   animation: onboarding-in var(--onboarding-step-in) var(--intro-ease) both;
 }
 
@@ -197,7 +171,7 @@ html[data-intro="staged"] body {
 
 @media (prefers-reduced-motion: reduce) {
   .welcome *,
-  .welcome-name > *,
+  .welcome-name-form > *,
   .onboarding-step > * {
     animation: none !important;
   }
