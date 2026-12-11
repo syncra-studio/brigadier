@@ -1780,7 +1780,10 @@
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge. */
   --tabs-start: max(calc(var(--spacing-toggle-start) + var(--toggle-room)), var(--sidebar-shown));
   & > .content-card {
-    margin-inline: calc(var(--sidebar-push) + var(--spacing) * 2.5 * var(--sidebar-fold)) calc(var(--spacing) * 2.5 - var(--sidebar-push));
+    margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
+  }
+  &:is([data-library-open], [data-paging]) > .content-card {
+    translate: var(--sidebar-push) 0;
   }
 }
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
@@ -1825,7 +1828,7 @@
 }
 @utility sidebar-page {
   opacity: clamp(0, 1 - var(--sidebar-page) / 0.55, 1);
-  clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
+  clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 calc(var(--sidebar-page) * var(--spacing-rail)));
   translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
 }
 @utility library-page {
@@ -2078,7 +2081,7 @@
   justify-content: center;
   gap: calc(var(--spacing) * 1.25);
   height: calc(var(--spacing) * 14);
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-surface);
   color: var(--color-strip-foreground);
   font-size: var(--text-2xs);
   line-height: 1;

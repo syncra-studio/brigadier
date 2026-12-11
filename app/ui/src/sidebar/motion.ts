@@ -14,8 +14,10 @@ export const SPRINGS = {
   swipe: [0.25, 1],
   /** A click or a key changing the space. */
   space: [0.4, 1],
-  /** The Library coming in from the left, or going: a swipe, its foot icon, ⇧⌘L. */
+  /** The Library coming in from the left, or going: a flick, its foot icon, ⇧⌘L. */
   library: [0.2, 1],
+  /** The Library settling open after a slow drag past halfway. */
+  librarySlow: [0.23, 0.95],
   /** The sidebar shown or hidden: the toggle, ⌘B, a drag past its fold. */
   fold: [0.25, 0.9],
   /** A row moving to its place, or coming in. */
@@ -37,16 +39,23 @@ export const SWIPE = { page: 0.5, fast: 0.5, idleMs: 120, stretch: 0.15, reach: 
 export const rubber = (dist: number) => (1 - 1 / ((dist * SWIPE.stretch) / SWIPE.reach + 1)) * SWIPE.reach;
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+const springCache = new Map<string, { easing: string; duration: number }>();
 
 /** A spring as a CSS easing and how long it takes to settle (ms), for an element's `animate`; none with reduced motion. */
 export function spring([response, fraction]: Spring): { easing: string; duration: number } {
-  const w0 = (2 * Math.PI) / response;
-  const wd = w0 * Math.sqrt(Math.max(1 - fraction * fraction, 1e-6));
-  const at = (t: number) => 1 - Math.exp(-fraction * w0 * t) * (Math.cos(wd * t) + ((fraction * w0) / wd) * Math.sin(wd * t));
-  let end = 5;
-  while (end > 0 && Math.abs(1 - at(end)) <= 0.001) end -= 0.001;
-  const points = Array.from({ length: 25 }, (_, i) => (i === 24 ? 1 : +at((end * i) / 24).toFixed(3)));
-  return { easing: `linear(${points.join(", ")})`, duration: still.matches ? 0 : Math.round(end * 1000) };
+  const key = `${response}:${fraction}`;
+  let built = springCache.get(key);
+  if (!built) {
+    const w0 = (2 * Math.PI) / response;
+    const wd = w0 * Math.sqrt(Math.max(1 - fraction * fraction, 1e-6));
+    const at = (t: number) => 1 - Math.exp(-fraction * w0 * t) * (Math.cos(wd * t) + ((fraction * w0) / wd) * Math.sin(wd * t));
+    let end = 5;
+    while (end > 0 && Math.abs(1 - at(end)) <= 0.001) end -= 0.001;
+    const points = Array.from({ length: 25 }, (_, i) => (i === 24 ? 1 : +at((end * i) / 24).toFixed(3)));
+    built = { easing: `linear(${points.join(", ")})`, duration: Math.round(end * 1000) };
+    springCache.set(key, built);
+  }
+  return { easing: built.easing, duration: still.matches ? 0 : built.duration };
 }
 
 /** Pressed, `el` gives to 95% and springs back as it's let go, with `how`. */

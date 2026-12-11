@@ -141,7 +141,7 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
           </FootButton>
         </div>
         <div className="flex h-7.5 items-center justify-between px-1.5">
-          <FootButton tip="Show sidebar" shortcut={keysOf("sidebar")[0]} onClick={() => setLibrary(false)}>
+          <FootButton tip="Show sidebar" shortcut={keysOf("library")[0]} onClick={() => setLibrary(false)}>
             <ArrowRight />
           </FootButton>
           <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings("general")}>

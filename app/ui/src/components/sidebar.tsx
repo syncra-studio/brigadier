@@ -29,6 +29,8 @@ type SidebarContextProps = {
   setLibrary: (library: boolean, motion?: Motion) => void;
   /** A swipe between the sidebar and the Library holds the page there, 0 to 1, till `setLibrary` lets it go. */
   scrub: (page: number) => void;
+  /** Where --sidebar-page is right now (0 the sidebar, 1 the Library), including mid-spring. */
+  pageAt: () => number;
   toggleSidebar: () => void;
   /** null: back to the default. */
   onWidthChange: (width: number | null) => void;
@@ -88,6 +90,7 @@ export function SidebarProvider({
     const run = el.animate(keyframes, { ...options, fill: "forwards" });
     all.set(name, run);
     run.finished.then(() => {
+      if (all.get(name) !== run) return;
       run.cancel();
       all.delete(name);
       if (all.size === 0) el.removeAttribute("data-paging");
@@ -96,8 +99,20 @@ export function SidebarProvider({
   };
   const glide = (name: string, to: number, how: Spring) => {
     const el = ground.current;
-    if (el) hold(name, [{ [name]: Number(getComputedStyle(el).getPropertyValue(name)) }, { [name]: to }], spring(how));
+    if (!el) return;
+    const from = Number(getComputedStyle(el).getPropertyValue(name));
+    if (Math.abs(from - to) < 1e-4) {
+      moving.current.get(name)?.cancel();
+      moving.current.delete(name);
+      if (moving.current.size === 0) el.removeAttribute("data-paging");
+      return;
+    }
+    hold(name, [{ [name]: from }, { [name]: to }], spring(how));
   };
+  const pageAt = useCallback(() => {
+    const el = ground.current;
+    return el ? Number(getComputedStyle(el).getPropertyValue("--sidebar-page")) || 0 : 0;
+  }, []);
   const scrub = useCallback((at: number) => {
     const page = moving.current.get("--sidebar-page");
     const held = page?.playState === "paused" ? page : hold("--sidebar-page", [{}, {}], { duration: 1 });
@@ -124,7 +139,14 @@ export function SidebarProvider({
     [library],
   );
   // Every path (the titlebar toggle, ⌘B, View › Toggle Sidebar) shows or hides it [D67].
-  const toggleSidebar = useCallback(() => setOpen(!open), [open, setOpen]);
+  const toggleSidebar = useCallback(() => {
+    if (!open && library) {
+      moving.current.get("--sidebar-page")?.cancel();
+      moving.current.delete("--sidebar-page");
+      showLibrary(false);
+    }
+    setOpen(!open);
+  }, [open, library, setOpen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -137,8 +159,8 @@ export function SidebarProvider({
   }, [toggleSidebar]);
 
   const context = useMemo<SidebarContextProps>(
-    () => ({ open, setOpen, library, setLibrary, scrub, toggleSidebar, onWidthChange }),
-    [open, setOpen, library, setLibrary, scrub, toggleSidebar, onWidthChange],
+    () => ({ open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange }),
+    [open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange],
   );
 
   return (
