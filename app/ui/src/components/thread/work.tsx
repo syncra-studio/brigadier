@@ -45,7 +45,7 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
     >
       <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>
       <span className="flex text-faint-foreground">
-        <Chevron always />
+        <Chevron always small />
       </span>
     </button>
   );

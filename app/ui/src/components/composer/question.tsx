@@ -460,7 +460,7 @@ function QuestionPage({
             }
           >
             {/* A held card has no Skip: its field sends only words. */}
-            <button type="button" className={actionButton(ready ? "primary" : "outline", "font-medium")} disabled={busy || waits !== undefined || (held && !ready)} title={waits} onClick={submit}>
+            <button type="button" className={actionButton(ready ? "primary" : "outline")} disabled={busy || waits !== undefined || (held && !ready)} title={waits} onClick={submit}>
               {!ready && !held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
             </button>
           </ActionFreeText>

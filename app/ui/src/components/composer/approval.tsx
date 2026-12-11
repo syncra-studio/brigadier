@@ -106,7 +106,7 @@ export type ApprovalStep = { index: number; total: number; onStep: (index: numbe
 const MAKES_WAY = "makes-way grid data-gone:w-0 data-gone:-ms-2";
 
 const ENTER_KEY = (
-  <Kbd variant="chip" aria-hidden className="@max-card-narrow/approval-card:hidden">
+  <Kbd variant="card" aria-hidden className="@max-card-narrow/approval-card:hidden">
     ⏎
   </Kbd>
 );
@@ -211,7 +211,7 @@ export function ApprovalCard({
       data-action="approval"
     >
       <div className="flex min-w-0 flex-col gap-2 px-4 pt-3.5 pb-2.5">
-        <div className="flex min-w-0 items-center gap-2 text-code leading-5 text-card-kind svg:size-4.5 svg:shrink-0">
+        <div className="flex min-w-0 items-center gap-2 text-code leading-5 text-card-kind svg:size-4 svg:shrink-0">
           {shown.icon}
           <span className="shrink-0">{shown.kind}</span>
           {approval.agent && <span className="truncate">· {approval.agent}</span>}
@@ -276,7 +276,7 @@ export function ApprovalCard({
             <div data-gone={refusing || undefined} inert={refusing} className={MAKES_WAY}>
               <button type="button" className={actionButton("outline")} disabled={busy} onClick={deny}>
                 {shown.deny ?? APPROVAL_WORDS.deny}
-                <Kbd variant="chip" aria-hidden className="@max-card-narrow/approval-card:hidden">
+                <Kbd variant="card" aria-hidden className="text-muted-foreground @max-card-narrow/approval-card:hidden">
                   Esc
                 </Kbd>
               </button>

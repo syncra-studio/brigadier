@@ -16,12 +16,13 @@ export const STEPS = "ms-2 mt-3 flex min-w-0 flex-col gap-3 border-s border-divi
 /** What an opened row shows, under it. */
 export const DETAIL = "flex min-w-0 flex-col gap-1 py-1 text-sm text-row-foreground";
 
-/** A row's chevron: hidden until the row is hovered or focused; turned and kept while it's open. */
-export function Chevron({ always = false }: { always?: boolean }) {
+/** A row's chevron: hidden until the row is hovered or focused; turned and kept while it's open. `small`: the turn's "Worked for" one, 12 (oRRjI). */
+export function Chevron({ always = false, small = false }: { always?: boolean; small?: boolean }) {
   return (
     <ChevronRightAlt
       className={cx(
-        "-ms-0.5 size-icon-sm shrink-0 chevron-motion group-hover:text-foreground group-focus-visible:text-foreground group-aria-expanded:rotate-90",
+        "-ms-0.5 shrink-0 chevron-motion group-hover:text-foreground group-focus-visible:text-foreground group-aria-expanded:rotate-90",
+        small ? "size-icon-xs" : "size-icon-sm",
         !always && "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-aria-expanded:opacity-100",
       )}
     />

@@ -122,8 +122,8 @@ export function ToolBox({ prose = false, clamp = false, children }: { prose?: bo
     return () => observer.disconnect();
   }, [clamp]);
   return (
-    <div data-slot="tool-box" className="mx-3 flex flex-col rounded-control bg-code-surface text-tool-box-text">
-      <div className="max-h-60 overflow-auto px-3 pt-2 pb-2">
+    <div data-slot="tool-box" className="mx-3 flex flex-col rounded-control bg-code-surface text-foreground">
+      <div className="max-h-60 overflow-auto px-3 py-2.25">
         <div ref={text} className={cx("break-words whitespace-pre-wrap select-text", prose ? "text-sm" : "font-mono text-code", clamp && !expanded && "line-clamp-3")}>
           {children}
         </div>
@@ -184,7 +184,7 @@ export function ActionCard({ className, container = "approval", ...props }: Comp
 export function ActionCardTitle({ children, detail }: { children: ReactNode; detail?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <h2 className="min-w-0 text-sm leading-5 font-medium wrap-anywhere">{children}</h2>
+      <h2 className="min-w-0 text-chat leading-5 font-medium wrap-anywhere text-chat-foreground">{children}</h2>
       {detail && <p className="text-code text-toolbar-foreground">{detail}</p>}
     </div>
   );
@@ -193,9 +193,9 @@ export function ActionCardTitle({ children, detail }: { children: ReactNode; det
 /** A button's look on a card: a capsule, the primary filled, the other outlined. */
 export function actionButton(variant: "primary" | "outline", className?: string): string {
   return cx(
-    "group/action inline-flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-capsule border border-fill px-2 text-code leading-4.5 whitespace-nowrap select-none",
+    "group/action inline-flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-capsule border border-fill px-2.5 text-code leading-4.5 font-medium whitespace-nowrap select-none",
     "transition-all focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-disabled motion-safe:enabled:active:scale-press-button",
-    variant === "primary" ? "bg-foreground text-composer enabled:hover:bg-action-primary-hover" : "bg-action-wash text-foreground enabled:hover:bg-fill",
+    variant === "primary" ? "bg-foreground text-primary-fg enabled:hover:bg-action-primary-hover" : "bg-action-wash text-foreground enabled:hover:bg-fill",
     className,
   );
 }
@@ -274,7 +274,7 @@ function Marker({ chosen, children }: { chosen?: boolean; children?: ReactNode }
       aria-hidden
       data-slot="action-marker"
       className={cx(
-        "flex size-5 shrink-0 items-center justify-center self-start rounded-sm border text-xs leading-none font-medium select-none",
+        "flex size-5 shrink-0 items-center justify-center self-start rounded-checkbox border text-2xs leading-none select-none",
         chosen ? "border-foreground text-foreground" : "border-marker text-marker-foreground",
       )}
     >
@@ -338,10 +338,10 @@ export function ActionOption({
       <Marker chosen={chosen}>{number}</Marker>
       <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
         <span className="inline-flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 font-medium wrap-anywhere">{label}</span>
+          <span className="min-w-0 text-sm wrap-anywhere">{label}</span>
           {recommended && <Badge variant="secondary">Recommended</Badge>}
         </span>
-        {description && <span className="min-w-0 wrap-anywhere text-toolbar-foreground">{description}</span>}
+        {description && <span className="min-w-0 wrap-anywhere text-muted-foreground">{description}</span>}
       </span>
       <ArrowRight
         aria-hidden
