@@ -1584,6 +1584,80 @@
   }
 }
 
+/* New project sidebar page: smooth tint for the card art, swatches and primary CTA, using existing tokens. */
+@utility new-project-tint {
+  transition: --tint var(--duration-ground) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+@utility new-project-go {
+  background-color: color-mix(in srgb, var(--tint) 88%, var(--color-primary));
+  color: var(--color-tile-ink);
+  transition:
+    filter var(--duration-sidebar-hover),
+    opacity var(--duration-sidebar-drop),
+    scale var(--duration-sidebar-press),
+    background-color var(--duration-ground) var(--ease-sidebar);
+  &:hover:not(:disabled) {
+    filter: brightness(1.07);
+  }
+  &:active:not(:disabled) {
+    scale: var(--scale-press-button);
+  }
+  &:disabled {
+    background-color: color-mix(in srgb, var(--tint) 30%, var(--color-card));
+    color: var(--color-faint-foreground);
+    cursor: not-allowed;
+  }
+  &[data-alt] {
+    background-color: var(--color-fill-hover);
+    color: var(--color-chat-title);
+    &:hover:not(:disabled) {
+      background-color: var(--color-fill-active);
+      filter: none;
+    }
+  }
+}
+@utility new-project-swatch {
+  transition:
+    transform var(--duration-sidebar-clear) var(--ease-sidebar-quick),
+    box-shadow var(--duration-sidebar-hover);
+  &:hover {
+    transform: scale(1.18);
+  }
+  &[aria-checked="true"] {
+    box-shadow:
+      0 0 0 2px var(--color-ground),
+      0 0 0 3.5px var(--color-primary);
+  }
+}
+@utility new-project-art {
+  & .np-back {
+    fill: color-mix(in srgb, var(--tint) 35%, var(--color-card));
+    stroke: var(--color-input);
+  }
+  & .np-front {
+    fill: color-mix(in srgb, var(--tint) 55%, var(--color-popover));
+    stroke: var(--color-marker);
+  }
+  & .np-accent {
+    fill: var(--tint);
+  }
+  & .np-stroke {
+    stroke: var(--tint);
+  }
+  & .np-line {
+    fill: var(--color-primary);
+  }
+  & .np-plus-bg {
+    fill: var(--color-primary);
+  }
+  & .np-plus-fg {
+    stroke: var(--color-tile-ink);
+  }
+}
+
 /* Text scrolled under the top edge of a field fades out (the composer once it scrolls). */
 @utility mask-fade-top {
   mask-image: linear-gradient(to bottom, transparent, black var(--spacing-control-sm));

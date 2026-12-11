@@ -40,6 +40,8 @@ export type Source = {
   identity(path: string, name?: string, email?: string): Promise<GitIdentity>;
   /** The native folder picker, starting at `at`. */
   pick(at?: string): Promise<string | null>;
+  /** Saves the project's chosen name and icon/colour right after creation (`projects set`). */
+  customize?(id: string, change: { name?: string; icon?: string }): Promise<unknown>;
 };
 
 /** The dialog: open, with the folder it starts on ("" for none). Each opening starts over. */
@@ -113,6 +115,10 @@ export const daemonSource: Source = {
   github: async () => (await run(["projects", "github"])).github as GitHub,
   identity: async (path, name, email) => (await run(["projects", "identity", "--to", path, ...(name === undefined ? [] : ["--name", name, "--email", email ?? ""])])) as GitIdentity,
   pick: async (at) => ((await window.brigadier?.pickFolders({ at })) ?? [])[0] ?? null,
+  customize: (id, { name, icon }) => {
+    const args = [...(name ? ["--name", name] : []), ...(icon !== undefined ? ["--icon", icon] : [])];
+    return args.length ? run(["projects", "set", id, ...args]) : Promise.resolve();
+  },
 };
 
 /** The app menu's View › Add project… and File › Open Folder… (⇧⌘O) [D165]; called once by the app. */
