@@ -6,9 +6,10 @@
 use brigadier_core::git::{self, Checkout, Target, files};
 use brigadier_core::message::is_image;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool};
+use std::time::{Duration, Instant};
 
 /// The ranked list's rows, and each section's, as the old app's.
 const RESULT_ROWS: usize = 8;
@@ -154,18 +155,52 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
     json!({"ok": true, "query": q, "groups": groups})
 }
 
+const LIST_TTL: Duration = Duration::from_secs(2);
+
+fn cached_entries(checkout: &Checkout) -> Option<Arc<Vec<(u8, String, bool)>>> {
+    type Cache = HashMap<PathBuf, (Instant, Arc<Vec<(u8, String, bool)>>)>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let now = Instant::now();
+    if let Ok(map) = cache.lock()
+        && let Some((at, entries)) = map.get(&checkout.root)
+        && now.duration_since(*at) < LIST_TTL
+    {
+        return Some(entries.clone());
+    }
+    let entries = Arc::new(files::entries(checkout, &AtomicBool::new(false)).ok()?);
+    if let Ok(mut map) = cache.lock() {
+        if map.len() >= 16 {
+            map.retain(|_, (at, _)| now.duration_since(*at) < LIST_TTL);
+            if map.len() >= 16 {
+                map.clear();
+            }
+        }
+        map.insert(checkout.root.clone(), (Instant::now(), entries.clone()));
+    }
+    Some(entries)
+}
+
 /// `{owner, paths}` → `{ok, found: {asked: {path, folder}}}`: which of an answer's path-like words
 /// name a file or folder of the session's checkout, so the answer draws it as the composer's chip
 /// [D251]. A path under the checkout's root counts as the relative one; a bare file name, when
 /// exactly one file has it. A whole path elsewhere that exists (`/Users/me/Downloads/a.png`, `~/a.png`)
 /// counts too, as `outside` [D290]; each hit says where it is on disk (`at`) and whether it's an image.
 pub fn paths(data: &Path, req: &Value) -> Value {
+    if req["paths"].as_array().is_none_or(Vec::is_empty) {
+        return json!({"ok": true, "found": {}});
+    }
     let target = Target::Session(req["owner"].as_str().unwrap_or(""));
     // Where a tab of the file reads it: a plain folder too, a no-project worker's edit folder [C70].
     let checkout = git::files_of(data, &target).ok();
-    let listed =
-        (checkout.as_ref()).and_then(|c| files::mention(c, "", &AtomicBool::new(false)).ok());
-    paths_in(data, req, checkout.as_ref(), listed.as_deref(), false)
+    let listed = checkout.as_ref().and_then(cached_entries);
+    paths_in(
+        data,
+        req,
+        checkout.as_ref(),
+        listed.as_deref().map(Vec::as_slice),
+        false,
+    )
 }
 
 /// `paths` over `listed`, the checkout's listing (none: a plain folder's). A phone's (`phone`) says

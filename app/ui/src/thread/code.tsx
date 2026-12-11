@@ -6,7 +6,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code } from "../icons";
 import { useFindSearching } from "./find-text";
-import { highlight } from "../../../shared/highlight";
+import { highlight, highlightSync } from "../../../shared/highlight";
 import { useKept } from "./kept";
 import "./code.css";
 
@@ -62,7 +62,7 @@ export function CodeBlock({
   // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
   const tail = folded && live;
   const shown = !folded ? code : tail ? code.split("\n").slice(-FOLDED_LINES).join("\n") : code.split("\n", FOLDED_LINES).join("\n");
-  const html = useHighlight(shown, language);
+  const html = useHighlight(shown, language, live);
   // A plain-text block, like a draft to copy, wraps instead of scrolling sideways [D248]; code wraps when asked [D525].
   const prose = isProse(language);
   const [wrap, setWrap] = useKept(`${keep}:wrap`);
@@ -112,22 +112,31 @@ export function CodeBlock({
   );
 }
 
-/** The highlighter's escaped HTML for `code`, once it has stopped changing for a moment; null until then. */
-function useHighlight(code: string, language: string): string | null {
-  const [done, setDone] = useState<{ code: string; html: string | null } | null>(null);
+/** The highlighter's escaped HTML for `code`: instant when cached/loaded (and short while live), async otherwise. */
+function useHighlight(code: string, language: string, live: boolean): string | null {
+  const immediate = !live || code.length <= 4000 ? highlightSync(code, language) : undefined;
+  const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
   useEffect(() => {
-    if (!language) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      highlight(code, language).then(
-        (html) => live && setDone({ code, html }),
-        () => live && setDone({ code, html: null }),
+    if (!language || immediate !== undefined) return;
+    let active = true;
+    const run = () => {
+      void highlight(code, language).then(
+        (html) => active && setDone({ code, language, html }),
+        () => active && setDone({ code, language, html: null }),
       );
-    }, 120);
+    };
+    if (!live) {
+      run();
+      return () => {
+        active = false;
+      };
+    }
+    const timer = window.setTimeout(run, 120);
     return () => {
-      live = false;
+      active = false;
       window.clearTimeout(timer);
     };
-  }, [code, language]);
-  return done?.code === code ? done.html : null;
+  }, [code, language, live, immediate]);
+  if (immediate !== undefined) return immediate;
+  return done?.code === code && done.language === language ? done.html : null;
 }

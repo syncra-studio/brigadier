@@ -12,6 +12,7 @@ import { SetupRow } from "../components/thread/setup";
 import type { Item, Setup, Turn, Work } from "../thread/item";
 import { type Line, lineMaker } from "../thread/lines";
 import { Markdown } from "../thread/markdown";
+import { AnswerRefs } from "../thread/refs";
 import { GroupLine } from "../components/thread/body";
 import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
@@ -82,7 +83,9 @@ export function WorkerDetails({ worker }: { worker: Worker }) {
         {worker.brief && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">Instructions</h3>
           <div className="text-sm leading-relaxed">
-            <Markdown text={worker.brief} keep={`instructions:${worker.id}`} />
+            <AnswerRefs text={worker.brief} done>
+              <Markdown text={worker.brief} keep={`instructions:${worker.id}`} />
+            </AnswerRefs>
           </div>
         </section>}
       </div>
@@ -107,7 +110,9 @@ export function WorkerBrief({ id, text }: { id: string; text: string }) {
   return (
     <div data-slot="worker-brief" className="flex max-w-full min-w-0 flex-col gap-1 self-end rounded-thread bg-muted px-3 py-2 text-sm">
       <div ref={body} data-slot="worker-instructions" className={cx("min-w-0 leading-relaxed wrap-anywhere", !open && "line-clamp-3")}>
-        <Markdown text={text} keep={`brief:${id}`} />
+        <AnswerRefs text={text} done>
+          <Markdown text={text} keep={`brief:${id}`} />
+        </AnswerRefs>
       </div>
       {(long || open) && (
         <button type="button" onClick={() => setOpen(!open)} className="cursor-pointer self-start rounded-control text-xs text-row-foreground hover:text-foreground focus-visible:focus-ring">
@@ -145,11 +150,15 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
     if (item.streaming && !item.text.trim()) return null;
     return item.role === "user" ? (
       <div data-slot="worker-received" className="max-w-full min-w-0 self-end rounded-thread bg-muted px-3 py-2 text-sm">
-        <Markdown text={item.text} keep={item.id} />
+        <AnswerRefs text={item.text} done>
+          <Markdown text={item.text} keep={item.id} />
+        </AnswerRefs>
       </div>
     ) : (
       <div className="min-w-0 leading-relaxed wrap-anywhere text-foreground">
-        <Markdown text={item.text} keep={item.id} streaming={item.streaming} />
+        <AnswerRefs text={item.text} done={!item.streaming}>
+          <Markdown text={item.text} keep={item.id} streaming={item.streaming} />
+        </AnswerRefs>
       </div>
     );
   }

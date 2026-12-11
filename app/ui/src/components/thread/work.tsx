@@ -6,6 +6,7 @@ import { groupWords, ORDER, useSecond } from "../../thread/words";
 import { workHeaderWords } from "../../../../shared/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
+import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 import { finished, reviewer } from "../../workers/chip";
 import { useWorkers } from "../../workers/live";
@@ -78,7 +79,7 @@ export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }
       </div>
     );
   return (
-    <OpeningRow keep={item.id} detail={<div className="ps-6"><Markdown text={item.text} keep={item.id} /></div>}>
+    <OpeningRow keep={item.id} detail={<div className="ps-6"><AnswerRefs text={item.text} done><Markdown text={item.text} keep={item.id} /></AnswerRefs></div>}>
       <StepIcon icon={Lightbulb} />
       <Words verb={words} />
     </OpeningRow>

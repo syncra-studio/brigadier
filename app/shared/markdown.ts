@@ -353,13 +353,31 @@ export function refPaths(text: string): string[] {
 
 // What Rust's `paths` last found of each session's words, while the app runs: an answer drawn again (its session opened
 // again, its row back in view) has its links at once, never its plain words first, till the new reply comes.
+const EMPTY_PATHS: Record<string, unknown> = Object.freeze({});
 const seenPaths = new Map<string, Record<string, unknown>>();
-export const pathsSeen = <Hit>(owner: string | undefined): Record<string, Hit> => ((owner && seenPaths.get(owner)) || {}) as Record<string, Hit>;
+const pathListeners = new Set<() => void>();
+export const subscribePaths = (listener: () => void) => {
+  pathListeners.add(listener);
+  return () => void pathListeners.delete(listener);
+};
+export const pathsSeen = <Hit>(owner: string | undefined): Record<string, Hit> => ((owner && seenPaths.get(owner)) || EMPTY_PATHS) as Record<string, Hit>;
 export function sawPaths(owner: string, paths: readonly string[], found: Record<string, unknown>) {
-  const seen = { ...seenPaths.get(owner) };
-  for (const path of paths) if (Object.hasOwn(found, path)) seen[path] = found[path];
-  else delete seen[path];
+  const prev = seenPaths.get(owner);
+  const seen = { ...prev };
+  let changed = !prev;
+  for (const path of paths) {
+    if (Object.hasOwn(found, path)) {
+      const next = found[path];
+      if (!changed && JSON.stringify(seen[path]) !== JSON.stringify(next)) changed = true;
+      seen[path] = next;
+    } else if (Object.hasOwn(seen, path)) {
+      changed = true;
+      delete seen[path];
+    }
+  }
+  if (!changed) return;
   seenPaths.set(owner, seen);
+  for (const listener of pathListeners) listener();
 }
 
 /**

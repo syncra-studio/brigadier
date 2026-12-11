@@ -223,6 +223,8 @@ export function SessionWorkersStrip({ id }: { id: string }) {
  * its target names, else the newest at work, else the newest done. Closing it stops nothing.
  */
 export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind; target?: string }) {
+  const { daemon } = useDaemon();
+  const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const family = useFamily(owner);
   const agents = useAgents(owner);
@@ -241,7 +243,15 @@ export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind
       <div className="flex min-h-0 min-w-0 flex-1">
         <WorkerList workers={all} subagents={ids} selected={shown} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {worker ? <WorkerView key={worker.id} worker={worker} owner={owner} /> : agent && <SubagentView key={agent.id} item={agent} />}
+          {worker ? (
+            <WorkerView key={worker.id} worker={worker} owner={owner} />
+          ) : (
+            agent && (
+              <SessionOfThread value={teamCtx}>
+                <SubagentView key={agent.id} item={agent} />
+              </SessionOfThread>
+            )
+          )}
         </div>
       </div>
     </WorkersPanel.Provider>
@@ -292,6 +302,7 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   // A message on its way shows under its thread until Rust's has it, Try again if refused [D108].
   const sending = useSending(worker.id);
   const arriving = useArriving(worker.id, answered);
+  const workerCtx = useMemo(() => ({ id: worker.id, offline: daemon === null }), [worker.id, daemon]);
   return (
     <section aria-label={`Worker: ${worker.name}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkerHeader
@@ -300,21 +311,17 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
         onBack={details ? () => setDetails(false) : undefined}
         onToggleDetails={() => setDetails(!details)}
       />
-      <ParentName value={parent}>
-        {details ? (
-          <WorkerDetails worker={worker} />
-        ) : (
-          // Its own folder, where its images are kept [D289].
-          <SessionOfThread value={{ id: worker.id, offline: daemon === null }}>
+      <SessionOfThread value={workerCtx}>
+        <ParentName value={parent}>
+          {details ? (
+            <WorkerDetails worker={worker} />
+          ) : (
+            // Its own folder, where its images are kept [D289].
             <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} footer={(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>} />
-          </SessionOfThread>
-        )}
-      </ParentName>
-      {!details && (
-        <SessionOfThread value={{ id: worker.id, offline: daemon === null }}>
-          <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker />
-        </SessionOfThread>
-      )}
+          )}
+        </ParentName>
+        {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker />}
+      </SessionOfThread>
     </section>
   );
 }
@@ -325,6 +332,8 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
  * [D176]. It opens the Agents tab on the one it picks; no controls here, they're in the composer strip and the thread.
  */
 export function AgentsCard({ owner }: { owner: string }) {
+  const { daemon } = useDaemon();
+  const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const agents = useAgents(owner);
   const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);

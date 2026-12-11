@@ -443,13 +443,12 @@ impl Thread {
 
     fn add_as(&mut self, mut row: Value, id: Option<String>) -> usize {
         let at = self.items.len();
-        // Anything else of the turn: the CLI is past the thought it was writing, whose whole text may still come [D170].
-        if let Some(t) = self
-            .thinking
-            .filter(|&t| t < at && row["kind"] != "reasoning")
-        {
-            self.items[t]["streaming"] = false.into();
-            self.changed_items.insert(t);
+        // Anything else of the turn: past the thought or reply being written, whose whole text may still come [D170].
+        for (slot, skip) in [(self.thinking, "reasoning"), (self.streaming, "message")] {
+            if let Some(t) = slot.filter(|&t| t < at && row["kind"] != skip && self.items[t]["streaming"] == true) {
+                self.items[t]["streaming"] = false.into();
+                self.changed_items.insert(t);
+            }
         }
         let n = at as u64 + 1;
         if let Some(id) = &id {
