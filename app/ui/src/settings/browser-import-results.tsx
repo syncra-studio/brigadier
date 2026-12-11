@@ -1,9 +1,12 @@
+import { useEffect } from "react";
+
 import { counted, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp } from "../browser/imports";
 import { ProfileDisc } from "../browser/profile-mark";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { DialogFooter } from "../components/dialog";
+import { Kbd } from "../components/kbd";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
 import { FlowHeader } from "./browser-import-cards";
@@ -65,6 +68,18 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
   const session = latestSession(useDaemon().rows);
   const first = results.find((result) => result.outcome.type === "done");
   const waiting = results.some(({ outcome }) => outcome.type === "done" && outcome.siteStorage === "nextStart");
+  const primary = waiting ? restartApp : onDone;
+  // Enter presses the main button, as on the setup steps; a focused button keeps its own Enter.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || event.isComposing || event.repeat) return;
+      if (event.target instanceof Element && event.target.closest("button, a[href]")) return;
+      event.preventDefault();
+      primary();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [primary]);
   return (
     <>
       <FlowHeader source={source} title={`Imported from ${source.name}`} description={resultSummary(results)} />
@@ -87,8 +102,14 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
         )}
         <Button variant={waiting ? "ghost" : undefined} onClick={onDone}>
           {waiting ? "Later" : "Done"}
+          {!waiting && <Kbd>↩</Kbd>}
         </Button>
-        {waiting && <Button onClick={restartApp}>Restart Brigadier</Button>}
+        {waiting && (
+          <Button onClick={restartApp}>
+            Restart Brigadier
+            <Kbd>↩</Kbd>
+          </Button>
+        )}
       </DialogFooter>
     </>
   );
