@@ -192,19 +192,20 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool. Actions
   settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
   effect is read back: the text in the field, the content moved, the words expected on screen.
-- **Point mode** (⇧⌘P), on a live device in a chat's tab or Devices panel: hover outlines an
-  element; click or drag and a numbered, cropped screenshot goes into your message with the
-  element's label, role and frame.
-- Each device in the panel, picture in picture over the chat, a tab, or a window of its own, in its real
-  model's body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate
-  (⇧⌘1) and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can
-  place a view themselves, and booted devices appear in the Devices panel automatically.
+- **Point mode** (⇧⌘P), on a live device in the Devices panel, picture in picture or a detached window:
+  hover outlines an element; click or drag and a numbered, cropped screenshot goes into your message with
+  the element's label, role and frame.
+- Each device in the panel, picture in picture over the chat, or a window of its own, in its real model's
+  body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate (⇧⌘1)
+  and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can place a
+  view themselves, and booted devices appear in the Devices panel automatically.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
   battery, signal, airplane mode, calls and SMS, each where the platform has it.
 - Developer tools: drop an .app or .apk on a view to install and start it, and grant, revoke or reset an
   app's permissions.
-- Each project keeps its own devices; removing a project deletes the emulators Brigadier made for it.
+- Every simulator and emulator on your machine lives in one shared pool with per-session views and clear
+  in-use handoffs; create or delete devices in **Capabilities › Simulators**.
 - Android sets up with one Install button in about 4 minutes: no Android Studio, no JDK.
 - Works with every agent you run in Brigadier. iOS needs an Apple silicon Mac with Xcode; Android runs
   on Mac, Windows and Linux.
