@@ -26,7 +26,7 @@ import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { GlobalSearch } from "./palette/palette";
 import { AddProjectHost } from "./projects/add-project";
-import { listenToMenu } from "./projects/store";
+import { listenToMenu, setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
 import { FolderDrop } from "./shell/folder-drop";
 import { useAllProjects, useProjects } from "./projects/projects";
@@ -212,6 +212,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
   const [stored, setSpace] = useStored<string>("sidebar.space", ALL);
   const here = projects?.find((project) => project.id === stored);
   const space = here ? here.id : ALL;
+  // Search, Add project and Open folder show a project: its space.
+  useEffect(() => void setShowProject((id) => setSpace(id)), [setSpace]);
   // Opening a session in another project goes to its space; All stays All.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);

@@ -284,7 +284,7 @@ export function AppSidebar({
               )}
             </div>
           </div>
-          <SidebarBottom spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={onSpace} onNewSession={() => (project ? newSession(project.id) : newChat())} />
+          <SidebarBottom off={Boolean(nav)} spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={onSpace} onNewSession={() => (project ? newSession(project.id) : newChat())} />
         </div>
         {!navGone && (
           <div
