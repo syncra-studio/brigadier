@@ -1,37 +1,29 @@
 import { useEffect, useState } from "react";
 
-import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { RowText, SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Globe, Plugin, Shuffle } from "../icons";
+import { Cursor, Globe, Link, Phone, Plugin, Shuffle } from "../icons";
+import { Mic } from "../icons/browser";
 import { Sparkle } from "../icons/thread";
-import { ModMark } from "../settings/plugins-integrations";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { errorText, run, setProfile } from "./api";
-import { StepFooter, StepHeader } from "./parts";
+import { PILL, StepFooter, StepHeader } from "./parts";
+
+const GLASS_BUTTON = cx(PILL, "gap-1.5 border border-border bg-fill-subtle px-3 text-foreground enabled:hover:bg-fill");
+
+const MOD_ICON: Record<string, typeof Plugin> = {
+  voice: Mic,
+  "computer-use": Cursor,
+  simulators: Phone,
+  connections: Link,
+};
 
 const BUILT_IN = [
-  {
-    icon: Shuffle,
-    tone: "bg-group-teal",
-    title: "Parallel workers & cross-model review",
-    line: "Split work across any connected provider and have a second model review the diff.",
-  },
-  {
-    icon: Sparkle,
-    tone: "bg-group-purple",
-    title: "Quick UI mockups",
-    line: "Type /mockup to compare fast HTML or image options right in chat, then build the one you like.",
-  },
-  {
-    icon: Globe,
-    tone: "bg-group-cyan",
-    title: "Built-in browser, skills & MCPs",
-    line: "Agents browse live pages and share one library of skills and MCP servers across every CLI.",
-  },
+  { icon: Shuffle, title: "Parallel workers & cross-model review" },
+  { icon: Sparkle, title: "Quick UI mockups" },
+  { icon: Globe, title: "Built-in browser, skills & MCPs" },
 ] as const;
 
 /** Onboarding's final step: highlight Brigadier's standout features and let users toggle optional integrations. */
@@ -101,46 +93,63 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
       />
       <div className="mt-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <span className="flex items-center gap-1.5 px-1 text-xs font-medium text-quiet-foreground">
-              <Plugin aria-hidden className="size-icon-xs" />
-              Optional integrations
-            </span>
-            <SettingsCard>
-              {catalog.map((mod) => {
-                const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
-                const active = busy === mod.id;
-                return (
-                  <div key={mod.id} className="flex items-center gap-3 px-4 py-3">
-                    <ModMark mod={mod} />
-                    <RowText title={mod.name} line={mod.line} />
+          <ul className="onboarding-agent-grid">
+            {catalog.map((mod) => {
+              const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
+              const active = busy === mod.id;
+              const Icon = MOD_ICON[mod.id] ?? Plugin;
+              const on = mod.installed && mod.on;
+              return (
+                <li
+                  key={mod.id}
+                  className={cx(
+                    "flex min-h-36 min-w-0 flex-col justify-between gap-4 rounded-menu border p-5 transition-colors",
+                    on ? "border-input bg-fill" : "border-border bg-fill-subtle",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <Icon aria-hidden className="size-7 shrink-0 text-foreground" />
                     {mod.status === "downloading" ? (
-                      <Badge variant="secondary">Downloading {pct}%</Badge>
+                      <span className="inline-flex h-5.5 items-center rounded-full bg-fill px-2.25 text-2xs font-medium text-tool-box-text">
+                        Downloading {pct}%
+                      </span>
                     ) : mod.installed ? (
-                      <Switch aria-label={mod.name} checked={mod.on} disabled={offline || active} onCheckedChange={(on) => toggle(mod, on)} />
-                    ) : (
-                      <Button variant="soft" size="sm" disabled={offline || active} onClick={() => install(mod)}>
+                      <Switch
+                        aria-label={mod.name}
+                        checked={mod.on}
+                        disabled={offline || active}
+                        onCheckedChange={(next) => toggle(mod, next)}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex min-w-0 items-end gap-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <p className="truncate text-nav-title font-medium text-foreground">{mod.name}</p>
+                      <p className="text-xs leading-snug text-foreground opacity-70">{mod.line}</p>
+                    </div>
+                    {!mod.installed && mod.status !== "downloading" && (
+                      <Button variant={null} size={null} className={GLASS_BUTTON} disabled={offline || active} onClick={() => install(mod)}>
                         Install
                       </Button>
                     )}
                   </div>
-                );
-              })}
-            </SettingsCard>
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="px-1 text-xs font-medium text-quiet-foreground">Ready out of the box</span>
-            <SettingsCard>
-              {BUILT_IN.map(({ icon: Icon, tone, title, line }) => (
-                <div key={title} className="flex items-center gap-3 px-4 py-3">
-                  <span className={cx("flex size-9 shrink-0 items-center justify-center rounded-control text-chat-title", tone)}>
-                    <Icon aria-hidden className="size-4.5" />
-                  </span>
-                  <RowText title={title} line={line} />
-                  <Badge variant="secondary">Built in</Badge>
-                </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex flex-col items-center gap-2.5">
+            <span className="text-xs font-medium text-faint-foreground">Ready out of the box</span>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {BUILT_IN.map(({ icon: Icon, title }) => (
+                <span
+                  key={title}
+                  className="inline-flex h-7.5 items-center gap-1.75 rounded-full border border-border bg-fill-subtle px-3 text-xs font-medium text-tool-box-text"
+                >
+                  <Icon aria-hidden className="size-3.5 shrink-0 text-shell-foreground" />
+                  {title}
+                </span>
               ))}
-            </SettingsCard>
+            </div>
           </div>
           <ErrorLine error={error} />
         </div>

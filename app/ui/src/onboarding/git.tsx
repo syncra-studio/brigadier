@@ -5,11 +5,14 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
 import { useDaemon } from "../daemon";
-import { ArrowUpRight, Check, CheckCircle, Plus, Spinner, Warning } from "../icons";
+import { ArrowUpRight, Check, Plus, Spinner, Warning } from "../icons";
 import { BrandMark } from "../settings/plugins-marks";
-import { CARD_BUTTON, DeviceCode, type Run, runFailure } from "./agents";
+import { DeviceCode, type Run, runFailure } from "./agents";
 import { errorText, run } from "./api";
-import { StepFooter, StepHeader } from "./parts";
+import { PILL, StepFooter, StepHeader } from "./parts";
+
+/** Connect button on a forge row: translucent capsule pill. */
+const FORGE_BUTTON = cx(PILL, "gap-1.5 border border-border bg-fill-subtle px-3.5 text-foreground enabled:hover:bg-fill");
 
 /** How often the forges are read again while a sign-in runs. */
 const RECHECK_MS = 2000;
@@ -36,14 +39,11 @@ type Forge = {
 function LoginMark({ login, pictured }: { login: string; pictured: boolean }) {
   const [missing, setMissing] = useState(false);
   return (
-    <span aria-hidden className="relative flex size-6 shrink-0 items-center justify-center rounded-capsule bg-fill-hover text-2xs font-medium text-foreground">
+    <span aria-hidden className="relative flex size-4.5 shrink-0 items-center justify-center overflow-hidden rounded-capsule bg-tile-sky text-2xs font-semibold text-background">
       {login.charAt(0).toUpperCase()}
       {pictured && !missing && (
         <img alt="" src={`/avatar/${encodeURIComponent(login)}`} onError={() => setMissing(true)} className="absolute inset-0 size-full rounded-capsule object-cover" />
       )}
-      <span className="absolute -end-0.5 -bottom-0.5 flex size-2.5 items-center justify-center rounded-capsule bg-success text-primary-fg ring-1 ring-card">
-        <Check className="size-2" />
-      </span>
     </span>
   );
 }
@@ -89,26 +89,26 @@ function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onT
   };
 
   return (
-    <li className={cx("flex min-h-36 min-w-0 flex-col gap-4 rounded-settings border border-border bg-card p-5", !online && "opacity-disabled")}>
-      <BrandMark brand={forge.name} className="size-8" />
-      <div className="mt-auto flex min-w-0 items-end gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <p className="flex min-w-0 items-center gap-1.5 text-lg font-medium">
+    <li className={cx("flex min-w-0 flex-col gap-2.5 rounded-menu border border-border bg-fill-subtle p-3.5", !online && "opacity-disabled")}>
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-icon-button bg-fill text-chat-title">
+          <BrandMark brand={forge.name} className="size-4.25" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.75">
+          <p className="flex min-w-0 items-center gap-1.25 text-sm font-medium text-chat-title">
             <span className="truncate">{forge.label}</span>
-            <a href={forge.docs} target="_blank" rel="noreferrer" aria-label={`Open ${forge.label} docs`} className="shrink-0 opacity-50 hover:opacity-100">
-              <ArrowUpRight className="size-icon-md" />
+            <a href={forge.docs} target="_blank" rel="noreferrer" aria-label={`Open ${forge.label} docs`} className="shrink-0 text-row-object hover:text-chat-title">
+              <ArrowUpRight className="size-3" />
             </a>
           </p>
           {forge.logins.length > 0 && (
-            <p className="flex min-w-0 items-center gap-1.5 text-xs">
-              <CheckCircle aria-hidden className="size-icon-md shrink-0 text-success" />
-              <span className="shrink-0 font-medium text-success">Connected</span>
-              {!waiting && <span className="truncate opacity-70">· you can continue</span>}
+            <p className="truncate text-xs text-success">
+              Connected{!waiting ? " · you can continue" : ""}
             </p>
           )}
           {problem && !waiting ? (
-            <p role="alert" title={problem} className="flex min-w-0 items-center gap-1.5 text-xs">
-              <Warning className="size-icon-sm shrink-0 text-destructive" />
+            <p role="alert" title={problem} className="flex min-w-0 items-center gap-1.5 text-xs text-destructive">
+              <Warning className="size-icon-sm shrink-0" />
               <span className="truncate">{problem}</span>
             </p>
           ) : (
@@ -116,7 +116,7 @@ function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onT
           )}
         </div>
         {waiting && (!isToken || forge.setup?.running) ? (
-          <Button variant={null} size={null} aria-label={`Cancel connecting ${forge.label}`} disabled={starting} onClick={onCancel} className={cx(CARD_BUTTON, "group")}>
+          <Button variant={null} size={null} aria-label={`Cancel connecting ${forge.label}`} disabled={starting} onClick={onCancel} className={cx(FORGE_BUTTON, "group")}>
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
                 <Spinner className="size-3.25 animate-spin" />
@@ -131,46 +131,54 @@ function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onT
           canConnect &&
           forge.logins.length === 0 &&
           !formOpen && (
-            <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online} onClick={() => (isToken ? setFormOpen(true) : onConnect())}>
+            <Button variant={null} size={null} className={FORGE_BUTTON} disabled={!online} onClick={() => (isToken ? setFormOpen(true) : onConnect())}>
               Connect {forge.label}
             </Button>
           )
         )}
       </div>
-      {/* Its accounts, each with its picture and a connected tick; they stay while another signs in. */}
+      {/* Its accounts, each with its picture and a connected tick; multi-account forges offer Add another account inline. */}
       {forge.logins.length > 0 && (
-        <ul className="flex flex-col gap-1.5">
-          {forge.logins.map((login) => (
-            <li key={login} className="flex min-w-0 items-center gap-2">
+        <ul className="flex flex-col gap-1.5 ps-11">
+          {forge.logins.map((login, index) => (
+            <li key={login} className="flex min-h-8 min-w-0 items-center gap-2">
               <LoginMark login={login} pictured={forge.name === "github"} />
-              <span className="truncate text-xs font-medium">{login.includes("@") ? login : `@${login}`}</span>
+              <span className="truncate text-label text-chat-title">{login.includes("@") ? login : `@${login}`}</span>
+              <Check aria-hidden className="size-3.25 shrink-0 text-success" />
               <span className="sr-only">connected</span>
+              <span className="flex-1" />
               {isToken && (forge.token_logins ? forge.token_logins.includes(login) : true) && (
                 <Button
                   variant="ghost"
                   size="xs"
-                  className="ms-auto text-muted-foreground"
+                  className="text-muted-foreground"
                   disabled={!online || waiting || signingOut === login}
                   onClick={() => onSignOut(login)}
                 >
                   {signingOut === login ? "Signing out…" : "Sign out"}
                 </Button>
               )}
+              {index === 0 && canAddMore && !waiting && !formOpen && (
+                // Multi-account forges allow another sign-in to add an account [D625]. Quiet, so Continue stays the step's one way on.
+                <Button
+                  variant={null}
+                  size={null}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full px-2 text-label font-medium text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-chat-title"
+                  disabled={!online}
+                  onClick={() => (isToken ? setFormOpen(true) : onConnect())}
+                >
+                  <Plus className="size-3.5" />
+                  Add another account
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
-      {canAddMore && forge.logins.length > 0 && !waiting && !formOpen && (
-        // Multi-account forges allow another sign-in to add an account [D625]. Quiet, so Continue stays the step's one way on.
-        <Button variant="ghost" size="sm" className="-ms-2.5 self-start text-muted-foreground" disabled={!online} onClick={() => (isToken ? setFormOpen(true) : onConnect())}>
-          <Plus className="size-icon-sm" />
-          Add another account
-        </Button>
-      )}
       {isToken && formOpen && !forge.setup?.running && (
         <form
           data-own-enter
-          className="flex flex-col gap-2"
+          className="flex flex-col gap-2 ps-11"
           onSubmit={(event) => {
             event.preventDefault();
             if (!online || starting || !email.trim() || !token.trim()) return;
@@ -298,7 +306,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <ul className="onboarding-agent-grid">
+          <ul className="flex flex-col gap-2.5">
             {forges?.map((forge) => (
               <ForgeCard
                 key={forge.name}

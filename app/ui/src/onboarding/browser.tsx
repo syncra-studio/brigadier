@@ -90,6 +90,7 @@ export function BrowserStep({
         ) : (
           <>
             <BrowserCardGrid
+              glass
               sources={state.sources}
               selectedKey={selected?.key ?? null}
               nowMs={state.atMs}

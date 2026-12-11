@@ -40,12 +40,14 @@ export function BrowserCardGrid({
   nowMs,
   onSelect,
   onConfirm,
+  glass = false,
 }: {
   sources: readonly ListedSource[];
   selectedKey: string | null;
   nowMs: number;
   onSelect: (key: string) => void;
   onConfirm?: (source: ListedSource) => void;
+  glass?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const overflow = !expanded && sources.length > MAX_COLLAPSED;
@@ -79,14 +81,24 @@ export function BrowserCardGrid({
             onClick={() => onSelect(source.key)}
             onDoubleClick={() => onConfirm?.(source)}
             className={cx(
-              "relative flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-settings border px-4 py-6 text-center text-foreground transition-colors focus-visible:focus-ring",
-              selected ? "border-ring bg-picked ring-1 ring-ring" : "border-border bg-card hover:border-input hover:bg-setup-card-hover",
+              "relative flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 border px-4 py-6 text-center text-foreground transition-colors focus-visible:focus-ring",
+              glass ? "rounded-menu" : "rounded-settings",
+              selected
+                ? glass
+                  ? "border-drop-edge bg-fill-hover"
+                  : "border-ring bg-picked ring-1 ring-ring"
+                : glass
+                  ? "border-border bg-fill-subtle hover:border-input hover:bg-fill"
+                  : "border-border bg-card hover:border-input hover:bg-setup-card-hover",
             )}
           >
             {selected && (
               <span
                 aria-hidden
-                className="absolute top-2.5 end-2.5 flex size-5 items-center justify-center rounded-capsule bg-toggle-on text-primary"
+                className={cx(
+                  "absolute top-2.5 end-2.5 flex size-5 items-center justify-center rounded-capsule",
+                  glass ? "bg-primary text-primary-fg" : "bg-toggle-on text-primary",
+                )}
               >
                 <Check className="size-3" />
               </span>
@@ -113,7 +125,10 @@ export function BrowserCardGrid({
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-settings border border-border bg-card px-4 py-6 text-center text-muted-foreground transition-colors hover:border-input hover:bg-setup-card-hover hover:text-foreground focus-visible:focus-ring"
+          className={cx(
+            "flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 border border-border px-4 py-6 text-center text-muted-foreground transition-colors hover:border-input hover:text-foreground focus-visible:focus-ring",
+            glass ? "rounded-menu bg-fill-subtle hover:bg-fill" : "rounded-settings bg-card hover:bg-setup-card-hover",
+          )}
         >
           <span className="flex size-12 items-center justify-center rounded-surface bg-fill-subtle text-sm font-medium">
             +{hiddenCount}
