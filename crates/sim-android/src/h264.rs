@@ -26,6 +26,17 @@ use serde_json::json;
 use std::ffi::c_void;
 use std::ptr::{NonNull, null_mut};
 
+unsafe extern "C" {
+    fn android_rgb_to_bgra(
+        rgb: *const u8,
+        length: usize,
+        bgra: *mut u8,
+        width: usize,
+        height: usize,
+        stride: usize,
+    ) -> bool;
+}
+
 /// What the output callback writes a frame as.
 struct Sink {
     watch: String,
@@ -169,18 +180,11 @@ impl Encoder {
                 CVPixelBufferGetBaseAddress(&buffer).cast::<u8>(),
                 CVPixelBufferGetBytesPerRow(&buffer),
             );
-            for (y, row) in rgb.chunks_exact(w * 3).enumerate() {
-                let out = std::slice::from_raw_parts_mut(base.add(y * stride), w * 4);
-                for (&[r, g, b], q) in row
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .zip(out.as_chunks_mut::<4>().0)
-                {
-                    *q = [b, g, r, 255];
-                }
-            }
+            let copied = android_rgb_to_bgra(rgb.as_ptr(), rgb.len(), base, w, h, stride);
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
+            if !copied {
+                return false;
+            }
         }
         let force =
             unsafe { dict(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, CFBoolean::new(true))]) };
@@ -202,8 +206,9 @@ impl Encoder {
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        // No callback runs once the session is invalidated, so its sink can go.
+        // Complete in-flight async encode callbacks before invalidating and freeing `sink`.
         unsafe {
+            self.session.complete_frames(kCMTimeInvalid);
             self.session.invalidate();
             drop(Box::from_raw(self.sink));
         }
@@ -237,13 +242,20 @@ unsafe extern "C-unwind" fn output(
 unsafe fn annex_b(sample: &CMSampleBuffer) -> Option<(Vec<u8>, bool)> {
     let block = unsafe { sample.data_buffer() }?;
     let (mut here, mut total, mut bytes) = (0, 0, null_mut());
-    if unsafe { block.data_pointer(0, &mut here, &mut total, &mut bytes) } != 0
-        || bytes.is_null()
-        || here != total
-    {
+    if unsafe { block.data_pointer(0, &mut here, &mut total, &mut bytes) } != 0 || bytes.is_null() {
         return None;
     }
-    let avcc = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), total) };
+    let copied;
+    let avcc = if here == total {
+        unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), total) }
+    } else {
+        let mut buf = vec![0u8; total];
+        if unsafe { block.copy_data_bytes(0, total, NonNull::new(buf.as_mut_ptr().cast())?) } != 0 {
+            return None;
+        }
+        copied = buf;
+        &copied
+    };
     // VideoToolbox writes AVCC: each NAL unit after its 4-byte big-endian length.
     let mut nals = vec![];
     let mut at = 0;

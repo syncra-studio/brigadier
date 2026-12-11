@@ -288,7 +288,7 @@ fn make(
     branch: &str,
     picks: &[String],
     owned: &mut Owned,
-    names_lock: File,
+    names_lock: names::RepoLock,
 ) -> io::Result<()> {
     // Named before git makes it [D35].
     let made = made::token();

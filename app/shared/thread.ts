@@ -158,13 +158,13 @@ export type Item = Base &
      * and last, which follow it. Its id is the turn id plus the group's index in the turn, so an update replaces it.
      */
     /** `server`: an MCP server's calls, counted apart [D176]. */
-    /** `run`: the running turn's latest run, nothing after it yet; it draws as its live line, never its count [D230]. */
+    /** `run`: the running turn's latest run, nothing after it yet; shows its live line alongside any ended steps. */
     | { kind: "group"; steps: { kind: StepKind; n: number; server?: string | null }[]; span: [number, number]; run?: boolean }
     | {
         kind: "reasoning";
         text: string;
         streaming: boolean;
-        /** The newest bold heading in the text, which Rust extracts; null when there is none. */
+        /** The newest bold heading or plain-prose first sentence in the text, which Rust extracts; null until one completes. */
         heading?: string | null;
       }
     | {

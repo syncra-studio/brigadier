@@ -1,28 +1,28 @@
-//! Where device views live, per project (owner, 2026-12-06; D55 was app-wide): the Devices panel's tabs
-//! and the one in front (D64), whether it's expanded, each picture in picture's corner and width, each
-//! window's bounds and each main-area tab's session, in `sim-views.json` by project id ("" for Chats),
-//! so a relaunch puts them back. Every window's page hears each change, so one window's move shows in
-//! the others. A device another project has (owners.rs) is in no other project's layout. The main
-//! window keeps every project's device windows open, whichever project it shows (owner, 2026-12-07).
+//! Where device views live, per session: the Devices panel's tabs and the one in front, whether
+//! it's expanded, each picture in picture's corner and width, and each detached window's bounds,
+//! in `sim-views.json` by session id (`@home` / `@home:<key>` for Home drafts), so a relaunch puts
+//! them back. Every window's page hears each change, so one window's move shows in the others.
+//! The main window keeps every active session's detached device windows open, whichever chat shows.
 
 use super::lock;
 use brigadier_core as core;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 
-/// Each project's layout; the app-wide one from before reads as none.
+/// Each session's layout; an older project-keyed file reads as empty.
 #[derive(Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default)]
 struct All {
-    projects: std::collections::BTreeMap<String, Views>,
+    sessions: BTreeMap<String, Views>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Views {
     rev: u64,
     tabs: Vec<String>,
@@ -30,38 +30,50 @@ struct Views {
     expanded: bool,
     pips: Vec<Pip>,
     windows: Vec<Window>,
-    mains: Vec<Main>,
 }
 
-/// A device in a session's main-area tab (D77); `owner` "" until the main window's session takes it.
-/// `open`: an agent's `sim show --in tab` for chat `owner`, whose tab opens once that chat shows.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Main {
-    device: String,
-    owner: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    open: bool,
+impl Views {
+    fn devices(&self) -> HashSet<String> {
+        let mut set = HashSet::new();
+        set.extend(self.tabs.iter().cloned());
+        set.extend(self.pips.iter().map(|p| p.device.clone()));
+        set.extend(self.windows.iter().map(|w| w.device.clone()));
+        set
+    }
+
+    fn remove_device(&mut self, device: &str) -> bool {
+        let mut changed = false;
+        if let Some(at) = self.tabs.iter().position(|t| t == device) {
+            self.tabs.remove(at);
+            if self.active.as_deref() == Some(device) {
+                self.active = self.tabs.get(at.saturating_sub(1)).cloned();
+            }
+            changed = true;
+        }
+        let p = self.pips.len();
+        self.pips.retain(|x| x.device != device);
+        changed |= self.pips.len() != p;
+        let w = self.windows.len();
+        self.windows.retain(|x| x.device != device);
+        changed |= self.windows.len() != w;
+        changed
+    }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Pip {
     device: String,
     /// `tl`, `tr`, `bl` or `br`.
     corner: String,
     width: u32,
-    /// Where it was dropped (D121): its top-left in the main window's pixels; none while at its corner.
+    /// Where it was dropped: its top-left in the main window's pixels; none while at its corner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     x: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     y: Option<i32>,
-    /// Shrunk to a bubble: its screen in a circle, opened again by a click.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    bubble: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Window {
     device: String,
@@ -71,12 +83,11 @@ struct Window {
     h: u32,
 }
 
-/// A page that asked, told every change: the project it shows, whether it's the main window's, and
+/// A page that asked, told every change: the session it shows, whether it's the main window's, and
 /// the chat that one shows, so an agent's `sim show` can say whether its view is in sight.
 struct Page {
     conn: u64,
     out: Sender<String>,
-    project: String,
     main: bool,
     shows: String,
     /// The main window, whatever page it shows, and whether it's in sight (not minimized or hidden).
@@ -84,9 +95,7 @@ struct Page {
     visible: bool,
 }
 
-/// The pages that asked, by connection.
 static PAGES: Mutex<Vec<Page>> = Mutex::new(Vec::new());
-/// One change at a time, so a rev only grows.
 static FILE: Mutex<()> = Mutex::new(());
 
 fn read(data: &Path) -> All {
@@ -95,50 +104,41 @@ fn read(data: &Path) -> All {
         .unwrap_or_default()
 }
 
-/// `project`'s layout, without the devices another project has.
-fn layout(data: &Path, all: &mut All, project: &str) -> Views {
-    let mut views = all.projects.remove(project).unwrap_or_default();
-    let gone = super::owners::elsewhere(data, project);
-    let here = |d: &String| !gone.contains(d);
-    views.tabs.retain(here);
-    views.active = views.active.filter(here);
-    views.pips.retain(|p| here(&p.device));
-    views.windows.retain(|w| here(&w.device));
-    views.mains.retain(|m| here(&m.device));
-    views
+fn live_owner(data: &Path, id: &str) -> bool {
+    if id.is_empty() || id.starts_with("@home") {
+        return true;
+    }
+    let dir = core::session_dir(data, id);
+    dir.join("session.json").exists() && core::session::lifecycle(&dir).0.is_none()
 }
 
-/// Each project's windows and rev, by project: projects since removed have none.
+/// Each active session's detached windows and rev, by session id.
 fn every(data: &Path) -> Value {
-    let mut all = read(data);
-    let known = core::projects::list(data).unwrap_or_default();
-    let ids = all.projects.keys().cloned().collect::<Vec<_>>();
-    let ids = ids
+    let all = read(data);
+    let each = all
+        .sessions
         .into_iter()
-        .filter(|id| id.is_empty() || known.iter().any(|p| &p.id == id));
-    let each = ids.map(|id| {
-        let views = layout(data, &mut all, &id);
-        (id, json!({"rev": views.rev, "windows": views.windows}))
-    });
+        .filter(|(id, views)| !views.windows.is_empty() && live_owner(data, id))
+        .map(|(id, views)| (id, json!({"rev": views.rev, "windows": views.windows})));
     Value::Object(each.collect())
 }
 
-fn state(views: &Views, project: &str) -> Value {
+fn state(views: &Views, session: &str) -> Value {
     let mut v = serde_json::to_value(views).unwrap_or_default();
     v["ok"] = true.into();
-    v["project"] = project.into();
+    v["session"] = session.into();
     v
 }
 
-/// `{"op": "sim_views", "project", "main"?, "shows"?}` answers the project's layout and tells this page every later change
-/// (`main`: the main window's page, `shows`: the chat it shows);
-/// the main window's (`home`) also gets `every` project's windows, as it keeps them all open;
-/// `{"op": "sim_views", "project", "set": {tabs, active, expanded, pips, windows, mains}, "base": rev}` replaces it
-/// if `base` is still the rev; else it answers `stale` with the layout now, for the page to redo its change on;
-/// `{"op": "sim_views", "project", "window": device, "bounds"?: {x, y, w, h}}`: that project's device window moved,
-/// or closed, which sends its device home to the panel; one whose device moved on already changes nothing.
-/// Each push names its project, for the pages showing it and the main window's list of every window.
-/// The reply goes out under the lock pushes go out under, so no later change's push comes before it.
+/// Broadcasts a sticky lease update to all open pages so pickers and views update at once.
+pub(super) fn tell_lease(device: &str, lease: Option<&str>) {
+    let push = json!({"sim": "lease", "ev": "lease", "device": device, "lease": lease}).to_string();
+    lock(&PAGES).retain(|page| page.out.send(push.clone()).is_ok());
+}
+
+/// `{"op": "sim_views", "session", "main"?, "shows"?}` answers the session's layout and tells this
+/// page every later change; `set` replaces it if `base` matches `rev`; `window` updates bounds or
+/// returns a closed window back to that session's panel.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
     let _one = lock(&FILE);
     let mut reply = answer(data, conn, req, out);
@@ -147,12 +147,12 @@ pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
 }
 
 fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
-    let project = req["project"].as_str().unwrap_or("");
+    let session = req["session"].as_str().unwrap_or("");
     let mut all = read(data);
-    let mut views = layout(data, &mut all, project);
+    let mut views = all.sessions.remove(session).unwrap_or_default();
     if let Some(device) = req["window"].as_str() {
         let Some(at) = views.windows.iter().position(|w| w.device == device) else {
-            return state(&views, project);
+            return state(&views, session);
         };
         let b = &req["bounds"];
         let n = |k: &str| b[k].as_i64().unwrap_or_default();
@@ -166,7 +166,7 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
             views.active = Some(device.into());
         }
         let rev = views.rev;
-        return keep(data, all, project, views, rev, None);
+        return keep(data, all, session, views, rev, None);
     }
     let Some(set) = req.get("set") else {
         let mut pages = lock(&PAGES);
@@ -174,20 +174,19 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         pages.push(Page {
             conn,
             out: out.clone(),
-            project: project.into(),
             main: req["main"] == true,
             shows: req["shows"].as_str().unwrap_or("").into(),
             home: req["home"] == true,
             visible: req["visible"] != false,
         });
-        let mut now = state(&views, project);
+        let mut now = state(&views, session);
         if req["home"] == true {
             now["every"] = every(data);
         }
         return now;
     };
     if req["base"].as_u64() != Some(views.rev) {
-        let mut now = state(&views, project);
+        let mut now = state(&views, session);
         now["ok"] = false.into();
         now["stale"] = true.into();
         return now;
@@ -196,15 +195,24 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         Ok(v) => v,
         Err(e) => return json!({"ok": false, "error": format!("Not a layout: {e}")}),
     };
-    keep(data, all, project, next, views.rev, None)
+    let prev_devices = views.devices();
+    let next_devices = next.devices();
+    let kept = keep(data, all, session, next, views.rev, None);
+    if kept["ok"] == true {
+        for d in next_devices.difference(&prev_devices) {
+            super::holder::try_lease(data, session, d);
+        }
+        for d in prev_devices.difference(&next_devices) {
+            super::holder::unlease(session, d);
+        }
+    }
+    kept
 }
 
-/// `next` is `project`'s layout after `rev`, kept and told to every page; `show` asks the main
-/// window to bring that device in sight.
 fn keep(
     data: &Path,
     mut all: All,
-    project: &str,
+    session: &str,
     mut next: Views,
     rev: u64,
     show: Option<Value>,
@@ -218,21 +226,23 @@ fn keep(
         return json!({"ok": false, "error": "A picture in picture's corner is tl, tr, bl or br."});
     }
     next.rev = rev + 1;
-    let shown = (next.tabs.iter().map(String::as_str))
-        .chain(next.pips.iter().map(|p| p.device.as_str()))
-        .chain(next.windows.iter().map(|w| w.device.as_str()))
-        .chain(next.mains.iter().map(|m| m.device.as_str()))
-        .filter(|id| !id.starts_with("new:"));
-    if let Err(error) = super::owners::claim_views(data, project, shown) {
-        return json!({"ok": false, "error": error});
+    let empty = next.tabs.is_empty() && next.pips.is_empty() && next.windows.is_empty();
+    let views = next.clone();
+    if empty {
+        all.sessions.remove(session);
+    } else {
+        all.sessions.insert(session.into(), next);
     }
-    all.projects.insert(project.into(), next);
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if let Err(e) = core::write_atomic(&data.join("sim-views.json"), &bytes) {
         return json!({"ok": false, "error": e.to_string()});
     }
-    let views = &all.projects[project];
-    let mut push = state(views, project);
+    broadcast(&views, session, show);
+    state(&views, session)
+}
+
+fn broadcast(views: &Views, session: &str, show: Option<Value>) {
+    let mut push = state(views, session);
     push["sim"] = "views".into();
     push["ev"] = "views".into();
     if let Some(show) = show {
@@ -240,113 +250,76 @@ fn keep(
     }
     let push = push.to_string();
     lock(&PAGES).retain(|page| page.out.send(push.clone()).is_ok());
-    state(views, project)
 }
 
 /// Where an agent's `sim show` puts a device, or `Hide` for nowhere.
 pub(super) enum Spot<'a> {
-    /// A main-area tab in this chat.
-    Tab(&'a str),
-    /// The Devices panel, opened in this chat.
-    Panel(&'a str),
+    /// The Devices panel, opened in this session.
+    Panel,
     /// At this corner; None keeps the one it has, else the app's own default.
     Pip(Option<&'a str>),
     Window,
-    /// Where it is already, opening the Devices panel in this chat if the view is there or new.
-    Stay(&'a str),
+    /// Where it is already, opening the Devices panel in this session if the view is there or new.
+    Stay,
     Hide,
 }
 
-/// What's true once a device is placed: where it was, and whether a main window shows its project
-/// and, for a tab or the Devices panel, its chat.
+/// What's true once a device is placed: where it was, and whether a main window shows this chat.
 pub(super) struct Placed {
     pub was: Option<&'static str>,
-    /// Where it is now: `tab`, `panel`, `pip` or `window`; "" once hidden.
+    /// Where it is now: `panel`, `pip` or `window`; "" once hidden.
     pub now: &'static str,
-    /// The chat whose tab or Devices panel comes forward.
+    /// The chat whose Devices panel comes forward.
     pub chat: String,
     /// A picture in picture's corner now.
     pub corner: String,
-    pub project_open: bool,
     pub chat_open: bool,
-    /// The main window has this project, whatever its page.
-    pub home_open: bool,
-    /// The main window is open, whatever it shows: it opens every project's device windows.
+    /// The main window is open, whatever it shows: it opens every session's device windows.
     pub main_open: bool,
     /// Its chat page is minimized or hidden.
     pub hidden: bool,
 }
 
-/// Where `device` is in `views`.
 fn place_of(views: &Views, device: &str) -> Option<&'static str> {
     let is = |d: &String| d == device;
     match () {
         _ if views.windows.iter().any(|w| is(&w.device)) => Some("window"),
         _ if views.pips.iter().any(|p| is(&p.device)) => Some("pip"),
-        _ if views.mains.iter().any(|m| is(&m.device)) => Some("tab"),
         _ if views.tabs.iter().any(is) => Some("panel"),
         _ => None,
     }
 }
 
-/// An agent's move of `device` in `project`'s layout, kept as a page's own move is: every window
-/// hears it, and the main window brings it in sight.
+/// An agent's move of `device` in `session`'s layout, kept as a page's own move is.
 pub(super) fn place(
     data: &Path,
-    project: &str,
+    session: &str,
     device: &str,
     spot: Spot,
 ) -> Result<Placed, String> {
     let _one = lock(&FILE);
     let mut all = read(data);
-    let mut views = layout(data, &mut all, project);
+    let mut views = all.sessions.remove(session).unwrap_or_default();
     let (rev, was) = (views.rev, place_of(&views, device));
     let pip = (views.pips.iter().find(|p| p.device == device)).map(|p| (p.corner.clone(), p.width));
     let window = (views.windows.iter().find(|w| w.device == device)).map(|w| (w.x, w.y, w.w, w.h));
     let d = device.to_string();
     let mut at = String::new();
-    let mut chat = String::new();
     let name = match (spot, was) {
-        // Left where the owner has it, a window's bounds and a dropped PiP's spot with it: only brought in sight, the
-        // panel's tab in front, a main-area tab opened again in its chat, both in their place and order.
-        (Spot::Stay(owner), Some(was)) => {
+        (Spot::Stay, Some(was)) => {
             at = pip.map(|p| p.0).unwrap_or_default();
             if was == "panel" {
                 views.active = Some(d);
-                chat = owner.into();
-            }
-            if let Some(main) = views.mains.iter_mut().find(|m| m.device == device) {
-                main.open = true;
-                chat = main.owner.clone();
             }
             was
         }
         (spot, _) => {
-            // Nowhere first, as the page's `without`: the panel's front tab falls to the one before it.
-            if let Some(at) = views.tabs.iter().position(|t| t == device) {
-                views.tabs.remove(at);
-                if views.active.as_deref() == Some(device) {
-                    views.active = views.tabs.get(at.saturating_sub(1)).cloned();
-                }
-            }
-            views.pips.retain(|p| p.device != device);
-            views.windows.retain(|w| w.device != device);
-            views.mains.retain(|m| m.device != device);
+            views.remove_device(device);
             match spot {
-                Spot::Panel(owner) | Spot::Stay(owner) => {
-                    chat = owner.into();
+                Spot::Panel | Spot::Stay => {
                     views.tabs.push(d.clone());
                     views.active = Some(d);
                     "panel"
-                }
-                Spot::Tab(owner) => {
-                    chat = owner.into();
-                    views.mains.push(Main {
-                        device: d,
-                        owner: owner.into(),
-                        open: true,
-                    });
-                    "tab"
                 }
                 Spot::Pip(corner) => {
                     let (kept, width) = pip.unwrap_or(("tr".into(), 180));
@@ -358,7 +331,6 @@ pub(super) fn place(
                         width,
                         x: None,
                         y: None,
-                        bubble: false,
                     });
                     "pip"
                 }
@@ -377,32 +349,119 @@ pub(super) fn place(
             }
         }
     };
-    // An expanded Devices panel covers the chat, its tabs and PiPs with it: one placed there brings the chat back.
-    if matches!(name, "tab" | "pip") {
+    if name == "pip" {
         views.expanded = false;
     }
-    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name, "chat": chat}));
-    let kept = keep(data, all, project, views, rev, show);
+    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name, "chat": session}));
+    let kept = keep(data, all, session, views, rev, show);
     if kept["ok"] != true {
         return Err(kept["error"]
             .as_str()
             .unwrap_or("The layout wasn't kept.")
             .into());
     }
+    if name.is_empty() {
+        super::holder::unlease(session, device);
+    }
     let pages = lock(&PAGES);
-    let homes = || pages.iter().filter(|p| p.home && p.project == project);
-    let mains = || homes().filter(|p| p.main);
+    let showing = || {
+        pages
+            .iter()
+            .filter(|p| p.home && p.main && p.shows == session)
+    };
     Ok(Placed {
         was,
         now: name,
         corner: at,
-        project_open: mains().next().is_some(),
-        chat_open: mains().any(|p| !chat.is_empty() && p.shows == chat),
-        home_open: homes().next().is_some(),
+        chat: session.into(),
+        chat_open: showing().next().is_some(),
         main_open: pages.iter().any(|p| p.home),
-        hidden: mains().next().is_some() && !mains().any(|p| p.visible),
-        chat,
+        hidden: showing().next().is_some() && !showing().any(|p| p.visible),
     })
+}
+
+/// Carries a Home draft's open device views into the newly started session `to`, clearing `home`.
+pub fn carry(data: &Path, home: &str, to: &str) {
+    let _one = lock(&FILE);
+    let mut all = read(data);
+    let Some(mut carried) = all.sessions.remove(home) else {
+        return;
+    };
+    let devices = carried.devices();
+    if devices.is_empty() {
+        return;
+    }
+    let home_rev = carried.rev;
+    carried.rev = 1;
+    all.sessions.insert(to.into(), carried.clone());
+    let bytes = serde_json::to_vec(&all).unwrap_or_default();
+    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
+        let empty = Views {
+            rev: home_rev + 1,
+            ..Views::default()
+        };
+        broadcast(&empty, home, None);
+        broadcast(&carried, to, None);
+        for d in devices {
+            super::holder::try_lease(data, to, &d);
+        }
+    }
+}
+
+/// Closes any detached device windows belonging to an archived session.
+pub(super) fn clear_windows(data: &Path, session: &str) {
+    let _one = lock(&FILE);
+    let mut all = read(data);
+    let Some(mut views) = all.sessions.remove(session) else {
+        return;
+    };
+    if views.windows.is_empty() {
+        return;
+    }
+    views.windows.clear();
+    let rev = views.rev;
+    let _ = keep(data, all, session, views, rev, None);
+}
+
+/// Drops a deleted session's device views and closes any detached windows it had.
+pub(super) fn remove_session(data: &Path, session: &str) {
+    let _one = lock(&FILE);
+    let mut all = read(data);
+    let Some(old) = all.sessions.remove(session) else {
+        return;
+    };
+    let empty = Views {
+        rev: old.rev + 1,
+        ..Views::default()
+    };
+    let bytes = serde_json::to_vec(&all).unwrap_or_default();
+    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
+        broadcast(&empty, session, None);
+    }
+}
+
+/// Removes a deleted simulator/emulator from every session's saved views.
+pub(super) fn remove_device(data: &Path, device: &str) {
+    let _one = lock(&FILE);
+    let mut all = read(data);
+    let mut changed = vec![];
+    for (session, views) in &mut all.sessions {
+        if views.remove_device(device) {
+            views.rev += 1;
+            changed.push((session.clone(), views.clone()));
+        }
+    }
+    if changed.is_empty() {
+        return;
+    }
+    all.sessions
+        .retain(|_, v| !v.tabs.is_empty() || !v.pips.is_empty() || !v.windows.is_empty());
+    let bytes = serde_json::to_vec(&all).unwrap_or_default();
+    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
+        for (session, views) in changed {
+            broadcast(&views, &session, None);
+        }
+    }
 }
 
 /// The connection went.

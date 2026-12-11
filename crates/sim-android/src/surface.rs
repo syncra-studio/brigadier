@@ -1,7 +1,8 @@
 //! The macOS native watch converts the emulator's RGB888 into a BGRA IOSurface
 //! shared with all the app windows showing this device.
 
-use crate::{Emu, ImgFormat, line, lock, stream, update_view};
+use crate::frames::{capped_side, next_frame, stream, update_view, valid_rgb};
+use crate::{Emu, ImgFormat, evict, line, lock};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_void};
@@ -71,13 +72,15 @@ pub fn start(id: &str, emu: &Arc<Emu>, side: u32, req: &Value) -> Result<bool, S
     let (watch_id, emu) = (id.to_string(), emu.clone());
     let mut watches = lock(&WATCHES);
     let task = tokio::spawn(async move {
-        let error = render(&watch_id, &device, &emu, changed).await;
+        let (error, native_failed) = render(&watch_id, &device, &emu, changed).await;
         if lock(&WATCHES)
             .get_or_insert_default()
             .remove(&watch_id)
             .is_some()
         {
-            line(&json!({"ev": "ended", "watch": watch_id, "error": error, "native": true}));
+            line(
+                &json!({"ev": "ended", "watch": watch_id, "error": error, "native": native_failed}),
+            );
         }
     });
     watches
@@ -114,9 +117,9 @@ fn refused(id: &str, service: &str, error: &str) {
 async fn render(
     id: &str,
     device: &CString,
-    emu: &Emu,
+    emu: &Arc<Emu>,
     mut changed: watch::Receiver<Settings>,
-) -> String {
+) -> (String, bool) {
     let mut ports: HashMap<String, Port> = HashMap::new();
     let mut capture = None;
     let mut surface: Option<Surface> = None;
@@ -125,7 +128,7 @@ async fn render(
     loop {
         let (side, services) = {
             let s = changed.borrow_and_update();
-            (s.side, s.services.clone())
+            (capped_side(emu, s.side), s.services.clone())
         };
         ports.retain(|name, _| services.contains(name));
         for service in services {
@@ -151,7 +154,7 @@ async fn render(
             capture = None;
             surface = None;
             if changed.changed().await.is_err() {
-                return "The native watch ended.".into();
+                return ("The native watch ended.".into(), false);
             }
             continue;
         }
@@ -159,7 +162,7 @@ async fn render(
             shown = side;
             match stream(emu, ImgFormat::Rgb888, shown).await {
                 Ok(frames) => capture = Some(frames),
-                Err(error) => return error,
+                Err(error) => return (error, false),
             }
         }
         let frames = capture.as_mut().expect("active capture");
@@ -186,32 +189,30 @@ async fn render(
                 capture = None;
                 surface = None;
                 if changed.changed().await.is_err() {
-                    return "The native watch ended.".into();
+                    return ("The native watch ended.".into(), false);
                 }
                 break;
             }
             let retry = surface.is_some() && ports.values().any(|p| !p.handed);
             let image = tokio::select! {
                 result = changed.changed() => {
-                    if result.is_err() { return "The native watch ended.".into(); }
+                    if result.is_err() { return ("The native watch ended.".into(), false); }
                     break;
                 }
                 () = tokio::time::sleep(Duration::from_millis(16)), if retry => continue,
-                next = frames.message() => match next {
+                next = next_frame(frames) => match next {
                     Ok(Some(image)) => image,
-                    Ok(None) => return "The emulator ended the native stream.".into(),
-                    Err(error) => return crate::words(error),
+                    Ok(None) => return ("The emulator ended the native stream.".into(), false),
+                    Err(error) => {
+                        evict(emu);
+                        return (crate::words(error), false);
+                    }
                 },
             };
             let format = image.format.unwrap_or_default();
             let (w, h) = (format.width, format.height);
-            if w == 0 || h == 0 {
+            if !valid_rgb(w, h, &image.image) {
                 continue;
-            }
-            if image.image.len() % 3 != 0
-                || u64::from(w) * u64::from(h) != (image.image.len() / 3) as u64
-            {
-                return "The emulator returned an incomplete RGB frame.".into();
             }
             let rot = format.rotation.map_or(0, |r| r.rotation);
             let resized = surface.is_none() || (w, h) != (shape.0, shape.1);
@@ -220,18 +221,21 @@ async fn render(
                 ports.values_mut().for_each(|port| port.handed = false);
             }
             let Some(pixels) = &surface else {
-                return "macOS couldn't allocate the emulator screen.".into();
+                return ("macOS couldn't allocate the emulator screen.".into(), true);
             };
             if !unsafe { android_surface_write(pixels.0, image.image.as_ptr(), image.image.len()) }
             {
-                return "The emulator's frame couldn't be written to its screen.".into();
+                return (
+                    "The emulator's frame couldn't be written to its screen.".into(),
+                    true,
+                );
             }
             if resized || shape != (w, h, rot) {
                 shape = (w, h, rot);
                 line(
                     &json!({"ev": "frame", "watch": id, "codec": "native", "w": w, "h": h, "rot": rot}),
                 );
-                update_view(emu, shape).await;
+                update_view(emu, shape);
             }
             ports.retain(|service, port| {
                 if port.handed

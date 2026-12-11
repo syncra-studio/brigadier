@@ -55,14 +55,13 @@ function crop(picture: Picture, turn: number, r: Rect, name: string): File | und
 }
 
 /** A native screen's view has no pixels (native.ts `sized`): the device's own screenshot stands in, as a bitmap. */
-const shot = (project: string, device: string) => new Promise<ImageBitmap | undefined>((done) =>
-  ask({ op: "sim_control", project, device, control: "shot" }, (reply) => reply.ok
+const shot = (device: string) => new Promise<ImageBitmap | undefined>((done) =>
+  ask({ op: "sim_control", device, control: "shot" }, (reply) => reply.ok
     ? createImageBitmap(new Blob([Uint8Array.fromBase64(String(reply.png))], { type: "image/png" })).then(done, () => done(undefined))
     : done(undefined)));
 
 export function useDevicePoint(
   owner: string | undefined,
-  project: string,
   device: string | undefined,
   live: boolean,
   canvas: RefObject<HTMLCanvasElement | null>,
@@ -94,7 +93,7 @@ export function useDevicePoint(
     setEnabled(false);
     reset();
   };
-  useEffect(stop, [owner, project, device, available]);
+  useEffect(stop, [owner, device, available]);
   useEffect(() => {
     asking.current = { busy: false, session: asking.current.session + 1 };
     setUnder(undefined);
@@ -106,7 +105,7 @@ export function useDevicePoint(
     if (queue.busy) return void (queue.next = p);
     queue.busy = true;
     const turn = shown.current.turn;
-    ask({ op: "sim_control", project, device, control: "hit", x: p.x, y: p.y, turn }, (reply) => {
+    ask({ op: "sim_control", device, control: "hit", x: p.x, y: p.y, turn }, (reply) => {
       if (asking.current !== queue) return;
       queue.busy = false;
       const [w, h] = reply.ok ? reply.size ?? [0, 0] : [0, 0];
@@ -127,7 +126,7 @@ export function useDevicePoint(
     let timer: ReturnType<typeof setTimeout>;
     const read = () => {
       const { turn } = shown.current;
-      ask({ op: "sim_elements", project, device, turn }, (reply) => {
+      ask({ op: "sim_elements", device, turn }, (reply) => {
         if (gone) return;
         setSnapshot(reply.ok ? { size: reply.size, elements: reply.elements, turn } : undefined);
         timer = setTimeout(read, 1000);
@@ -139,7 +138,7 @@ export function useDevicePoint(
       clearTimeout(timer);
       setSnapshot(undefined);
     };
-  }, [project, device, pointing]);
+  }, [device, pointing]);
   useEffect(() => {
     if (!pointing) return;
     const escape = (event: KeyboardEvent) => {
@@ -209,7 +208,7 @@ export function useDevicePoint(
     };
     if (!native) return attach(crop(picture, turn, r, name));
     const { w, h } = sizeOf(picture);
-    void shot(project, device).then((bitmap) => {
+    void shot(device).then((bitmap) => {
       if (!bitmap) return attach(undefined);
       // The screenshot may be the framebuffer, as the stand-in is, or already turned as it's shown.
       const upright = turn % 2 === 1 && bitmap.width > bitmap.height !== w > h;

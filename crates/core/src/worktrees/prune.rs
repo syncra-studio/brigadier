@@ -7,9 +7,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Runs a ref-mutating git command (`branch -D`, `update-ref`, etc.), retrying transient
-/// `.lock` contention (e.g. `.git/packed-refs.lock` during parallel multi-deletes).
+/// Runs a ref-mutating git command (`branch -D`, `update-ref`, etc.) under the repository lock,
+/// also retrying transient `.lock` contention from external git processes.
 pub(super) fn git_ref(repo: &Path, args: &[&str]) -> io::Result<String> {
+    let _repo_lock = super::names::repo_lock(repo)?;
     let mut last = None;
     for delay in [0u64, 25, 60, 120, 220, 400] {
         if delay > 0 {

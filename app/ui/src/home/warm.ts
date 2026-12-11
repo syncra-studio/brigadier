@@ -17,7 +17,8 @@ const IDLE_MS = 3 * 60_000;
 /** Older than this it isn't taken: Rust's sweep deletes one at 10 minutes. */
 const TAKE_MS = 8 * 60_000;
 
-const keyOf = (project: string, model: ModelChoice, account?: string) => JSON.stringify([project, model.provider, account ?? null]);
+const keyOf = (project: string, model: ModelChoice, level?: string, account?: string) =>
+  JSON.stringify([project, model.provider, model.model, model.effort ?? null, Boolean(model.fast), level ?? null, account ?? null]);
 
 function drop(): void {
   clearTimeout(idle);
@@ -32,7 +33,7 @@ function drop(): void {
 /** Called as Home's words change: opens one for a new worktree's chat, else drops any; Rust refuses an agent that can't. */
 export function warmFor(project: string | null, worktree: boolean, model: ModelChoice | undefined, level?: string, account?: string): void {
   if (!project || !worktree || !model) return drop();
-  const key = keyOf(project, model, account);
+  const key = keyOf(project, model, level, account);
   if (warm?.key !== key) open(key, project, model, level, account);
   clearTimeout(idle);
   idle = setTimeout(drop, IDLE_MS);
@@ -60,10 +61,10 @@ function open(key: string, project: string, model: ModelChoice, level?: string, 
   });
 }
 
-/** Enter's start: the id of the one opened for this project, agent and account, ready and fresh; else none, any other dropped. */
-export function takeWarm(project: string | null, model: ModelChoice, account?: string): string | undefined {
+/** Enter's start: the id of the one opened for this project, model, level and account, ready and fresh; else none, any other dropped. */
+export function takeWarm(project: string | null, model: ModelChoice, level?: string, account?: string): string | undefined {
   const one = warm;
-  if (one && project && one.ready && !one.refused && one.key === keyOf(project, model, account) && Date.now() - one.at < TAKE_MS) {
+  if (one && project && one.ready && !one.refused && one.key === keyOf(project, model, level, account) && Date.now() - one.at < TAKE_MS) {
     clearTimeout(idle);
     warm = null;
     return one.id;

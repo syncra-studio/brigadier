@@ -114,16 +114,29 @@ fn listed() -> Result<Vec<super::simctl::Device>, String> {
     Ok(all)
 }
 
-/// `{"op": "sim_devices", "project"?}`: the devices the tab's picker lists (owners.rs), with each holder.
-pub fn devices(data: &Path, project: &str) -> Value {
-    match listed().map(|all| super::owners::visible(data, project, all).0) {
+/// `{"op": "sim_devices"}`: every real simulator and emulator on the machine, with active driver
+/// (`holder`) and sticky session lease (`lease`).
+pub fn devices(data: &Path) -> Value {
+    match listed() {
         Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
             "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted, "booting": super::create::booting(&d.udid),
             "platform": if d.android() { "android" } else { "ios" },
             "holder": holder::holder(&d.udid),
+            "lease": holder::active_lease(data, &d.udid),
             "recording": super::control::recording(&d.udid),
         })).collect::<Vec<_>>()}),
         Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+/// `{"op": "sim_lease", "session", "device"}`: explicitly switches a device's sticky lease to
+/// `session` (refused only while another session's agent is actively driving it mid-turn).
+pub fn lease(data: &Path, session: &str, device: &str) -> Value {
+    match holder::take_lease(data, session, device) {
+        Ok(()) => json!({"ok": true, "lease": holder::lease_of(device)}),
+        Err(driver) => {
+            json!({"ok": false, "driver": driver, "error": "An agent in another session is actively using this device right now."})
+        }
     }
 }
 
@@ -288,7 +301,11 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         "native": native.is_some(), "nativeError": native_error,
     }));
     if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
-        push(w, &id, json!({"ev": "state", "state": state(&d.udid)}));
+        push(
+            w,
+            &id,
+            json!({"ev": "state", "state": state(&d.udid), "lease": holder::lease_of(&d.udid)}),
+        );
     }
     super::tail::watching(data, &d);
 }

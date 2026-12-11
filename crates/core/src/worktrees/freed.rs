@@ -120,6 +120,11 @@ pub(super) struct Freed {
     commit: String,
     #[serde(default)]
     upstream: String,
+    /// The commit of `base` that held `branch` when `shed` ran, so delete only brings a shed
+    /// branch back if `base` was genuinely reset past it (never when `base` moved forward after
+    /// a squash-merge, or when a parent branch was deleted).
+    #[serde(default)]
+    base_at: Option<String>,
 }
 
 impl Freed {
@@ -127,12 +132,45 @@ impl Freed {
         format!("{REFS}{}", self.branch)
     }
 
-    /// Its branch, while the ref keeps a commit the record's base no longer holds (a reset since).
+    /// Its branch, while the ref keeps a commit whose base was genuinely reset since `shed`.
     pub(super) fn unmerged(&self, owned: &Owned) -> Option<String> {
+        let base_at = self.base_at.as_deref()?;
         let repo = Path::new(&owned.repo);
-        let kept = git(repo, &["rev-parse", "--verify", "--quiet", &self.name()]).is_ok();
-        (kept && !landing::in_base(repo, &owned.base, &self.name(), owned.landing.as_ref()))
-            .then(|| self.branch.clone())
+        if git(repo, &["rev-parse", "--verify", "--quiet", &self.name()]).is_err() {
+            return None;
+        }
+        if landing::oid(&owned.base_commit)
+            && git(
+                repo,
+                &[
+                    "merge-base",
+                    "--is-ancestor",
+                    &self.name(),
+                    &owned.base_commit,
+                ],
+            )
+            .is_ok()
+        {
+            return None;
+        }
+        let bases = landing::base_refs(repo, &owned.base);
+        // If `base` is gone it was deleted, not reset; if it still contains `base_at`, it only
+        // moved forward since `shed` proved the work landed.
+        if bases.is_empty()
+            || bases
+                .iter()
+                .any(|b| git(repo, &["merge-base", "--is-ancestor", base_at, b]).is_ok())
+        {
+            return None;
+        }
+        (!landing::in_base(
+            repo,
+            &owned.base,
+            &owned.base_commit,
+            &self.name(),
+            owned.landing.as_ref(),
+        ))
+        .then(|| self.branch.clone())
     }
 
     /// Takes the ref; one gone, its repository too, is done.
@@ -179,10 +217,18 @@ pub fn shed(dir: &Path) -> io::Result<()> {
         if kept::keeps(dir, &owned, &branch).is_some()
             || open_pr(dir, &branch)
             || based(dir, &owned, &branch)
-            || !landing::in_base(&repo, &owned.base, &name, owned.landing.as_ref())
         {
             return Ok(());
         }
+        let Some(base_at) = landing::in_base_at(
+            &repo,
+            &owned.base,
+            &owned.base_commit,
+            &name,
+            owned.landing.as_ref(),
+        ) else {
+            return Ok(());
+        };
         let commit = tip(&repo, &branch)?;
         let upstream = git(
             &repo,
@@ -192,6 +238,7 @@ pub fn shed(dir: &Path) -> io::Result<()> {
             branch,
             commit,
             upstream,
+            base_at: Some(base_at),
         };
         // Require empty old-oid when first creating the ref so another session's freed ref can't
         // be overwritten; a crash retry of the same session (`owned.freed.is_some()`) overwrites its own.

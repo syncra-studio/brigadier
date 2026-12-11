@@ -11,7 +11,7 @@ import { hueOf } from "../sidebar/words";
 import { DEVICE_WORDS as W } from "../../../shared/device";
 
 /*
- * Who drives a device, on every view of it (panel, PiP, bubble, window, main-area tab): the agent's own cursor, named,
+ * Who drives a device, on every view of it (panel, PiP, window): the agent's own cursor, named,
  * on the screen where it last pressed, and a tag under the phone naming the chat and its project, with Open chat and
  * Take over (mockup round 1, C). The chat's project hue colours both, as the sidebar's badge does.
  */
