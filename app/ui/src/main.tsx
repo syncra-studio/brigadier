@@ -1,6 +1,5 @@
 import { PrDialogHost } from "./panel/create-pr";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -20,11 +19,11 @@ import { prPageOf, reviewChats } from "./pull-requests/route";
 import { PrTabs } from "./pull-requests/tabs";
 import { NotesNav } from "./notes/nav";
 import { notesPageOf, type OpenNote } from "./notes/route";
-import { ArrowRotateCw, Chat, Check, Copy, Key } from "./icons";
-import { Button } from "./components/button";
+import { Chat, Key } from "./icons";
 import { EmptyState } from "./components/empty-state";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
+import { endLaunchScreen, Splash } from "./splash";
 import { GlobalSearch } from "./palette/palette";
 import { AddProjectHost } from "./projects/add-project";
 import { listenToMenu } from "./projects/store";
@@ -284,82 +283,6 @@ function Home({ children }: { children: ReactNode }) {
   );
 }
 
-/** Fades the launch screen (index.html) out over the first screen, after its mark holds a moment; at once under the intro, which needs the window clear. */
-function endLaunchScreen(now = false): void {
-  const splash = document.getElementById("splash");
-  if (!splash || (!now && "leaving" in splash.dataset)) return;
-  splash.dataset.leaving = "";
-  const style = getComputedStyle(splash);
-  // A timer, not transitionend: a covered window runs no transitions.
-  setTimeout(() => splash.remove(), now ? 0 : (parseFloat(style.transitionDelay) + parseFloat(style.transitionDuration)) * 1000);
-}
-
-/** How long the launch screen goes before it says why it's still starting. */
-const SLOW_MS = 3000;
-
-/**
- * Under the launch screen's mark, why the app isn't there yet: after 3 s what it still waits on, or at once why it
- * can't start, a refusal or a failed read, with Try again and Copy details [D12].
- */
-function SplashLine() {
-  const { daemon, refused, stuck } = useDaemon();
-  const { error } = useProfile();
-  const failed = refused ?? error;
-  const [slow, setSlow] = useState(false);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_MS - performance.now());
-    return () => clearTimeout(timer);
-  }, []);
-  const splash = document.getElementById("splash");
-  // Its mark stands still, whole, while it can’t start.
-  useEffect(() => {
-    if (splash) splash.toggleAttribute("data-failed", Boolean(failed));
-  }, [splash, failed]);
-  // A screen that never comes once the daemon answers, as when the app throws, isn't left hidden under it; outside the
-  // app's boundary, so a throw doesn't clear it. A daemon still coming back keeps it up [D11].
-  const up = Boolean(daemon) && !failed;
-  useEffect(() => {
-    if (!up) return;
-    const timer = setTimeout(endLaunchScreen, 10_000);
-    return () => clearTimeout(timer);
-  }, [up]);
-  if (!splash || !(failed || slow)) return null;
-  const waiting = daemon ? "Loading your sessions…" : stuck ? "Daemon not reachable · reconnecting…" : "Connecting to the daemon…";
-  return createPortal(
-    failed ? (
-      <div key="failed" className="splash-line">
-        <div className="flex flex-col items-center pt-5 text-center">
-          <h1 className="text-xl font-semibold text-foreground">Brigadier couldn’t start</h1>
-          <p className="mt-2 max-w-110 text-sm leading-normal text-muted-foreground">{failed}</p>
-          <div className="app-no-drag mt-5 flex gap-2">
-            <Button onClick={() => location.reload()}>
-              <ArrowRotateCw aria-hidden />
-              Try again
-            </Button>
-            <Button
-              variant="outline"
-              className="border border-border"
-              onClick={() => void navigator.clipboard.writeText(failed).then(() => setCopied(true))}
-            >
-              {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-              {copied ? "Copied" : "Copy details"}
-            </Button>
-          </div>
-        </div>
-      </div>
-    ) : (
-      <div key="slow" className="splash-line">
-        <div className="flex flex-col items-center gap-1.5 pt-6">
-          <p className="text-base font-semibold text-foreground">Still starting</p>
-          <p className="text-label text-muted-foreground">{waiting}</p>
-        </div>
-      </div>
-    ),
-    splash,
-  );
-}
-
 /** A row the pointer rests on is peeked shortly, so a sweep down the sidebar folds nothing; a press or focus at once. */
 const REST_MS = 80;
 let resting: ReturnType<typeof setTimeout> | undefined;
@@ -488,7 +411,7 @@ createRoot(document.getElementById("root")!).render(
         <DrawBoundary summary="This view couldn’t be shown" className="mx-auto w-full max-w-reading px-6 pt-8">
           <App />
         </DrawBoundary>
-        <SplashLine />
+        <Splash />
         <AddProjectHost />
         <GlobalSearch />
         <Toaster className="top-titlebar pt-2" />

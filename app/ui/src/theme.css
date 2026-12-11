@@ -2669,20 +2669,12 @@
 }
 
 /* ── Launch screen ──────────────────────────────────────────────────────────────────────────
-   The intro's mark on its graphite (onboarding/): its bars rise from the centre line left to right,
-   then sway as a slow wave while the app loads. After 3 s a line says why it's still starting; if
-   it can't start the mark stands still, whole, over the reason and Try again (main.tsx's SplashLine).
-   Ready, the mark holds a moment and the screen fades out over the first one (endLaunchScreen) [D283]. */
+   The intro's mark on its graphite (onboarding/): splash.tsx's Splash plays its wave and colour sweep
+   on a timer, a loop at a time, while the app loads. After 3 s a line says why it's still starting;
+   if it can't start the mark stands still, whole and white, over the reason and Try again. Ready,
+   the mark finishes its loop, draining to white, and the screen fades out over the first one [D283]. */
 :root {
   --splash-mark-size: 7rem;
-  --splash-rise: 180ms;
-  --splash-rise-step: 30ms;
-  --splash-risen: 600ms;
-  --splash-sway: 2.4s;
-  --splash-sway-step: 0.3s;
-  --splash-sway-low: 0.55;
-  --splash-stub: 0.14;
-  --splash-stub-opacity: 0.2;
   --splash-line-in: 300ms;
   --splash-hold: 120ms;
   --splash-reveal: 220ms;
@@ -2706,24 +2698,14 @@
   width: var(--splash-mark-size);
   height: var(--splash-mark-size);
   flex: none;
-  fill: var(--color-intro-white);
+  overflow: visible;
+  color: var(--color-intro-white);
+  fill: currentColor;
   pointer-events: none;
 }
-/* Each group is one column, counted from the left; an integer, so it's counted on the group, not its bars. */
-@property --splash-column {
-  syntax: "<integer>";
-  inherits: true;
-  initial-value: 0;
-}
-.splash-mark g {
-  --splash-column: calc(sibling-index() - 1);
-}
-.splash-mark rect {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation:
-    splash-rise var(--splash-rise) ease-out calc(var(--splash-column) * var(--splash-rise-step)) backwards,
-    splash-sway var(--splash-sway) ease-in-out calc(var(--splash-risen) - var(--splash-column) * var(--splash-sway-step)) infinite;
+/* The page's still mark, until the moving one is drawn after it. */
+.splash-mark:has(~ .splash-mark) {
+  display: none;
 }
 /* Grows from nothing as it fades in, so the mark glides up to make room. */
 .splash-line {
@@ -2743,26 +2725,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .splash-mark rect,
   .splash-line,
   #splash {
-    animation: none;
     transition: none;
-  }
-}
-/* Can't start: the mark stands still, whole. */
-#splash[data-failed] .splash-mark rect {
-  animation: none;
-}
-@keyframes splash-rise {
-  from {
-    scale: 1 var(--splash-stub);
-    opacity: var(--splash-stub-opacity);
-  }
-}
-@keyframes splash-sway {
-  50% {
-    transform: scaleY(var(--splash-sway-low));
   }
 }
 
