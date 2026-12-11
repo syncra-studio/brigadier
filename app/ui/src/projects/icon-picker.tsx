@@ -2,6 +2,7 @@ import "../note/page.css";
 
 import { useRef, useState } from "react";
 
+import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
@@ -20,36 +21,82 @@ const Heading = ({ children }: { children: string }) => <p className="px-1 pt-1 
  * your own, and back to the folder's logo or initials at the foot. `onChange` gets Rust's icon: `tag:<n>`, `emoji:<it>`,
  * `image:<path>` (copied in by Rust), or "".
  */
-export function IconPicker({ id, name, icon, onChange, defaultOpen = false }: { id: string; name: string; icon?: string | null; onChange: (icon: string) => void; defaultOpen?: boolean }) {
+export function IconPicker({
+  id,
+  name,
+  icon,
+  colour,
+  hideColours = false,
+  previewUrl,
+  resetLabel = "Use folder's",
+  disabled = false,
+  triggerClassName,
+  onChange,
+  onPreviewUrl,
+  onOpenChange,
+  defaultOpen = false,
+}: {
+  id: string;
+  name: string;
+  icon?: string | null;
+  /** Preferred colour index (0–9) for initials when no custom icon is picked. */
+  colour?: number;
+  /** Hide the colour grid when colours sit outside the popover (New project page). */
+  hideColours?: boolean;
+  /** Local object URL for an image picked before the project exists in Rust. */
+  previewUrl?: string | null;
+  resetLabel?: string;
+  disabled?: boolean;
+  triggerClassName?: string;
+  onChange: (icon: string) => void;
+  onPreviewUrl?: (url: string | null) => void;
+  onOpenChange?: (open: boolean) => void;
+  defaultOpen?: boolean;
+}) {
   const [open, setOpen] = useState(defaultOpen);
   const file = useRef<HTMLInputElement>(null);
-  const pick = (next: string) => {
-    onChange(next);
-    setOpen(false);
+  const setPopover = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
   };
-  const shown = icon ?? `tag:${hueOf(name, TAGS.length)}`;
+  const pick = (next: string, url: string | null = null) => {
+    onPreviewUrl?.(url);
+    onChange(next);
+    setPopover(false);
+  };
+  const fallbackTag = `tag:${colour ?? hueOf(name, TAGS.length)}`;
+  const shown = icon || fallbackTag;
+  const triggerIcon = icon || (colour !== undefined ? fallbackTag : icon);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size="icon-md" className="aria-expanded:bg-fill" />}>
-        <ProjectBadge id={id} name={name} icon={icon} size="size-5 text-badge" />
+    <Popover open={open} onOpenChange={(next) => !disabled && setPopover(next)}>
+      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size="icon-md" disabled={disabled} className={cx("aria-expanded:bg-fill", triggerClassName)} />}>
+        {previewUrl && icon?.startsWith("image:") ? (
+          <img aria-hidden alt="" src={previewUrl} className="size-5 shrink-0 rounded-badge object-cover" />
+        ) : (
+          <ProjectBadge id={id || undefined} name={name || "N"} icon={triggerIcon} size="size-5 text-badge" />
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
-        <Heading>Colour</Heading>
-        <div role="listbox" aria-label="Colours" className="mb-2 grid grid-cols-10 gap-0.5">
-          {TAGS.map((tag, index) => (
-            <button
-              key={tag}
-              type="button"
-              role="option"
-              aria-label={NAMES[index]}
-              aria-selected={shown === `tag:${index}`}
-              className="flex size-6.5 items-center justify-center rounded-control hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill"
-              onClick={() => pick(`tag:${index}`)}
-            >
-              <ProjectBadge name={name} icon={`tag:${index}`} size="size-4.5 text-badge" />
-            </button>
-          ))}
-        </div>
+        {!hideColours && (
+          <>
+            <Heading>Colour</Heading>
+            <div role="listbox" aria-label="Colours" className="mb-2 grid grid-cols-10 gap-0.5">
+              {TAGS.map((tag, index) => (
+                <button
+                  key={tag}
+                  type="button"
+                  role="option"
+                  aria-label={NAMES[index]}
+                  aria-selected={shown === `tag:${index}`}
+                  className="flex size-6.5 items-center justify-center rounded-control hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill"
+                  onClick={() => pick(`tag:${index}`)}
+                >
+                  <ProjectBadge name={name || "N"} icon={`tag:${index}`} size="size-4.5 text-badge" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         <Heading>Emoji</Heading>
         <div role="listbox" aria-label="Emoji" className="note-emoji-grid">
           {EMOJI.map((emoji) => (
@@ -66,7 +113,7 @@ export function IconPicker({ id, name, icon, onChange, defaultOpen = false }: { 
           {icon && (
             <Button size="sm" variant="ghost" className="ms-auto" onClick={() => pick("")}>
               <Undo />
-              Use folder's
+              {resetLabel}
             </Button>
           )}
         </div>
@@ -80,7 +127,7 @@ export function IconPicker({ id, name, icon, onChange, defaultOpen = false }: { 
             event.target.value = "";
             // Rust copies it in from where it is on this Mac.
             const path = chosen && window.brigadier?.pathForFile(chosen);
-            if (path) pick(`image:${path}`);
+            if (path) pick(`image:${path}`, chosen ? URL.createObjectURL(chosen) : null);
           }}
         />
       </PopoverContent>

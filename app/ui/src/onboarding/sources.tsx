@@ -25,7 +25,8 @@ export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at
 /** A home-relative path for display (`~/Development/app`), as the old app showed it. */
 export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
 /** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
-const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
+export const nativePath = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
+const native = nativePath;
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
 export type Where = string;
@@ -472,7 +473,7 @@ function NewProject({ name, onName, parent, onParent, busy }: { name: string; on
 }
 
 /** Git's name and email, asked when none is set: anything git takes, but not empty. */
-function AskIdentity({ who, onChange, busy }: { who: GitIdentity; onChange: (who: GitIdentity) => void; busy: boolean }) {
+export function AskIdentity({ who, onChange, busy }: { who: GitIdentity; onChange: (who: GitIdentity) => void; busy: boolean }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">This sets the name and email git uses for all your projects on {HERE}.</p>
