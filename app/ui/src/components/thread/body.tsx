@@ -32,6 +32,7 @@ import { GroupRow, ThoughtRow } from "./work";
 import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
+import { SIMULATOR_WORDS } from "../../../../shared/device";
 
 function UserRow({ id, cid, text, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -230,6 +231,19 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
             link={
               <a href="#settings/browser/import" className="ms-1.5 whitespace-nowrap text-link hover:underline">
                 {COMPUTER_USE_WORDS.importSignIns}
+              </a>
+            }
+          />
+        );
+      }
+      if (item.reason === "other-sim") {
+        return (
+          <NoticeRow
+            level="info"
+            text={SIMULATOR_WORDS.outsideHint}
+            link={
+              <a href="#settings/plugins/mod%3Asimulators" className="ms-1.5 whitespace-nowrap text-link hover:underline">
+                {SIMULATOR_WORDS.installExtension}
               </a>
             }
           />

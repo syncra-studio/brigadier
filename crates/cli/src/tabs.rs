@@ -31,8 +31,8 @@ const CHAT: &str = "chat";
 /// number, or `list` for the session's PRs [D205]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
-/// its address [D2002]; a mockup, by its worker [D2066]; the Workers and Subagents tabs, on one
-/// worker or subagent or on their list [D80].
+/// its address [D2002]; a mockup, by its worker [D2066]; the one Agents tab, `workers` on a worker or
+/// none, `subagents` on a subagent [D80].
 const KINDS: [&str; 13] = [
     "new",
     "terminal",
@@ -131,6 +131,10 @@ fn read(path: &Path) -> Tabs {
     // A saved tab of a kind this build no longer draws would crash the app: it's dropped [D30].
     let known = |t: &Tab| t.kind == FILE || KINDS.contains(&t.kind.as_str());
     tabs.tabs.retain(known);
+    // Saved Workers and Subagents tabs are one Agents tab now: the first is kept.
+    let mut team = false;
+    tabs.tabs
+        .retain(|t| !list::same_kind(&t.kind, "workers") || !std::mem::replace(&mut team, true));
     tabs.closed.retain(|c| known(&c.tab));
     // A profile names the browser's storage folder (main's browser/profiles.ts): one that isn't plain is the default.
     let plain = |id: &str| {
@@ -240,8 +244,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             check_target(&kind, target.as_deref())?;
             if let Some(same) = now.same(&kind, &target) {
-                // In place, keeping its id, so the bar doesn't flicker [D419, D424].
+                // In place, keeping its id, so the bar doesn't flicker [D419, D424]; the Agents tab takes
+                // the kind of what it now shows.
                 if let Some(at) = now.at(&same) {
+                    now.tabs[at].kind = kind;
                     now.tabs[at].target = target;
                 }
                 now.active = same;

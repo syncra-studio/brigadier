@@ -5,10 +5,10 @@
 // only, in the checkout's reader (FileSheet) where the Mac says it reads that same file (`opens`), else, and an image
 // anywhere, through the reply's copy (ReplyImages): an image in its viewer, any other file in its sheet [D146].
 import { useNavigation } from "@react-navigation/native";
-import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Text } from "react-native";
 import { openLink } from "../browser/links";
-import { LINE, pathsSeen, refPaths, sawPaths } from "../../../app/shared/markdown";
+import { LINE, pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../app/shared/markdown";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
@@ -29,38 +29,75 @@ const Found = createContext<Record<string, Hit>>({});
 /** The phone's `paths` asks, one at a time: the Mac answers a device's second while one runs with `busy`. */
 let asking: Promise<unknown> = Promise.resolve();
 
-/** An answer's files and folders, asked of Rust once it's whole, as the desktop's AnswerRefs. */
+const askedFor = new Map<string, Set<string>>();
+
+/** An answer's files and folders, resolved live as it streams and refreshed once whole, as the desktop's AnswerRefs. */
 export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const [found, setFound] = useState(() => pathsSeen<Hit>(owner));
+  const found = useSyncExternalStore(subscribePaths, () => pathsSeen<Hit>(owner));
+  const [sampleFound, setSampleFound] = useState<Record<string, Hit> | null>(null);
+  const latest = useRef({ owner, text, ready });
+  latest.current = { owner, text, ready };
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const liveRef = useRef(true);
   useEffect(() => {
-    const paths = refPaths(text);
-    if (!owner || !done || !ready || !paths.length) return;
-    let live = true;
-    // A sample screen's canned answer, else the Mac's.
-    const sample = canned.reply?.(["paths", owner]);
-    // Asked again a second on while `busy`: a lookup from before a reconnect still holds this phone's turn.
-    const mac = async () => {
-      while (live) {
-        const reply = await ask({ op: "paths", owner, paths });
-        if (reply.error !== "busy") return reply;
-        await new Promise((wake) => setTimeout(wake, 1000));
-      }
-      return null;
-    };
-    const asked = sample ? Promise.resolve(sample) : asking.then(mac);
-    if (!sample) asking = asked.catch(() => {});
-    void asked.then((reply) => {
-      if (!reply?.ok) return;
-      if (!sample) sawPaths(owner, paths, reply.found);
-      if (live) setFound(reply.found);
-    }, () => {});
+    liveRef.current = true;
     return () => {
-      live = false;
+      liveRef.current = false;
+      clearTimeout(timer.current);
+      timer.current = undefined;
     };
+  }, [owner]);
+  useEffect(() => {
+    if (!owner || !ready) return;
+    const run = (who: string, body: string, force: boolean) => {
+      const all = refPaths(body);
+      if (!all.length) return;
+      let asked = askedFor.get(who);
+      if (!asked) askedFor.set(who, (asked = new Set()));
+      const paths = force ? all : all.filter((path) => !asked.has(path));
+      if (!paths.length) return;
+      for (const path of paths) asked.add(path);
+      // A sample screen's canned answer, else the Mac's.
+      const sample = canned.reply?.(["paths", who]);
+      // Asked again a second on while `busy`: a lookup from before a reconnect still holds this phone's turn.
+      const mac = async () => {
+        while (liveRef.current) {
+          const reply = await ask({ op: "paths", owner: who, paths });
+          if (reply.error !== "busy") return reply;
+          await new Promise((wake) => setTimeout(wake, 1000));
+        }
+        return null;
+      };
+      const next = sample ? Promise.resolve(sample) : asking.then(mac);
+      if (!sample) asking = next.catch(() => {});
+      void next.then((reply) => {
+        if (!reply?.ok) {
+          for (const path of paths) asked.delete(path);
+          return;
+        }
+        if (sample) {
+          if (liveRef.current) setSampleFound(reply.found);
+        } else sawPaths(who, paths, reply.found);
+      }, () => {
+        for (const path of paths) asked.delete(path);
+      });
+    };
+    if (done) {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      run(owner, text, true);
+      return;
+    }
+    if (timer.current !== undefined) return;
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      const now = latest.current;
+      if (now.owner && now.ready) run(now.owner, now.text, false);
+    }, 300);
   }, [owner, text, done, ready]);
-  return <Found.Provider value={found}>{children}</Found.Provider>;
+  return <Found.Provider value={sampleFound ?? found}>{children}</Found.Provider>;
 }
 
 /** A file the answer names: the desktop's blue link with a file icon [D113]. */

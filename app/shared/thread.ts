@@ -54,7 +54,7 @@ export type SetupStep = {
   /** Ended at its project's time limit, after `minutes`. */
   timedOut?: boolean;
   minutes?: number | null;
-} & ({ kind: "worktree"; branch: string | null; base: string | null } | { kind: "build" } | { kind: "setupScript" } | { kind: "background" } | { kind: "cli"; cli: string | null });
+} & ({ kind: "worktree"; branch: string | null; base: string | null } | { kind: "build"; beside?: boolean } | { kind: "setupScript" } | { kind: "background" } | { kind: "cli"; cli: string | null });
 
 export type Turn = {
   /** Actions turned down, even when none ran and there is no work fold. */
@@ -195,7 +195,7 @@ export type Item = Base &
       }
     | { kind: "fileChange"; changes: FileChange[]; progress: Progress; approval?: PendingApproval }
     | { kind: "approval"; request: PendingApproval; decision: "approved" | "denied" | "withdrawn" | null; to?: "parent" | "brigadier" | "review"; by?: "parent" | "review" | "relayed"; /** Withdrawn because its agent stopped. */ cut?: true }
-    | { kind: "question"; question: string; options: string[]; answer: string | null; request?: PendingQuestion; answers?: (string | null)[]; /** Each answer's files, as a sent message's. */ files?: (SentFile[] | null)[] | null; withdrawn?: boolean; /** Withdrawn because its agent stopped. */ cut?: true; to?: "parent"; /** A worker's routing hold: it waits with no turn running [D2028]. */ held?: true }
+    | { kind: "question"; question: string; options: string[]; answer: string | null; cid?: string; request?: PendingQuestion; answers?: (string | null)[]; /** Each answer's files, as a sent message's. */ files?: (SentFile[] | null)[] | null; withdrawn?: boolean; /** Withdrawn because its agent stopped. */ cut?: true; to?: "parent"; /** A worker's routing hold: it waits with no turn running [D2028]. */ held?: true }
     | {
         kind: "childAgent";
         sessionId: string;
@@ -222,6 +222,8 @@ export type Item = Base &
     | { kind: "notice"; reason: "untrusted" }
     /** Computer use's first action in one of the user's own browsers, once a chat: Brigadier's browser is the better place [D2032]. */
     | { kind: "notice"; reason: "other-browser" }
+    /** First outside simulator/emulator run while Brigadier's Simulators extension isn't installed yet. */
+    | { kind: "notice"; reason: "other-sim" }
     /** A reply the agent's safety checks withheld, with its CLI's words [D487]. */
     | { kind: "notice"; reason: "blocked"; text: string }
     /**

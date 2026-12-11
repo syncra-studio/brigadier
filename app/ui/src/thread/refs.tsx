@@ -1,10 +1,10 @@
 import { PreviewCard } from "@base-ui/react/preview-card";
-import { type ComponentProps, createContext, type ReactElement, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { type ComponentProps, createContext, type ReactElement, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { ChipContext, ComposerChip, type OpenKind } from "../components/composer/chip";
 import type { Chip } from "../components/composer/draft";
-import { ask, rowById, useFolderChat, useRow } from "../daemon";
+import { ask, useFolderChat, useRow } from "../daemon";
 import { STATE_WORDS } from "../landing/pr-words";
 import { openPr } from "../panel/open";
 import { PrHoverCard } from "../pull-requests/hover-card";
@@ -21,13 +21,51 @@ import { menuSurface } from "../components/menu";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { urlOf } from "../session/files";
-import { LINE, pathsSeen, refPaths, sawPaths } from "../../../shared/markdown";
+import { LINE, pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../shared/markdown";
 
 // Each read of an image's copy gets its own address: the copy's may hold a newer picture.
 let peeks = 0;
 type Hit = { path: string; at: string; folder: boolean; image: boolean; outside?: boolean };
-type Found = Record<string, Hit>;
-const RefsContext = createContext<((word: string, label?: ReactNode) => ReactNode) | null>(null);
+const RefsContext = createContext<((word: string, label?: ReactNode, plain?: ReactNode) => ReactNode) | null>(null);
+const SESSION_ID = /^s(?:-[a-z0-9]+){2}$/;
+const PATH_BATCH = 200;
+const askedFor = new Map<string, Set<string>>();
+const queuedFor = new Map<string, Set<string>>();
+
+function flushPaths(owner: string) {
+  const pending = queuedFor.get(owner);
+  queuedFor.delete(owner);
+  if (!pending?.size) return;
+  const all = [...pending];
+  for (let at = 0; at < all.length; at += PATH_BATCH) {
+    const paths = all.slice(at, at + PATH_BATCH);
+    ask({ op: "paths", owner, paths }, (reply) => {
+      if (reply.ok) return sawPaths(owner, paths, reply.found);
+      const asked = askedFor.get(owner);
+      if (asked) for (const path of paths) asked.delete(path);
+    });
+  }
+}
+
+/** Coalesces `paths` asks per session across mounted messages into one microtask batch. */
+function requestPaths(owner: string, paths: readonly string[], force: boolean) {
+  let asked = askedFor.get(owner);
+  if (!asked) askedFor.set(owner, (asked = new Set()));
+  let queue = queuedFor.get(owner);
+  const scheduled = Boolean(queue);
+  for (const path of paths) {
+    if (!force && asked.has(path)) continue;
+    asked.add(path);
+    if (!queue) queuedFor.set(owner, (queue = new Set()));
+    queue.add(path);
+  }
+  if (queue && !scheduled) queueMicrotask(() => flushPaths(owner));
+}
+
+function SessionRef({ id, plain, chip }: { id: string; plain: ReactNode; chip: (each: Chip) => ReactNode }) {
+  const row = useRow(id);
+  return row ? chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New session" }) : plain;
+}
 
 /**
  * A file link's click, the same in a lead's thread and a worker's [D290]: an image, wherever it is, in the viewer;
@@ -50,29 +88,43 @@ function openHit(owner: string, hit: Hit, line?: string) {
 }
 
 /**
- * An answer's refs: the files and folders its words name in the session's checkout (Rust's, asked once it's whole), its
- * PRs from the card's list, its sessions, its `/` commands and skills as the composer lists them. A file draws as a link
- * [D113]; the rest as the composer's chip; anything the session doesn't know stays text [D251].
+ * An answer's refs: the files and folders its words name in the session's checkout (Rust's, resolved live as it streams
+ * and refreshed once whole), its PRs from the card's list, its sessions, its `/` commands and skills as the composer
+ * lists them. A file draws as a link [D113]; the rest as the composer's chip; anything the session doesn't know stays text [D251].
  */
 export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
-  const owner = useContext(SessionOfThread)?.id;
+  const session = useContext(SessionOfThread);
+  const owner = session?.id;
+  const offline = session?.offline ?? false;
   const ownerRow = useRow(owner);
   const listed = useListedCommands(owner);
-  const [found, setFound] = useState<Found>(() => pathsSeen<Hit>(owner));
+  const found = useSyncExternalStore(subscribePaths, () => pathsSeen<Hit>(owner));
+  const latest = useRef({ owner, text, offline });
+  latest.current = { owner, text, offline };
+  const timer = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (!owner || !done) return;
-    const paths = refPaths(text);
-    if (!paths.length) return;
-    let live = true;
-    ask({ op: "paths", owner, paths }, (reply) => {
-      if (!reply.ok) return;
-      sawPaths(owner, paths, reply.found);
-      if (live) setFound(reply.found);
-    });
-    return () => {
-      live = false;
-    };
-  }, [owner, text, done]);
+    if (!owner || offline) return;
+    if (done) {
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+      const paths = refPaths(text);
+      if (paths.length) requestPaths(owner, paths, true);
+      return;
+    }
+    // While streaming, throttle (not debounce) so continuous tokens still resolve completed links live.
+    if (timer.current !== undefined) return;
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      const now = latest.current;
+      if (!now.owner || now.offline) return;
+      const paths = refPaths(now.text);
+      if (paths.length) requestPaths(now.owner, paths, false);
+    }, 150);
+  }, [owner, offline, text, done]);
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+  }, [owner]);
   // A folder chat's bare number names no repository.
   const prs = useFolderChat(owner) ? undefined : ownerRow?.prs?.prs;
   const value = useMemo(() => {
@@ -89,15 +141,14 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
         <ComposerChip chip={each} />
       </ChipContext>
     );
-    return (word: string, label?: ReactNode): ReactNode => {
+    return (word: string, label?: ReactNode, plain?: ReactNode): ReactNode => {
       if (/^#\d+$/.test(word)) {
         const hits = prs?.filter((pr) => pr.number === Number(word.slice(1))) ?? [];
         return hits.length === 1 ? <PrRef owner={owner} pr={hits[0]!} /> : null;
       }
       const command = byLabel.get(word);
       if (command) return chip({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
-      const row = word !== owner ? rowById(word) : undefined;
-      if (row) return chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New session" });
+      if (word !== owner && SESSION_ID.test(word)) return <SessionRef id={word} plain={plain} chip={chip} />;
       const line = LINE.exec(word)?.[1]?.split(":")[1];
       // Its own entries only: `constructor` isn't a file.
       const asked = word.replace(LINE, "");
@@ -114,7 +165,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
 
 /** A word `remarkRefs` marked, a whole inline code or a link's target (`label` its words): its chip when the session knows it, else `plain`. */
 export function RefWord({ word, label, plain }: { word: string; label?: ReactNode; plain: ReactNode }) {
-  return useContext(RefsContext)?.(word, label) ?? plain;
+  return useContext(RefsContext)?.(word, label, plain) ?? plain;
 }
 
 /** A file the answer names: a blue link with a file icon, opening it in a preview tab [D113]. `hover`: what a card around it gives its trigger. */

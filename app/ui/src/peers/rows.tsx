@@ -4,6 +4,7 @@ import { cx } from "../components/cx";
 import { ROW } from "../components/thread/activity-row";
 import { Chat, Clock } from "../icons";
 import { Markdown } from "../thread/markdown";
+import { AnswerRefs } from "../thread/refs";
 import { OpeningLine } from "../workers/sentence";
 import { type Exchange, exchangeWords, HOPS_STOPPED, type PeerRef, type SessionSendState, sessionSendWords, UNKNOWN_SESSION, type WordPart } from "./words";
 
@@ -58,7 +59,7 @@ const PeerWords: FC<{ parts: readonly WordPart[]; running: boolean }> = ({ parts
 const SentLine: FC<{ keep?: string; text?: string; state?: string; title?: string; children: ReactNode }> = ({ keep, text, state, title, children }) => (
   <div data-slot="orchestrator-step" data-kind="message" data-state={state} title={title}>
     {keep && text ? (
-      <OpeningLine keep={keep} detail={<div data-slot="sent-message" className="select-text"><Markdown text={text} keep={`${keep}:text`} /></div>}>
+      <OpeningLine keep={keep} detail={<div data-slot="sent-message" className="select-text"><AnswerRefs text={text} done><Markdown text={text} keep={`${keep}:text`} /></AnswerRefs></div>}>
         {children}
       </OpeningLine>
     ) : (

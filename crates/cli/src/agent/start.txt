@@ -15,7 +15,9 @@ Every start names a job, or a model. A job runs on the user's list for it (Setti
 first model with an account that has room; the next only when one is out of quota or can't run, and the
 worker's thread says so. Pick the job whose line fits; `brigadier models` lists them. --model is for a model
 the user asked for in this session: it runs that model where their rules allow it, never replaced. One
-they didn't ask for runs on the first job holding it, in that job's order. --agent keeps to one agent.
+they didn't ask for runs on the first job holding it, in that job's order. Never pass --agent on your own:
+it overrides Settings › Routing. Use --agent only when a worker's safety check refused, or when the user
+explicitly asked for that agent in this session (with --asked "<their words, as they wrote them>").
 A job whose models are all out of quota holds the worker for the user.
 --retry is for wrong work: a fresh worker on the failed one's first brief, on its job: the same model one
 effort up, or once more where it has no more, then the job's next model, at most two steps, then the user

@@ -29,16 +29,18 @@ pub fn finish(dir: &Path, error: Option<String>) -> io::Result<()> {
     write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
 }
 
-/// The build output shared in after the worktree is made, its own step (`share_built`).
-pub fn begin_build(dir: &Path) -> io::Result<()> {
+/// The build output shared in after the worktree is made, its own step (`share_built`); one
+/// shared `beside` the agent's start, like the background script, never holds that start.
+pub fn begin_build(dir: &Path, beside: bool) -> io::Result<()> {
     let Some(mut setup) = read(dir) else {
         return Ok(());
     };
     let at = brigadier_frames::log::now_ms();
-    setup["steps"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"kind": "build", "state": "running", "error": null, "at": at}));
+    let mut step = json!({"kind": "build", "state": "running", "error": null, "at": at});
+    if beside {
+        step["beside"] = true.into();
+    }
+    setup["steps"].as_array_mut().unwrap().push(step);
     write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
 }
 
@@ -224,9 +226,10 @@ impl Startup {
             }
             steps.push(cli);
         }
-        // The background script runs beside the agent: the start never waits on it nor fails by it.
-        let any =
-            |state: &str| (steps.iter()).any(|s| s["kind"] != "background" && s["state"] == state);
+        // The background script and a build shared beside run alongside the agent: the start never
+        // waits on them nor fails by them.
+        let held = |s: &Value| s["kind"] != "background" && s["beside"] != true;
+        let any = |state: &str| (steps.iter()).any(|s| held(s) && s["state"] == state);
         setup["state"] = if any("failed") {
             "failed"
         } else if any("running") {

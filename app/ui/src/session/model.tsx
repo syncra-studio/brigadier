@@ -26,8 +26,7 @@ export { asGroups } from "../../../shared/session/model";
 // The sidebar card's names before any view has read a list: one cached read of Rust's, shared by every card.
 let reading: Promise<ModelGroup[] | null> | null = null;
 
-/** A session's model on its sidebar card: its agent's mark, the model's name and its effort, as the picker names them. */
-export function ModelLine({ row, className }: { row: object; className?: string }) {
+function useModelGroups(): ModelGroup[] | null {
   const [groups, setGroups] = useState(modelLists.last);
   useEffect(() => {
     if (groups) return;
@@ -40,6 +39,19 @@ export function ModelLine({ row, className }: { row: object; className?: string 
     void reading.then((list) => live && list && setGroups(list));
     return () => void (live = false);
   }, [groups]);
+  return groups;
+}
+
+/** An agent adapter's SVG mark by provider name (e.g. "claude"), read once and shared. */
+export function useProviderMark(provider?: string): string | null {
+  const groups = useModelGroups();
+  if (!provider) return null;
+  return groups?.find((each) => each.provider === provider)?.mark ?? null;
+}
+
+/** A session's model on its sidebar card: its agent's mark, the model's name and its effort, as the picker names them. */
+export function ModelLine({ row, className }: { row: object; className?: string }) {
+  const groups = useModelGroups();
   // A sidebar row is Rust's whole row, its model fields included, though its type names only what the sidebar reads.
   const choice = choiceOf(row as ModelRow);
   if (!choice) return null;

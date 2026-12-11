@@ -14,6 +14,7 @@ import { putBack } from "../session/side";
 import type { Item } from "../thread/item";
 import { useKept } from "../thread/kept";
 import { Markdown } from "../thread/markdown";
+import { AnswerRefs } from "../thread/refs";
 import { duration, hhmm } from "../thread/words";
 import { plainText } from "../../../shared/draft";
 import { changeWords, MORNING_WORDS, morningOutcome, nextWords } from "../../../shared/thread";
@@ -162,7 +163,7 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
             {item.done.map((each, at) => (
               <Row key={at} keep={`${item.id}:done:${at}`} mark={<Check className={cx(MARK, "text-success")} />} title={each.title}>
                 <p>{each.proof}</p>
-                {each.more && <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} />}
+                {each.more && <AnswerRefs text={each.more} done><Markdown text={each.more} keep={`${item.id}:done:${at}:more`} /></AnswerRefs>}
               </Row>
             ))}
           </>

@@ -6,7 +6,7 @@ mod builtin;
 pub mod exec;
 mod fetch;
 
-pub use builtin::simulators_on;
+pub use builtin::{simulators_on, simulators_ready};
 
 use brigadier_core::library::secrets;
 use brigadier_core::mods::{self, Manifest, Mod, State};

@@ -31,6 +31,8 @@ export type Worker = {
   heardAt?: number;
   added?: number;
   removed?: number;
+  /** The provider adapter's id ("claude", "codex", ...), for its mark in the Agents header. */
+  backend?: string;
   model?: string;
   brief?: string;
   /** What routing picked for it [D3018]. */
@@ -128,6 +130,22 @@ export const WorkerName: FC<{ worker: Worker | null; glyph?: boolean }> = ({ wor
     </button>
   );
 };
+
+/** The Workers and Subagents rail's and header's kind tag: filled for a worker, outlined for a subagent. */
+export function AgentKindTag({ subagent = false, className }: { subagent?: boolean; className?: string }) {
+  return (
+    <span
+      data-slot="agent-kind-tag"
+      className={cx(
+        "inline-flex h-4.25 shrink-0 items-center rounded-badge px-1.5 text-2xs leading-none font-medium",
+        subagent ? "border border-border text-faint-foreground" : "bg-fill text-muted-foreground",
+        className,
+      )}
+    >
+      {subagent ? "Subagent" : "Worker"}
+    </span>
+  );
+}
 
 /** The glyphs of a sentence's workers, up front: one each, the first four, 2 apart [D103]. */
 export const Glyphs: FC<{ workers: readonly Worker[] }> = ({ workers }) => (

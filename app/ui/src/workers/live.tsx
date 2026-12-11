@@ -18,10 +18,10 @@ import { type ComposerRow, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
 import { finished, onHand, reviewer, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
-import { WORKERS_LABEL, WorkerList } from "./list";
+import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
-import { asSubagent, SUBAGENTS_LABEL, SubagentView, useAgents } from "./subagents";
+import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 /*
@@ -55,6 +55,7 @@ const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
   // When it last said anything: its last turn's end, else its row's last change (a paused one).
   lastAt: row.worker.ended ?? row.updated,
   heardAt: row.updated,
+  backend: row.backend,
   model: row.worker.model,
   brief: row.worker.brief,
   receipt: row.worker.receipt ? maskEmails(row.worker.receipt) : row.worker.receipt,
@@ -107,7 +108,7 @@ const stop = (parent: string, ids: readonly string[]) =>
     return false;
   });
 
-/** The Workers tab, the session's own workers, or the Subagents tab, its agent CLI's own [D80]. */
+/** The Agents tab on a worker of the session, or on a subagent of its agent CLI [D80]. */
 export type TeamKind = "workers" | "subagents";
 
 /**
@@ -219,27 +220,43 @@ export function SessionWorkersStrip({ id }: { id: string }) {
 }
 
 /**
- * The Workers or Subagents tab [D80–D83]: their list, newest first, or the one its target
- * names, view only; ← goes back to the list in the same tab. Closing it stops nothing.
+ * The Agents tab [D80–D83]: a rail of the session's workers and its CLI's own subagents, newest first, beside the one
+ * its target names, else the newest at work, else the newest done. Closing it stops nothing.
  */
 export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind; target?: string }) {
+  const { daemon, rows } = useDaemon();
+  const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
+  const ownerBackend = rows?.find((each) => each.id === owner)?.backend;
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const family = useFamily(owner);
   const agents = useAgents(owner);
-  // Its list is its own workers; a chip opens any worker under it, theirs too [D81].
-  const worker = kind === "workers" ? family.find((each) => each.worker.id === target)?.worker : undefined;
-  const agent = kind === "subagents" ? agents.find((each) => each.id === target) : undefined;
-  const back = () => openTab(owner, kind);
+  const subagents = useMemo(() => agents.map(asSubagent), [agents]);
+  const ids = useMemo(() => new Set(subagents.map((agent) => agent.id)), [subagents]);
+  const all = useMemo(() => [...workers, ...subagents].toSorted((a, b) => b.startedAt - a.startedAt), [workers, subagents]);
+  // Its rail is its own workers; a chip opens any worker under it, theirs too [D81].
+  const named = target === undefined ? undefined : kind === "subagents" ? (ids.has(target) ? target : undefined) : family.some((each) => each.worker.id === target) ? target : undefined;
+  const shown = named ?? (all.find((each) => !finished(each)) ?? all[0])?.id;
+  const worker = shown === undefined || ids.has(shown) ? undefined : family.find((each) => each.worker.id === shown)?.worker;
+  const agent = shown === undefined ? undefined : agents.find((each) => each.id === shown);
+  const open = (id: string | null) => openTab(owner, id !== null && ids.has(id) ? "subagents" : "workers", id ?? undefined);
+  if (all.length === 0 && !worker && !agent) return <p className="m-auto text-sm text-faint-foreground">No {AGENTS_LABEL.toLowerCase()} yet</p>;
   return (
-    <Opens owner={owner} tab={kind}>
-      {worker ? (
-        <WorkerView key={worker.id} worker={worker} owner={owner} onBack={back} />
-      ) : agent ? (
-        <SubagentView key={agent.id} item={agent} onBack={back} />
-      ) : (
-        <WorkerList workers={(kind === "workers" ? workers : agents.map(asSubagent)).toReversed()} label={kind === "workers" ? WORKERS_LABEL : SUBAGENTS_LABEL} />
-      )}
-    </Opens>
+    <WorkersPanel.Provider value={{ open }}>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <WorkerList workers={all} subagents={ids} selected={shown} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {worker ? (
+            <WorkerView key={worker.id} worker={worker} owner={owner} />
+          ) : (
+            agent && (
+              <SessionOfThread value={teamCtx}>
+                <SubagentView key={agent.id} item={agent} backend={ownerBackend} />
+              </SessionOfThread>
+            )
+          )}
+        </div>
+      </div>
+    </WorkersPanel.Provider>
   );
 }
 
@@ -251,7 +268,7 @@ const NO_TURNS: Turn[] = [];
  * [D3013]; under its thread the lead's own composer, to message it directly [D293]. Its asks in a turn the user
  * started, and its hold, are answered there [D305, D130].
  */
-function WorkerView({ worker, owner, onBack }: { worker: Worker; owner: string; onBack: () => void }) {
+function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   const { rows, daemon } = useDaemon();
   const row = rows?.find((row) => row.id === worker.id) as ComposerRow | undefined;
   const updated = row?.updated;
@@ -287,51 +304,51 @@ function WorkerView({ worker, owner, onBack }: { worker: Worker; owner: string; 
   // A message on its way shows under its thread until Rust's has it, Try again if refused [D108].
   const sending = useSending(worker.id);
   const arriving = useArriving(worker.id, answered);
+  const workerCtx = useMemo(() => ({ id: worker.id, offline: daemon === null }), [worker.id, daemon]);
   return (
     <section aria-label={`Worker: ${worker.name}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkerHeader
         worker={worker}
         details={details}
-        onBack={() => (details ? setDetails(false) : onBack())}
+        onBack={details ? () => setDetails(false) : undefined}
         onToggleDetails={() => setDetails(!details)}
       />
-      <ParentName value={parent}>
-        {details ? (
-          <WorkerDetails worker={worker} />
-        ) : (
-          // Its own folder, where its images are kept [D289].
-          <SessionOfThread value={{ id: worker.id, offline: daemon === null }}>
+      <SessionOfThread value={workerCtx}>
+        <ParentName value={parent}>
+          {details ? (
+            <WorkerDetails worker={worker} />
+          ) : (
+            // Its own folder, where its images are kept [D289].
             <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} footer={(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>} />
-          </SessionOfThread>
-        )}
-      </ParentName>
-      {!details && (
-        <SessionOfThread value={{ id: worker.id, offline: daemon === null }}>
-          <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker />
-        </SessionOfThread>
-      )}
+          )}
+        </ParentName>
+        {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker />}
+      </SessionOfThread>
     </section>
   );
 }
 
 /**
- * The card's one row for a session's workers or its CLI's own subagents [D142 D150]: up to 4 glyphs,
- * those at work first, and "2 working", with "1 finished" at its end when some finished; else "2 finished" [D176]. It opens their
- * tab on the list; no controls here, they're in the composer strip and the thread.
+ * The card's one row for a session's workers and its CLI's own subagents [D142 D150]: up to 4 glyphs (a subagent's
+ * outlined), those at work first, and "2 working", with "1 finished" at its end when some finished; else "2 finished"
+ * [D176]. It opens the Agents tab on the one it picks; no controls here, they're in the composer strip and the thread.
  */
-export function TeamCard({ owner, title, workers, tab }: { owner: string; title: string; workers: readonly Worker[]; tab?: TeamKind }) {
-  if (workers.length === 0) return null;
+export function AgentsCard({ owner }: { owner: string }) {
+  const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
+  const agents = useAgents(owner);
+  const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);
+  const all = useMemo(() => [...workers, ...agents.map(asSubagent)], [workers, agents]);
+  if (all.length === 0) return null;
   return (
-    <Opens owner={owner} tab={tab}>
-      <CardSection title={title} fold={tab ?? "workers"}>
-        <TeamLine workers={workers} outline={tab === "subagents"} />
+    <Opens owner={owner}>
+      <CardSection title={AGENTS_LABEL} fold="workers">
+        <TeamLine workers={all} subagents={subagents} />
       </CardSection>
     </Opens>
   );
 }
 
-/** `outline`: subagents' glyphs, outlined as everywhere a subagent shows. */
-function TeamLine({ workers, outline }: { workers: readonly Worker[]; outline: boolean }) {
+function TeamLine({ workers, subagents }: { workers: readonly Worker[]; subagents: ReadonlySet<string> }) {
   const { open } = useContext(WorkersPanel);
   const active = workers.filter(onHand);
   const done = workers.length - active.length;
@@ -339,16 +356,11 @@ function TeamLine({ workers, outline }: { workers: readonly Worker[]; outline: b
   return (
     <Line
       onClick={() => open(null)}
-      icon={<span className="flex items-center gap-1">{glyphs.map((worker) => <WorkerGlyph key={worker.id} id={worker.id} outline={outline} className="size-4" />)}</span>}
+      icon={<span className="flex items-center gap-1">{glyphs.map((worker) => <WorkerGlyph key={worker.id} id={worker.id} outline={subagents.has(worker.id)} className="size-4" />)}</span>}
       end={active.length > 0 && done > 0 && `${done} finished`}
       className={active.length === 0 ? "text-muted-foreground" : undefined}
     >
       {active.length > 0 ? `${active.length} working` : `${done} finished`}
     </Line>
   );
-}
-
-/** The session's workers in the summary card [D142]. */
-export function WorkersCard({ owner }: { owner: string }) {
-  return <TeamCard owner={owner} title={WORKERS_LABEL} workers={useWorkers(owner).filter((worker) => !reviewer(worker))} />;
 }

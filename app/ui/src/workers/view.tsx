@@ -4,7 +4,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../componen
 import { cx } from "../components/cx";
 import { Section } from "../components/section";
 import { TooltipIconButton } from "../components/icon-button";
-import { ArrowLeft, ChevronRight } from "../icons";
+import { ProviderMark } from "../components/composer/model-picker";
+import { ArrowLeft, ChevronRight, InfoCircle } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Body } from "../components/thread/body";
 import { ImageRow } from "../components/thread/image";
@@ -12,12 +13,13 @@ import { SetupRow } from "../components/thread/setup";
 import type { Item, Setup, Turn, Work } from "../thread/item";
 import { type Line, lineMaker } from "../thread/lines";
 import { Markdown } from "../thread/markdown";
+import { AnswerRefs } from "../thread/refs";
 import { GroupLine } from "../components/thread/body";
 import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
 import { duration, hhmm, useSecond } from "../thread/words";
-import { finished, waiting, type Worker } from "./chip";
-import { WORKERS_LABEL } from "./list";
+import { useProviderMark } from "../session/model";
+import { AgentKindTag, finished, waiting, type Worker } from "./chip";
 import { liveLine } from "../../../shared/session/turn";
 
 /*
@@ -26,36 +28,57 @@ import { liveLine } from "../../../shared/session/turn";
  * for it [D3018], how long it worked, and its thread; the user messages it from its own composer below or the parent's [D293].
  */
 
-/** Its header [D82]: back, its glyph, its name (which shows its details) and its model at the end. View only. */
-export function WorkerHeader({ worker, details = false, onBack, onToggleDetails, list = WORKERS_LABEL }: {
+/** Its header [D82]: back from its details, its glyph, its name and kind tag, its provider mark + model + effort, and its Details icon. View only. */
+export function WorkerHeader({ worker, subagent = false, details = false, onBack, onToggleDetails }: {
   worker: Worker;
-  /** The list Back goes to. */
-  list?: string;
+  subagent?: boolean;
   details?: boolean;
-  onBack: () => void;
+  /** Back to its thread from its details; none beside the rail, which is the way back to the rest. */
+  onBack?: () => void;
   onToggleDetails: () => void;
 }) {
+  const mark = useProviderMark(worker.backend);
   return (
-    <header data-slot="worker-header" className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4">
-      <TooltipIconButton tooltip={details ? "Back to worker" : `Back to ${list.toLowerCase()}`} onClick={onBack}>
-        <ArrowLeft />
+    <header data-slot="worker-header" className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border ps-4 pe-2.5">
+      {onBack && (
+        <TooltipIconButton tooltip="Back to thread" look="toolbar" size="icon-sm" onClick={onBack}>
+          <ArrowLeft />
+        </TooltipIconButton>
+      )}
+      <WorkerGlyph id={worker.id} outline={subagent} className="size-5.5" />
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <h2 className="flex min-w-0">
+          <button
+            type="button"
+            aria-label={`Details: ${worker.name}`}
+            aria-pressed={details}
+            data-slot="worker-header-name"
+            title={worker.name}
+            onClick={onToggleDetails}
+            className="min-w-0 cursor-pointer truncate rounded-control text-sm font-medium focus-visible:focus-ring"
+          >
+            {worker.name}
+          </button>
+        </h2>
+        <AgentKindTag subagent={subagent} />
+      </div>
+      {/* Its provider mark and Rust's "Opus 5.5 · High". */}
+      {(mark || worker.model) && (
+        <span className="flex max-w-1/2 min-w-0 shrink-0 items-center gap-1.5 text-xs text-faint-foreground">
+          {mark && <ProviderMark mark={mark} className="size-icon-sm shrink-0 text-muted-foreground" />}
+          {worker.model && <span className="min-w-0 truncate">{worker.model}</span>}
+        </span>
+      )}
+      <TooltipIconButton
+        tooltip={details ? "Back to thread" : "Details"}
+        look="toolbar"
+        size="icon-sm"
+        pressed={details}
+        data-slot="worker-header-details"
+        onClick={onToggleDetails}
+      >
+        <InfoCircle />
       </TooltipIconButton>
-      <WorkerGlyph id={worker.id} className="size-6" />
-      <h2 className="flex min-w-0 flex-1">
-        <button
-          type="button"
-          aria-label={`Details: ${worker.name}`}
-          aria-pressed={details}
-          data-slot="worker-header-name"
-          title={worker.name}
-          onClick={onToggleDetails}
-          className="min-w-0 cursor-pointer truncate rounded-control text-sm font-medium focus-visible:focus-ring"
-        >
-          {worker.name}
-        </button>
-      </h2>
-      {/* Rust's "Opus 5.5 · High". */}
-      {worker.model && <span className="max-w-1/2 min-w-0 truncate text-xs text-faint-foreground">{worker.model}</span>}
     </header>
   );
 }
@@ -82,7 +105,9 @@ export function WorkerDetails({ worker }: { worker: Worker }) {
         {worker.brief && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">Instructions</h3>
           <div className="text-sm leading-relaxed">
-            <Markdown text={worker.brief} keep={`instructions:${worker.id}`} />
+            <AnswerRefs text={worker.brief} done>
+              <Markdown text={worker.brief} keep={`instructions:${worker.id}`} />
+            </AnswerRefs>
           </div>
         </section>}
       </div>
@@ -107,7 +132,9 @@ export function WorkerBrief({ id, text }: { id: string; text: string }) {
   return (
     <div data-slot="worker-brief" className="flex max-w-full min-w-0 flex-col gap-1 self-end rounded-thread bg-muted px-3 py-2 text-sm">
       <div ref={body} data-slot="worker-instructions" className={cx("min-w-0 leading-relaxed wrap-anywhere", !open && "line-clamp-3")}>
-        <Markdown text={text} keep={`brief:${id}`} />
+        <AnswerRefs text={text} done>
+          <Markdown text={text} keep={`brief:${id}`} />
+        </AnswerRefs>
       </div>
       {(long || open) && (
         <button type="button" onClick={() => setOpen(!open)} className="cursor-pointer self-start rounded-control text-xs text-row-foreground hover:text-foreground focus-visible:focus-ring">
@@ -145,11 +172,15 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
     if (item.streaming && !item.text.trim()) return null;
     return item.role === "user" ? (
       <div data-slot="worker-received" className="max-w-full min-w-0 self-end rounded-thread bg-muted px-3 py-2 text-sm">
-        <Markdown text={item.text} keep={item.id} />
+        <AnswerRefs text={item.text} done>
+          <Markdown text={item.text} keep={item.id} />
+        </AnswerRefs>
       </div>
     ) : (
       <div className="min-w-0 leading-relaxed wrap-anywhere text-foreground">
-        <Markdown text={item.text} keep={item.id} streaming={item.streaming} />
+        <AnswerRefs text={item.text} done={!item.streaming}>
+          <Markdown text={item.text} keep={item.id} streaming={item.streaming} />
+        </AnswerRefs>
       </div>
     );
   }

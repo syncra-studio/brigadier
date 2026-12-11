@@ -2,7 +2,7 @@ import { type ComponentType, useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, Phone, PlayCircle, RobotHead, StickyNote } from "../icons";
+import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, Phone, PlayCircle, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
 import { TERMINAL_WORDS } from "../../../shared/terminal";
@@ -32,13 +32,13 @@ export const TAB_KINDS = {
   browser: { name: "Browser", icon: Globe },
   mockup: { name: "Mockup", icon: ImageSquare },
   device: { name: "Device", icon: Phone },
-  workers: { name: "Workers", icon: TeamGlyph },
-  // A CLI's own subagents a robot; Workers keep their glyph [D131].
-  subagents: { name: "Subagents", icon: RobotHead },
+  // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
+  workers: { name: "Agents", icon: TeamGlyph },
+  subagents: { name: "Agents", icon: TeamGlyph },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**
- * `target`: a file tab's path, a PR tab's number [D1014], the worker or subagent a Workers or Subagents tab shows (none: their list) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a browser tab's page. A file tab also has the line last asked for, and whether it's
+ * `target`: a file tab's path, a PR tab's number [D1014], the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a browser tab's page. A file tab also has the line last asked for, and whether it's
  * the preview the next file takes; a browser tab its profile, none for the default one.
  */
 export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };
@@ -240,7 +240,9 @@ const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab
 const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup"];
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
-const isSame = (tab: Tab, kind: TabKind, target?: string) => tab.kind === kind && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
+const TEAM: readonly TabKind[] = ["workers", "subagents"];
+const sameKind = (a: TabKind, b: TabKind) => a === b || (TEAM.includes(a) && TEAM.includes(b));
+const isSame = (tab: Tab, kind: TabKind, target?: string) => sameKind(tab.kind, kind) && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
 
 /** Where a tab the user opens goes, as Rust's: beside the one in front, past the rest of its group, so it never splits one [D793]. */
 function beside(now: { tabs: readonly Tab[]; active: string }): number {
@@ -260,7 +262,7 @@ export function openTab(owner: string, kind: TabKind, target?: string): string {
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, target));
       // In place, keeping its id, on its new target [D419, D424].
-      if (same) return { ...now, tabs: now.tabs.map((tab) => (tab === same ? { ...tab, target } : tab)), active: same.id };
+      if (same) return { ...now, tabs: now.tabs.map((tab) => (tab === same ? { ...tab, kind, target } : tab)), active: same.id };
       if (has(now, id)) return { ...now, active: id };
       return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: id };
     },

@@ -30,7 +30,8 @@ pub(crate) fn cursor_switched(data: &Path) {
 }
 
 /// Cua's cursor for `session` as Show cursor says [D956]. Cua's sessions forget a hidden cursor
-/// after 5 minutes idle, so a hide goes with each call; a show goes once, after a hide.
+/// after 5 minutes idle, so a hide goes with each call; a show goes once, after a hide or a page
+/// step.
 /// Before `name` goes for `args`' session its cursor is synced; the caller gone meanwhile, the
 /// action isn't sent.
 pub(super) fn synced(
@@ -41,11 +42,35 @@ pub(super) fn synced(
 ) -> Result<(), String> {
     if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
         sync_cursor(data, session, cancel);
+        // Cua hides the cursor itself for a page step on a tab out of sight and never says so:
+        // the next call shows it again.
+        if name.starts_with("browser_") && !looks(name) {
+            lock(&HUB.hidden).insert(session.as_str().unwrap_or("").to_string());
+        }
         if cancel() {
             return Err("Stopped.".into());
         }
     }
     Ok(())
+}
+
+/// `id`'s turn ended: its cursor, shown since its last call, hides at once rather than idle for
+/// Cua's 15 s; its next call shows it again. Never starts the helper.
+pub(super) fn rest(id: &str) {
+    // Once per turn that used it; its next call sets its motion again too.
+    if lock(&MOVED).remove(id).is_none() || !lock(&HUB.link).ready {
+        return;
+    }
+    lock(&HUB.hidden).insert(id.to_string());
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        // A call of its next turn came first: it shows the cursor, so this hide never goes.
+        if lock(&HUB.hidden).contains(&id) {
+            let args = json!({"session": id, "enabled": false});
+            let call = json!({"name": SHOW_CURSOR, "arguments": args});
+            let _ = send("tools/call", call, CALL_WAIT, &|| false);
+        }
+    });
 }
 
 /// A driver call that only looks or sets the cursor: no input, so a pause doesn't hold it.

@@ -10,7 +10,6 @@ pub(super) use words::{doing, naming};
 
 mod ends;
 mod stale;
-
 mod words;
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -143,6 +142,7 @@ pub(in crate::computer) fn test_done() {
 pub fn turn_ended(id: &str, finished: u64) {
     ends::ended(id, finished);
     asks::ended(id);
+    crate::computer::cursor::rest(id);
     let mut l = lock(&LINE);
     l.ahead.remove(id);
     l.used.remove(id);

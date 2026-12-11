@@ -1,23 +1,34 @@
 import { type FC, useContext, useState } from "react";
 
 import { cx } from "../components/cx";
+import { TooltipIconButton } from "../components/icon-button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
+import { Check, Filter, Spinner } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
-import { finished, lowerFirst, type Worker, WorkersPanel, waiting } from "./chip";
+import { AgentKindTag, finished, lowerFirst, type Worker, WorkersPanel, waiting } from "./chip";
 import { RowTime } from "./strip";
 
 /*
- * The Workers and Subagents tabs' list [D80]: "Active · N" and "Done · N", a page at a
- * time, view only.
+ * The Agents tab's rail [D80]: its workers and its CLI's own subagents together, "Active · N" and "Done · N", a
+ * page at a time, view only, with a 40px header aligned to the detail view's header and a quiet kind filter.
  */
 
-/** What the UI calls a session's workers (the user chose "Workers" over "Subagents"). */
-export const WORKERS_LABEL = "Workers";
+/** The one tab and card for workers and subagents. */
+export const AGENTS_LABEL = "Agents";
+
+type KindFilter = "all" | "workers" | "subagents";
+const FILTERS: readonly { value: KindFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "workers", label: "Workers" },
+  { value: "subagents", label: "Subagents" },
+];
+const CHECK = <Check className="size-icon-md" />;
 
 /**
- * One worker: its glyph, its name and its time (how long it has worked, ticking, or how long ago it finished); while
- * at work, what it does now under its name. A click opens it in the tab.
+ * One worker: its glyph (a subagent's outlined), its name, its time (how long it has worked, ticking, or how long
+ * ago it finished), and its Worker/Subagent tag beside what it does now. A click shows it beside the rail.
  */
-export const AgentRow: FC<{ worker: Worker }> = ({ worker }) => {
+const AgentRow: FC<{ worker: Worker; subagent: boolean; selected: boolean }> = ({ worker, subagent, selected }) => {
   const { open } = useContext(WorkersPanel);
   // Its review's line while it runs, in place of its own [D60].
   const now = worker.reviewing ? (worker.now ?? null) : finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
@@ -26,18 +37,23 @@ export const AgentRow: FC<{ worker: Worker }> = ({ worker }) => {
       <button
         type="button"
         data-worker-state={worker.kind}
-        aria-label={`${worker.name} ${lowerFirst(worker.word)}`}
-        title={worker.word}
+        aria-label={`${subagent ? "Subagent" : "Worker"} ${worker.name} ${lowerFirst(worker.word)}`}
+        aria-current={selected || undefined}
+        title={`${subagent ? "Subagent" : "Worker"} · ${worker.word}`}
         onClick={() => open(worker.id)}
-        className={cx("flex min-h-10 min-w-0 flex-1 cursor-pointer gap-3 rounded-control px-2 py-2 text-start transition-colors hover:bg-surface-under focus-visible:focus-ring", now ? "items-start" : "items-center")}
+        className={cx("flex min-h-10 min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-control px-2 py-1.5 text-start transition-colors hover:bg-surface-under focus-visible:focus-ring", selected && "bg-surface-under")}
       >
-        <WorkerGlyph id={worker.id} className={cx("size-5", now && "mt-0.5")} />
+        <WorkerGlyph id={worker.id} outline={subagent} className="mt-0.5 size-5" />
         <span className="min-w-0 flex-1">
-          <span className="flex min-h-6 items-center gap-2 text-sm">
+          <span className="flex min-h-5.5 items-center gap-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate">{worker.name}</span>
+            {!finished(worker) && !waiting(worker) && <Spinner className="size-3 shrink-0 animate-spin text-muted-foreground" />}
             <RowTime worker={worker} ago className="text-xs" />
           </span>
-          {now && <span className="block truncate text-sm text-muted-foreground">{now}</span>}
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            <AgentKindTag subagent={subagent} />
+            {now && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{now}</span>}
+          </span>
         </span>
       </button>
     </li>
@@ -45,9 +61,11 @@ export const AgentRow: FC<{ worker: Worker }> = ({ worker }) => {
 };
 
 /** One section of the list, a page at a time: the first `page` rows, then "Show N more" for the next page. */
-function AgentSection({ title, workers, page, trailing, empty, className }: {
+function AgentSection({ title, workers, subagents, selected, page, trailing, empty, className }: {
   title: string;
   workers: readonly Worker[];
+  subagents: ReadonlySet<string>;
+  selected?: string;
   page: number;
   trailing?: string;
   empty?: string;
@@ -59,16 +77,16 @@ function AgentSection({ title, workers, page, trailing, empty, className }: {
   const hidden = workers.length - shown.length;
   return (
     <section className={cx("flex flex-col", className)}>
-      <h3 className="mb-2 flex items-center gap-3 px-2 text-sm text-faint-foreground">
+      <h3 className="mb-2 flex items-center gap-3 px-2 text-label text-faint-foreground">
         <span className="flex-1">{`${title} · ${workers.length}`}</span>
         {trailing && <span className="text-xs tabular-nums">{trailing}</span>}
       </h3>
       {workers.length === 0 ? (
-        <p className="px-2 py-1 text-sm text-faint-foreground">{empty}</p>
+        <p className="px-2 py-1 text-label text-faint-foreground">{empty}</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {shown.map((worker) => (
-            <AgentRow key={worker.id} worker={worker} />
+            <AgentRow key={worker.id} worker={worker} subagent={subagents.has(worker.id)} selected={worker.id === selected} />
           ))}
         </ul>
       )}
@@ -89,23 +107,53 @@ function AgentSection({ title, workers, page, trailing, empty, className }: {
 const ACTIVE_PAGE = 4;
 const DONE_PAGE = 10;
 
-/** Every worker of the session, or its CLI's own subagents, in the order given (newest first): at work first, then finished. */
-export function WorkerList({ workers, label = WORKERS_LABEL }: { workers: readonly Worker[]; label?: string }) {
-  const active = workers.filter((worker) => !finished(worker));
-  const done = workers.filter(finished);
+/**
+ * The rail: every worker of the session and its CLI's own subagents (`subagents`, their ids), in the order given
+ * (newest first), at work first, then finished; `selected` is the one shown beside it.
+ */
+export function WorkerList({ workers, subagents, selected }: { workers: readonly Worker[]; subagents: ReadonlySet<string>; selected?: string }) {
+  const [filter, setFilter] = useState<KindFilter>("all");
+  const visible = filter === "all" ? workers : workers.filter((worker) => (filter === "subagents" ? subagents.has(worker.id) : !subagents.has(worker.id)));
+  const active = visible.filter((worker) => !finished(worker));
+  const done = visible.filter(finished);
   const held = active.filter(waiting).length;
+  const noun = filter === "all" ? AGENTS_LABEL.toLowerCase() : filter;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
-      <div className="mx-auto flex w-full max-w-reading flex-col">
+    <nav aria-label={AGENTS_LABEL} className="flex w-66 shrink-0 flex-col border-e border-divider">
+      <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border ps-3.5 pe-2">
+        <span className="min-w-0 truncate text-label font-medium text-foreground">
+          {AGENTS_LABEL} <span className="font-normal text-faint-foreground tabular-nums">· {visible.length}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {filter !== "all" && <span className="text-xs text-muted-foreground">{filter === "workers" ? "Workers" : "Subagents"}</span>}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger render={<TooltipIconButton tooltip="Filter agents" look="toolbar" size="icon-sm" pressed={filter !== "all"} />}>
+              <Filter />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuRadioGroup value={filter} onValueChange={(next) => setFilter(next as KindFilter)}>
+                {FILTERS.map((option) => (
+                  <DropdownMenuRadioItem key={option.value} value={option.value} indicator={CHECK}>
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3.5">
         <AgentSection
           title="Active"
           workers={active}
+          subagents={subagents}
+          selected={selected}
           page={ACTIVE_PAGE}
           trailing={held > 0 ? `${held} waiting` : undefined}
-          empty={`No active ${label.toLowerCase()}`}
+          empty={`No active ${noun}`}
         />
-        <AgentSection title="Done" workers={done} page={DONE_PAGE} className="mt-6" />
+        <AgentSection title="Done" workers={done} subagents={subagents} selected={selected} page={DONE_PAGE} className="mt-5" />
       </div>
-    </div>
+    </nav>
   );
 }

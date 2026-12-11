@@ -206,6 +206,32 @@ fn stopped(done: Result<(), String>) {
     }
 }
 
+/// Resolves the PreToolUse steering hint when an agent starts a simulator or emulator outside
+/// Brigadier: prefers `brigadier sim` when the extension is ready, else leaves the command alone
+/// and posts a one-time notice in the chat pointing the user to Capabilities › Simulators.
+pub fn external_hint(hint: String) -> String {
+    let dir = std::env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+    let Some((data, me)) = dir
+        .as_deref()
+        .and_then(|d| Some((d.parent()?.parent()?, d.file_name()?.to_str()?)))
+    else {
+        return hint;
+    };
+    if crate::mods::simulators_ready(data) {
+        return hint;
+    }
+    let told = data.join("sim-extension-hint");
+    if !told.exists() {
+        let (chat, _) = crate::workers::place(data, me);
+        let note =
+            serde_json::json!({"op": "note", "data": {"event": "account", "id": "other_sim"}});
+        if crate::owner::call(data, &chat, note).is_ok_and(|r| r["ok"] == true) {
+            let _ = std::fs::write(told, "");
+        }
+    }
+    "Brigadier: the Simulators extension isn't installed yet; running outside Brigadier is fine until the user installs it in Capabilities › Extensions.".into()
+}
+
 /// Project `id` is being removed: its devices become no project's, and the AVDs Add emulator made
 /// for it are stopped and deleted. Add simulator's iPhones are the user's (D58), so they stay. Run
 /// before the project's record goes, so a failure leaves it for Remove again.

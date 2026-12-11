@@ -4,17 +4,15 @@ import { threadSource, useThread } from "../daemon";
 import type { Item, Turn } from "../thread/item";
 import type { Worker } from "./chip";
 import { subagentOf } from "../../../shared/workers";
-import { Opens, TeamCard } from "./live";
+import { Opens } from "./live";
 import { BatchRow } from "./sentence";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 /*
  * The agent CLI's own subagents [D78, D115]: in the thread one row per batch, "‹A› and ‹B› started working", then
- * "finished" [D103]; their steps live in the Subagents tab, which each one's row in the opened batch opens; the
+ * "finished" [D103]; their steps live in the Agents tab, which each one's row in the opened batch opens; the
  * card counts them. They draw with the workers' parts, as workers that can't be paused or ended from here.
  */
-
-export const SUBAGENTS_LABEL = "Subagents";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
 
@@ -33,7 +31,7 @@ export function useAgents(owner: string): Agent[] {
   return useMemo(() => items.filter((item): item is Agent => item.kind === "childAgent" && !item.hidden), [items]);
 }
 
-/** A batch's row in the thread: "Find the parser and Count lines started working", each opening in the Subagents tab [D81, D103]. */
+/** A batch's row in the thread: "Find the parser and Count lines started working", each opening in the Agents tab [D81, D103]. */
 export function SubagentRow({ items }: { items: readonly Agent[] }) {
   const owner = useThread()?.id ?? "";
   return (
@@ -43,18 +41,11 @@ export function SubagentRow({ items }: { items: readonly Agent[] }) {
   );
 }
 
-/** The card's Subagents section: a line each while a few work, else their glyphs with "N working · N finished". */
-export function SubagentsCard({ owner }: { owner: string }) {
-  const agents = useAgents(owner);
-  const workers = useMemo(() => agents.map(asSubagent), [agents]);
-  return <TeamCard owner={owner} title={SUBAGENTS_LABEL} workers={workers} tab="subagents" />;
-}
-
 const NO_TURNS: readonly Turn[] = [];
 
-/** One subagent in its tab: its header, its steps as they come, and its answer once it's in. */
-export function SubagentView({ item, onBack }: { item: Agent; onBack: () => void }) {
-  const worker = asSubagent(item);
+/** One subagent in the Agents tab: its header, its steps as they come, and its answer once it's in. */
+export function SubagentView({ item, backend }: { item: Agent; backend?: string }) {
+  const worker = useMemo(() => ({ ...asSubagent(item), backend }), [item, backend]);
   const [details, setDetails] = useState(false);
   const items = useMemo<Item[]>(
     () => [...(item.log ?? []), ...(item.answer ? [{ id: `${item.id}:answer`, turnId: item.turnId, kind: "message" as const, role: "assistant" as const, text: item.answer, streaming: false }] : [])],
@@ -64,9 +55,9 @@ export function SubagentView({ item, onBack }: { item: Agent; onBack: () => void
     <section aria-label={`Subagent: ${worker.name}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkerHeader
         worker={worker}
-        list={SUBAGENTS_LABEL}
+        subagent
         details={details}
-        onBack={() => (details ? setDetails(false) : onBack())}
+        onBack={details ? () => setDetails(false) : undefined}
         onToggleDetails={() => setDetails(!details)}
       />
       {details ? <WorkerDetails worker={worker} /> : <WorkerThread worker={worker} items={items} turns={NO_TURNS} />}

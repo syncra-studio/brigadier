@@ -15,6 +15,7 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
         && st.asks.insert(id.into())
         && st.elicit.is_none()
     {
+        flush_buffers(st);
         st.pending_ask = Some((id.into(), questions.clone()));
     }
     match u["status"].as_str().unwrap_or("") {

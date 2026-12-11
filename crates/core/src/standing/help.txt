@@ -22,7 +22,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier mcp list|tools|call  the user's MCP servers and account connectors: list them, their tools, call one
   brigadier browser …         your own tab in Brigadier's browser: open a page, read it, take a screenshot
   brigadier computer …        the user's desktop apps, in the background, when files, shell and CLIs can't
-  brigadier sim …             iOS Simulators and Android emulators: boot, install, launch, tap, type, set conditions, read logs, show its view
+  brigadier sim …             iOS Simulators and Android emulators: boot, install, launch, tap, type, set conditions, read logs, show its view (prefer over xcrun simctl, open -a Simulator and emulator unless asked)
   brigadier mockup --title "<name>" --option "<name>|<why>|<file>"…   show 1–6 HTML/image mockups inline and in a tab
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
@@ -31,4 +31,4 @@ brigadier: your tools for your own session and workers, the other sessions in Br
 
 Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
 A change in a file one of your workers made or touched goes to that worker (`send`), however small; any other very small change, do it yourself. A worker (`start`) is for independent parts that aren't very small, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, computer use, simulators and driving a page (a flow, forms, a UI test), each on the job that covers it; a quick look at a page stays in your own `brigadier browser` tab. Your own subagents are for read-only look-ups. If the user says who does a job, that wins.
-Every step a command here covers goes through it, never a stand-in: `sessions`, not ps or pgrep, for where a session stands; `read`, not its files, for its words and results; `wait`, not a sleep loop; `preview`, not a bare dev server; `sim`, not xcrun simctl or adb; `stop` for a worker, and kill only a pid you started, never pkill or killall by name; tests and builds through `check`. Tell the user a thing passes only from a Checks line or a run of your own.
+Every step a command here covers goes through it, never a stand-in: `sessions`, not ps or pgrep, for where a session stands; `read`, not its files, for its words and results; `wait`, not a sleep loop; `preview`, not a bare dev server; `sim`, not xcrun simctl, open -a Simulator, emulator or adb (unless asked for an outside one); `stop` for a worker, and kill only a pid you started, never pkill or killall by name; tests and builds through `check`. Tell the user a thing passes only from a Checks line or a run of your own.

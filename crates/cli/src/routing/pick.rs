@@ -46,7 +46,7 @@ pub(crate) fn resolve(
     review: Option<&[Value]>,
 ) -> Result<Pick, Value> {
     let refuse = |m: &str| workers::refuse(m);
-    let (agent, model, effort) = (flags("--agent"), flags("--model"), flags("--effort"));
+    let effort = flags("--effort");
     // Image work goes only to a model that makes images, in the Images job's order [D298].
     let images = flags("--images").is_some();
     let _one = lock(data).map_err(|e| refuse(&e.to_string()))?;
@@ -56,14 +56,8 @@ pub(crate) fn resolve(
     let all = jobs::all(&read(&data.join(FILE)), &groups);
     // An agent's own start names --title; retries, reviews, skill runs and `new` don't [D50].
     let own = flags("--title").is_some() && flags("pinned").is_none() && review.is_none();
-    let routed = match &model {
-        Some(m) if own => {
-            super::asked::unasked(parent, &groups, &all, agent.as_deref(), m, images)?
-        }
-        _ => None,
-    };
-    let unasked = model.clone().filter(|_| routed.is_some());
-    let model = model.filter(|_| routed.is_none());
+    let (agent, model, routed, unasked) =
+        super::asked::check(data, parent, &groups, &all, flags, own, images)?;
     let asked = if review.is_some() {
         Some(jobs::REVIEW.into())
     } else {

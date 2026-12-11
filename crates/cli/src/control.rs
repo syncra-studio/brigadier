@@ -309,15 +309,15 @@ pub fn reply(
     let f = core::fold(&core::session_dir(data, id), true).map_err(unsent)?;
     let review = by == Some("review");
     let asked = f.fold.turn.as_ref().and_then(|t| {
-        let mut questions = t.asks.iter().filter(|(_, r)| {
+        t.asks.iter().find_map(|(k, r)| {
             let plan = r["action"] == "plan" && (r["to"] == "review") == review;
             // The user's words never answer what a worker asked its parent [D131, D305].
             let to_us = by == Some("parent") || r["to"] != "parent";
-            r["items"].is_array() && !review && to_us || plan && by != Some("overnight")
-        });
-        questions.next().map(|(k, _)| k.clone())
+            let is_q = r["items"].is_array();
+            (is_q && !review && to_us || plan && by != Some("overnight")).then(|| (k.clone(), is_q))
+        })
     });
-    let Some(request) = asked else {
+    let Some((request, is_question)) = asked else {
         return Ok(None);
     };
     let given = Answers::of(&core::load(data, id).map_err(unsent)?, text, parts).map_err(unsent)?;
@@ -328,7 +328,7 @@ pub fn reply(
         json!({"kind": "answer", "request": request, "reply": given.said[0], "by": by});
     let cid = cid.map_or_else(new_cid, String::from);
     let req = with(json!({"cid": cid}), &mut control, &given);
-    let reply = deliver(data, id, req, true, |f| {
+    let mut reply = deliver(data, id, req, true, |f| {
         match f.turn.as_ref().and_then(|t| t.asks.get(request.as_str())) {
             Some(asked) => {
                 let mut msg = control.clone();
@@ -339,6 +339,9 @@ pub fn reply(
             None => Err(refused("not_pending", Value::Null)),
         }
     })?;
+    if is_question && reply["ok"] == true {
+        reply["question"] = true.into();
+    }
     Ok((reply["result"] != "refused").then_some(reply))
 }
 

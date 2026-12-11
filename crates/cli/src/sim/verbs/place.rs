@@ -71,6 +71,23 @@ fn where_words(at: &str) -> &'static str {
     }
 }
 
+/// Adds a newly booted device to the Devices panel (or keeps it where the owner already has it).
+pub(in crate::sim) fn on_boot(
+    data: &Path,
+    me: &str,
+    project: &str,
+    udid: &str,
+    rows: &dyn Fn() -> Vec<Value>,
+) {
+    let chat = chat_of(&rows(), me);
+    if let Ok(placed) = views::place(data, project, udid, Spot::Stay(&chat))
+        && placed.now == "panel"
+    {
+        let args = ["panel", &placed.chat, "view", "device"].map(String::from);
+        let _ = crate::panel::run(data, &args);
+    }
+}
+
 pub(in crate::sim) fn run(
     data: &Path,
     me: &str,

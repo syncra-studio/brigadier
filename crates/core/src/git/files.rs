@@ -153,14 +153,8 @@ pub fn rank(text: &str, query: &str) -> Option<u8> {
         .then_some(2)
 }
 
-/// The `@` menu's search: every listed file and every folder holding one, from the full listing
-/// before any cap, as (rank, path, a folder), best first, then shortest [D2010, D2018].
-pub fn mention(
-    checkout: &Checkout,
-    query: &str,
-    stop: &AtomicBool,
-) -> io::Result<Vec<(u8, String, bool)>> {
-    let query = query.to_lowercase();
+/// Every listed file and every folder holding one, without ranking or sorting.
+pub fn entries(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Vec<(u8, String, bool)>> {
     let _shared = lock(checkout, false, stop)?;
     let files = listed(checkout, stop)?;
     let mut folders = std::collections::BTreeSet::new();
@@ -173,13 +167,29 @@ pub fn mention(
             at = folder;
         }
     }
+    Ok(files
+        .into_iter()
+        .map(|p| (0, p, false))
+        .chain(folders.into_iter().map(|p| (0, p, true)))
+        .collect())
+}
+
+/// The `@` menu's search: every listed file and every folder holding one, from the full listing
+/// before any cap, as (rank, path, a folder), best first, then shortest [D2010, D2018].
+pub fn mention(
+    checkout: &Checkout,
+    query: &str,
+    stop: &AtomicBool,
+) -> io::Result<Vec<(u8, String, bool)>> {
+    let query = query.to_lowercase();
+    let all = entries(checkout, stop)?;
     let ranked = |path: &str| {
         let name = path.rsplit('/').next().unwrap_or(path);
         rank(name, &query).or_else(|| rank(path, &query).map(|r| r + 3))
     };
-    let all = (files.into_iter().map(|p| (p, false))).chain(folders.into_iter().map(|p| (p, true)));
     let mut found: Vec<(u8, String, bool)> = all
-        .filter_map(|(p, folder)| Some((ranked(&p)?, p, folder)))
+        .into_iter()
+        .filter_map(|(_, p, folder)| Some((ranked(&p)?, p, folder)))
         .collect();
     found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())));
     Ok(found)
