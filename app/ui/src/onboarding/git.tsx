@@ -137,43 +137,44 @@ function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onT
           )
         )}
       </div>
-      {/* Its accounts, each with its picture and a connected tick; multi-account forges offer Add another account inline. */}
+      {/* Its accounts in one row, each with its picture and a connected tick; multi-account forges end the row with Add another account. */}
       {forge.logins.length > 0 && (
-        <ul className="flex flex-col gap-1.5 ps-11">
-          {forge.logins.map((login, index) => (
-            <li key={login} className="flex min-h-8 min-w-0 items-center gap-2">
-              <LoginMark login={login} pictured={forge.name === "github"} />
-              <span className="truncate text-label text-chat-title">{login.includes("@") ? login : `@${login}`}</span>
-              <Check aria-hidden className="size-3.25 shrink-0 text-success" />
-              <span className="sr-only">connected</span>
-              <span className="flex-1" />
-              {isToken && (forge.token_logins ? forge.token_logins.includes(login) : true) && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="text-muted-foreground"
-                  disabled={!online || waiting || signingOut === login}
-                  onClick={() => onSignOut(login)}
-                >
-                  {signingOut === login ? "Signing out…" : "Sign out"}
-                </Button>
-              )}
-              {index === 0 && canAddMore && !waiting && !formOpen && (
-                // Multi-account forges allow another sign-in to add an account [D625]. Quiet, so Continue stays the step's one way on.
-                <Button
-                  variant={null}
-                  size={null}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full px-2 text-label font-medium text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-chat-title"
-                  disabled={!online}
-                  onClick={() => (isToken ? setFormOpen(true) : onConnect())}
-                >
-                  <Plus className="size-3.5" />
-                  Add another account
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="flex min-w-0 items-center gap-3 ps-11">
+          <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
+            {forge.logins.map((login) => (
+              <li key={login} className="flex min-h-8 min-w-0 items-center gap-2">
+                <LoginMark login={login} pictured={forge.name === "github"} />
+                <span className="truncate text-label text-chat-title">{login.includes("@") ? login : `@${login}`}</span>
+                <Check aria-hidden className="size-3.25 shrink-0 text-success" />
+                <span className="sr-only">connected</span>
+                {isToken && (forge.token_logins ? forge.token_logins.includes(login) : true) && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="text-muted-foreground"
+                    disabled={!online || waiting || signingOut === login}
+                    onClick={() => onSignOut(login)}
+                  >
+                    {signingOut === login ? "Signing out…" : "Sign out"}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {canAddMore && !waiting && !formOpen && (
+            // Multi-account forges allow another sign-in to add an account [D625]. Quiet, so Continue stays the step's one way on.
+            <Button
+              variant={null}
+              size={null}
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-label font-medium text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-chat-title"
+              disabled={!online}
+              onClick={() => (isToken ? setFormOpen(true) : onConnect())}
+            >
+              <Plus className="size-3.5" />
+              Add another account
+            </Button>
+          )}
+        </div>
       )}
       {isToken && formOpen && !forge.setup?.running && (
         <form
