@@ -1,5 +1,5 @@
 //! `mods [list | install <id> ['<scope>'] | add '<json>' | set <id> '<json>' | remove <id> | reveal <id>]`:
-//! Settings › Capabilities › Integrations. Manages first-party optional integrations (Voice,
+//! Extensions. Manages first-party optional integrations (Voice,
 //! Computer Use, Simulators) and external mods under `<data>/mods/<id>/`.
 
 mod builtin;

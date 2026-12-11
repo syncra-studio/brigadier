@@ -1,4 +1,4 @@
-import { type DragEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { NavList, NavRow } from "../components/nav";
@@ -11,13 +11,15 @@ import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } fro
 import { DeleteAsk } from "../sessions/archived";
 import { HOME } from "../shell/tab-store";
 import { matches } from "../shortcuts";
-import { askRename, pin, rename, useShown } from "./actions";
+import { ask } from "../daemon";
+import { showToast } from "../components/toast";
+import { askRename, join, pin, place, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { attentionOf, ChatsFlyout, ProjectSquare } from "./flyout";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { ProjectAsk } from "./project-row";
-import { ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
+import { held, ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
 import { ALL, ClearLine, EmptySpace, finished, type Page, SectionLabel, type Space, SpaceHeader, Tiles, TopPill } from "./space";
 import { useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
@@ -51,8 +53,19 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
 }
 
 const NO_ROWS: SessionRow[] = [];
-const byLastSend = (a: SessionRow, b: SessionRow) => b.sent - a.sent || b.id.localeCompare(a.id);
+// A drag's place, else the last send; favourites by their pin, which a drag sets too.
+const placeOf = (row: SessionRow) => row.placed ?? row.sent;
+const byLastSend = (a: SessionRow, b: SessionRow) => placeOf(b) - placeOf(a) || b.id.localeCompare(a.id);
 const byPin = (a: SessionRow, b: SessionRow) => b.pinned! - a.pinned! || byLastSend(a, b);
+
+/** The key that sorts a row dropped `before` the row of that id (null: last) among `rows`, sorted by `keyOf` high first. */
+function keyAt(rows: SessionRow[], before: string | null, keyOf: (row: SessionRow) => number) {
+  const at = before === null ? rows.length : rows.findIndex((each) => each.id === before);
+  const above = rows[at - 1] && keyOf(rows[at - 1]!);
+  const below = rows[at] && keyOf(rows[at]!);
+  if (above === undefined) return Math.max(Date.now(), (below ?? 0) + 1);
+  return below === undefined ? above - 1 : Math.floor((above + below) / 2);
+}
 // The tile colours' tokens by place (TAGS), the window's tint while a swipe goes by.
 const TINTS = TAGS.map((each) => `--color-${each.slice(3)}`);
 
@@ -71,7 +84,7 @@ export function AppSidebar({
 }: {
   /** undefined until the first list arrives. */
   rows: SessionRow[] | undefined;
-  /** Oldest first, the foot's order. */
+  /** In Rust's order, the foot's. */
   projects: Project[];
   /** The open session's id. */
   active: string | null;
@@ -89,7 +102,8 @@ export function AppSidebar({
   nav?: ReactNode;
 }) {
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
-  const [drop, setDrop] = useState<"pin" | "unpin" | null>(null);
+  // The list a dragged row would drop in, the row it goes before (null: last), and where its line draws.
+  const [drop, setDrop] = useState<{ zone: string; before: string | null; y: number } | null>(null);
   // The last nav stays drawn while it fades out, then goes.
   const lastNav = useRef(nav);
   if (nav) lastNav.current = nav;
@@ -112,12 +126,24 @@ export function AppSidebar({
   const pickedList = usePicked();
   const picks = useMemo(() => new Set(pickedList.map((each) => each.id)), [pickedList]);
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  // Every space, All first then the projects oldest first: the foot's icons, the switcher's rows and ⌃1–9.
+  // The foot's icons in the order dragged, till Rust's list comes back with it.
+  const [ordered, setOrdered] = useState<string[] | null>(null);
+  const rustOrder = projects.map((each) => each.id).join(" ");
+  useEffect(() => setOrdered(null), [rustOrder]);
+  const orderProjects = (ids: string[]) => {
+    setOrdered(ids);
+    ask({ op: "run", args: ["projects", "order", ...ids] }, (reply) => {
+      if (reply.ok) return;
+      setOrdered(null);
+      showToast(`Couldn't move the project: ${reply.message ?? reply.error ?? "it failed"}`, { tone: "error" });
+    });
+  };
+  // Every space, All first then the projects in their order: the foot's icons, the switcher's rows and ⌃1–9.
   const spaces = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
-    const live = projects.filter((project) => !leaving.has(project.id));
+    const live = projects.filter((project) => !leaving.has(project.id)).toSorted((a, b) => (ordered?.indexOf(a.id) ?? 0) - (ordered?.indexOf(b.id) ?? 0));
     return [{ id: ALL, rows: all }, ...live.map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }))];
-  }, [shown, projects, leaving]);
+  }, [shown, projects, leaving, ordered]);
   const at = Math.max(spaces.findIndex((each) => each.id === space), 0);
   const current = spaces[at]!;
   const { sections, favourites, order } = useMemo(() => {
@@ -219,19 +245,34 @@ export function AppSidebar({
       onRename={setRenaming}
     />
   );
-  // A row dragged onto the favourites pins it; under them, unpins it (iKtFT). Its drop line shows meanwhile.
-  const dropZone = (as: "pin" | "unpin") => ({
-    "data-drop": drop === as || undefined,
-    onDragOver: (event: DragEvent) => {
-      if (!event.dataTransfer.types.includes(ROW_DRAG)) return;
+  // A row dragged among the favourites pins it there, among the rest places it, unpinned (iKtFT); its line shows
+  // where. In All, a row moves only within its own section.
+  const dropZone = (zone: string, rows: SessionRow[], pinning: boolean) => ({
+    "data-drop": drop?.zone === zone || undefined,
+    style: (drop?.zone === zone ? { "--drop-y": `${drop.y}px` } : undefined) as CSSProperties | undefined,
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!event.dataTransfer.types.includes(ROW_DRAG) || (!current.project && !rows.some((each) => each.id === held.id))) return;
       event.preventDefault();
-      setDrop(as);
+      const items = [...event.currentTarget.querySelectorAll<HTMLElement>(":scope > [data-row-id]")];
+      const next = items.find((each) => each.getBoundingClientRect().top + each.offsetHeight / 2 > event.clientY);
+      const last = items.at(-1);
+      const y = next ? next.offsetTop : last ? last.offsetTop + last.offsetHeight : 0;
+      const before = next?.dataset.rowId ?? null;
+      if (drop?.zone !== zone || drop.before !== before || drop.y !== y) setDrop({ zone, before, y });
     },
     onDragLeave: (event: DragEvent) => !event.currentTarget.contains(event.relatedTarget as Node) && setDrop(null),
     onDrop: (event: DragEvent) => {
       setDrop(null);
       const dropped = current.rows.find((each) => each.id === event.dataTransfer.getData(ROW_DRAG));
-      if (dropped && Boolean(dropped.pinned) !== (as === "pin")) pin(dropped, as === "pin");
+      if (!dropped || !drop) return;
+      window.brigadier?.haptic("alignment");
+      const others = rows.filter((each) => each.id !== dropped.id);
+      const from = rows.indexOf(dropped);
+      if (from !== -1 && others[from]?.id === (drop.before ?? undefined)) return;
+      const at = keyAt(others, drop.before, pinning ? (each) => each.pinned! : placeOf);
+      if (pinning) return pin(dropped, true, at);
+      if (dropped.pinned) pin(dropped, false);
+      place(dropped, at);
     },
   });
   const project = current.project;
@@ -260,11 +301,11 @@ export function AppSidebar({
                 <EmptySpace project={project} />
               ) : project ? (
                 <>
-                  <ul {...dropZone("pin")} className={cx("sidebar-drop flex flex-col gap-px", favourites.length === 0 && "min-h-2")}>
+                  <ul {...dropZone("pin", favourites, true)} className={cx("sidebar-drop flex flex-col gap-px", favourites.length === 0 && "min-h-2")}>
                     {favourites.map(row)}
                   </ul>
                   <ClearLine rows={current.rows} />
-                  <ul {...dropZone("unpin")} className="sidebar-drop flex flex-1 flex-col gap-px">
+                  <ul {...dropZone("rest", sections[0]![1], false)} className="sidebar-drop flex flex-1 flex-col gap-px">
                     {sections[0]![1].map(row)}
                     <li>
                       <NavRow className="text-faint-foreground" onClick={() => newSession(project.id)}>
@@ -278,13 +319,18 @@ export function AppSidebar({
                 sections.map(([title, each]) => each.length > 0 && (
                   <section key={title}>
                     <SectionLabel>{title}</SectionLabel>
-                    <NavList>{each.map(row)}</NavList>
+                    <ul {...dropZone(title, each, false)} className="sidebar-drop flex flex-col gap-px">
+                      {each.map(row)}
+                    </ul>
                   </section>
                 ))
               )}
             </div>
           </div>
-          <SidebarBottom off={Boolean(nav)} spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={onSpace} onNewSession={() => (project ? newSession(project.id) : newChat())} />
+          <SidebarBottom off={Boolean(nav)} spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={onSpace} onOrder={orderProjects} onJoin={(id, project) => {
+              const dropped = shown?.find((each) => each.id === id);
+              if (dropped && dropped.project !== project) join(dropped, project);
+            }} onNewSession={() => (project ? newSession(project.id) : newChat())} />
         </div>
         {!navGone && (
           <div

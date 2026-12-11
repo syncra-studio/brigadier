@@ -110,7 +110,7 @@ type SourceState = {
 };
 
 /**
- * Capabilities search [D660, D661]: searches Integrations, Skills (catalog + installed + skills.sh) and
+ * Extensions search [D660, D661]: searches Integrations, Skills (catalog + installed + skills.sh) and
  * MCPs (catalog + installed + Official MCP Registry), grouped into clear sections.
  */
 export function SearchResults({

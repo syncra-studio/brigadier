@@ -73,12 +73,14 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
           latest.current = Math.round(start.current.width);
           holder(event.currentTarget)?.setAttribute("data-width", String(latest.current));
           start.current.closed = true;
+          window.brigadier?.haptic("level");
           if (!onOpen) stop(event);
           onClose();
           return;
         }
         if (start.current.closed) {
           start.current.closed = false;
+          window.brigadier?.haptic("level");
           onOpen?.();
         }
         const held = rest && Math.abs(wanted - px(rest)) <= px("--spacing-left-sidebar-snap") ? px(rest) : wanted;

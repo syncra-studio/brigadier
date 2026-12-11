@@ -8,7 +8,7 @@ import { named as listed } from "../words";
 
 /** What a change touches on its row: the desktop's rows carry labels too. */
 type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed"> & { labels?: string[] };
-type Change = { pinned?: number | null; title?: string; archived?: number | null; label?: { name: string; on: boolean } };
+type Change = { pinned?: number | null; placed?: number; project?: string; title?: string; archived?: number | null; label?: { name: string; on: boolean } };
 type Action = { args: string[]; change: Change; failed: string; sent?: boolean; at?: number };
 
 /**
@@ -62,7 +62,12 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
   const named = (row: Marked) => `“${row.title || "New session"}”`;
   return {
     queues,
-    pin: (row: Marked, on: boolean) => queue(row.id, on ? ["pin", row.id] : ["pin", row.id, "--off"], { pinned: on ? Date.now() : null }, on ? "Couldn't pin" : "Couldn't unpin"),
+    /** `at`: its place among the favourites, a drag's; none, it goes first. */
+    pin: (row: Marked, on: boolean, at = Date.now()) => queue(row.id, on ? ["pin", row.id, "--at", String(at)] : ["pin", row.id, "--off"], { pinned: on ? at : null }, on ? "Couldn't pin" : "Couldn't unpin"),
+    /** Where a drag put it among the rest, till its next send moves it up. */
+    place: (row: Marked, at: number) => queue(row.id, ["place", row.id, String(at)], { placed: at }, `Couldn't move ${named(row)}`),
+    /** A chat dropped on a project joins it. */
+    join: (row: Marked, project: string) => queue(row.id, ["join", row.id, project], { project }, `Couldn't move ${named(row)}`),
     /** Gives the session a label, or takes it off [D3101, D3103]. */
     label: (row: Marked, name: string, on: boolean) =>
       queue(row.id, ["label", row.id, name, ...(on ? [] : ["--off"])], { label: { name, on } }, on ? `Couldn't add the label “${name}”` : `Couldn't remove the label “${name}”`),
@@ -113,6 +118,8 @@ export function laidOver<R extends Marked>(list: R[] | undefined, pending: Map<s
       (shown, { change }) => ({
         ...shown,
         ...(change.pinned !== undefined && { pinned: change.pinned }),
+        ...(change.placed !== undefined && { placed: change.placed }),
+        ...(change.project !== undefined && { project: change.project }),
         ...(change.title !== undefined && { title: change.title }),
         ...(change.archived !== undefined && { archived: change.archived }),
         ...(change.label && { labels: [...(shown.labels ?? []).filter((name) => name !== change.label!.name), ...(change.label.on ? [change.label.name] : [])] }),

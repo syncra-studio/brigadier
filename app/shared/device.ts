@@ -328,7 +328,7 @@ export const SIMULATOR_WORDS = {
   description: "iOS Simulators and Android emulators in a session's Device tab, for you and its agents.",
   outsideHint: "Run iOS Simulators and Android emulators inside Brigadier's Devices panel.",
   installExtension: "Install Simulators",
-  installOnMac: "Install Simulators in Capabilities › Extensions on your Mac.",
+  installOnMac: "Install Simulators in Extensions on your Mac.",
   download: "Download",
   downloading: "Downloading Brigadier Simulator…",
   helper: "Brigadier Simulator",

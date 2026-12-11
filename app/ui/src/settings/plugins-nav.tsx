@@ -6,7 +6,7 @@ import { FolderOpen, Grid, Link, MagnifyingGlassSearch, Mcp, Plug, Plugin } from
 import { BackToApp } from "./shell";
 
 /*
- * Capabilities' own sidebar, in place of Settings' while it's open: what to show (each kind, with its count), the
+ * Extensions' own sidebar, in place of Settings' while it's open: what to show (each kind, with its count), the
  * ways to add, and Back to app. The page and the composer's Browse and add read and set the same view.
  */
 
@@ -24,8 +24,8 @@ export function setCapsView(change: Partial<View>): void {
   for (const listener of listeners) listener();
 }
 
-/** Opens Capabilities, on Add's `way` where given. */
-export function openCapabilities(way?: Way): void {
+/** Opens Extensions, on Add's `way` where given. */
+export function openExtensions(way?: Way): void {
   if (way) setCapsView({ add: way });
   window.location.hash = "#settings/plugins";
 }
@@ -44,17 +44,17 @@ const WAYS: { value: Way; label: string; icon: ReactNode }[] = [
   { value: "extension", label: "Extension from a folder or GitHub", icon: <Plugin /> },
 ];
 
-export function CapabilitiesNav() {
+export function ExtensionsNav() {
   const { show, counts } = useCapsView();
   return (
     <>
-      <NavHeader title="Capabilities" />
+      <NavHeader title="Extensions" />
       <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pt-1 pb-2">
         <NavSection>
           <NavList>
             {KINDS.map((each) => (
               <li key={each.value}>
-                <NavRow aria-current={show === each.value ? "page" : undefined} onClick={() => (setCapsView({ show: each.value }), openCapabilities())}>
+                <NavRow aria-current={show === each.value ? "page" : undefined} onClick={() => (setCapsView({ show: each.value }), openExtensions())}>
                   {each.icon}
                   <span className="min-w-0 flex-1 truncate">{each.label}</span>
                   {counts[each.value] !== undefined && <span className="text-xs text-faint-foreground">{counts[each.value]}</span>}
@@ -67,7 +67,7 @@ export function CapabilitiesNav() {
           <NavList>
             {WAYS.map((each) => (
               <li key={each.value}>
-                <NavRow onClick={() => openCapabilities(each.value)}>
+                <NavRow onClick={() => openExtensions(each.value)}>
                   {each.icon}
                   <span className="truncate">{each.label}</span>
                 </NavRow>

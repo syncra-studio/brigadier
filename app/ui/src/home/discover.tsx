@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { cx } from "../components/cx";
-import { Plugin, Shuffle } from "../icons";
+import { Plug, Shuffle } from "../icons";
 import { Sparkle } from "../icons/thread";
 import { openSettings } from "../settings/shell";
 
@@ -34,7 +34,7 @@ export function setDiscoverPref(on: boolean): void {
 const PILLS = [
   { id: "mockup", icon: Sparkle, tone: "text-group-purple", title: "Quick UI mockups", prompt: "/mockup Show me 3 quick visual options for " },
   { id: "workers", icon: Shuffle, tone: "text-group-blue", title: "Parallel workers", prompt: "Split this task across parallel workers and have another model review the diff: " },
-  { id: "extensions", icon: Plugin, tone: "text-group-orange", title: "Extensions", prompt: null },
+  { id: "extensions", icon: Plug, tone: "text-group-orange", title: "Extensions", prompt: null },
 ] as const;
 
 /** The starter pills under Home's question [D388]: two put a prompt in the composer, Extensions opens Settings › Plugins. */

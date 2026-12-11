@@ -13,7 +13,7 @@ import { ArrowLeft, Spinner } from "../icons";
 
 export type Step = "intro" | "name" | "agents" | "browser" | "git" | "projects" | "capabilities";
 export const STEPS: readonly Step[] = ["name", "agents", "browser", "git", "projects", "capabilities"];
-const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Agents", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Capabilities" };
+const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Agents", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Extensions" };
 
 export const MAC = navigator.userAgent.includes("Mac");
 export const HERE = MAC ? "this Mac" : "this computer";

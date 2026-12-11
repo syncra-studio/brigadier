@@ -7,7 +7,7 @@ import { rubber, spring, SWIPE } from "./motion";
  * or last, and the window's tint goes with the swipe's progress, not on letting go. Drawn with `animate`, never styles.
  */
 
-type Gesture = { x: number; at: number; speed: number; timer: number; list: Animation; tint: Animation | null; to: number };
+type Gesture = { x: number; at: number; speed: number; timer: number; list: Animation; tint: Animation | null; to: number; past: boolean };
 
 /**
  * `area` takes the wheel; `at` and `count` are the space showing and how many; `go` opens one; `tintOf(i)` is the colour
@@ -53,7 +53,7 @@ export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, c
       if (!now) {
         const wrapper = ground();
         wrapper?.setAttribute("data-swiping", "");
-        now = { x: 0, at: time, speed: 0, timer: 0, list: el.animate([{ transform: "translateX(0)" }], { duration: 1, fill: "forwards" }), tint: null, to: at };
+        now = { x: 0, at: time, speed: 0, timer: 0, list: el.animate([{ transform: "translateX(0)" }], { duration: 1, fill: "forwards" }), tint: null, to: at, past: false };
         now.list.pause();
       }
       const gesture = now;
@@ -75,6 +75,12 @@ export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, c
           gesture.to = to;
         }
         gesture.tint.currentTime = Math.min(Math.abs(gesture.x) / (el.clientWidth || 1), 1) * 1000;
+      }
+      // A tap on the trackpad as the swipe passes the point where letting go opens the next space.
+      const past = !edge && Math.abs(gesture.x) / (el.clientWidth || 1) > SWIPE.page;
+      if (past !== gesture.past) {
+        gesture.past = past;
+        if (past) window.brigadier?.haptic("alignment");
       }
       clearTimeout(gesture.timer);
       gesture.timer = window.setTimeout(() => {

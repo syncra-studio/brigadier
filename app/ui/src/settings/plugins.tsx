@@ -76,7 +76,7 @@ type Open =
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
 export const inCategory = (entry: Entry, category: string) => (category === "Popular" ? Boolean(entry.popular) : entry.category === category);
 
-function CapabilitiesPage({
+function ExtensionsPage({
   value,
   mods,
   onMods,
@@ -205,7 +205,7 @@ function CapabilitiesPage({
     );
   } else {
     page = (
-      <SettingsPage title="Capabilities" description={PLUGINS_LINE} actions={controls}>
+      <SettingsPage title="Extensions" description={PLUGINS_LINE} actions={controls}>
         {!shown ? (
           error ? (
             <ErrorLine error={error} className="py-6 text-center" />
@@ -339,7 +339,7 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** Settings › Capabilities: services, skills, MCP servers and Brigadier extensions, with its own sidebar (plugins-nav). */
+/** Extensions: services, skills, MCP servers and Brigadier extensions, with its own sidebar (plugins-nav). */
 export function PluginsSettings({ detail }: { detail?: string }) {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;
@@ -399,7 +399,7 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
   };
   return (
-    <CapabilitiesPage
+    <ExtensionsPage
       value={value}
       mods={mods}
       onMods={(next) => {

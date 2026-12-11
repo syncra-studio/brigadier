@@ -56,7 +56,7 @@ export function Scan({ onScanned, onClose, onCode, paused, sample }: { onScanned
           </View>
           <View pointerEvents="none" style={[s.caption, { top: hole.y - 96 }]}>
             <Text style={s.title}>{denied ? "Brigadier may not use the camera" : wrong && !hit ? "That isn’t a Brigadier code" : hit ? "Found it" : "Scan the code on your computer"}</Text>
-            <Text style={s.small}>{denied ? "Allow it in Settings › Brigadier, or enter the code instead." : "Settings › Capabilities › Phone Connections in Brigadier"}</Text>
+            <Text style={s.small}>{denied ? "Allow it in Settings › Brigadier, or enter the code instead." : "Extensions › Phone Connections in Brigadier"}</Text>
           </View>
         </>
       )}

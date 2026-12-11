@@ -8,6 +8,7 @@
 //! about location for a web page the person allowed (the old app's `location_status` and
 //! `location_ask`) [D516, C68]: Electron never does, and Chromium waits on macOS's answer. And it
 //! draws devices' screens natively under the page (src/screens.m): Electron has no layer of its own.
+//! And it taps the trackpad (`haptic`) as the sidebar passes a space, folds or drops: Electron can't.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -59,6 +60,15 @@ mod mac {
         fn napi_get_boolean(env: Id, value: bool, result: *mut Id) -> i32;
         fn napi_create_uint32(env: Id, value: u32, result: *mut Id) -> i32;
         fn napi_set_named_property(env: Id, object: Id, name: *const c_char, value: Id) -> i32;
+        fn napi_get_cb_info(
+            env: Id,
+            info: Id,
+            argc: *mut usize,
+            argv: *mut Id,
+            this: *mut Id,
+            data: *mut Id,
+        ) -> i32;
+        fn napi_get_value_uint32(env: Id, value: Id, result: *mut u32) -> i32;
     }
 
     // src/screens.m, built in by build.rs: adds its calls to the addon's exports.
@@ -93,13 +103,14 @@ mod mac {
             send(objc_getClass(c"NSOpenPanel".as_ptr()), c"openPanel");
             watch_scrolls();
             objc_autoreleasePoolPop(pool);
-            let calls: [(&std::ffi::CStr, unsafe extern "C" fn(Id, Id) -> Id); 6] = [
+            let calls: [(&std::ffi::CStr, unsafe extern "C" fn(Id, Id) -> Id); 7] = [
                 (c"notifications", notifications),
                 (c"trackpadScroll", trackpad_scroll),
                 (c"scrollLifts", scroll_lifts),
                 (c"locationStatus", location_status),
                 (c"locationAuthorization", location_authorization),
                 (c"locationAsk", location_ask),
+                (c"haptic", haptic),
             ];
             for (name, call) in calls {
                 let mut function = std::ptr::null_mut();
@@ -189,6 +200,35 @@ mod mac {
         let mut value = std::ptr::null_mut();
         unsafe { napi_get_boolean(env, PRECISE.load(Ordering::Relaxed), &mut value) };
         value
+    }
+
+    /// `haptic(pattern)`: the trackpad's tap now, NSHapticFeedbackPattern's (1 alignment, 2 level
+    /// change); nothing where macOS's settings or the device have none.
+    unsafe extern "C" fn haptic(env: Id, info: Id) -> Id {
+        unsafe {
+            let (mut argc, mut arg, mut pattern) = (1, std::ptr::null_mut(), 0);
+            let null = std::ptr::null_mut();
+            napi_get_cb_info(env, info, &mut argc, &mut arg, null, null);
+            if argc == 1 && napi_get_value_uint32(env, arg, &mut pattern) == 0 {
+                let performer = send(
+                    objc_getClass(c"NSHapticFeedbackManager".as_ptr()),
+                    c"defaultPerformer",
+                );
+                let perform: unsafe extern "C" fn(Id, Id, isize, usize) =
+                    std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+                let name = c"performFeedbackPattern:performanceTime:";
+                // NSHapticFeedbackPerformanceTimeNow.
+                perform(
+                    performer,
+                    sel_registerName(name.as_ptr()),
+                    pattern as isize,
+                    1,
+                );
+            }
+            let mut value = std::ptr::null_mut();
+            napi_get_null(env, &mut value);
+            value
+        }
     }
 
     /// `scrollLifts()`: how many times fingers have left the trackpad this run; a change is a lift.

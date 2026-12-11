@@ -21,7 +21,7 @@ const OFF: Line[] = [
   { Icon: Globe, title: "It can’t find my computer", line: "Open Brigadier on your computer, and be on the same Wi-Fi the first time. Then allow Local Network for Brigadier in iOS Settings › Privacy & Security." },
   { Icon: Camera, title: "The camera won’t scan", line: "Allow the camera for Brigadier in iOS Settings, or tap Enter code instead and type the 16 characters under the code." },
   { Icon: Phone, title: "It says the code has expired", line: "Your computer shows a new code by itself every few minutes. Scan the one it shows now." },
-  { Icon: Globe, title: "It doesn’t connect away from home", line: "On your computer, open Settings › Capabilities › Phone Connections and turn on Away from home: Brigadier’s relay, or Tailscale on both." },
+  { Icon: Globe, title: "It doesn’t connect away from home", line: "On your computer, open Extensions › Phone Connections and turn on Away from home: Brigadier’s relay, or Tailscale on both." },
 ];
 
 /** What to know about pairing, and what to check when it doesn't work, as the desktop's Connections has them [D105]. */

@@ -55,7 +55,7 @@ type SettingsPageEntry = {
   /** Background colour token for the sidebar's macOS-style icon badge. */
   tone: string;
   group: SettingsGroup;
-  /** `detail` is what follows the page in its route (an agent under Providers, or a capability under Capabilities). */
+  /** `detail` is what follows the page in its route (an agent under Providers, or a capability under Extensions). */
   component: ComponentType<{ detail?: string }>;
   rows: readonly SettingsRowCopy[];
 };
@@ -70,8 +70,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   // The one list of integrations (Voice, Computer Use, Simulators, Phone Connections, external), skills and MCP servers [D62, D138].
   {
     id: "plugins",
-    label: "Capabilities",
-    formerly: ["Plugins", "Voice", "Integrations", "Computer Use", "Simulators", "Connections", "Phone", "Devices"],
+    label: "Extensions",
+    formerly: ["Capabilities", "Plugins", "Voice", "Integrations", "Computer Use", "Simulators", "Connections", "Phone", "Devices"],
     icon: Plugin,
     tone: "bg-group-orange",
     group: "Agents",
@@ -101,7 +101,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "archived", label: "Archived", icon: Archive, tone: "bg-group-grey", group: "Data", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
 ];
 
-/** The page a route names (`providers/<agent>` is Providers; legacy `computerUse` and `simulators` live under Capabilities, `browserImport` under Browser). */
+/** The page a route names (`providers/<agent>` is Providers; legacy `computerUse` and `simulators` live under Extensions, `browserImport` under Browser). */
 export function settingsPage(route: string): SettingsPageEntry {
   const raw = route.split("/")[0];
   const id =

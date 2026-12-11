@@ -1899,25 +1899,22 @@
     opacity: 1;
   }
 }
-/* Where a dragged row drops: a line in the link colour under the favourites or over the rest. */
+/* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
 @utility sidebar-drop {
   position: relative;
   &::after {
     content: "";
     position: absolute;
+    top: calc(var(--drop-y, 0px) - 1px);
     inset-inline: calc(var(--spacing) * 2.5);
     height: 2px;
     border-radius: var(--radius-capsule);
     background-color: var(--color-link);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--duration-sidebar-drop);
-  }
-  &:first-child::after {
-    bottom: -1px;
-  }
-  &:not(:first-child)::after {
-    top: -1px;
+    transition:
+      opacity var(--duration-sidebar-drop),
+      top var(--duration-sidebar-drop) var(--ease-sidebar-quick);
   }
   &[data-drop]::after {
     opacity: 1;
@@ -1986,6 +1983,29 @@
   }
   &:focus-visible {
     @apply focus-ring;
+  }
+  /* A chat held over it would join it; a project held beside it goes before or after it. */
+  &[data-drop="join"] {
+    background-color: var(--color-fill-active);
+    box-shadow: inset 0 0 0 1.5px var(--color-link);
+  }
+  &[data-drop="before"],
+  &[data-drop="after"] {
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: calc(var(--spacing) * 1);
+      width: 2px;
+      border-radius: var(--radius-capsule);
+      background-color: var(--color-link);
+      pointer-events: none;
+    }
+  }
+  &[data-drop="before"]::after {
+    inset-inline-start: -2px;
+  }
+  &[data-drop="after"]::after {
+    inset-inline-end: -2px;
   }
 }
 /* Something in that space waits on you: a blue dot on its corner, ringed in the ground. */
@@ -2612,6 +2632,15 @@
 }
 
 /* A side column easing between its widths; still while it is dragged. */
+/* The sidebar peeking while folded: over the content as a card on the window's ground. */
+@utility sidebar-peek {
+  &[data-peek] {
+    z-index: 40;
+    border-radius: var(--radius-content-card);
+    background-color: color-mix(in srgb, var(--tint) 12%, var(--color-ground));
+    box-shadow: var(--shadow-overlay);
+  }
+}
 @utility sidebar-motion {
   transition-property: width;
   transition-duration: var(--duration-fold);

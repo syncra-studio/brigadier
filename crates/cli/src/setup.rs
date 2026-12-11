@@ -140,6 +140,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let project = projects::set(data, arg(2), change)?;
                     return Ok(json!({"ok": true, "project": project}));
                 }
+                "order" => {
+                    // The order dragged: those named first, in that order, the rest after.
+                    let at = |id: &String| args.iter().skip(2).position(|a| a == id);
+                    projects::change(data, |list| {
+                        list.sort_by_key(|p| at(&p.id).unwrap_or(args.len()));
+                        Ok(())
+                    })?;
+                    return Ok(json!({"ok": true}));
+                }
                 "set" => return set::set(data, arg(2), args),
                 "accounts" => {
                     core::host::accounts::find(data, arg(2))?;
