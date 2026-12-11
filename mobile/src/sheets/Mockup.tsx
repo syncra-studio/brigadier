@@ -99,7 +99,7 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
   const dismiss = onBack ?? onClose;
   return (
     <Native open rest={Math.round(height * 0.92)} onClose={dismiss}>
-      <View style={[st.wrap, !glassy && { backgroundColor: color.surface }]}>
+      <View style={[st.wrap, !glassy && { backgroundColor: color.background }]}>
         <View style={st.header}>
           <View style={st.titleWrap}>
             <Text style={st.title} numberOfLines={1}>{mockup?.title || "Mockup"}</Text>
@@ -178,7 +178,7 @@ const st = StyleSheet.create({
   wrap: { flex: 1, paddingTop: space(4), paddingHorizontal: space(4), paddingBottom: space(6), gap: space(3) },
   header: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: space(2) },
   titleWrap: { flex: 1, gap: space(1) },
-  title: { ...text.md, fontWeight: fontWeight.semibold, color: color.foreground },
+  title: { ...text.base, fontWeight: fontWeight.semibold, color: color.foreground },
   why: { ...text.xs, color: color.mutedForeground },
   tabs: { flexDirection: "row" },
   stage: {
