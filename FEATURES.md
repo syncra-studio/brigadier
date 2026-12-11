@@ -31,8 +31,9 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
   caps how many run at once.
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
-- Workers sit in the session's rail, never in your sidebar. Archive a session and its finished workers
-  go with it.
+- Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
+  `Workers`, `Subagents`) and live view, never in your sidebar. Archive a session and its finished
+  workers go with it.
 - Sessions message each other across agents, and search and read past sessions.
 - Each worker's result carries Brigadier's verified record first—how it ended, disk-verified check status
   (`PASSED`, `STALE`, `FAILED`, `UNVERIFIED`), branch, commits, diff stat, merge state and review—followed
@@ -197,7 +198,7 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - Each device in the panel, picture in picture over the chat, a tab, or a window of its own, in its real
   model's body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate
   (⇧⌘1) and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can
-  place a view themselves.
+  place a view themselves, and booted devices appear in the Devices panel automatically.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
   battery, signal, airplane mode, calls and SMS, each where the platform has it.
