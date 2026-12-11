@@ -19,11 +19,11 @@ import { attentionOf } from "../../../shared/rows";
  * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, every space's icon, and the plus menu.
  */
 
-/** The Library: the sidebar hides and the Library shows beside the content (RH2Xw); ⇧⌘L does the same. */
+/** The Library: it comes in over the sidebar (RH2Xw); ⇧⌘L does the same. */
 function LibraryButton() {
-  const { setOpen } = useSidebar();
+  const sidebar = useSidebar();
   return (
-    <FootButton tip="Library" shortcut={keysOf("library")[0]} onClick={() => openLibrary(setOpen)}>
+    <FootButton tip="Library" shortcut={keysOf("library")[0]} onClick={() => openLibrary(sidebar)}>
       <Stack />
     </FootButton>
   );

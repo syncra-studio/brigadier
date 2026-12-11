@@ -19,7 +19,6 @@ import { openSettings } from "../settings/shell";
 import { showToast } from "../components/toast";
 import { keysOf, matches } from "../shortcuts";
 import { AwakePane, UsagePane } from "./library-panes";
-import { SPRINGS } from "./motion";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem, tintOf } from "./row";
 import type { Page, Space } from "./space";
@@ -48,16 +47,14 @@ function show(next: Partial<Shown>) {
   localStorage.setItem(KEY, JSON.stringify(now));
   shown.set(now);
 }
-type SetOpen = ReturnType<typeof useSidebar>["setOpen"];
-/** The sidebar's Library icon and ⇧⌘L: the Library slides in over the sidebar, its pane out, on its spring. */
-export function openLibrary(setOpen: SetOpen) {
+/** The sidebar's Library icon and ⇧⌘L: the Library slides in over the sidebar, its pane out, the sidebar shown. */
+export function openLibrary({ open, setOpen, setLibrary }: ReturnType<typeof useSidebar>) {
   untuckLibrary();
-  setOpen(false, { how: SPRINGS.library });
+  if (!open) setOpen(true);
+  setLibrary(true);
 }
 /** The Library's pane out, as it comes in. */
 export const untuckLibrary = () => show({ tucked: false });
-/** Back from the Library to the sidebar, on the same spring. */
-const closeLibrary = (setOpen: SetOpen) => setOpen(true, { how: SPRINGS.library });
 
 /** A 28 foot button with its tip; pressed, it gives a little (sidebar-foot-button). */
 export function FootButton({ tip, shortcut, side = "top", ...props }: ComponentProps<"button"> & { tip: string; shortcut?: string; side?: "top" | "right" }) {
@@ -94,13 +91,14 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
   onRename: (row: SessionRow) => void;
   onSpace: (id: string) => void;
 }) {
-  const { open, setOpen } = useSidebar();
+  const sidebar = useSidebar();
+  const { setOpen, library, setLibrary } = sidebar;
   const { pane, tucked } = useLibrary();
   // Notes or Extensions opened another way show their list here.
   useEffect(() => {
     if (page === "notes" || page === "extensions") show({ pane: page });
   }, [page]);
-  const unfold = useEffectEvent(() => setOpen(true));
+  const unfold = useEffectEvent(() => (setLibrary(false), setOpen(true)));
   useEffect(() => {
     if (settings) unfold();
   }, [settings]);
@@ -108,12 +106,12 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "library")) return;
       event.preventDefault();
-      if (open) openLibrary(setOpen);
-      else closeLibrary(setOpen);
+      if (library) setLibrary(false);
+      else openLibrary(sidebar);
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [open, setOpen]);
+  }, [library, setLibrary, sidebar]);
   const label = PARTS.find((each) => each.pane === pane)!.label;
   return (
     // The strip bare on the window's ground, as the sidebar; the pane a see-through panel on it, the tint showing.
@@ -143,7 +141,7 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
           </FootButton>
         </div>
         <div className="flex h-7.5 items-center justify-between px-1.5">
-          <FootButton tip="Show sidebar" shortcut={keysOf("sidebar")[0]} onClick={() => closeLibrary(setOpen)}>
+          <FootButton tip="Show sidebar" shortcut={keysOf("sidebar")[0]} onClick={() => setLibrary(false)}>
             <ArrowRight />
           </FootButton>
           <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings("general")}>
@@ -195,7 +193,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 /** Projects (RH2Xw): a search over projects and sessions, then a card per project in its colour, and New project. */
 function ProjectsPane({ spaces, active, offline, onOpen, onRename, onSpace }: { spaces: Space[]; active: string | null; offline: boolean; onOpen: (id: string) => void; onRename: (row: SessionRow) => void; onSpace: (id: string) => void }) {
-  const { setOpen } = useSidebar();
+  const { setLibrary } = useSidebar();
   const [query, setQuery] = useState("");
   const words = query.trim().toLowerCase();
   const projects = spaces.filter((each) => each.project);
@@ -239,7 +237,7 @@ function ProjectsPane({ spaces, active, offline, onOpen, onRename, onSpace }: { 
                 ))}
               </ul>
               {rows.length > CARD_ROWS ? (
-                <button type="button" className="flex h-7.5 cursor-pointer items-center rounded-control ps-2.5 text-start text-label text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring" onClick={() => (onSpace(project.id), closeLibrary(setOpen))}>
+                <button type="button" className="flex h-7.5 cursor-pointer items-center rounded-control ps-2.5 text-start text-label text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring" onClick={() => (onSpace(project.id), setLibrary(false))}>
                   {rows.length - CARD_ROWS} more
                 </button>
               ) : (

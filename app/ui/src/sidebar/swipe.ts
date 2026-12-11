@@ -85,7 +85,7 @@ const lands = (past: number, speed: number, way: number) => past > SWIPE.page ||
  * space i tints the window with (frame-ground's --tint, on the sidebar's wrapper).
  */
 export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, count: number, go: (index: number) => void, tintOf: (index: number) => string) {
-  const { open, setOpen, scrub } = useSidebar();
+  const { open, library, setLibrary, scrub } = useSidebar();
   const latest = useRef({ at, count, go, tintOf });
   latest.current = { at, count, go, tintOf };
   // The swipe under way: the list's hold, the tint's, which space it heads to; and the next list's start, once let go.
@@ -106,7 +106,7 @@ export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, c
     el.animate([{ translate: `${from}px 0` }, { translate: "0" }], spring(swiped ? SPRINGS.swipe : SPRINGS.space));
   }, [area, at]);
   useSideways(area, {
-    start: () => open,
+    start: () => open && !library,
     move: (x) => {
       const el = area.current!;
       const { at, count, tintOf } = latest.current;
@@ -158,11 +158,9 @@ export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, c
       const tintNow = wrapper && getComputedStyle(wrapper).getPropertyValue("--tint");
       gesture.tint?.cancel();
       const done = () => wrapper?.removeAttribute("data-swiping");
-      if (to < 0) {
-        const library = lands(x / libraryWidth(el), speed, 1);
-        setOpen(!library, { how: SPRINGS.library, quiet: true });
-        if (library) tap();
-      } else if (gesture.paged) setOpen(true, { how: SPRINGS.library, quiet: true });
+      // Into the Library, or back, its own tap as it lands.
+      if (to < 0) setLibrary(lands(x / libraryWidth(el), speed, 1));
+      else if (gesture.paged) setLibrary(false);
       const leaves = to >= 0 && to < count && lands(Math.abs(x) / width, speed, -step);
       const motion = spring(SPRINGS.swipe);
       if (leaves) {
@@ -182,14 +180,10 @@ export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, c
 
 /** Two fingers leftward on the Library close it the same way, back to the sidebar. */
 export function useLibrarySwipe(area: RefObject<HTMLElement | null>) {
-  const { open, setOpen, scrub } = useSidebar();
+  const { open, library, setLibrary, scrub } = useSidebar();
   useSideways(area, {
-    start: (dx) => !open && dx < 0,
+    start: (dx) => open && library && dx < 0,
     move: (x) => scrub(clamp(1 + Math.min(x, 0) / libraryWidth(area.current!))),
-    end: (x, speed) => {
-      const back = lands(-Math.min(x, 0) / libraryWidth(area.current!), speed, -1);
-      setOpen(back, { how: SPRINGS.library, quiet: true });
-      if (back) tap();
-    },
+    end: (x, speed) => setLibrary(!lands(-Math.min(x, 0) / libraryWidth(area.current!), speed, -1)),
   });
 }

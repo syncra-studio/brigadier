@@ -7,20 +7,27 @@ import { px, ResizeHandle } from "./resize-handle";
 import { TooltipProvider } from "./tooltip";
 
 /*
- * The sidebar panel at the window's start: shown, or hidden to the Library [D226, demo A]. One spring (--sidebar-page,
- * 0 the sidebar, 1 the Library) slides the Library in from the left over the sidebar, which stays and fades, and moves
- * the content card beside it; a swipe scrubs it. ⌘B (Ctrl elsewhere) toggles it; its
+ * The sidebar panel at the window's start, shown or hidden (--sidebar-fold), the content card growing into its room.
+ * Over its place the Library can come in from the left (--sidebar-page, 0 the sidebar, 1 the Library), the sidebar
+ * staying and fading, the content card moving beside it; a swipe scrubs that. Springs move both [D226, demo A].
+ * ⌘B (Ctrl elsewhere) toggles the sidebar; its
  * edge drags to resize it, holding at the default near it, a double-click puts it back, and dragged under its fold
  * width it hides [D21, Arc numbers]. In a narrow window it hides by itself, and comes back once there is room [D68].
  *
  * It holds nothing: open and the width come in, and changes go out (the app remembers them).
  */
 
+/** `how`: its spring; `quiet`: the caller tapped the trackpad itself. */
+type Motion = { how?: Spring; quiet?: boolean };
+
 type SidebarContextProps = {
   open: boolean;
-  /** `how`: its spring, the fold's by default; `quiet`: the caller tapped the trackpad itself. */
-  setOpen: (open: boolean, motion?: { how?: Spring; quiet?: boolean }) => void;
-  /** A swipe between the sidebar and the Library holds the page there, 0 to 1, till `setOpen` lets it go. */
+  /** The sidebar shown or hidden, on the fold's spring by default. */
+  setOpen: (open: boolean, motion?: Motion) => void;
+  /** The Library over the sidebar's place, on its own spring by default. */
+  library: boolean;
+  setLibrary: (library: boolean, motion?: Motion) => void;
+  /** A swipe between the sidebar and the Library holds the page there, 0 to 1, till `setLibrary` lets it go. */
   scrub: (page: number) => void;
   toggleSidebar: () => void;
   /** null: back to the default. */
@@ -68,37 +75,53 @@ export function SidebarProvider({
     setNarrowOpen(false);
   }
   const open = narrow ? narrowOpen : wideOpen;
-  // The page's spring or a swipe's hold on it, drawn on the wrapper; while one runs its width doesn't ease (data-paging).
+  const [library, showLibrary] = useState(false);
+  // The fold's and the page's springs, or a swipe's hold on the page, drawn on the wrapper; while any runs, widths
+  // don't ease (data-paging).
   const ground = useRef<HTMLDivElement>(null);
-  const page = useRef<Animation | null>(null);
-  const hold = (keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+  const moving = useRef(new Map<string, Animation>());
+  const hold = (name: string, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
     const el = ground.current!;
-    page.current?.cancel();
+    const all = moving.current;
+    all.get(name)?.cancel();
     el.setAttribute("data-paging", "");
-    const moving = el.animate(keyframes, { ...options, fill: "forwards" });
-    page.current = moving;
-    moving.finished.then(() => {
-      moving.cancel();
-      page.current = null;
-      el.removeAttribute("data-paging");
+    const run = el.animate(keyframes, { ...options, fill: "forwards" });
+    all.set(name, run);
+    run.finished.then(() => {
+      run.cancel();
+      all.delete(name);
+      if (all.size === 0) el.removeAttribute("data-paging");
     }, () => {});
-    return moving;
+    return run;
   };
-  const now = () => Number(getComputedStyle(ground.current!).getPropertyValue("--sidebar-page"));
+  const glide = (name: string, to: number, how: Spring) => {
+    const el = ground.current;
+    if (el) hold(name, [{ [name]: Number(getComputedStyle(el).getPropertyValue(name)) }, { [name]: to }], spring(how));
+  };
   const scrub = useCallback((at: number) => {
-    const held = page.current?.playState === "paused" ? page.current : hold([{}, {}], { duration: 1 });
+    const page = moving.current.get("--sidebar-page");
+    const held = page?.playState === "paused" ? page : hold("--sidebar-page", [{}, {}], { duration: 1 });
     held.pause();
     (held.effect as KeyframeEffect).setKeyframes([{ "--sidebar-page": at }, { "--sidebar-page": at }]);
   }, []);
   const setOpen = useCallback(
-    (next: boolean, { how = SPRINGS.fold, quiet = false }: { how?: Spring; quiet?: boolean } = {}) => {
-      if (ground.current) hold([{ "--sidebar-page": now() }, { "--sidebar-page": next ? 0 : 1 }], spring(how));
+    (next: boolean, { how = SPRINGS.fold, quiet = false }: Motion = {}) => {
+      glide("--sidebar-fold", next ? 0 : 1, how);
       if (next === open) return;
       if (!quiet) window.brigadier?.haptic("generic");
       if (narrow) setNarrowOpen(next);
       else onOpenChange(next);
     },
     [narrow, open, onOpenChange],
+  );
+  const setLibrary = useCallback(
+    (next: boolean, { how = SPRINGS.library, quiet = false }: Motion = {}) => {
+      glide("--sidebar-page", next ? 1 : 0, how);
+      if (next === library) return;
+      if (!quiet) window.brigadier?.haptic("alignment");
+      showLibrary(next);
+    },
+    [library],
   );
   // Every path (the titlebar toggle, ⌘B, View › Toggle Sidebar) shows or hides it [D67].
   const toggleSidebar = useCallback(() => setOpen(!open), [open, setOpen]);
@@ -114,8 +137,8 @@ export function SidebarProvider({
   }, [toggleSidebar]);
 
   const context = useMemo<SidebarContextProps>(
-    () => ({ open, setOpen, scrub, toggleSidebar, onWidthChange }),
-    [open, setOpen, scrub, toggleSidebar, onWidthChange],
+    () => ({ open, setOpen, library, setLibrary, scrub, toggleSidebar, onWidthChange }),
+    [open, setOpen, library, setLibrary, scrub, toggleSidebar, onWidthChange],
   );
 
   return (
@@ -125,6 +148,7 @@ export function SidebarProvider({
           ref={ground}
           data-slot="sidebar-wrapper"
           data-state={open ? "expanded" : "collapsed"}
+          data-library-open={library || undefined}
           data-width={width ?? undefined}
           className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full overflow-clip", className)}
           {...props}
@@ -136,24 +160,24 @@ export function SidebarProvider({
   );
 }
 
-/** The sidebar's contents, or hidden the Library (`rail`), in one column at the window's start under the titlebar row [D69 D226]. */
+/** The sidebar's contents, or over them the Library (`rail`), in one column at the window's start under the titlebar row [D69 D226]. */
 export function SidebarPanel({ rail, className, children, ...props }: ComponentProps<"div"> & { rail?: ReactNode }) {
-  const { open, setOpen, onWidthChange } = useSidebar();
+  const { open, setOpen, library, onWidthChange } = useSidebar();
   const [resizing, setResizing] = useState(false);
   return (
     <div data-slot="sidebar-panel" data-state={open ? "expanded" : "collapsed"} className="relative flex h-full shrink-0">
-      {/* Its room: the sidebar's width, or a narrower Library's, by the page. Still while dragged. */}
+      {/* Its room: the sidebar's width, or a narrower Library's; none hidden. Still while dragged. */}
       <div data-resizing={(resizing && open) || undefined} className="sidebar-motion sidebar-room relative h-full">
-        <div inert={!open} className="sidebar-page absolute inset-y-0 start-0 flex">
+        <div inert={!open || library} className="sidebar-page absolute inset-y-0 start-0 flex">
           <div data-sidebar="sidebar" className={cx("sidebar-panel-width relative flex h-full flex-col pt-tab-bar text-foreground", className)} {...props}>
             {children}
           </div>
         </div>
-        <div inert={open} className="library-page absolute inset-y-0 start-0 flex">
+        <div inert={!open || !library} className="library-page absolute inset-y-0 start-0 flex">
           {rail}
         </div>
       </div>
-      {(open || resizing) && (
+      {((open && !library) || resizing) && (
         <ResizeHandle
           end
           label="Resize sidebar"

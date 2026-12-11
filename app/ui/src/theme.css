@@ -1741,6 +1741,11 @@
   inherits: true;
   initial-value: 0;
 }
+@property --sidebar-fold {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 /* The colour the ground is tinted with (frame-ground), eased as a space opens. */
 @property --tint {
   syntax: "<color>";
@@ -1755,22 +1760,27 @@
     attr(data-width px, var(--spacing-left-sidebar)),
     max(var(--spacing-left-sidebar-min), min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min)))
   );
-  /* Which page shows: 1 the Library, 0 the sidebar; a spring or a swipe moves it between (components/sidebar.tsx). */
-  --sidebar-page: 1;
+  /* 1 hidden, 0 shown; and which page shows, 1 the Library, 0 the sidebar. Springs and swipes move them between
+     (components/sidebar.tsx). */
+  --sidebar-fold: 1;
+  --sidebar-page: 0;
+  &[data-library-open] {
+    --sidebar-page: 1;
+  }
   /* How far a Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
-  --sidebar-push: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
-  /* Where the content card's edge shows, by the page: what a right panel leaves it. */
-  --sidebar-shown: calc(var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
+  --sidebar-push: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
+  /* Where the content card's edge shows: what a right panel leaves it. */
+  --sidebar-shown: calc((var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
   /* The titlebar's Back, Forward, toggle and, hidden, Search (2px apart), and 8px past them [D265 D297 D934]. */
   --toggle-room: calc(var(--spacing) * 37.5);
   &[data-state="expanded"] {
-    --sidebar-page: 0;
+    --sidebar-fold: 0;
     --toggle-room: calc(var(--spacing) * 27);
   }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge. */
   --tabs-start: max(calc(var(--spacing-toggle-start) + var(--toggle-room)), var(--sidebar-shown));
   & > .content-card {
-    margin-inline: var(--sidebar-push) calc(var(--spacing) * 2.5 - var(--sidebar-push));
+    margin-inline: calc(var(--sidebar-push) + var(--spacing) * 2.5 * var(--sidebar-fold)) calc(var(--spacing) * 2.5 - var(--sidebar-push));
   }
 }
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
@@ -1807,17 +1817,19 @@
   width: var(--sidebar-open-width);
 }
 /* The sidebar's room: its width, narrowing to a Library narrower than it as the page goes (a wider one pushes the
-   content card instead, sidebar-push). The sidebar stays put, fading over the first 55% of the way and clipped to the
-   room; the Library slides in over it from the left, the window's edge hiding it. */
+   content card instead, sidebar-push), and to none as it hides, sliding out to the left. Under the Library the sidebar
+   stays put, fading over the first 55% of the way and clipped to the room; the Library slides in over it from the
+   left, the window's edge hiding it. */
 @utility sidebar-room {
-  width: calc(var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
+  width: calc((var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
 }
 @utility sidebar-page {
   opacity: clamp(0, 1 - var(--sidebar-page) / 0.55, 1);
   clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
+  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
 }
 @utility library-page {
-  translate: calc((var(--sidebar-page) - 1) * var(--spacing-rail)) 0;
+  translate: calc((var(--sidebar-page) - 1 - var(--sidebar-fold)) * var(--spacing-rail)) 0;
 }
 /* The page's own spring moves the room and the tabs: they don't ease meanwhile. */
 [data-paging] :is(.sidebar-room, .titlebar-clear) {
