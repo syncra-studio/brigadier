@@ -265,6 +265,7 @@ export function AppSidebar({
       setDrop(null);
       const dropped = current.rows.find((each) => each.id === event.dataTransfer.getData(ROW_DRAG));
       if (!dropped || !drop) return;
+      window.brigadier?.haptic("alignment");
       const others = rows.filter((each) => each.id !== dropped.id);
       const from = rows.indexOf(dropped);
       if (from !== -1 && others[from]?.id === (drop.before ?? undefined)) return;

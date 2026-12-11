@@ -93,6 +93,7 @@ function SpaceIcons({ spaces, current, active, onSpace, onOrder, onJoin }: { spa
   };
   const dropped = (id: string) => (event: DragEvent) => {
     setDrop(null);
+    if (drop?.as !== "refused") window.brigadier?.haptic("alignment");
     const moved = event.dataTransfer.getData(SPACE_DRAG);
     if (moved && moved !== id) {
       const rest = ids.filter((each) => each !== moved);

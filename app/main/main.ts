@@ -79,7 +79,7 @@ protocol.registerSchemesAsPrivileged([
 // The app's addon (crates/panel), loaded once. Loading it readies the folder picker: the first open panel of a run
 // loads its frameworks, about half a second, paid off the user's click so Choose folder and Change open at once (the
 // old app's warm_folder_picker) [D389]. It also tells Settings what macOS lets notices do [D611].
-let addon: ({ notifications?: () => string | null } & ScrollAddon & LocationAddon & ScreensAddon) | undefined;
+let addon: ({ notifications?: () => string | null; haptic?: (pattern: number) => void } & ScrollAddon & LocationAddon & ScreensAddon) | undefined;
 function panel(): typeof addon {
   if (addon || process.platform !== "darwin") return addon;
   addon = {};
@@ -295,6 +295,8 @@ ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
 ipcMain.on("traffic-lights", (event, x: number) => {
   if (process.platform === "darwin" && platform === "darwin") BrowserWindow.fromWebContents(event.sender)?.setWindowButtonPosition({ x, y: LIGHTS_Y });
 });
+// The trackpad's tap as the sidebar passes a space, folds or drops (NSHapticFeedbackPattern's); macOS only.
+ipcMain.on("haptic", (_event, pattern: "alignment" | "level") => panel()?.haptic?.(pattern === "level" ? 2 : 1));
 // The windows whose ⌘W closes a tab (the tab bar says so) [D360].
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
