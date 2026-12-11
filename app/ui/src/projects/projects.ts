@@ -39,7 +39,7 @@ export function useLeaving(): ReadonlySet<string> {
   return useMemo(() => new Set([...mine, ...(list ?? []).filter((each) => each.removing).map((each) => each.id)]), [list, mine]);
 }
 
-/** The projects, oldest first, with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
+/** The projects in Rust's order (oldest first till dragged), with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
 export function useAllProjects(): Shown[] | undefined {
   const list = useDaemon().projects;
   const mine = overlay.use();
@@ -48,7 +48,7 @@ export function useAllProjects(): Shown[] | undefined {
   // A pending add gives way to Rust's record once the list holds it.
   const shown: Shown[] = list.map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
   for (const [id, project] of mine) if (!list.some((each) => each.id === id)) shown.push(project);
-  return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each)).toSorted((a, b) => a.added - b.added);
+  return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each));
 }
 
 /** useAllProjects without those leaving. */

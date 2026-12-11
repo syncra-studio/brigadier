@@ -172,7 +172,7 @@ fn save_picks(data: &Path, ids: &[&str], field: &str, to: &str) -> io::Result<()
 
 /// Changes the records under `projects.lock`, so the CLI and the daemon never lose each other's
 /// writes, and writes them; returns the list and what `f` gave.
-fn change<T>(
+pub fn change<T>(
     data: &Path,
     f: impl FnOnce(&mut Vec<Project>) -> io::Result<T>,
 ) -> io::Result<(Vec<Project>, T)> {

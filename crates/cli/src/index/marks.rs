@@ -12,6 +12,8 @@ pub(super) struct Marks {
     pub(super) at: u64,
     pub(super) title: Option<String>,
     pub(super) pinned: Option<u64>,
+    /// Where a drag put it, and when (ms): its list's key until a later send.
+    pub(super) placed: Option<(u64, u64)>,
     /// Its labels' names (`labels`), in the order given [D3101, D3103].
     pub(super) labels: Value,
     pub(super) seen: u64,
@@ -41,6 +43,10 @@ impl Marks {
             at,
             title: text("title").filter(|t| !t.is_empty()),
             pinned: ms("pinned"),
+            placed: text("placed").and_then(|t| {
+                let (key, at) = t.trim().split_once(' ')?;
+                Some((key.parse().ok()?, at.parse().ok()?))
+            }),
             labels: text("labels")
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_else(|| json!([])),

@@ -18,8 +18,10 @@ import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
-/** What a dragged session row carries: its id, dropped on the favourites to pin it or under them to unpin it. */
+/** What a dragged session row carries: its id, dropped among the favourites or the rest to go there, or a chat on a project. */
 export const ROW_DRAG = "application/x-brigadier-session";
+/** The row being dragged, which a drag's own data won't tell until it drops: a chat (no checkout of its own) can join a project. */
+export const held = { id: "", chat: false };
 
 /** A row's one mark, no words [D173]: spinner, blue ring, amber ring, blue dot, grey dot, or nothing. `label` names it. */
 export function RowMark({ mark, label }: { mark: Mark; label: string }) {
@@ -186,7 +188,10 @@ export const SessionRowItem = memo(function SessionRowItem({
   return (
     <ContextMenu>
       <ContextMenuTrigger
-        render={<li data-row-id={row.id} draggable={live} onDragStart={(event) => event.dataTransfer.setData(ROW_DRAG, row.id)} className="group/row relative" />}
+        render={<li data-row-id={row.id} draggable={live} onDragStart={(event) => {
+              event.dataTransfer.setData(ROW_DRAG, row.id);
+              Object.assign(held, { id: row.id, chat: !row.folder });
+            }} className="group/row relative" />}
       >
         <Tooltip>
           <TooltipTrigger

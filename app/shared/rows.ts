@@ -24,6 +24,8 @@ export type Row = {
   project: string | null;
   /** When it was pinned (ms), or null [D185]. */
   pinned?: number | null;
+  /** Where a drag put it among the unpinned (a key as `sent`), till its next send; null when none. */
+  placed?: number | null;
   /** When it was archived (ms), or null; and an archive, restore or delete under way, or a delete that left something [D180]. */
   archived?: number | null;
   lifecycle?: { op: "archive" | "restore" | "delete"; left?: string[] } | null;

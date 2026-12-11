@@ -278,14 +278,48 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         // The user's own marks, one small file each in the session's folder [D185, D186]. Each
         // answers the folder's time after the write: the row that shows it has `touched` as late.
-        "rename" | "pin" => {
+        // `pin --at` and `place` are a drag's: the place it was let go in its list, a sort key as
+        // the list's own (pin time, last send). A place holds until the next send moves it up.
+        "rename" | "pin" | "place" | "join" => {
             let id = arg(args, 1)?;
-            core::load(data, id)?;
+            let mut spec = core::load(data, id)?;
             let dir = core::session_dir(data, id);
+            let key = |at: &str| {
+                at.parse::<u64>()
+                    .map_err(|_| io::Error::other(format!("bad place {at:?}")))
+            };
             match args[0].as_str() {
                 "rename" => return rename::run(data, args),
-                _ if has(args, "--off") => remove(&dir.join("pinned"))?,
-                _ => core::write_atomic(&dir.join("pinned"), log::now_ms().to_string().as_bytes())?,
+                "pin" if has(args, "--off") => remove(&dir.join("pinned"))?,
+                "pin" => {
+                    let at = flag(args, "--at")
+                        .map(key)
+                        .transpose()?
+                        .unwrap_or_else(log::now_ms);
+                    core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
+                }
+                "place" if has(args, "--off") => remove(&dir.join("placed"))?,
+                "place" => {
+                    let at = key(arg(args, 2)?)?;
+                    core::write_atomic(
+                        &dir.join("placed"),
+                        format!("{at} {}", log::now_ms()).as_bytes(),
+                    )?
+                }
+                // A chat, with no checkout of its own, joins a project; a session in a repo stays in its own.
+                _ => {
+                    let project = core::projects::get(data, arg(args, 2)?)?;
+                    if Path::new(&spec.cwd) != dir.join("scratch") {
+                        return Err(io::Error::other(
+                            "It works in its own repository, so it stays in its project.",
+                        ));
+                    }
+                    spec.project = Some(project.id);
+                    core::write_atomic(
+                        &dir.join("session.json"),
+                        serde_json::to_string_pretty(&spec)?.as_bytes(),
+                    )?
+                }
             }
             Ok(json!({"ok": true, "at": index::touched(&dir)}))
         }

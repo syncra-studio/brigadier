@@ -116,6 +116,8 @@ pub(super) fn execute(
                     | "answer"
                     | "stop"
                     | "pin"
+                    | "place"
+                    | "join"
                     | "rename"
                     | "archive"
                     | "restore"
