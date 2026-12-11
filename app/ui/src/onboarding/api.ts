@@ -58,6 +58,10 @@ declare global {
       recovered?(): Promise<boolean>;
       /** A scroll's news, for swiping [D3110]: it is a mouse's, its fingers lifted (momentum may follow), or it ended. */
       onScroll(listener: (news: "mouse" | "lift" | "end") => void): () => void;
+      /** Native macOS NSEventMaskScrollWheel stream (crates/panel): phase, momentumPhase, deltas, timestamp and viewport coordinates. */
+      onScrollWheel?(
+        listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+      ): () => void;
       closesTab(on: boolean): void;
       /** Whether the app menu's key shortcuts are off for this page (while a press is recorded). */
       ignoreMenuKeys(on: boolean): void;

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 // A MessagePort can't cross contextBridge, so it reaches the page as a transfer.
 ipcRenderer.on("daemon-port", (event) => {
@@ -45,6 +45,16 @@ contextBridge.exposeInMainWorld("brigadier", {
     const heard = (_event: unknown, news: "mouse" | "lift" | "end") => listener(news);
     ipcRenderer.on("scroll", heard);
     return () => void ipcRenderer.off("scroll", heard);
+  },
+  onScrollWheel: (
+    listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+  ) => {
+    const heard = (_event: unknown, raw: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => {
+      const zoom = webFrame.getZoomFactor() || 1;
+      listener(zoom === 1 ? raw : { ...raw, x: raw.x / zoom, y: raw.y / zoom });
+    };
+    ipcRenderer.on("scroll-wheel", heard);
+    return () => void ipcRenderer.off("scroll-wheel", heard);
   },
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean) => ipcRenderer.send("ignore-menu-keys", on),

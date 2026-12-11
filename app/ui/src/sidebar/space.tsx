@@ -31,6 +31,8 @@ import { attentionOf, needsYou } from "../../../shared/rows";
 
 /** The space showing every project's sessions. */
 export const ALL = "all";
+/** The New project page's slide id, mounted one step past the last space. */
+export const NEW_SPACE = "__new__";
 
 /** What Clear archives: nothing running or asked of you, not a favourite. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
@@ -96,7 +98,7 @@ export function Tiles({ page }: { page: Page | null }) {
 export type Space = { id: string; project?: Project; rows: SessionRow[] };
 
 /** The space's name and badge over its list: a click opens the switcher (NSMMq); "…" its project's menu. */
-export function SpaceHeader({ spaces, current, active, onSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void }) {
+export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewProject?: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const shown = spaces.filter((each) => (each.project?.name ?? "All sessions").toLowerCase().includes(query.trim().toLowerCase()));
@@ -155,7 +157,8 @@ export function SpaceHeader({ spaces, current, active, onSpace }: { spaces: Spac
             type="button"
             onClick={() => {
               setOpen(false);
-              openAddProject();
+              if (onNewProject) onNewProject();
+              else openAddProject();
             }}
             className="flex h-7.5 cursor-pointer items-center gap-2.25 rounded-menu-item px-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
           >

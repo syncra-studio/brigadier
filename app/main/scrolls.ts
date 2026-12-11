@@ -1,40 +1,93 @@
-// A trackpad scroll's start, lift and end, for swiping Back and Forward in the app and on a tab's page [D3110].
-// Electron's input-event gives the scroll's start and end (the end after any momentum); the panel addon's monitor
-// (crates/panel) tells whether it is a trackpad's and when the fingers lift. Without the addon (other systems, or its
-// first moments) every scroll counts as a trackpad's and ends at its end.
-import type { WebContents } from "electron";
+// Native macOS scroll-wheel stream from crates/panel (src/scroll.m): each NSEventMaskScrollWheel's phase,
+// momentumPhase, scrollingDeltaX/Y, hasPreciseScrollingDeltas, timestamp, and contentView coordinates arrive
+// straight via a JS callback (no polling) and forward to the matching BrowserWindow's renderer. Also drives
+// watchScrolls' lift callbacks for Back/Forward and guest page swipes [D3110] with no 16 ms poll.
+import type { BrowserWindow, WebContents } from "electron";
 
-export type ScrollAddon = { trackpadScroll?: () => boolean; scrollLifts?: () => number };
+export type ScrollWheelSample = {
+  phase: number;
+  momentumPhase: number;
+  dx: number;
+  dy: number;
+  precise: boolean;
+  timestamp: number;
+  x: number;
+  y: number;
+};
+
+export type ScrollAddon = {
+  trackpadScroll?: () => boolean;
+  scrollLifts?: () => number;
+  windowNumber?: (handle: Buffer) => number;
+  onScrollWheel?: (
+    cb: (
+      phase: number,
+      momentumPhase: number,
+      dx: number,
+      dy: number,
+      precise: boolean,
+      timestamp: number,
+      x: number,
+      y: number,
+      windowNumber: number,
+    ) => void,
+  ) => void;
+};
+
 let addon: ScrollAddon = {};
-export const useScrollAddon = (loaded: ScrollAddon) => void (addon = loaded);
+let wired = false;
+const windows = new Set<BrowserWindow>();
+const liftListeners = new Set<() => void>();
 
-const LIFT_POLL_MS = 16;
+export function useScrollAddon(loaded: ScrollAddon): void {
+  addon = loaded;
+  if (wired || !addon.onScrollWheel) return;
+  wired = true;
+  addon.onScrollWheel((phase, momentumPhase, dx, dy, precise, timestamp, x, y, windowNumber) => {
+    // NSEventPhaseEnded (8) or Cancelled (16) with no momentum: fingers lifted off the trackpad.
+    if ((phase & (8 | 16)) !== 0 && momentumPhase === 0) {
+      for (const notify of liftListeners) notify();
+    }
+    if (windowNumber <= 0) return;
+    for (const win of windows) {
+      if (win.isDestroyed()) {
+        windows.delete(win);
+        continue;
+      }
+      if (addon.windowNumber?.(win.getNativeWindowHandle()) === windowNumber) {
+        const sample: ScrollWheelSample = { phase, momentumPhase, dx, dy, precise, timestamp, x, y };
+        win.webContents.send("scroll-wheel", sample);
+        break;
+      }
+    }
+  });
+}
+
+/** Forward native NSEvent scroll-wheel samples targeting `window` to its renderer on `"scroll-wheel"`. */
+export function forwardScrollWheel(window: BrowserWindow): void {
+  windows.add(window);
+  window.once("closed", () => windows.delete(window));
+}
 
 /** `begin` as a scroll starts, `lift` as its fingers lift (before any momentum), `end` as it ends, lifted or not. */
 export function watchScrolls(contents: WebContents, on: { begin(trackpad: boolean): void; lift(): void; end(lifted: boolean): void }): void {
-  let polling: NodeJS.Timeout | undefined;
-  let before: number | undefined;
+  let active = false;
   let lifted = false;
-  // Asked on the poll and on each input event, which runs before Chromium passes the event on: momentum's first
-  // wheel comes after the lift's news, so it never counts towards the swipe.
-  const liftedYet = () => {
-    if (lifted || before === undefined || addon.scrollLifts?.() === before) return;
-    clearInterval(polling);
+  const onLift = () => {
+    if (!active || lifted) return;
     lifted = true;
     on.lift();
   };
+  liftListeners.add(onLift);
   contents.on("input-event", (_event, input) => {
     if (input.type === "gestureScrollBegin") {
-      clearInterval(polling);
+      active = true;
       lifted = false;
       on.begin(addon.trackpadScroll?.() ?? true);
-      before = addon.scrollLifts?.();
-      if (before !== undefined) polling = setInterval(liftedYet, LIFT_POLL_MS);
     } else if (input.type === "gestureScrollEnd") {
-      clearInterval(polling);
-      before = undefined;
+      active = false;
       on.end(lifted);
-    } else if (before !== undefined && !lifted && input.type !== "mouseMove") liftedYet();
+    }
   });
-  contents.once("destroyed", () => clearInterval(polling));
+  contents.once("destroyed", () => liftListeners.delete(onLift));
 }

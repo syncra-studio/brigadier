@@ -31,6 +31,8 @@ type SidebarContextProps = {
   scrub: (page: number) => void;
   /** Where --sidebar-page is right now (0 the sidebar, 1 the Library), including mid-spring. */
   pageAt: () => number;
+  /** Override the window ground's data-tint while the New project page previews colours; null restores the active space's tint. */
+  setTintOverride: (tint: number | null) => void;
   toggleSidebar: () => void;
   /** null: back to the default. */
   onWidthChange: (width: number | null) => void;
@@ -78,6 +80,7 @@ export function SidebarProvider({
   }
   const open = narrow ? narrowOpen : wideOpen;
   const [library, showLibrary] = useState(false);
+  const [tintOverride, setTintOverride] = useState<number | null>(null);
   // The fold's and the page's springs, or a swipe's hold on the page, drawn on the wrapper; while any runs, widths
   // don't ease (data-paging).
   const ground = useRef<HTMLDivElement>(null);
@@ -159,7 +162,7 @@ export function SidebarProvider({
   }, [toggleSidebar]);
 
   const context = useMemo<SidebarContextProps>(
-    () => ({ open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange }),
+    () => ({ open, setOpen, library, setLibrary, scrub, pageAt, setTintOverride, toggleSidebar, onWidthChange }),
     [open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange],
   );
 
@@ -174,6 +177,7 @@ export function SidebarProvider({
           data-width={width ?? undefined}
           className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full overflow-clip", className)}
           {...props}
+          {...(tintOverride !== null && { "data-tint": tintOverride })}
         >
           {children}
         </div>

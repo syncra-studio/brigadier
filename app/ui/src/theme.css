@@ -2140,6 +2140,77 @@
   background-color: var(--color-link);
   outline: 1.5px solid var(--color-ground);
 }
+/* The footer + button: fades and shrinks out while the New project page is open. */
+@utility sidebar-plus-btn {
+  transition:
+    background-color var(--duration-sidebar-strip),
+    color var(--duration-sidebar-strip),
+    opacity var(--duration-sidebar-drop),
+    scale var(--duration-sidebar-clear) var(--ease-sidebar-quick);
+  &[data-hidden] {
+    opacity: 0;
+    scale: 0.6;
+    pointer-events: none;
+  }
+}
+/* Soft right-edge shadow/glow that builds as you pull past the last space (sidebar/swipe.ts). */
+@utility sidebar-new-edge {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 68px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  background-image:
+    radial-gradient(ellipse 90% 28% at 100% 50%, color-mix(in srgb, var(--color-primary) 14%, transparent) 0%, transparent 100%),
+    radial-gradient(ellipse 100% 48% at 100% 50%, color-mix(in srgb, var(--color-ground) 45%, transparent) 0%, color-mix(in srgb, var(--color-ground) 18%, transparent) 50%, transparent 100%);
+}
+/* The white + circle centred on the sidebar's right edge while pulling past the last space (sidebar/swipe.ts):
+   starts as an outline arc and fills to a solid white disc at 23.5 pt damped pull (data-armed). */
+@utility sidebar-new-band {
+  position: absolute;
+  inset-inline-end: -14px;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-capsule);
+  opacity: 0;
+  transform: translate(0, -50%);
+  pointer-events: none;
+  will-change: transform, opacity;
+  & .sidebar-new-svg {
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+  }
+  & .sidebar-new-arc {
+    fill: color-mix(in srgb, var(--color-ground) 40%, transparent);
+    stroke: var(--color-primary);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-dasharray: 77;
+    stroke-dashoffset: 77;
+    transform-origin: center;
+    transform: rotate(-90deg);
+  }
+  & .sidebar-new-cross {
+    stroke: var(--color-primary);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+  }
+  &[data-armed] {
+    & .sidebar-new-arc {
+      fill: var(--color-primary);
+    }
+    & .sidebar-new-cross {
+      stroke: var(--color-tile-ink);
+    }
+  }
+}
 /* The Library beside the content while the sidebar is hidden (RH2Xw): its strip and pane, or the strip alone, tucked. */
 [data-library="pane"] {
   --spacing-rail: calc(var(--spacing) * 104.5);
