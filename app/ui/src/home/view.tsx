@@ -258,7 +258,7 @@ export function HomeView(props: HomeProps) {
               {project && project.kind !== "folder" && (
                 <>
                   <WorkInPicker value={props.workIn} onChange={props.onWorkIn} repo={project.name} />
-                  <BranchPicker workIn={props.workIn} repo={props.repo} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+                  <BranchPicker workIn={props.workIn} repo={props.repo} project={project.id} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
                 </>
               )}
             </UtilityBar>
