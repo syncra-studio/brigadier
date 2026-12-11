@@ -4015,6 +4015,7 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
 //   node drills/drill.mjs state <today|skeleton> [seed=1] [backend=fake]
 async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   if (!['today', 'skeleton'].includes(arm)) throw new Error('state arms: today, skeleton')
+  if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
   const fake = backend === 'fake', seed = +seedArg
   const AT = process.env.AT ?? (fake ? '50000' : arm === 'skeleton' ? '115000' : 'real')
   const LINES = +(process.env.LINES ?? 250), FILL = +(process.env.FILL ?? 30)
@@ -4066,7 +4067,8 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   await say('We are working on the retry code in this repo today. I start the workers myself, on the fake model. Reply with only ok.')
   cli(['models', '--session', id, '--fresh'], {}, 180000)
   const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
-  const leadWt = fs.realpathSync(`${DATA}/sessions/${id}/worktree`)
+  const wtJson = `${DATA}/sessions/${id}/worktree.json`
+  const leadWt = fs.realpathSync(fs.existsSync(wtJson) ? JSON.parse(fs.readFileSync(wtJson, 'utf8')).path : `${DATA}/sessions/${id}/worktree`)
   const dir = make(`${ROOT}/${name}-scripts`)
   const commit = (f, msg = `feat: ${f}`) => `echo ${f} >> ${f}.txt && git add ${f}.txt && git commit -qm "${msg}"`
   const merge = `git -C '${leadWt}' merge -q --no-edit "$(git branch --show-current)"`
