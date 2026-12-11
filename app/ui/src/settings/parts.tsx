@@ -38,6 +38,8 @@ export function SettingsPage({
   }, []);
   return (
     <div data-slot="settings-page" className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      {/* The titlebar's row above the card drags the window, as on Notes. */}
+      <div className="app-drag -mt-tab-bar h-tab-bar shrink-0" />
       {/* In the content card, scrolling under its top edge [D292]. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div className={cx("min-h-0 flex-1", scrollable ? "overflow-y-auto scroll-gutter" : "flex flex-col overflow-hidden")}>

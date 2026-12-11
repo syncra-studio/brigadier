@@ -304,7 +304,7 @@ const USAGE_ROW = "flex w-full flex-col gap-1 rounded-menu-item px-2 py-2 text-s
  * while `settings` shows [D56 D57 D18 D19]; the top's size, closer together [D190 D204], under a rule while the top
  * reaches it [D191]. As the expanded sidebar's `row` the same reversed, Settings first, as the old app's [D226].
  */
-export function StripFoot({ settings = false, row = false }: { settings?: boolean; row?: boolean }) {
+export function StripFoot({ settings = false, row = false, onPick }: { settings?: boolean; row?: boolean; onPick?: () => void }) {
   const { setOpen } = useSidebar();
   const side = row ? "top" : "right";
   const items = [
@@ -312,7 +312,10 @@ export function StripFoot({ settings = false, row = false }: { settings?: boolea
     <UsageMenu key="usage" />,
     <KeepAwakeMenu key="awake" />,
     // Feedback sits in the foot [new-design].
-    <TooltipIconButton key="feedback" look="rail" side={side} tooltip="Send Feedback" onClick={() => openFeedback()}>
+    <TooltipIconButton key="feedback" look="rail" side={side} tooltip="Send Feedback" onClick={() => {
+        onPick?.();
+        openFeedback();
+      }}>
       <ThumbMixed />
     </TooltipIconButton>,
     <TooltipIconButton
@@ -323,6 +326,7 @@ export function StripFoot({ settings = false, row = false }: { settings?: boolea
       shortcut={keysOf("settings")[0]}
       pressed={settings}
       onClick={() => {
+        onPick?.();
         setOpen(true);
         openSettings("general");
       }}

@@ -47,6 +47,8 @@ export function useSpaceSwipe(area: RefObject<HTMLElement | null>, at: number, c
     const onWheel = (event: WheelEvent) => {
       const { at, count, tintOf } = latest.current;
       if (!now && (Math.abs(event.deltaX) <= Math.abs(event.deltaY) || count < 2)) return;
+      // Ours alone: the titlebar's Back/Forward swipe listens on the window.
+      event.stopPropagation();
       const time = event.timeStamp;
       if (!now) {
         const wrapper = ground();

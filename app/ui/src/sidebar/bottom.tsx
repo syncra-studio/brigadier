@@ -34,17 +34,17 @@ function FootButton({ tip, shortcut, ...props }: ComponentProps<"button"> & { ti
 }
 
 /** The Library: for now Archive and the old foot's buttons, Settings' gear among them; ⇧⌘L opens it. */
-function Library() {
+function Library({ off }: { off: boolean }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!matches(event, "library")) return;
+      if (off || !matches(event, "library")) return;
       event.preventDefault();
       setOpen((now) => !now);
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [off]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<FootButton tip="Library" shortcut={keysOf("library")[0]} />}>
@@ -62,7 +62,7 @@ function Library() {
           <Archive className="size-icon-md text-muted-foreground" />
           Archive
         </button>
-        <StripFoot row />
+        <StripFoot row onPick={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );
@@ -111,17 +111,19 @@ function PlusMenu({ owner, onNewSession }: { owner: string; onNewSession: () => 
   );
 }
 
-export function SidebarBottom({ spaces, current, active, owner, onSpace, onNewSession }: {
+export function SidebarBottom({ spaces, current, active, owner, off, onSpace, onNewSession }: {
   spaces: Space[];
   current: string;
   active: string | null;
   owner: string;
+  /** Settings or Notes hold the sidebar: the foot is hidden. */
+  off: boolean;
   onSpace: (id: string) => void;
   onNewSession: () => void;
 }) {
   return (
     <div className="flex h-7.5 shrink-0 items-center gap-1 px-0.5">
-      <Library />
+      <Library off={off} />
       <span className="flex-1" />
       <SpaceIcons spaces={spaces} current={current} active={active} onSpace={onSpace} />
       <span className="flex-1" />
