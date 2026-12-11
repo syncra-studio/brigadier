@@ -24,14 +24,16 @@ pub(crate) fn publish(
     let (mut projects, mut projects_gone) = (vec![], vec![]);
     match projects::list(data) {
         Ok(list) => {
-            let shown = |p: projects::Project| {
+            // `place`: its spot in projects.json, the order dragged, so a move is a change to send.
+            let shown = |(place, p): (usize, projects::Project)| {
                 let mut shown = json!(p);
+                shown["place"] = json!(place);
                 shown["github"] = accounts::known(data, &p);
                 // Its folder's icon, looked for off this pass and sent by the one after [D505].
                 shown["logo"] = projects::logo::known(&p);
                 (p.id, shown)
             };
-            let list: BTreeMap<String, Value> = list.into_iter().map(shown).collect();
+            let list: BTreeMap<String, Value> = list.into_iter().enumerate().map(shown).collect();
             // One just added, by the app or a CLI, or whose account was cleared, finds its account [D631].
             for p in list
                 .values()

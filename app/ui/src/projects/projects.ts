@@ -46,7 +46,7 @@ export function useAllProjects(): Shown[] | undefined {
   const gone = useLeaving();
   if (!list) return undefined;
   // A pending add gives way to Rust's record once the list holds it.
-  const shown: Shown[] = list.map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
+  const shown: Shown[] = list.toSorted((a, b) => (a.place ?? 0) - (b.place ?? 0)).map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
   for (const [id, project] of mine) if (!list.some((each) => each.id === id)) shown.push(project);
   return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each));
 }

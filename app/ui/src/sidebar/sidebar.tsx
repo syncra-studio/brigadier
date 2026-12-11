@@ -64,7 +64,8 @@ function keyAt(rows: SessionRow[], before: string | null, keyOf: (row: SessionRo
   const above = rows[at - 1] && keyOf(rows[at - 1]!);
   const below = rows[at] && keyOf(rows[at]!);
   if (above === undefined) return Math.max(Date.now(), (below ?? 0) + 1);
-  return below === undefined ? above - 1 : Math.floor((above + below) / 2);
+  // Last: a day below, so later drops between have room.
+  return below === undefined ? above - 86_400_000 : Math.floor((above + below) / 2);
 }
 // The tile colours' tokens by place (TAGS), the window's tint while a swipe goes by.
 const TINTS = TAGS.map((each) => `--color-${each.slice(3)}`);
@@ -268,10 +269,10 @@ export function AppSidebar({
       window.brigadier?.haptic("alignment");
       const others = rows.filter((each) => each.id !== dropped.id);
       const from = rows.indexOf(dropped);
-      if (from !== -1 && others[from]?.id === (drop.before ?? undefined)) return;
+      if (drop.before === dropped.id || (from !== -1 && others[from]?.id === (drop.before ?? undefined))) return;
       const at = keyAt(others, drop.before, pinning ? (each) => each.pinned! : placeOf);
       if (pinning) return pin(dropped, true, at);
-      if (dropped.pinned) pin(dropped, false);
+      if (current.project && dropped.pinned) pin(dropped, false);
       place(dropped, at);
     },
   });
