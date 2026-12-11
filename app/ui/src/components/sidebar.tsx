@@ -1,23 +1,27 @@
-import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { matches } from "../shortcuts";
+import { spring, type Spring, SPRINGS } from "../sidebar/motion";
 import { cx } from "./cx";
 import { px, ResizeHandle } from "./resize-handle";
 import { TooltipProvider } from "./tooltip";
 
 /*
- * The sidebar panel at the window's start: shown, or folded to the strip [D226, demo A]. It eases between the two (the
- * content beside it moves with it) while the sidebar's and the strip's contents crossfade, each kept at its own width,
- * revealed rather than squeezed. ⌘B (Ctrl elsewhere) toggles it; its edge drags to resize it, holding at the default
- * near it, a double-click puts it back, and dragged under its fold width it folds to the strip [D21, Arc numbers]. In a narrow window it folds by itself, and comes back once there is room [D68].
- * Folded, pointing at the window's left edge peeks the sidebar over the content till the pointer leaves it.
+ * The sidebar panel at the window's start: shown, or hidden to the Library [D226, demo A]. One spring (--sidebar-page,
+ * 0 the sidebar, 1 the Library) slides the Library in from the left over the sidebar, which stays and fades, and moves
+ * the content card beside it; a swipe scrubs it. ⌘B (Ctrl elsewhere) toggles it; its
+ * edge drags to resize it, holding at the default near it, a double-click puts it back, and dragged under its fold
+ * width it hides [D21, Arc numbers]. In a narrow window it hides by itself, and comes back once there is room [D68].
  *
  * It holds nothing: open and the width come in, and changes go out (the app remembers them).
  */
 
 type SidebarContextProps = {
   open: boolean;
-  setOpen: (open: boolean) => void;
+  /** `how`: its spring, the fold's by default; `quiet`: the caller tapped the trackpad itself. */
+  setOpen: (open: boolean, motion?: { how?: Spring; quiet?: boolean }) => void;
+  /** A swipe between the sidebar and the Library holds the page there, 0 to 1, till `setOpen` lets it go. */
+  scrub: (page: number) => void;
   toggleSidebar: () => void;
   /** null: back to the default. */
   onWidthChange: (width: number | null) => void;
@@ -64,12 +68,37 @@ export function SidebarProvider({
     setNarrowOpen(false);
   }
   const open = narrow ? narrowOpen : wideOpen;
+  // The page's spring or a swipe's hold on it, drawn on the wrapper; while one runs its width doesn't ease (data-paging).
+  const ground = useRef<HTMLDivElement>(null);
+  const page = useRef<Animation | null>(null);
+  const hold = (keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+    const el = ground.current!;
+    page.current?.cancel();
+    el.setAttribute("data-paging", "");
+    const moving = el.animate(keyframes, { ...options, fill: "forwards" });
+    page.current = moving;
+    moving.finished.then(() => {
+      moving.cancel();
+      page.current = null;
+      el.removeAttribute("data-paging");
+    }, () => {});
+    return moving;
+  };
+  const now = () => Number(getComputedStyle(ground.current!).getPropertyValue("--sidebar-page"));
+  const scrub = useCallback((at: number) => {
+    const held = page.current?.playState === "paused" ? page.current : hold([{}, {}], { duration: 1 });
+    held.pause();
+    (held.effect as KeyframeEffect).setKeyframes([{ "--sidebar-page": at }, { "--sidebar-page": at }]);
+  }, []);
   const setOpen = useCallback(
-    (next: boolean) => {
+    (next: boolean, { how = SPRINGS.fold, quiet = false }: { how?: Spring; quiet?: boolean } = {}) => {
+      if (ground.current) hold([{ "--sidebar-page": now() }, { "--sidebar-page": next ? 0 : 1 }], spring(how));
+      if (next === open) return;
+      if (!quiet) window.brigadier?.haptic("generic");
       if (narrow) setNarrowOpen(next);
       else onOpenChange(next);
     },
-    [narrow, onOpenChange],
+    [narrow, open, onOpenChange],
   );
   // Every path (the titlebar toggle, ⌘B, View › Toggle Sidebar) shows or hides it [D67].
   const toggleSidebar = useCallback(() => setOpen(!open), [open, setOpen]);
@@ -85,18 +114,19 @@ export function SidebarProvider({
   }, [toggleSidebar]);
 
   const context = useMemo<SidebarContextProps>(
-    () => ({ open, setOpen, toggleSidebar, onWidthChange }),
-    [open, setOpen, toggleSidebar, onWidthChange],
+    () => ({ open, setOpen, scrub, toggleSidebar, onWidthChange }),
+    [open, setOpen, scrub, toggleSidebar, onWidthChange],
   );
 
   return (
     <SidebarContext.Provider value={context}>
       <TooltipProvider delay={0}>
         <div
+          ref={ground}
           data-slot="sidebar-wrapper"
           data-state={open ? "expanded" : "collapsed"}
           data-width={width ?? undefined}
-          className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full", className)}
+          className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full overflow-clip", className)}
           {...props}
         >
           {children}
@@ -106,26 +136,22 @@ export function SidebarProvider({
   );
 }
 
-/** The sidebar's contents, or folded the strip (`rail`), in one column at the window's start under the titlebar row [D69 D226]. */
+/** The sidebar's contents, or hidden the Library (`rail`), in one column at the window's start under the titlebar row [D69 D226]. */
 export function SidebarPanel({ rail, className, children, ...props }: ComponentProps<"div"> & { rail?: ReactNode }) {
   const { open, setOpen, onWidthChange } = useSidebar();
   const [resizing, setResizing] = useState(false);
-  const [peek, setPeek] = useState(false);
-  if (open && peek) setPeek(false);
-  const fade = "absolute inset-y-0 start-0 flex transition-opacity duration-200 motion-reduce:transition-none";
   return (
     <div data-slot="sidebar-panel" data-state={open ? "expanded" : "collapsed"} className="relative flex h-full shrink-0">
-      {/* Its room, eased: the sidebar's width or the strip's. Still while dragged, but folding mid-drag it eases. */}
-      <div data-resizing={(resizing && open) || undefined} className={cx("sidebar-motion relative h-full", open ? "sidebar-panel-width" : "w-rail", !peek && "overflow-clip")}>
-        <div inert={!open && !peek} data-peek={peek || undefined} className={cx(fade, "sidebar-peek", !open && !peek && "opacity-0")} onPointerLeave={() => setPeek(false)}>
+      {/* Its room: the sidebar's width, or a narrower Library's, by the page. Still while dragged. */}
+      <div data-resizing={(resizing && open) || undefined} className="sidebar-motion sidebar-room relative h-full">
+        <div inert={!open} className="sidebar-page absolute inset-y-0 start-0 flex">
           <div data-sidebar="sidebar" className={cx("sidebar-panel-width relative flex h-full flex-col pt-tab-bar text-foreground", className)} {...props}>
             {children}
           </div>
         </div>
-        <div inert={open} className={cx(fade, open && "opacity-0")}>
+        <div inert={open} className="library-page absolute inset-y-0 start-0 flex">
           {rail}
         </div>
-        {!open && <div aria-hidden className="absolute inset-y-0 start-0 z-10 w-1.5" onPointerEnter={() => setPeek(true)} />}
       </div>
       {(open || resizing) && (
         <ResizeHandle
@@ -140,8 +166,8 @@ export function SidebarPanel({ rail, className, children, ...props }: ComponentP
           resizing={resizing}
           setResizing={setResizing}
           onWidth={onWidthChange}
-          onClose={() => setOpen(false)}
-          onOpen={() => setOpen(true)}
+          onClose={() => setOpen(false, { quiet: true })}
+          onOpen={() => setOpen(true, { quiet: true })}
         />
       )}
     </div>

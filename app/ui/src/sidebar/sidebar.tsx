@@ -1,4 +1,4 @@
-import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { NavList, NavRow } from "../components/nav";
@@ -20,7 +20,8 @@ import { RenameDialog } from "./menu";
 import { ProjectAsk } from "./project-row";
 import { held, ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
 import { ALL, ClearLine, EmptySpace, finished, type Page, SectionLabel, type Space, SpaceHeader, Tiles, TopPill } from "./space";
-import { useSpaceSwipe } from "./swipe";
+import { press, spring, SPRINGS } from "./motion";
+import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
 import { needsYou } from "../../../shared/rows";
 
@@ -174,6 +175,27 @@ export function AppSidebar({
     [spaces],
   );
   useSpaceSwipe(list, at, spaces.length, goSpace, tintAt);
+  const library = useRef<HTMLDivElement>(null);
+  useLibrarySwipe(library);
+  // Rows moving to their place or coming in, on the row spring; not as the space changes.
+  const spots = useRef<{ at: number; tops: Map<string, number> } | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const was = spots.current?.at === at && spots.current.tops.size > 0 ? spots.current.tops : null;
+    const tops = new Map<string, number>();
+    const motion = spring(SPRINGS.row);
+    for (const row of el.querySelectorAll<HTMLElement>("[data-row-id]")) {
+      let top = 0;
+      for (let node: HTMLElement | null = row; node && node !== el; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+      tops.set(row.dataset.rowId!, top);
+      const before = was?.get(row.dataset.rowId!);
+      if (!was || before === top) continue;
+      if (before === undefined) row.animate([{ opacity: 0 }, { opacity: 1 }], motion);
+      else row.animate([{ translate: `0 ${before - top}px` }, { translate: "0" }], motion);
+    }
+    spots.current = { at, tops };
+  });
 
   const latestRef = useRef({ order, active, activeRow, onOpen, current, spaces });
   latestRef.current = { order, active, activeRow, onOpen, current, spaces };
@@ -258,6 +280,8 @@ export function AppSidebar({
       const last = items.at(-1);
       const y = next ? next.offsetTop : last ? last.offsetTop + last.offsetHeight : 0;
       const before = next?.dataset.rowId ?? null;
+      // A tap on the trackpad at each new place it would drop.
+      if (drop?.zone !== zone || drop.before !== before) window.brigadier?.haptic("generic");
       if (drop?.zone !== zone || drop.before !== before || drop.y !== y) setDrop({ zone, before, y });
     },
     onDragLeave: (event: DragEvent) => !event.currentTarget.contains(event.relatedTarget as Node) && setDrop(null),
@@ -265,7 +289,6 @@ export function AppSidebar({
       setDrop(null);
       const dropped = current.rows.find((each) => each.id === event.dataTransfer.getData(ROW_DRAG));
       if (!dropped || !drop) return;
-      window.brigadier?.haptic("alignment");
       const others = rows.filter((each) => each.id !== dropped.id);
       const from = rows.indexOf(dropped);
       if (drop.before === dropped.id || (from !== -1 && others[from]?.id === (drop.before ?? undefined))) return;
@@ -278,7 +301,18 @@ export function AppSidebar({
   const project = current.project;
   return (
     <SidebarPanel
-      rail={rail?.({ spaces, onRename: setRenaming })}
+      rail={
+        <div ref={library} className="h-full">
+          {rail?.({ spaces, onRename: setRenaming })}
+        </div>
+      }
+      // A tile or a row's Pin or Archive gives as it's pressed, springing back.
+      onPointerDown={(event) => {
+        const target = event.target as Element;
+        const tile = target.closest<HTMLElement>(".sidebar-tile");
+        const action = target.closest<HTMLElement>("[data-row-id] > div > button");
+        if (event.button === 0 && (tile || action)) press((tile ?? action)!, tile ? SPRINGS.tile : SPRINGS.action);
+      }}
     >
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
@@ -287,7 +321,7 @@ export function AppSidebar({
           <Tiles page={page} />
           <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-clip">
             <SpaceHeader spaces={spaces} current={current} active={active} onSpace={onSpace} />
-            <div ref={list} className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div ref={list} className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
               {shown === undefined ? (
                 <Loading />
               ) : project && current.rows.length === 0 ? (

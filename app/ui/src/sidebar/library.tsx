@@ -19,6 +19,7 @@ import { openSettings } from "../settings/shell";
 import { showToast } from "../components/toast";
 import { keysOf, matches } from "../shortcuts";
 import { AwakePane, UsagePane } from "./library-panes";
+import { SPRINGS } from "./motion";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem, tintOf } from "./row";
 import type { Page, Space } from "./space";
@@ -47,11 +48,16 @@ function show(next: Partial<Shown>) {
   localStorage.setItem(KEY, JSON.stringify(now));
   shown.set(now);
 }
-/** The sidebar's Library icon and ⇧⌘L: the sidebar hides and the Library shows, its pane out. */
-export function openLibrary(setOpen: (open: boolean) => void) {
-  show({ tucked: false });
-  setOpen(false);
+type SetOpen = ReturnType<typeof useSidebar>["setOpen"];
+/** The sidebar's Library icon and ⇧⌘L: the Library slides in over the sidebar, its pane out, on its spring. */
+export function openLibrary(setOpen: SetOpen) {
+  untuckLibrary();
+  setOpen(false, { how: SPRINGS.library });
 }
+/** The Library's pane out, as it comes in. */
+export const untuckLibrary = () => show({ tucked: false });
+/** Back from the Library to the sidebar, on the same spring. */
+const closeLibrary = (setOpen: SetOpen) => setOpen(true, { how: SPRINGS.library });
 
 /** A 28 foot button with its tip; pressed, it gives a little (sidebar-foot-button). */
 export function FootButton({ tip, shortcut, side = "top", ...props }: ComponentProps<"button"> & { tip: string; shortcut?: string; side?: "top" | "right" }) {
@@ -103,13 +109,14 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
       if (!matches(event, "library")) return;
       event.preventDefault();
       if (open) openLibrary(setOpen);
-      else setOpen(true);
+      else closeLibrary(setOpen);
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
   }, [open, setOpen]);
   const label = PARTS.find((each) => each.pane === pane)!.label;
   return (
+    // The strip bare on the window's ground, as the sidebar; the pane a see-through panel on it, the tint showing.
     <div className="flex h-full gap-2.5 px-2.5 pt-tab-bar pb-2.5">
       <nav aria-label="Library" className="flex w-21 shrink-0 flex-col gap-1 px-1 pb-1">
         {PARTS.map((each) => (
@@ -136,7 +143,7 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
           </FootButton>
         </div>
         <div className="flex h-7.5 items-center justify-between px-1.5">
-          <FootButton tip="Show sidebar" shortcut={keysOf("sidebar")[0]} onClick={() => setOpen(true)}>
+          <FootButton tip="Show sidebar" shortcut={keysOf("sidebar")[0]} onClick={() => closeLibrary(setOpen)}>
             <ArrowRight />
           </FootButton>
           <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings("general")}>
@@ -145,7 +152,7 @@ export function Library({ spaces, active, offline, page, settings, notes, onOpen
         </div>
       </nav>
       {!tucked && (
-        <section aria-label={label} className="flex w-76 min-w-0 shrink-0 flex-col overflow-hidden rounded-content-card border border-border bg-background">
+        <section aria-label={label} className="flex w-76 min-w-0 shrink-0 flex-col overflow-hidden rounded-content-card border border-border bg-chat-card">
           {pane === "extensions" ? (
             <ExtensionsNav />
           ) : pane === "notes" ? (
@@ -232,7 +239,7 @@ function ProjectsPane({ spaces, active, offline, onOpen, onRename, onSpace }: { 
                 ))}
               </ul>
               {rows.length > CARD_ROWS ? (
-                <button type="button" className="flex h-7.5 cursor-pointer items-center rounded-control ps-2.5 text-start text-label text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring" onClick={() => (onSpace(project.id), setOpen(true))}>
+                <button type="button" className="flex h-7.5 cursor-pointer items-center rounded-control ps-2.5 text-start text-label text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring" onClick={() => (onSpace(project.id), closeLibrary(setOpen))}>
                   {rows.length - CARD_ROWS} more
                 </button>
               ) : (

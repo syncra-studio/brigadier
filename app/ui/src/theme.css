@@ -17,6 +17,8 @@
      with while no project is open, graphite (frame-ground). */
   --color-ground: #131314;
   --color-ground-graphite: #838389;
+  /* A panel on the tinted ground, see-through so the tint shows darker under it (the pen's Chat Card, LRrqL): the Library's pane. */
+  --color-chat-card: rgb(0 0 0 / 22%);
   /* The pill the tabs sit in (uB9LC). */
   --color-tab-strip: rgb(0 0 0 / 25%);
   /* Menus, popovers, tooltips and the summary card: opaque [D655]; the edge, the overlay ring. */
@@ -1734,6 +1736,11 @@
   }
 }
 
+@property --sidebar-page {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 /* The colour the ground is tinted with (frame-ground), eased as a space opens. */
 @property --tint {
   syntax: "<color>";
@@ -1748,16 +1755,23 @@
     attr(data-width px, var(--spacing-left-sidebar)),
     max(var(--spacing-left-sidebar-min), min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min)))
   );
-  /* How wide the sidebar or strip shows beside the content: what a right panel leaves it. */
-  --sidebar-shown: var(--spacing-rail);
+  /* Which page shows: 1 the Library, 0 the sidebar; a spring or a swipe moves it between (components/sidebar.tsx). */
+  --sidebar-page: 1;
+  /* How far a Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
+  --sidebar-push: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
+  /* Where the content card's edge shows, by the page: what a right panel leaves it. */
+  --sidebar-shown: calc(var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
   /* The titlebar's Back, Forward, toggle and, hidden, Search (2px apart), and 8px past them [D265 D297 D934]. */
   --toggle-room: calc(var(--spacing) * 37.5);
   &[data-state="expanded"] {
-    --sidebar-shown: var(--sidebar-open-width);
+    --sidebar-page: 0;
     --toggle-room: calc(var(--spacing) * 27);
   }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge. */
   --tabs-start: max(calc(var(--spacing-toggle-start) + var(--toggle-room)), var(--sidebar-shown));
+  & > .content-card {
+    margin-inline: var(--sidebar-push) calc(var(--spacing) * 2.5 - var(--sidebar-push));
+  }
 }
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
@@ -1791,6 +1805,23 @@
 }
 @utility sidebar-panel-width {
   width: var(--sidebar-open-width);
+}
+/* The sidebar's room: its width, narrowing to a Library narrower than it as the page goes (a wider one pushes the
+   content card instead, sidebar-push). The sidebar stays put, fading over the first 55% of the way and clipped to the
+   room; the Library slides in over it from the left, the window's edge hiding it. */
+@utility sidebar-room {
+  width: calc(var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
+}
+@utility sidebar-page {
+  opacity: clamp(0, 1 - var(--sidebar-page) / 0.55, 1);
+  clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
+}
+@utility library-page {
+  translate: calc((var(--sidebar-page) - 1) * var(--spacing-rail)) 0;
+}
+/* The page's own spring moves the room and the tabs: they don't ease meanwhile. */
+[data-paging] :is(.sidebar-room, .titlebar-clear) {
+  transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
    Its rows' words are 13, not the nav's 14. */
@@ -1828,10 +1859,10 @@
   background-color: var(--color-fill);
   color: var(--color-strip-foreground);
   cursor: pointer;
+  /* Pressed, it springs (sidebar/motion.ts press). */
   transition:
     background-color var(--duration-sidebar-hover),
-    color var(--duration-sidebar-hover),
-    scale var(--duration-sidebar-press);
+    color var(--duration-sidebar-hover);
   & svg {
     width: var(--spacing-icon-md);
     height: var(--spacing-icon-md);
@@ -1843,9 +1874,6 @@
   &[aria-current="page"] {
     background-color: var(--color-fill-active);
     color: var(--color-foreground);
-  }
-  &:active {
-    scale: var(--scale-press-button);
   }
   &:focus-visible {
     @apply focus-ring;
@@ -1898,6 +1926,10 @@
     max-width: calc(var(--spacing) * 20);
     opacity: 1;
   }
+}
+/* A session row's Pin and Archive spring as they're pressed (sidebar/motion.ts press), in place of the kit's press. */
+[data-sidebar="sidebar"] [data-row-id] > div > button {
+  transition-property: color, background-color;
 }
 /* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
 @utility sidebar-drop {
@@ -2039,9 +2071,10 @@
   font-size: var(--text-2xs);
   line-height: 1;
   cursor: pointer;
+  /* Hovered or picked, the quick spring. */
   transition:
-    background-color var(--duration-sidebar-hover),
-    color var(--duration-sidebar-hover),
+    background-color var(--duration-sidebar-clear) var(--ease-sidebar-quick),
+    color var(--duration-sidebar-clear) var(--ease-sidebar-quick),
     scale var(--duration-sidebar-press);
   & svg {
     width: var(--spacing-icon-md);
@@ -2661,15 +2694,6 @@
 }
 
 /* A side column easing between its widths; still while it is dragged. */
-/* The sidebar peeking while folded: over the content as a card on the window's ground. */
-@utility sidebar-peek {
-  &[data-peek] {
-    z-index: 15;
-    border-radius: var(--radius-content-card);
-    background-color: color-mix(in srgb, var(--tint) 12%, var(--color-ground));
-    box-shadow: var(--shadow-overlay);
-  }
-}
 @utility sidebar-motion {
   transition-property: width;
   transition-duration: var(--duration-fold);

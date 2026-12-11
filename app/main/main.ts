@@ -298,8 +298,9 @@ ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
 ipcMain.on("traffic-lights", (event, x: number) => {
   if (process.platform === "darwin" && platform === "darwin") BrowserWindow.fromWebContents(event.sender)?.setWindowButtonPosition({ x, y: LIGHTS_Y });
 });
-// The trackpad's tap as the sidebar passes a space, folds or drops (NSHapticFeedbackPattern's); macOS only.
-ipcMain.on("haptic", (_event, pattern: "alignment" | "level") => panel()?.haptic?.(pattern === "level" ? 2 : 1));
+// The trackpad's tap as the sidebar lands on a space, hides or snaps, or a row moves (NSHapticFeedbackPattern's: 0
+// generic, 1 alignment, 2 level change); macOS only.
+ipcMain.on("haptic", (_event, pattern: "generic" | "alignment" | "level") => panel()?.haptic?.(pattern === "level" ? 2 : pattern === "alignment" ? 1 : 0));
 // The windows whose ⌘W closes a tab (the tab bar says so) [D360].
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));

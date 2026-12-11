@@ -135,8 +135,8 @@ declare global {
       platform: string;
       /** Moves macOS's traffic lights to x (their y stays on the tab bar's centre line), as the sidebar opens, strips or closes. */
       trafficLights(x: number): void;
-      /** A tap on the trackpad (macOS; nothing elsewhere): `alignment` passing a space or dropping, `level` at the fold. */
-      haptic(pattern: "alignment" | "level"): void;
+      /** A tap on the trackpad (macOS; nothing elsewhere): NSHapticFeedbackPattern's generic, alignment or level change. */
+      haptic(pattern: "generic" | "alignment" | "level"): void;
     };
   }
 }
