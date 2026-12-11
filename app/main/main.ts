@@ -192,7 +192,10 @@ function openWindow(route = ""): void {
     openLink(url);
     return { action: "deny" };
   });
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  // Only a reload of the page itself, the launch screen's Try again.
+  window.webContents.on("will-navigate", (event) => {
+    if (event.url !== window.webContents.getURL()) event.preventDefault();
+  });
   guardMockupFrames(window.webContents);
 
   connect(window, socketPath);

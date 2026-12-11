@@ -2669,18 +2669,22 @@
 }
 
 /* ── Launch screen ──────────────────────────────────────────────────────────────────────────
-   The old app's startup screen (its splash.css and tokens) on the main surface: the mark, with a
-   band of light crossing it now and then, until the first screen is drawn under it; then it fades
-   out over it (main.tsx's endLaunchScreen) [D283]. */
+   The intro's mark on its graphite (onboarding/): its bars rise from the centre line left to right,
+   then sway as a slow wave while the app loads. After 3 s a line says why it's still starting; if
+   it can't start the mark stands still, whole, over the reason and Try again (main.tsx's SplashLine).
+   Ready, the mark holds a moment and the screen fades out over the first one (endLaunchScreen) [D283]. */
 :root {
-  --splash-mark-size: 3.5rem;
-  --splash-mark-color: color-mix(in oklab, var(--color-foreground) 68%, transparent);
-  --splash-sweep-edge: color-mix(in oklab, var(--color-foreground) 6%, transparent);
-  --splash-sweep-peak: color-mix(in oklab, var(--color-foreground) 45%, transparent);
-  --splash-sweep-period: 2400ms;
-  --splash-sweep-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  --splash-mark-in: 180ms;
-  --splash-mark-in-delay: 60ms;
+  --splash-mark-size: 7rem;
+  --splash-rise: 180ms;
+  --splash-rise-step: 30ms;
+  --splash-risen: 600ms;
+  --splash-sway: 2.4s;
+  --splash-sway-step: 0.3s;
+  --splash-sway-low: 0.55;
+  --splash-stub: 0.14;
+  --splash-stub-opacity: 0.2;
+  --splash-line-in: 300ms;
+  --splash-hold: 120ms;
   --splash-reveal: 220ms;
 }
 #splash {
@@ -2688,68 +2692,77 @@
   inset: 0;
   z-index: 2147483647;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: var(--color-background);
-  transition: opacity var(--splash-reveal) ease-out;
+  background: linear-gradient(160deg, var(--color-intro-bg-0), var(--color-intro-bg-1) 35%, var(--color-intro-bg-2) 80%);
+  transition: opacity var(--splash-reveal) ease-out var(--splash-hold);
 }
 #splash[data-leaving] {
   opacity: 0;
   pointer-events: none;
 }
 .splash-mark {
-  position: relative;
   width: var(--splash-mark-size);
   height: var(--splash-mark-size);
-  opacity: 0;
-  animation: splash-in var(--splash-mark-in) ease-out var(--splash-mark-in-delay) forwards;
+  flex: none;
+  fill: var(--color-intro-white);
   pointer-events: none;
 }
-.splash-mark > span {
-  position: absolute;
-  inset: 0;
-  mask: url("./onboarding/mark.svg") center / contain no-repeat;
+/* Each group is one column, counted from the left; an integer, so it's counted on the group, not its bars. */
+@property --splash-column {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
 }
-.splash-mark-base {
-  background: var(--splash-mark-color);
+.splash-mark g {
+  --splash-column: calc(sibling-index() - 1);
 }
-.splash-mark-sweep {
-  background-image: linear-gradient(
-    112deg,
-    transparent 22%,
-    var(--splash-sweep-edge) 38%,
-    var(--splash-sweep-peak) 49%,
-    var(--splash-sweep-edge) 56%,
-    transparent 74%
-  );
-  background-position: 140% 0;
-  background-repeat: no-repeat;
-  background-size: 220% 100%;
-  animation: splash-sweep var(--splash-sweep-period) var(--splash-sweep-ease) infinite;
+.splash-mark rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    splash-rise var(--splash-rise) ease-out calc(var(--splash-column) * var(--splash-rise-step)) backwards,
+    splash-sway var(--splash-sway) ease-in-out calc(var(--splash-risen) - var(--splash-column) * var(--splash-sway-step)) infinite;
+}
+/* Grows from nothing as it fades in, so the mark glides up to make room. */
+.splash-line {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--splash-line-in) ease-out,
+    opacity var(--splash-line-in) ease-out;
+  @starting-style {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  & > * {
+    min-height: 0;
+    overflow: clip;
+    overflow-clip-margin: 0.5rem;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .splash-mark {
-    animation: none;
-    opacity: 1;
-  }
-  .splash-mark-sweep {
-    display: none;
-  }
+  .splash-mark rect,
+  .splash-line,
   #splash {
+    animation: none;
     transition: none;
   }
 }
-@keyframes splash-in {
-  to {
-    opacity: 1;
+/* Can't start: the mark stands still, whole. */
+#splash[data-failed] .splash-mark rect {
+  animation: none;
+}
+@keyframes splash-rise {
+  from {
+    scale: 1 var(--splash-stub);
+    opacity: var(--splash-stub-opacity);
   }
 }
-@keyframes splash-sweep {
-  from {
-    background-position: 140% 0;
-  }
-  to {
-    background-position: -105% 0;
+@keyframes splash-sway {
+  50% {
+    transform: scaleY(var(--splash-sway-low));
   }
 }
 

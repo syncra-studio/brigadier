@@ -7,12 +7,26 @@
     <script type="module" src="/src/main.tsx"></script>
   </head>
   <body class="h-full bg-background font-sans text-foreground">
-    <!-- The launch screen, drawn before any script runs, until the first screen is (main.tsx's endLaunchScreen) [D283]. -->
+    <!-- The launch screen, drawn before any script runs, until the first screen is (main.tsx's endLaunchScreen) [D283].
+         The intro's mark (onboarding/mark.tsx's IntroMark): its fifteen strokes and eleven core bars, one group per column. -->
     <div id="splash" class="app-drag">
-      <div class="splash-mark" aria-hidden="true">
-        <span class="splash-mark-base"></span>
-        <span class="splash-mark-sweep"></span>
-      </div>
+      <svg class="splash-mark" viewBox="0 0 256 256" aria-hidden="true">
+        <g><rect x="25" y="108.8" width="4.4" height="38.4" rx="2.2" /></g>
+        <g><rect x="39.4" y="73.6" width="4.4" height="108.8" rx="2.2" /></g>
+        <g><rect x="53.8" y="55.2" width="4.4" height="145.6" rx="2.2" /><rect x="51.2" y="99.2" width="9.6" height="57.6" rx="4.8" /></g>
+        <g><rect x="68.2" y="42.4" width="4.4" height="171.2" rx="2.2" /><rect x="65.6" y="79.2" width="9.6" height="97.6" rx="4.8" /></g>
+        <g><rect x="82.6" y="35.2" width="4.4" height="185.6" rx="2.2" /><rect x="80" y="65.6" width="9.6" height="124.8" rx="4.8" /></g>
+        <g><rect x="97" y="28.8" width="4.4" height="198.4" rx="2.2" /><rect x="94.4" y="56" width="9.6" height="144" rx="4.8" /></g>
+        <g><rect x="111.4" y="25.6" width="4.4" height="204.8" rx="2.2" /><rect x="108.8" y="51.2" width="9.6" height="153.6" rx="4.8" /></g>
+        <g><rect x="125.8" y="22.4" width="4.4" height="211.2" rx="2.2" /><rect x="123.2" y="49.6" width="9.6" height="156.8" rx="4.8" /></g>
+        <g><rect x="140.2" y="25.6" width="4.4" height="204.8" rx="2.2" /><rect x="137.6" y="51.2" width="9.6" height="153.6" rx="4.8" /></g>
+        <g><rect x="154.6" y="28.8" width="4.4" height="198.4" rx="2.2" /><rect x="152" y="56" width="9.6" height="144" rx="4.8" /></g>
+        <g><rect x="169" y="35.2" width="4.4" height="185.6" rx="2.2" /><rect x="166.4" y="65.6" width="9.6" height="124.8" rx="4.8" /></g>
+        <g><rect x="183.4" y="42.4" width="4.4" height="171.2" rx="2.2" /><rect x="180.8" y="79.2" width="9.6" height="97.6" rx="4.8" /></g>
+        <g><rect x="197.8" y="55.2" width="4.4" height="145.6" rx="2.2" /><rect x="195.2" y="99.2" width="9.6" height="57.6" rx="4.8" /></g>
+        <g><rect x="212.2" y="73.6" width="4.4" height="108.8" rx="2.2" /></g>
+        <g><rect x="226.6" y="108.8" width="4.4" height="38.4" rx="2.2" /></g>
+      </svg>
     </div>
     <div id="root"></div>
   </body>
