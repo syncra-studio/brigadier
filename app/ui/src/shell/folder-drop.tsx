@@ -37,7 +37,7 @@ export function useFilesOver(zone: string | { current: Element | null }): boolea
 }
 
 /**
- * Folders dropped anywhere on the window but the composer become projects, through the path ⌘O takes: a repository is
+ * Folders dropped anywhere on the window but the composer become projects, through the path ⇧⌘O takes: a repository is
  * added, a known project opens, and any other folder opens Add project [D165, D2018, D2022]. While something is dragged
  * over the window, the old app's veil says so.
  */

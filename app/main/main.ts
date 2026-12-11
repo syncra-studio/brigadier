@@ -302,7 +302,7 @@ ipcMain.on("traffic-lights", (event, x: number) => {
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
 
-// The standard menus plus File › New Chat (⌘N) [D184 D282] and Add project's: File › Open Folder… (⌘O, the
+// The standard menus plus File › New Chat (⌘N) [D184 D282] and Add project's: File › Open Folder… (⇧⌘O, the
 // picker, several at once) and View › Add project…, each told to the page, which does the rest [D165].
 function setMenu(): void {
   const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) => window?.webContents.send("menu", command, paths);
@@ -390,7 +390,7 @@ function setMenu(): void {
 }
 
 // Folders opened with the app: Finder's Open With, the Dock, `open -a`; one that launches it comes before the window,
-// so it waits for the page. The page takes them as ⌘O's [D165, D2004].
+// so it waits for the page. The page takes them as ⇧⌘O's [D165, D2004].
 const opened: string[] = [];
 let page: Electron.WebContents | null = null;
 app.on("open-file", (event, file) => {

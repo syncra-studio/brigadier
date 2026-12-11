@@ -14,11 +14,15 @@ export const px = (name: string) => {
  * width goes on `holder`'s data-width while dragged. Dragged under `hideBelow` it closes; with `onOpen` the drag goes on,
  * and coming back over it opens again.
  */
-export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, onOpen, hideBelow, end = false, min = "--spacing-sidebar-min", max = "--spacing-sidebar-max", holder = (handle) => handle.parentElement }: {
+export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, onOpen, onReset, hideBelow, rest, end = false, min = "--spacing-sidebar-min", max = "--spacing-sidebar-max", holder = (handle) => handle.parentElement }: {
   label: string;
   end?: boolean;
-  /** The width it closes under; half its least by default. */
-  hideBelow?: number;
+  /** The width it closes under, a theme length; half its least by default. */
+  hideBelow?: string;
+  /** Its default width, a theme length: dragged within `--spacing-left-sidebar-snap` of it, it holds there. */
+  rest?: string;
+  /** A double-click: back to the default width. */
+  onReset?: () => void;
   onOpen?: () => void;
   /** The width's range, theme lengths. */
   min?: string;
@@ -63,7 +67,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
         const wanted = start.current.width + (event.clientX - start.current.x) * (rtl !== end ? 1 : -1);
         const least = px(min);
-        if (wanted < (hideBelow ?? least / 2)) {
+        if (wanted < (hideBelow ? px(hideBelow) : least / 2)) {
           if (start.current.closed) return;
           // Closed by the drag, it keeps the width it had when the drag began, for when it opens again.
           latest.current = Math.round(start.current.width);
@@ -77,10 +81,12 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
           start.current.closed = false;
           onOpen?.();
         }
-        latest.current = Math.round(Math.min(Math.max(wanted, least), px(max)));
+        const held = rest && Math.abs(wanted - px(rest)) <= px("--spacing-left-sidebar-snap") ? px(rest) : wanted;
+        latest.current = Math.round(Math.min(Math.max(held, least), px(max)));
         // Follows the pointer without a render; the width is kept when the drag ends.
         holder(event.currentTarget)?.setAttribute("data-width", String(latest.current));
       }}
+      onDoubleClick={onReset}
       onPointerUp={stop}
       onPointerCancel={stop}
       onLostPointerCapture={stop}

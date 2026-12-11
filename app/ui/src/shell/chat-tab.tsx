@@ -3,7 +3,6 @@ import { type MouseEvent as ReactMouseEvent, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { Kbd } from "../components/kbd";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
@@ -25,7 +24,7 @@ import { CHAT_TAB_WORDS } from "../../../shared/words";
 export const TAB = "session-tab app-no-drag group/tab flex min-w-0 items-center select-none";
 export const LOOK = (active: boolean) => (active ? "text-chat-title" : "text-toolbar-foreground");
 // Its 16 icon and title from the start, 10 in, 7 from the end; a title too long fades out [D44].
-export const BUTTON = "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-session-tab ps-2.5 pe-1.75 focus-visible:focus-ring";
+export const BUTTON = "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-capsule ps-2.5 pe-1.75 focus-visible:focus-ring";
 export const TITLE = "tab-title min-w-0 flex-1 text-start";
 // Room for × where it shows: in front always, in back on hover [D44].
 export const TITLE_CLOSABLE = "group-hover/tab:me-5 group-data-active/tab:me-5";
@@ -44,7 +43,7 @@ const SWAP_OUT = "group-hover/tab:invisible group-has-data-popup-open/tab:invisi
 export const noAutoscroll = (event: ReactMouseEvent) => event.button === 1 && event.preventDefault();
 
 /** ⌘N while ⌘ is held, at the tab's end where its × is [D48]. */
-export const Keycap = ({ keycap }: { keycap?: string | undefined }) => (keycap ? <Kbd variant="chip" className="h-5 shrink-0">{keycap}</Kbd> : null);
+export const Keycap = ({ keycap }: { keycap?: string | undefined }) => (keycap ? <span className="shrink-0 text-2xs text-faint-foreground">{keycap}</span> : null);
 
 /** The tab menu's Close all asks first, for the owner here; never the Chat tab [D50]. */
 const closingAll = store<string | null>(null);

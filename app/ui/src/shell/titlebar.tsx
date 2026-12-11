@@ -283,7 +283,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       clearTimeout(rest);
     };
   }, []);
-  // Back and Forward (our arrows [D217]), then the toggle, Settings too [D254 D265]; hidden, Search in the strip's look [D297].
+  // The toggle, then Back and Forward (our arrows [D217], uB9LC), Settings too [D254 D265]; hidden, Search in the strip's look [D297].
   return (
     <>
       <div ref={arrow} aria-hidden className="swipe-round" data-side="back">
@@ -292,15 +292,15 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       </div>
       <div className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
         <TitlebarTips>
+          {/* Its name says what a click does; aria-expanded would draw an open fill. */}
+          <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" onClick={toggleSidebar}>
+            {open ? <Sidebar /> : <SidebarFloatingLeft />}
+          </TooltipIconButton>
           <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} disabled={up === null} onClick={() => step(-1)}>
             <ArrowLeft />
           </TooltipIconButton>
           <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} disabled={forward === null} onClick={() => step(1)}>
             <ArrowRight />
-          </TooltipIconButton>
-          {/* Its name says what a click does; aria-expanded would draw an open fill. */}
-          <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" onClick={toggleSidebar}>
-            {open ? <Sidebar /> : <SidebarFloatingLeft />}
           </TooltipIconButton>
           {!open && (
             <TooltipIconButton look="strip" tooltip="Search" shortcut={keysOf("search")[0]} onClick={openSearch}>

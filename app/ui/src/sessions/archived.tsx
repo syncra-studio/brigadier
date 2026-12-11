@@ -6,75 +6,14 @@ import { Dialog, DialogContent } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem } from "../components/menu";
 import { EmptyState } from "../components/empty-state";
-import { NavList, NavSection } from "../components/nav";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
 import { Archive, Trash, Unarchive } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
-import type { Project } from "../sidebar/words";
 import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed } from "../../../shared/session/actions";
-import { SIDEBAR_WORDS } from "../../../shared/words";
 import { restore } from "../sidebar/actions";
-import { ArchivedActions } from "../sidebar/flyout";
-import { SessionRowItem } from "../sidebar/row";
-import { useStored } from "../sidebar/sidebar";
 import type { SessionRow } from "../sidebar/words";
 import { hideDeleting, leaveIfOpen, usePicked } from "./archive";
-
-/*
- * The docked Archived section, below the list [D191, D198]: folded at first, shown once something is
- * archived. Its rows open read-only; their menu has Restore and Delete, as every live row's menu has Delete [D3101].
- */
-
-
-export function ArchivedSection({
-  rows,
-  projects,
-  active,
-  offline,
-  onOpen,
-}: {
-  rows: SessionRow[];
-  projects: Project[];
-  active: string | null;
-  offline: boolean;
-  onOpen: (id: string) => void;
-}) {
-  const [open, setOpen] = useStored("sidebar.archived", false);
-  const projectOf = new Map(projects.map((project) => [project.id, project]));
-  if (rows.length === 0) return null;
-  return (
-    <div className="flex max-h-2/5 min-h-0 shrink-0 flex-col px-2 pt-1 pb-2">
-      <NavSection
-        title={SIDEBAR_WORDS.archived}
-        open={open}
-        onOpenChange={setOpen}
-        scrollList
-        steadyChevron
-        steadyActions
-        actions={
-          <ArchivedActions count={rows.length} />
-        }
-      >
-        <NavList className="gap-1">
-          {rows.map((row) => (
-            <SessionRowItem
-              key={row.id}
-              row={row.lifecycle?.left ? { ...row, mark: "amber" } : row}
-              project={row.project === null ? undefined : projectOf.get(row.project)}
-              active={row.id === active}
-              offline={offline}
-              badged
-              onOpen={onOpen}
-              onRename={() => {}}
-              menu={<ClosedMenuItems row={row} />}
-            />
-          ))}
-        </NavList>
-      </NavSection>
-    </div>
-  );
-}
 
 /** An archived row's menu, or one a delete left unfinished: what stayed, Restore, and Delete again [D35]. */
 export function ClosedMenuItems({ row }: { row: SessionRow }) {

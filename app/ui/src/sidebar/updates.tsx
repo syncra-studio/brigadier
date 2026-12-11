@@ -174,16 +174,15 @@ function rowLabel(items: readonly UpdateItem[]) {
   return `${names} ${items.length > 1 ? "updates" : "update"} available`;
 }
 
-/** What has an update, by its mark: three at most, or two in a narrow foot, the last place then saying how many more. */
+/** What has an update, by its mark: three at most, or two and how many more. */
 function Marks({ items, column }: { items: readonly UpdateItem[]; column: boolean }) {
   const count = items.length;
   return (
-    <span className={cx("flex shrink-0 items-center gap-1 text-foreground foot-narrow:gap-0.5", column && "flex-col")}>
-      {items.slice(0, count > 3 ? 2 : 3).map((item, at) => (
-        <Glyph key={item.target} item={item} pixels={14} className={cx("size-icon-sm shrink-0", count > 2 && at > 0 && "foot-narrow:hidden")} />
+    <span className={cx("flex shrink-0 items-center gap-1 text-foreground", column && "flex-col")}>
+      {items.slice(0, count > 3 ? 2 : 3).map((item) => (
+        <Glyph key={item.target} item={item} pixels={14} className="size-icon-sm shrink-0" />
       ))}
-      {count > 3 && <span className="text-2xs font-medium tabular-nums foot-narrow:hidden">+{count - 2}</span>}
-      {count > 2 && <span className="hidden text-2xs font-medium tabular-nums foot-narrow:inline">+{count - 1}</span>}
+      {count > 3 && <span className="text-2xs font-medium tabular-nums">+{count - 2}</span>}
     </span>
   );
 }
@@ -415,7 +414,7 @@ export function UpdatesRow() {
     <BarItem show={!empty || open} axis={row ? "x" : "y"}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          render={<TooltipIconButton look="chip" side={placement.side} tooltip={percent === null ? rowLabel(shown) : `${rowLabel(shown)} · ${percent}%`} className={row ? "h-7.5 px-2 foot-narrow:gap-1" : "mb-1 w-8 flex-col py-2"} />}
+          render={<TooltipIconButton look="chip" side={placement.side} tooltip={percent === null ? rowLabel(shown) : `${rowLabel(shown)} · ${percent}%`} className={row ? "h-7.5 px-2" : "mb-1 w-8 flex-col py-2"} />}
         >
           {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : finished ? <Check aria-hidden /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />}
           {percent !== null && <span className="text-2xs font-medium tabular-nums">{percent}%</span>}
