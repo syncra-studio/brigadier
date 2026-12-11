@@ -10,6 +10,7 @@ import { TooltipProvider } from "./tooltip";
  * content beside it moves with it) while the sidebar's and the strip's contents crossfade, each kept at its own width,
  * revealed rather than squeezed. ⌘B (Ctrl elsewhere) toggles it; its edge drags to resize it, holding at the default
  * near it, a double-click puts it back, and dragged under its fold width it folds to the strip [D21, Arc numbers]. In a narrow window it folds by itself, and comes back once there is room [D68].
+ * Folded, pointing at the window's left edge peeks the sidebar over the content till the pointer leaves it.
  *
  * It holds nothing: open and the width come in, and changes go out (the app remembers them).
  */
@@ -107,12 +108,14 @@ export function SidebarProvider({
 export function SidebarPanel({ rail, className, children, ...props }: ComponentProps<"div"> & { rail?: ReactNode }) {
   const { open, setOpen, onWidthChange } = useSidebar();
   const [resizing, setResizing] = useState(false);
+  const [peek, setPeek] = useState(false);
+  if (open && peek) setPeek(false);
   const fade = "absolute inset-y-0 start-0 flex transition-opacity duration-200 motion-reduce:transition-none";
   return (
     <div data-slot="sidebar-panel" data-state={open ? "expanded" : "collapsed"} className="relative flex h-full shrink-0">
       {/* Its room, eased: the sidebar's width or the strip's. Still while dragged, but folding mid-drag it eases. */}
-      <div data-resizing={(resizing && open) || undefined} className={cx("sidebar-motion relative h-full overflow-clip", open ? "sidebar-panel-width" : "w-rail")}>
-        <div inert={!open} className={cx(fade, !open && "opacity-0")}>
+      <div data-resizing={(resizing && open) || undefined} className={cx("sidebar-motion relative h-full", open ? "sidebar-panel-width" : "w-rail", !peek && "overflow-clip")}>
+        <div inert={!open && !peek} data-peek={peek || undefined} className={cx(fade, "sidebar-peek", !open && !peek && "opacity-0")} onPointerLeave={() => setPeek(false)}>
           <div data-sidebar="sidebar" className={cx("sidebar-panel-width relative flex h-full flex-col pt-tab-bar text-foreground", className)} {...props}>
             {children}
           </div>
@@ -120,6 +123,7 @@ export function SidebarPanel({ rail, className, children, ...props }: ComponentP
         <div inert={open} className={cx(fade, open && "opacity-0")}>
           {rail}
         </div>
+        {!open && <div aria-hidden className="absolute inset-y-0 start-0 z-10 w-1.5" onPointerEnter={() => setPeek(true)} />}
       </div>
       {(open || resizing) && (
         <ResizeHandle
