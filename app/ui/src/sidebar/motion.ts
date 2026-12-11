@@ -29,11 +29,12 @@ export const SPRINGS = {
 } as const satisfies Record<string, Spring>;
 
 /**
- * Two fingers across the sidebar change its space: the list follows them, and lets go to the next space past `page` of
- * its width, or on a flick faster than `fast` (px a ms) its way. Past the last space it rubber-bands; past the first
- * the Library comes in. The swipe ends as the fingers lift (main's scroll news), or when no wheel came for `idleMs`.
+ * Two fingers across the sidebar change its space: the list follows them at Arc's 0.5 scroll scale, committing
+ * on release velocity >= `vel` (scaled pt/frame) or past half (`page`). Past the last space a white + ring fills
+ * to a solid disc at `armPt` (23.5 pt damped pull) and opens New project on release; past the first the Library
+ * slides in continuously. Driven directly by macOS NSEvent phases (sideways.ts).
  */
-export const SWIPE = { page: 0.5, fast: 0.5, idleMs: 120, stretch: 0.15, reach: 255 };
+export const SWIPE = { scale: 0.5, page: 0.5, vel: 5, armPt: 23.5, disarmPt: 20.5, stretch: 0.15, reach: 255 };
 
 /** How far a pull of `dist` past an end shows: (1 − 1/(dist·0.15/255 + 1))·255. */
 export const rubber = (dist: number) => (1 - 1 / ((dist * SWIPE.stretch) / SWIPE.reach + 1)) * SWIPE.reach;

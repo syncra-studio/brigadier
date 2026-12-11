@@ -1,5 +1,6 @@
 import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
+import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { useNarrowWindow, useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -57,10 +58,10 @@ export function openLibrary({ open, setOpen, setLibrary }: ReturnType<typeof use
 export const untuckLibrary = () => show({ tucked: false });
 
 /** A 28 foot button with its tip; pressed, it gives a little (sidebar-foot-button). */
-export function FootButton({ tip, shortcut, side = "top", ...props }: ComponentProps<"button"> & { tip: string; shortcut?: string; side?: "top" | "right" }) {
+export function FootButton({ tip, shortcut, side = "top", className, ...props }: ComponentProps<"button"> & { tip: string; shortcut?: string; side?: "top" | "right" }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<button type="button" aria-label={tip} className="sidebar-foot-button" {...props} />} />
+      <TooltipTrigger render={<button type="button" aria-label={tip} className={cx("sidebar-foot-button", className)} {...props} />} />
       <TooltipContent side={side}>
         {tip}
         {shortcut && <span className="ms-2 text-faint-foreground">{shortcut}</span>}

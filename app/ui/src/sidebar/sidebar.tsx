@@ -4,12 +4,12 @@ import { cx } from "../components/cx";
 import { NavList, NavRow } from "../components/nav";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
-import { newChat, newSession } from "../home/start";
+import { newSession } from "../home/start";
 import { Plus } from "../icons";
+import { NewProjectPage } from "../projects/new-project-page";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
-import { HOME } from "../shell/tab-store";
 import { matches } from "../shortcuts";
 import { ask } from "../daemon";
 import { showToast } from "../components/toast";
@@ -17,9 +17,10 @@ import { askRename, join, pin, place, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
+import { useNewProjectStep } from "./new-step";
 import { ProjectAsk } from "./project-row";
 import { held, ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
-import { ALL, ClearLine, EmptySpace, finished, type Page, SectionLabel, type Space, SpaceHeader, Tiles, TopPill } from "./space";
+import { ALL, ClearLine, EmptySpace, finished, NEW_SPACE, type Page, SectionLabel, type Space, SpaceHeader, Tiles, TopPill } from "./space";
 import { press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
@@ -113,6 +114,8 @@ export function AppSidebar({
   const column = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
+  const band = useRef<HTMLDivElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const previousRows = useRef(rows);
   useEffect(() => {
     // Deleting the open conversation returned Home in the old app.
@@ -147,9 +150,13 @@ export function AppSidebar({
     const live = projects.filter((project) => !leaving.has(project.id)).toSorted((a, b) => (ordered?.indexOf(a.id) ?? 0) - (ordered?.indexOf(b.id) ?? 0));
     return [{ id: ALL, rows: all }, ...live.map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }))];
   }, [shown, projects, leaving, ordered]);
-  const at = Math.max(spaces.findIndex((each) => each.id === space), 0);
-  const current = spaces[at]!;
+  const spaceAt = Math.max(spaces.findIndex((each) => each.id === space), 0);
+  const current = spaces[spaceAt]!;
+  const newPage = useNewProjectStep(projects, spaces, space, onSpace);
   const spaceIds = useMemo(() => spaces.map((each) => each.id), [spaces]);
+  const slideIds = useMemo(() => (newPage.active ? [...spaceIds, NEW_SPACE] : spaceIds), [spaceIds, newPage.active]);
+  const activeSlideId = newPage.active ? NEW_SPACE : current.id;
+  const at = newPage.active ? spaces.length : spaceAt;
   // Each space's sorted sections, favourites and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   const laid = useMemo(
     () =>
@@ -172,25 +179,55 @@ export function AppSidebar({
       }),
     [spaces],
   );
-  const { order } = laid[at]!;
+  const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
-  const goSpace = useCallback((index: number) => spaces[index] && onSpace(spaces[index].id), [spaces, onSpace]);
+  const goSlide = useCallback(
+    (index: number) => {
+      if (index === spaces.length) return newPage.open();
+      newPage.close();
+      if (spaces[index]) onSpace(spaces[index].id);
+    },
+    [spaces, onSpace, newPage.open, newPage.close],
+  );
+  const cssTint = useCallback((index: number) => getComputedStyle(document.documentElement).getPropertyValue(TINTS[index]!), []);
   const tintAt = useCallback(
     (index: number) => {
+      if (index === spaces.length) return cssTint(newPage.tint);
       const project = spaces[index]?.project;
-      return getComputedStyle(document.documentElement).getPropertyValue(project ? TINTS[tintOf(project)]! : "--color-ground-graphite");
+      return project ? cssTint(tintOf(project)) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
-    [spaces],
+    [spaces, newPage.tint, cssTint],
   );
-  const cancelSwipe = useSpaceSwipe(column, viewport, track, current.id, at, spaceIds, goSpace, tintAt);
+  const newStep = useMemo(
+    () => ({ open: newPage.active, tint: () => cssTint(newPage.nextTint), onOpen: newPage.open, onSettled: newPage.settled }),
+    [newPage.active, cssTint, newPage.nextTint, newPage.open, newPage.settled],
+  );
+  const { cancel: cancelSwipe, clearTint } = useSpaceSwipe(column, viewport, track, band, edge, activeSlideId, at, slideIds, goSlide, tintAt, newStep);
+  const handleDraftTint = useCallback(
+    (tint: number | null) => {
+      if (tint === null) return;
+      clearTint();
+      newPage.setDraftTint(tint);
+    },
+    [clearTint, newPage.setDraftTint],
+  );
   const pickSpace = useCallback(
     (id: string) => {
-      if (id === current.id) cancelSwipe(at);
+      if (newPage.activeRef.current) {
+        newPage.close();
+        if (id !== current.id) onSpace(id);
+        return;
+      }
+      if (id === current.id) cancelSwipe(spaceAt);
       else onSpace(id);
     },
-    [current.id, at, cancelSwipe, onSpace],
+    [current.id, spaceAt, cancelSwipe, onSpace, newPage.activeRef, newPage.close],
   );
+  const clickNew = useCallback(() => {
+    if (newPage.activeRef.current) cancelSwipe(spaces.length);
+    else newPage.open();
+  }, [cancelSwipe, spaces.length, newPage.activeRef, newPage.open]);
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
   // Rows moving to their place or coming in inside the active space, on the row spring; not as the space changes.
@@ -246,7 +283,7 @@ export function AppSidebar({
         "next-session": () => step(1),
         "previous-session": () => step(-1),
         "show-space": digit >= 1 && digit <= 9 && (() => cur.spaces[digit - 1] && pickSpace(cur.spaces[digit - 1]!.id)),
-        clear: cur.current.project && (() => archiveRows(cur.current.rows.filter(finished))),
+        clear: !newPage.activeRef.current && cur.current.project && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
       }).find(([id, run]) => run && matches(event, id))?.[1];
@@ -314,7 +351,6 @@ export function AppSidebar({
       place(dropped, at);
     },
   });
-  const project = current.project;
   return (
     <SidebarPanel
       rail={
@@ -335,15 +371,15 @@ export function AppSidebar({
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
           <TopPill active={active} />
           <Tiles page={page} />
-          <div ref={viewport} className="-mx-4 flex min-h-0 flex-1 overflow-x-clip">
+          <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
             <div ref={track} className="flex h-full w-full will-change-transform">
               {spaces.map((each, index) => {
                 const { sections, favourites } = laid[index]!;
                 const slideProject = each.project;
-                const isHere = index === at;
+                const isHere = !newPage.active && index === spaceAt;
                 return (
                   <div key={each.id} data-space-id={each.id} data-space-active={isHere || undefined} inert={!isHere} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4">
-                    <SpaceHeader spaces={spaces} current={each} active={active} onSpace={pickSpace} />
+                    <SpaceHeader spaces={spaces} current={each} active={active} onSpace={pickSpace} onNewProject={newPage.open} />
                     <div data-space-list className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
                       {shown === undefined ? (
                         <Loading />
@@ -379,12 +415,47 @@ export function AppSidebar({
                   </div>
                 );
               })}
+              {newPage.mounted && (
+                <div
+                  key={NEW_SPACE}
+                  data-space-id={NEW_SPACE}
+                  data-space-active={newPage.active || undefined}
+                  inert={!newPage.active}
+                  className="flex h-full w-full shrink-0 flex-col px-2.5"
+                >
+                  <NewProjectPage
+                    key={newPage.epoch}
+                    initialTint={newPage.initialTint}
+                    offline={offline}
+                    onTintChange={newPage.active ? handleDraftTint : undefined}
+                    onCancel={newPage.close}
+                    onDone={newPage.finish}
+                  />
+                </div>
+              )}
+            </div>
+            <div ref={edge} aria-hidden className="sidebar-new-edge" />
+            <div ref={band} aria-hidden className="sidebar-new-band">
+              <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+              </svg>
             </div>
           </div>
-          <SidebarBottom spaces={spaces} current={current.id} active={active} owner={active ?? HOME} onSpace={pickSpace} onOrder={orderProjects} onJoin={(id, project) => {
+          <SidebarBottom
+            spaces={spaces}
+            current={current.id}
+            active={active}
+            newActive={newPage.active}
+            newTint={newPage.tint}
+            onSpace={pickSpace}
+            onNewProject={clickNew}
+            onOrder={orderProjects}
+            onJoin={(id, project) => {
               const dropped = shown?.find((each) => each.id === id);
               if (dropped && dropped.project !== project) join(dropped, project);
-            }} onNewSession={() => (project ? newSession(project.id) : newChat())} />
+            }}
+          />
         </div>
         {!navGone && (
           <div

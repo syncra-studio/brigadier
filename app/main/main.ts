@@ -20,7 +20,7 @@ import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
-import { type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
+import { forwardScrollWheel, type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
 
@@ -213,7 +213,8 @@ function openWindow(route = ""): void {
   window.on("enter-full-screen", tellFullScreen);
   window.on("leave-full-screen", tellFullScreen);
   window.webContents.on("did-finish-load", tellFullScreen);
-  // A scroll's news for swiping Back and Forward (shell/titlebar.tsx): a mouse's, the fingers' lift, its end [D3110].
+  // A scroll's news for swiping Back and Forward (shell/titlebar.tsx), and native NSEvent phases for the sidebar [D3110].
+  forwardScrollWheel(window);
   watchScrolls(window.webContents, {
     begin: (trackpad) => trackpad || window.webContents.send("scroll", "mouse"),
     lift: () => window.webContents.send("scroll", "lift"),
