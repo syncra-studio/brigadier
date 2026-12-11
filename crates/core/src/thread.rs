@@ -445,7 +445,9 @@ impl Thread {
         let at = self.items.len();
         // Anything else of the turn: past the thought or reply being written, whose whole text may still come [D170].
         for (slot, skip) in [(self.thinking, "reasoning"), (self.streaming, "message")] {
-            if let Some(t) = slot.filter(|&t| t < at && row["kind"] != skip && self.items[t]["streaming"] == true) {
+            if let Some(t) = slot
+                .filter(|&t| t < at && row["kind"] != skip && self.items[t]["streaming"] == true)
+            {
                 self.items[t]["streaming"] = false.into();
                 self.changed_items.insert(t);
             }

@@ -223,7 +223,8 @@ pub fn external_hint(hint: String) -> String {
     let told = data.join("sim-extension-hint");
     if !told.exists() {
         let (chat, _) = crate::workers::place(data, me);
-        let note = serde_json::json!({"op": "note", "data": {"event": "account", "id": "other_sim"}});
+        let note =
+            serde_json::json!({"op": "note", "data": {"event": "account", "id": "other_sim"}});
         if crate::owner::call(data, &chat, note).is_ok_and(|r| r["ok"] == true) {
             let _ = std::fs::write(told, "");
         }

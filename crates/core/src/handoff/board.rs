@@ -115,10 +115,12 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     out += &format!("- You run on {} {model}{effort}\n", f.backend);
     // A subagent can outlive its turn, whose calls are gone: then only its id is known.
     let subs: Vec<String> = (f.agents.iter())
-        .map(|id| match f.calls.iter().rfind(|c| c["id"] == id.as_str()) {
-            Some(c) => one(c["description"].as_str().unwrap_or("a subagent"), 60),
-            None => format!("a subagent ({id})"),
-        })
+        .map(
+            |id| match f.calls.iter().rfind(|c| c["id"] == id.as_str()) {
+                Some(c) => one(c["description"].as_str().unwrap_or("a subagent"), 60),
+                None => format!("a subagent ({id})"),
+            },
+        )
         .collect();
     if !subs.is_empty() {
         out += &format!("- Your own subagents still running: {}\n", subs.join("; "));

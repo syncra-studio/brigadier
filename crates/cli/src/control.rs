@@ -309,13 +309,13 @@ pub fn reply(
     let f = core::fold(&core::session_dir(data, id), true).map_err(unsent)?;
     let review = by == Some("review");
     let asked = f.fold.turn.as_ref().and_then(|t| {
-        let mut questions = t.asks.iter().filter(|(_, r)| {
+        t.asks.iter().find_map(|(k, r)| {
             let plan = r["action"] == "plan" && (r["to"] == "review") == review;
             // The user's words never answer what a worker asked its parent [D131, D305].
             let to_us = by == Some("parent") || r["to"] != "parent";
-            r["items"].is_array() && !review && to_us || plan && by != Some("overnight")
-        });
-        questions.next().map(|(k, r)| (k.clone(), r["items"].is_array()))
+            let is_q = r["items"].is_array();
+            (is_q && !review && to_us || plan && by != Some("overnight")).then(|| (k.clone(), is_q))
+        })
     });
     let Some((request, is_question)) = asked else {
         return Ok(None);

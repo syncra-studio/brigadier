@@ -3,8 +3,15 @@
 
 use super::*;
 
-/// Checks an agent's own `--model` and `--agent` against what the user asked for, returning the
-/// effective `(agent, model, routed_job, unasked_model)`.
+/// The effective `(agent, model, routed_job, unasked_model)` from `check`.
+pub(super) type Checked = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Checks an agent's own `--model` and `--agent` against what the user asked for.
 pub(super) fn check(
     data: &Path,
     parent: &Spec,
@@ -13,7 +20,7 @@ pub(super) fn check(
     flags: &dyn Fn(&str) -> Option<String>,
     own: bool,
     images: bool,
-) -> Result<(Option<String>, Option<String>, Option<String>, Option<String>), Value> {
+) -> Result<Checked, Value> {
     let (agent, model) = (flags("--agent"), flags("--model"));
     let routed = match &model {
         Some(m) if own => unasked(parent, groups, all, agent.as_deref(), m, images)?,
@@ -22,7 +29,11 @@ pub(super) fn check(
     let unasked_model = model.clone().filter(|_| routed.is_some());
     let model = model.filter(|_| routed.is_none());
     let agent = match agent {
-        Some(a) if own && model.is_none() && (flags("--job").is_some() || routed.is_some() || images) => {
+        Some(a)
+            if own
+                && model.is_none()
+                && (flags("--job").is_some() || routed.is_some() || images) =>
+        {
             self::agent(
                 data,
                 parent,
