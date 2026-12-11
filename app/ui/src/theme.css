@@ -2635,7 +2635,7 @@
 /* The sidebar peeking while folded: over the content as a card on the window's ground. */
 @utility sidebar-peek {
   &[data-peek] {
-    z-index: 40;
+    z-index: 15;
     border-radius: var(--radius-content-card);
     background-color: color-mix(in srgb, var(--tint) 12%, var(--color-ground));
     box-shadow: var(--shadow-overlay);
