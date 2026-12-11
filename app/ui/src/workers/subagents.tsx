@@ -44,8 +44,8 @@ export function SubagentRow({ items }: { items: readonly Agent[] }) {
 const NO_TURNS: readonly Turn[] = [];
 
 /** One subagent in the Agents tab: its header, its steps as they come, and its answer once it's in. */
-export function SubagentView({ item }: { item: Agent }) {
-  const worker = asSubagent(item);
+export function SubagentView({ item, backend }: { item: Agent; backend?: string }) {
+  const worker = useMemo(() => ({ ...asSubagent(item), backend }), [item, backend]);
   const [details, setDetails] = useState(false);
   const items = useMemo<Item[]>(
     () => [...(item.log ?? []), ...(item.answer ? [{ id: `${item.id}:answer`, turnId: item.turnId, kind: "message" as const, role: "assistant" as const, text: item.answer, streaming: false }] : [])],
@@ -55,6 +55,7 @@ export function SubagentView({ item }: { item: Agent }) {
     <section aria-label={`Subagent: ${worker.name}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkerHeader
         worker={worker}
+        subagent
         details={details}
         onBack={details ? () => setDetails(false) : undefined}
         onToggleDetails={() => setDetails(!details)}

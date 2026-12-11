@@ -55,6 +55,7 @@ const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
   // When it last said anything: its last turn's end, else its row's last change (a paused one).
   lastAt: row.worker.ended ?? row.updated,
   heardAt: row.updated,
+  backend: row.backend,
   model: row.worker.model,
   brief: row.worker.brief,
   receipt: row.worker.receipt ? maskEmails(row.worker.receipt) : row.worker.receipt,
@@ -223,8 +224,9 @@ export function SessionWorkersStrip({ id }: { id: string }) {
  * its target names, else the newest at work, else the newest done. Closing it stops nothing.
  */
 export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind; target?: string }) {
-  const { daemon } = useDaemon();
+  const { daemon, rows } = useDaemon();
   const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
+  const ownerBackend = rows?.find((each) => each.id === owner)?.backend;
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const family = useFamily(owner);
   const agents = useAgents(owner);
@@ -248,7 +250,7 @@ export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind
           ) : (
             agent && (
               <SessionOfThread value={teamCtx}>
-                <SubagentView key={agent.id} item={agent} />
+                <SubagentView key={agent.id} item={agent} backend={ownerBackend} />
               </SessionOfThread>
             )
           )}
@@ -332,8 +334,6 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
  * [D176]. It opens the Agents tab on the one it picks; no controls here, they're in the composer strip and the thread.
  */
 export function AgentsCard({ owner }: { owner: string }) {
-  const { daemon } = useDaemon();
-  const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const agents = useAgents(owner);
   const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);

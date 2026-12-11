@@ -4,7 +4,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../componen
 import { cx } from "../components/cx";
 import { Section } from "../components/section";
 import { TooltipIconButton } from "../components/icon-button";
-import { ArrowLeft, ChevronRight } from "../icons";
+import { ProviderMark } from "../components/composer/model-picker";
+import { ArrowLeft, ChevronRight, InfoCircle } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Body } from "../components/thread/body";
 import { ImageRow } from "../components/thread/image";
@@ -17,7 +18,8 @@ import { GroupLine } from "../components/thread/body";
 import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
 import { duration, hhmm, useSecond } from "../thread/words";
-import { finished, waiting, type Worker } from "./chip";
+import { useProviderMark } from "../session/model";
+import { AgentKindTag, finished, waiting, type Worker } from "./chip";
 import { liveLine } from "../../../shared/session/turn";
 
 /*
@@ -26,37 +28,57 @@ import { liveLine } from "../../../shared/session/turn";
  * for it [D3018], how long it worked, and its thread; the user messages it from its own composer below or the parent's [D293].
  */
 
-/** Its header [D82]: back from its details, its glyph, its name (which shows its details) and its model at the end. View only. */
-export function WorkerHeader({ worker, details = false, onBack, onToggleDetails }: {
+/** Its header [D82]: back from its details, its glyph, its name and kind tag, its provider mark + model + effort, and its Details icon. View only. */
+export function WorkerHeader({ worker, subagent = false, details = false, onBack, onToggleDetails }: {
   worker: Worker;
+  subagent?: boolean;
   details?: boolean;
   /** Back to its thread from its details; none beside the rail, which is the way back to the rest. */
   onBack?: () => void;
   onToggleDetails: () => void;
 }) {
+  const mark = useProviderMark(worker.backend);
   return (
-    <header data-slot="worker-header" className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4">
+    <header data-slot="worker-header" className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border ps-4 pe-2.5">
       {onBack && (
-        <TooltipIconButton tooltip="Back to worker" onClick={onBack}>
+        <TooltipIconButton tooltip="Back to thread" look="toolbar" size="icon-sm" onClick={onBack}>
           <ArrowLeft />
         </TooltipIconButton>
       )}
-      <WorkerGlyph id={worker.id} className="size-6" />
-      <h2 className="flex min-w-0 flex-1">
-        <button
-          type="button"
-          aria-label={`Details: ${worker.name}`}
-          aria-pressed={details}
-          data-slot="worker-header-name"
-          title={worker.name}
-          onClick={onToggleDetails}
-          className="min-w-0 cursor-pointer truncate rounded-control text-sm font-medium focus-visible:focus-ring"
-        >
-          {worker.name}
-        </button>
-      </h2>
-      {/* Rust's "Opus 5.5 · High". */}
-      {worker.model && <span className="max-w-1/2 min-w-0 truncate text-xs text-faint-foreground">{worker.model}</span>}
+      <WorkerGlyph id={worker.id} outline={subagent} className="size-5.5" />
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <h2 className="flex min-w-0">
+          <button
+            type="button"
+            aria-label={`Details: ${worker.name}`}
+            aria-pressed={details}
+            data-slot="worker-header-name"
+            title={worker.name}
+            onClick={onToggleDetails}
+            className="min-w-0 cursor-pointer truncate rounded-control text-sm font-medium focus-visible:focus-ring"
+          >
+            {worker.name}
+          </button>
+        </h2>
+        <AgentKindTag subagent={subagent} />
+      </div>
+      {/* Its provider mark and Rust's "Opus 5.5 · High". */}
+      {(mark || worker.model) && (
+        <span className="flex max-w-1/2 min-w-0 shrink-0 items-center gap-1.5 text-xs text-faint-foreground">
+          {mark && <ProviderMark mark={mark} className="size-icon-sm shrink-0 text-muted-foreground" />}
+          {worker.model && <span className="min-w-0 truncate">{worker.model}</span>}
+        </span>
+      )}
+      <TooltipIconButton
+        tooltip={details ? "Back to thread" : "Details"}
+        look="toolbar"
+        size="icon-sm"
+        pressed={details}
+        data-slot="worker-header-details"
+        onClick={onToggleDetails}
+      >
+        <InfoCircle />
+      </TooltipIconButton>
     </header>
   );
 }
