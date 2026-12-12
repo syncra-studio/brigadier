@@ -154,6 +154,11 @@ export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?:
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
+/** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
+export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>
+  job.pid > 0 && (Boolean(job.copy) || job.apps.length > 0 || job.ports.length > 0);
+/** Active ephemeral background work (watch/monitor, background command, or plain process without ports/apps), shown in the live work strip. */
+export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
 
 /**
  * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions; `ready`, all
