@@ -9,6 +9,7 @@ import { keysOf } from "../shortcuts";
 import { FootButton, openLibrary } from "./library";
 import { held, ProjectBadge, ROW_DRAG } from "./row";
 import { INBOX, type Space, SpaceBadge } from "./space";
+import { useUpdatesWaiting } from "./updates";
 import { attentionOf } from "../../../shared/rows";
 
 /*
@@ -19,9 +20,12 @@ import { attentionOf } from "../../../shared/rows";
 /** The Library: it comes in over the sidebar (RH2Xw); ⇧⌘L does the same. */
 function LibraryButton() {
   const sidebar = useSidebar();
+  const updates = useUpdatesWaiting();
   return (
-    <FootButton tip="Library" shortcut={keysOf("library")[0]} onClick={() => openLibrary(sidebar)}>
+    <FootButton tip={updates ? "Library · Updates available" : "Library"} shortcut={keysOf("library")[0]} className="relative" onClick={() => openLibrary(sidebar)}>
       <Stack />
+      {/* An update waits at the Library's foot: the spaces' blue dot. */}
+      {updates && <span aria-hidden className="sidebar-space-dot" />}
     </FootButton>
   );
 }

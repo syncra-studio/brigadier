@@ -8,7 +8,7 @@
 // `&pill=single|a|b|c` the rebuilt top pill; a|b|c on folder: three ways to show several repos (pill.tsx)
 // `&upd=` updates: the pill at the Library's foot, its menu, Settings (updates.tsx)
 import "./shim";
-import { agents, openUpdates } from "./updates";
+import { agents, openUpdates, startRun } from "./updates";
 import "./mockup.css";
 
 const query = new URLSearchParams(location.search);
@@ -120,7 +120,7 @@ function fakeDaemon() {
     const [verb, a, b] = args;
     if (verb === "profile") return { name: "Sam", intro_version: 1, intro_current: 1, onboarded: true, tour_seen: true, agents: agents() };
     if (verb === "agents") return { agents: agents().filter((each) => !a || a.startsWith("--") || each.name === a) };
-    if (verb === "setup") return {};
+    if (verb === "setup") return (b === "update" && startRun(a), {});
     if (verb === "settings") return { awake: "work", awake_lid: false, message_layout: "bubbles", thread_width: "centered" };
     if (verb === "draft") return {};
     if (verb === "models") return { groups: [] };
