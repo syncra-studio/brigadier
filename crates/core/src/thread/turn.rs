@@ -352,9 +352,10 @@ impl Thread {
             }
             self.changed_items.insert(at);
             self.set_switching(live.then_some(at));
-            // A worker's result a pick waited for still draws its row [session-design-research D99].
+            // A worker's result or a peer's message a pick waited for still draws its row [session-design-research D99].
             let result = t.origin.starts_with("result:");
-            if t.origin != "user" && !result && t.parts["brief"] != true {
+            let peer = t.origin.starts_with("peer:");
+            if t.origin != "user" && !result && !peer && t.parts["brief"] != true {
                 return;
             }
         } else {
