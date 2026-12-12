@@ -81,8 +81,11 @@ function typedCandidate(typed: string): Candidate | undefined {
   if (!isUrl.test(typed)) return undefined;
   const at = typed.match(/github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
   const repo = at ? `${at[1]}/${at[2]}` : typed;
-  return { key: `clone:${typed}`, kind: "clone", name: ADD_WORDS.clone(folderFromUrl(repo)), hint: at ? at[1]! : "", repo };
+  return { key: `clone:${typed}`, kind: "clone", name: folderFromUrl(repo), hint: at ? at[1]! : "", repo };
 }
+
+/** A candidate as its row reads: a pasted URL says it clones. */
+export const labelOf = (candidate: Candidate) => (candidate.kind === "clone" ? ADD_WORDS.clone(candidate.name) : candidate.name);
 
 export type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; note?: string; loading: boolean };
 
@@ -175,7 +178,7 @@ export function dropAdd(id: string): void {
 /** A pending add in `folder`, shown at once in its colour and any name given. */
 type Look = { tint: number; name?: string };
 
-function start(id: string, folder: string, doing: string, { tint, name }: Look, work: (look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
+function start(id: string, folder: string, doing: string, { tint, name }: Look, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
   const look = { icon: `tag:${tint}`, ...(name && { name }) };
   const ghost: Shown = { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look };
   holdProject(id, ghost);
@@ -183,7 +186,7 @@ function start(id: string, folder: string, doing: string, { tint, name }: Look, 
     ghost,
     doing,
     work: async (who) => {
-      const project = await work(look, who);
+      const project = await work(id, look, who);
       // Its colour, as it showed while pending.
       await setProject(project, look, ["--icon", look.icon, ...(name ? ["--name", name] : [])]).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }));
     },
@@ -204,7 +207,7 @@ export function startEmpty(name: string, tint: number): string | null {
   const problem = folderProblem(name.trim());
   if (problem) return problem;
   const dest = `${parentFolder()}${name.trim()}`;
-  const id = start(newProjectId(), dest, ADD_WORDS.starting, { tint }, async (look, who) => (await withWho(dest, who), addProject(dest, ["init", dest], undefined, look)));
+  const id = start(newProjectId(), dest, ADD_WORDS.starting, { tint }, async (id, look, who) => (await withWho(dest, who), addProject(dest, ["init", dest], id, look)));
   land(id);
   return null;
 }
@@ -213,11 +216,11 @@ export function startEmpty(name: string, tint: number): string | null {
 async function addPath(path: string, look: Look): Promise<string | null> {
   const check = await daemonSource.check(path);
   if (check.kind === "invalid") throw new Error(check.reason);
-  if (check.kind === "missing") return start(newProjectId(), check.path, ADD_WORDS.starting, look, async (look, who) => (await withWho(check.path, who), addProject(check.path, ["init", check.path], undefined, look)));
+  if (check.kind === "missing") return start(newProjectId(), check.path, ADD_WORDS.starting, look, async (id, look, who) => (await withWho(check.path, who), addProject(check.path, ["init", check.path], id, look)));
   if (check.kind !== "plain" && check.project_id) return check.project_id;
   const folder = check.kind === "repo" ? check.repo : check.path;
-  if (check.kind !== "plain") return start(newProjectId(), folder, ADD_WORDS.adding, look, (look) => addProject(folder, ["add", folder], undefined, look));
-  return start(newProjectId(), folder, ADD_WORDS.adding, look, async (look, who) => (await withWho(folder, who), addProject(folder, ["init", folder, "--here"], undefined, look)));
+  if (check.kind !== "plain") return start(newProjectId(), folder, ADD_WORDS.adding, look, (id, look) => addProject(folder, ["add", folder], id, look));
+  return start(newProjectId(), folder, ADD_WORDS.adding, look, async (id, look, who) => (await withWho(folder, who), addProject(folder, ["init", folder, "--here"], id, look)));
 }
 
 /** Adds a candidate at once and gives its id; one out of the sidebar goes back in. */
@@ -233,7 +236,7 @@ export async function addCandidate(candidate: Candidate, tint: number, name?: st
   const byName = SHORTHAND.test(repo) && !(github && "gh" in github);
   const from = byName ? repo : cloneUrl(candidate.repo!);
   const args = ["clone", from, "--to", dest, ...(byName ? ["--github"] : []), ...(candidate.account ? ["--account", candidate.account] : [])];
-  return start(newProjectId(), dest, ADD_WORDS.cloning(repo), { tint, name }, (look) => addProject(dest, args, undefined, look));
+  return start(newProjectId(), dest, ADD_WORDS.cloning(repo), { tint, name }, (id, look) => addProject(dest, args, id, look));
 }
 
 /** Adds and lands; a failure says why in a toast. */
