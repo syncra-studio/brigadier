@@ -2,7 +2,8 @@
 // daemon with made-up sessions. Not the app. `?state=`:
 //   project      a project space in full use, a session open on its branch
 //   inbox        the Inbox in full use: pinned, Needs you, Working, Quiet, from several projects and chats with none
-//   empty        the Inbox with nothing in it, as it is today; `&look=a|b|c` one of three empty-state directions
+//   empty        the Inbox with nothing in it
+// `&dots=a|b|c` on project or inbox: three ways to tell the rows' marks apart (dots.tsx)
 //   folder       a folder of several repositories: its space and a session working in two repos; `&view=home` its
 //                Home picker, `&view=settings` its Project settings
 import "./shim";
@@ -159,10 +160,10 @@ function fakeDaemon() {
 await import("../../src/panel/git");
 await import("../../src/main");
 fakeDaemon();
-if (STATE === "empty" && query.get("look")) (await import("./empty")).showLook(query.get("look")!);
 if (STATE === "folder" && VIEW === "home") {
   // The Where pill's picker, open: wait for Home to draw it, then click it.
   const pick = () => { const pill = document.querySelector<HTMLElement>('[aria-label^="Where:"]'); if (pill) pill.click(); else requestAnimationFrame(pick); };
   pick();
 }
 if (STATE === "folder" && VIEW === "settings") (await import("../../src/projects/store")).openProject("platform");
+if (query.get("dots")) (await import("./dots")).showDots(query.get("dots")!);
