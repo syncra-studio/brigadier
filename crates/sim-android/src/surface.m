@@ -34,14 +34,19 @@ IOSurfaceRef android_surface_create(uint32_t width, uint32_t height) {
   }
 }
 
+bool android_rgb_to_bgra(const uint8_t *rgb, size_t length, uint8_t *bgra, size_t width, size_t height, size_t stride) {
+  if (length != width * height * 3 || stride < width * 4) return false;
+  const vImage_Buffer input = {(void *)rgb, height, width, width * 3};
+  const vImage_Buffer output = {bgra, height, width, stride};
+  return vImageConvert_RGB888toBGRA8888(&input, NULL, 255, &output, false, kvImageNoFlags) == kvImageNoError;
+}
+
 bool android_surface_write(IOSurfaceRef surface, const uint8_t *pixels, size_t length) {
   size_t width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface);
   size_t stride = IOSurfaceGetBytesPerRow(surface);
   if (length != width * height * 3 || stride < width * 4 || IOSurfaceLock(surface, 0, NULL) != KERN_SUCCESS) return false;
-  const vImage_Buffer input = {(void *)pixels, height, width, width * 3};
-  const vImage_Buffer output = {IOSurfaceGetBaseAddress(surface), height, width, stride};
-  vImage_Error copied = vImageConvert_RGB888toBGRA8888(&input, NULL, 255, &output, false, kvImageDoNotTile);
-  return IOSurfaceUnlock(surface, 0, NULL) == KERN_SUCCESS && copied == kvImageNoError;
+  bool copied = android_rgb_to_bgra(pixels, length, IOSurfaceGetBaseAddress(surface), width, height, stride);
+  return IOSurfaceUnlock(surface, 0, NULL) == KERN_SUCCESS && copied;
 }
 
 void android_surface_drop(IOSurfaceRef surface) {

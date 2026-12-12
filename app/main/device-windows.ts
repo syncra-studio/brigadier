@@ -9,9 +9,9 @@ import { app, BrowserWindow, ipcMain, screen, type WebContents } from "electron"
  * the main window is, so it has its own socket and watch. The main page keeps them to the layouts Rust holds (device/views.ts),
  * every project's whichever it shows (owner, 2026-12-07): it sends the list, and hears a window closed, moved or resized.
  */
-type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; project?: string };
-/** A device window's page: the device, and the project whose layout it is in (owner, 2026-12-06). */
-const pageOf = (origin: string, { device, project = "" }: { device: string; project?: string }) => `${origin}/?device=${encodeURIComponent(device)}&project=${encodeURIComponent(project)}`;
+type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; session?: string };
+/** A device window's page: the device, and the session whose layout it is in. */
+const pageOf = (origin: string, { device, session = "" }: { device: string; session?: string }) => `${origin}/?device=${encodeURIComponent(device)}&session=${encodeURIComponent(session)}`;
 /**
  * What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way
  * out; `behind` for a test copy, whose windows open behind the user's, as its main window does.
@@ -20,12 +20,12 @@ type Kit = { behind?: boolean; origin: string; title: string; background: string
 const deviceWindows = new Map<string, BrowserWindow>();
 // The main page that keeps each in line with the layout: one gone (closed, or its renderer died) leaves none to close it.
 const keepers = new WeakMap<BrowserWindow, WebContents>();
-// Each one's project: its moves and close go to that layout, even where another project's still lists its device.
-const projectOf = new WeakMap<BrowserWindow, string>();
+// Each one's session: its moves and close go to that session's layout.
+const sessionOf = new WeakMap<BrowserWindow, string>();
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
 let quitting = false;
 
-function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBounds, owner: WebContents): void {
+function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBounds, owner: WebContents): void {
   // Centred where it was asked, clamped to that display; Wayland puts it where it likes.
   const area = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y) }).workArea;
   const [width, height] = [Math.min(w, area.width), Math.min(h, area.height)];
@@ -54,7 +54,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
   });
   deviceWindows.set(device, window);
   keepers.set(window, owner);
-  projectOf.set(window, project ?? "");
+  sessionOf.set(window, session ?? "");
   // Its device now, which its title's picker can change (D131).
   const own = () => [...deviceWindows].find(([, each]) => each === window)?.[0];
   window.webContents.setWindowOpenHandler(({ url }) => (kit.openLink(url), { action: "deny" }));
@@ -66,17 +66,17 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
     const device = own();
     if (device === undefined) return;
     deviceWindows.delete(device);
-    if (!quitting && !owner.isDestroyed()) owner.send("device-window", "closed", device, projectOf.get(window));
+    if (!quitting && !owner.isDestroyed()) owner.send("device-window", "closed", device, sessionOf.get(window));
   });
   const tell = (): void => {
     const b = window.getBounds();
     const device = own();
-    if (device !== undefined && !owner.isDestroyed()) owner.send("device-window", "bounds", device, projectOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height });
+    if (device !== undefined && !owner.isDestroyed()) owner.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height });
   };
   window.on("moved", tell);
   window.on("resized", tell);
   if (kit.behind) window.once("ready-to-show", () => (window.showInactive(), window.blur()));
-  void window.loadURL(pageOf(kit.origin, { device, project }));
+  void window.loadURL(pageOf(kit.origin, { device, session }));
 }
 
 export function serveDeviceWindows(kit: Kit): void {
@@ -85,9 +85,9 @@ export function serveDeviceWindows(kit: Kit): void {
   ipcMain.on("device-windows", (event, list: DeviceBounds[]) => {
     const gone = [...deviceWindows].filter(([device]) => !list.some((each) => each.device === device));
     const coming = list.filter((each) => !deviceWindows.has(each.device));
-    // One device swapped for another, by the window's own picker: the same window shows the new one. Another project's
+    // One device swapped for another, by the window's own picker: the same window shows the new one. Another session's
     // windows aren't a swap.
-    if (gone.length === 1 && coming.length === 1 && projectOf.get(gone[0][1]) === (coming[0].project ?? "")) {
+    if (gone.length === 1 && coming.length === 1 && sessionOf.get(gone[0][1]) === (coming[0].session ?? "")) {
       const [[old, window]] = gone;
       deviceWindows.delete(old);
       deviceWindows.set(coming[0].device, window);

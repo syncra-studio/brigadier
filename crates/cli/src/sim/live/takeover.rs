@@ -19,7 +19,10 @@ pub(in crate::sim) fn held(udid: &str) {
     if holder::holder(udid).is_none() && lock(&PAUSED).get_or_insert_default().remove(udid) {
         RESUMED.notify_all();
     }
-    tell(udid, json!({"ev": "state", "state": state(udid)}));
+    tell(
+        udid,
+        json!({"ev": "state", "state": state(udid), "lease": holder::lease_of(udid)}),
+    );
 }
 
 pub(super) fn pause(udid: &str) {

@@ -20,7 +20,7 @@ import { prName, prPageHash, reviewChats } from "../pull-requests/route";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
-import { carryMains } from "../device/views";
+import { carryViews } from "../device/views";
 import { carryPanel, dropPanel } from "../panel/memory";
 import { takeWarm } from "./warm";
 
@@ -44,10 +44,10 @@ export type HomeDraft = {
   project: string | null;
   /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
   spot?: { project: string; base?: string };
-  /** A model picked here; null: the project's last one. */
+  /** The resolved model shown here (for Note chat); never read back as an explicit pick. */
   model: ModelChoice | null;
-  /** An explicit pick applies to this draft, before the project's default. */
-  modelPicked?: boolean;
+  /** An explicit model pick in this draft, kept until started or changed. */
+  pickedModel?: ModelChoice;
   /** Account overrides by provider, kept until this draft starts its chat. */
   accounts?: Record<string, string>;
   /** The permission level picked here (1t's LevelPicker); unset: Rust's default for the project. */
@@ -135,7 +135,7 @@ export async function pickHomeProject(project: string | null): Promise<void> {
     kept.set(to, own);
     moveWords(from, to);
     takeTabs(from, to, here.tabs.filter((tab) => anywhere(tab, now.project)).map((tab) => tab.id));
-    draft.set(own);
+    draft.set({ ...now, pickedModel: undefined, accounts: undefined, once: undefined });
   }
   setHomeDraft({ project });
 }
@@ -172,6 +172,7 @@ export type Starting = {
   id: string;
   cid: string;
   project: string | null;
+  model?: ModelChoice;
   text: string;
   /** The draft as Rust takes it, when it holds more than words. */
   parts?: string;
@@ -245,6 +246,10 @@ function land(id: string, reply: Record<string, any>): void {
       else resyncDraft(daemonRun, key);
       put(id, null);
       rereadTabs(key);
+      if (entry.model) {
+        if (draftKey() === key && !draft.get().pickedModel) draft.set({ ...draft.get(), pickedModel: entry.model, model: entry.model });
+        else if (kept.has(key) && !kept.get(key)!.pickedModel) kept.set(key, { ...kept.get(key)!, pickedModel: entry.model, model: entry.model });
+      }
       if (isOpen(id)) newSession(entry.project);
       return;
     // In its session's log already, or settled: the session's own row and recover take over [D54].
@@ -315,7 +320,7 @@ const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
 /** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
 export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
   // The chat opened while its words were typed, where it's this one's [D202].
-  const id = takeWarm(place.workIn === "worktree" && !place.review ? project : null, model, account) ?? sessionId();
+  const id = takeWarm(place.workIn === "worktree" && !place.review ? project : null, model, level, account) ?? sessionId();
   const cid = newId();
   const key = draftKey();
   const link = place.review && `\n\n${prUrl(place.review)}`;
@@ -327,21 +332,21 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   if (overnight) args.push("--overnight");
   // Its files move from Home's draft folder into the session [D2022 #18].
   if (parts) args.push("--parts", link ? withLink(parts, link) : parts);
-  const entry: Starting = { id, cid, project, text, parts, title: place.review ? reviewTitle(place.review) : "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }), ...(place.review && { then: reviewStarted(id, place.review) }) };
+  const entry: Starting = { id, cid, project, model, text, parts, title: place.review ? reviewTitle(place.review) : "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }), ...(place.review && { then: reviewStarted(id, place.review) }) };
   add(entry);
   // Kept before the field empties, with the draft it came from and the revision then, so a reload loses nothing.
   const words: Draft = parts ? JSON.parse(parts) : { parts: [text], attachmentIds: [] };
   keep(key, { cid, kind: "start", op: args, draft: words, rev: revOf(key), at: entry.sent } satisfies Going);
   placeOnOpen(id, cid);
   // The next new session starts on the project's default level again, as the old app's did.
-  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, modelPicked: undefined, model });
+  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined, model });
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
   if (!place.review) {
-    carryMains(key, id);
+    carryViews(key, id);
     carryPanel(key, id);
   }
 }
@@ -462,21 +467,10 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   if (mine.length === 0) return named;
   return [
     ...named,
-    ...mine.map(({ id, project, title, sent, error, outcome, fork }) => ({
-      id,
-      title,
-      state: error || outcome === "logged" ? "undelivered" : "starting",
-      reason: null,
-      mark: error ? ("amber" as const) : ("working" as const),
-      resets: null,
-      sent: sent ?? loaded,
-      finished: 0,
-      project,
-      backend: "",
-      updated: sent ?? loaded,
-      items: 0,
-      error: error ?? null,
-      forkOf: fork?.source ?? null,
+    ...mine.map(({ id, project, model, title, sent, error, outcome, fork }) => ({
+      id, title, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
+      mark: error ? ("amber" as const) : ("working" as const), resets: null, sent: sent ?? loaded, finished: 0,
+      project, backend: model?.provider ?? "", updated: sent ?? loaded, items: 0, error: error ?? null, forkOf: fork?.source ?? null,
     })),
   ];
 }

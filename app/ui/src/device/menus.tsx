@@ -3,13 +3,15 @@ import { createContext, useContext, useEffect, useRef, useState, type ComponentP
 import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
 import { Check, ChevronDown, ExternalLink, Spinner } from "../icons";
-import { PictureInPicture, TabPlace } from "../icons/note";
+import { PictureInPicture } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { cx } from "../components/cx";
+import { useDaemon } from "../daemon";
+import { openSettings } from "../settings/shell";
 import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
-import type { Where } from "./views";
+import { useViews, type Where } from "./views";
 import { PermissionsMenu } from "./permissions";
 
 /* A device card's keys and menus (simulator.md "Controls"): Open in, the picker, Edit, Device and View. */
@@ -51,10 +53,9 @@ function DropdownMenu(props: ComponentProps<typeof Menu>) {
 }
 export const SHOWN = Object.fromEntries(Object.entries(KEYS).map(([name, accelerator]) => [name, pressOf(accelerator)])) as Record<KeyName, string>;
 
-// Where a device can go from where it is (D77), each with its icon; × anywhere but the panel sends it home too.
-const PLACES: { to: Where; title: string; icon: typeof TabPlace; keys?: KeyName }[] = [
+// Where a device can go from where it is, each with its icon; × anywhere but the panel sends it home too.
+const PLACES: { to: Where; title: string; icon: typeof Undo; keys?: KeyName }[] = [
   { to: "panel", title: W.inPanel, icon: Undo },
-  { to: "tab", title: W.inTab, icon: TabPlace },
   { to: "pip", title: W.pip, icon: PictureInPicture, keys: "pip" },
   { to: "window", title: W.inWindow, icon: ExternalLink, keys: "window" },
 ];
@@ -142,7 +143,7 @@ export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: stri
   });
 }
 
-type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null };
+type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null };
 
 /** A device still booting has a spinner in place of the booted dot. */
 export function BootingRow({ device, onClick }: { device: Device; onClick: () => void }) {
@@ -156,16 +157,26 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
 }
 
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
+  const { rows } = useDaemon();
+  const { session } = useViews();
   const booting = devices.filter((each) => each.booting);
   const booted = devices.filter((each) => each.booted && !each.booting);
   const rest = devices.filter((each) => !each.booted && !each.booting);
-  const row = (each: Device & { booted?: boolean }) => (
-    <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
-      <span className="flex w-4 shrink-0 justify-center">{each.id === device.id ? <Check className="size-icon-sm" /> : each.booted ? <span className="size-1.5 rounded-full bg-success" /> : null}</span>
-      <span className="min-w-0 flex-1 truncate">{each.name}</span>
-      <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
-    </DropdownMenuItem>
-  );
+  const sessionTitle = (id: string) => rows?.find((each) => each.id === id)?.title || W.agent;
+  const row = (each: Shown) => {
+    const otherLease = each.lease && each.lease !== session ? sessionTitle(each.lease) : undefined;
+    return (
+      <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
+        <span className="flex w-4 shrink-0 justify-center">
+          {each.id === device.id ? <Check className="size-icon-sm" /> : each.booted ? <span className={cx("size-1.5 rounded-full", otherLease ? "bg-warning" : "bg-success")} /> : null}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{each.name}</span>
+        <DropdownMenuShortcut className="max-w-36 truncate" title={otherLease ? W.inUseBy(otherLease) : each.os}>
+          {otherLease ? W.inUseBy(otherLease) : each.os}
+        </DropdownMenuShortcut>
+      </DropdownMenuItem>
+    );
+  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex min-w-0 items-center gap-1 rounded-control px-1.5 py-1 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
@@ -183,11 +194,10 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
         {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
         <Unbooted devices={rest} pick={(id) => on.device?.(id)} />
         <DropdownMenuSeparator />
-        {MAC && item(W.addSimulator, () => on.add?.("ios"))}
-        {item(W.addEmulator, () => on.add?.("android"))}
-        <DropdownMenuSeparator />
         {place !== "window" && item(W.newWindow, () => on.move?.("window"), SHOWN.window)}
         {device.booted && <DropdownMenuItem variant="destructive" onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => openSettings("simulators")}>{W.manageSimulators}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

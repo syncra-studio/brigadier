@@ -31,8 +31,8 @@ impl Thread {
         self.steered(row);
     }
 
-    /// Keeps a substantive assistant reply right before a mid-turn steer or question out of the
-    /// turn's work fold, so what the user replied to never disappears when the turn settles.
+    /// Keeps a substantive assistant reply right before a mid-turn steer, a question or another
+    /// reply out of the turn's work fold, so it never disappears when the turn settles.
     pub(super) fn retain_reply(&mut self, before_question: bool, before_at: usize) {
         let Some(answer) = self.open.as_ref().and_then(|o| o.answer) else {
             return;

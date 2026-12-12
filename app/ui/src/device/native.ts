@@ -129,19 +129,25 @@ const colourOf = (element: Element) => element.getAttribute("data-hole-colour") 
  */
 function frameOf(element: Element) {
   let degrees = 0;
+  let scale = 1;
   for (let each: Element | null = element; each; each = each.parentElement) {
     const style = getComputedStyle(each);
     const turned = /^(-?[\d.]+)deg$/.exec(style.rotate);
     if (turned) degrees += Number(turned[1]);
+    if (style.scale && style.scale !== "none") {
+      const s = parseFloat(style.scale);
+      if (Number.isFinite(s) && s > 0) scale *= s;
+    }
     if (style.transform !== "none") {
       const m = new DOMMatrix(style.transform);
       degrees += (Math.atan2(m.b, m.a) * 180) / Math.PI;
+      const s = Math.hypot(m.a, m.b);
+      if (Number.isFinite(s) && s > 0) scale *= s;
     }
   }
   const turn = (((Math.round(degrees / 90) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
   const box = element.getBoundingClientRect();
-  const [w, h] = element instanceof HTMLElement ? [element.offsetWidth, element.offsetHeight] : [element.clientWidth, element.clientHeight];
-  const scale = w ? (turn % 2 ? box.height : box.width) / w : 1;
+  const [w, h] = [(turn % 2 ? box.height : box.width) / scale, (turn % 2 ? box.width : box.height) / scale];
   const [cx, cy] = [box.left + box.width / 2, box.top + box.height / 2];
   // A point of the window in its pixels: back from its centre, turned back, unscaled.
   const point = (x: number, y: number): [number, number] => {
@@ -156,17 +162,34 @@ function frameOf(element: Element) {
   return { turn, scale, box, inside };
 }
 
+const sameCut = (a: Cut, b: Cut) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+};
+
+const containsFixed = (style: CSSStyleDeclaration) =>
+  style.transform !== "none" ||
+  style.perspective !== "none" ||
+  style.filter !== "none" ||
+  style.backdropFilter !== "none" ||
+  /\b(layout|paint|strict|content)\b/.test(style.contain);
+
 /**
  * What paints under `screen` at `at`: its ancestors, and what comes before each in the page, where it meets the rect;
  * with how each is cut. An ancestor keeps its background round a `hole`, so the page stays opaque everywhere else and
  * a menu's blur never reads a clear window; what comes before is masked `under` it, whatever it paints.
  */
-function under(screen: Element, at: Rect, radius: number, skip: Element | null): Map<Element, Record<string, string>> {
+function under(screen: Element, at: Rect, full: Rect, radius: number, whole: boolean, skip: Element | null): Map<Element, Record<string, string>> {
   const found = new Map<Element, Record<string, string>>();
+  const body = screen.closest(".device-box");
   const hole = (element: Element, kind: string) => {
     // In its own pixels, from inside its border, as its background and mask are placed.
+    // Parts of the device's own body (bezel chrome) keep the screen's full rounded cutout even if scrolled.
+    const inBody = Boolean(body?.contains(element));
+    const target = inBody ? full : at;
+    const corner = inBody || whole ? radius : 0;
     const { scale, inside } = frameOf(element);
-    const own = inside(at);
+    const own = inside(target);
     const [left, top] = element instanceof HTMLElement ? [element.clientLeft, element.clientTop] : [0, 0];
     const n = (value: number) => String(Math.round(value * 100) / 100);
     found.set(element, {
@@ -175,7 +198,7 @@ function under(screen: Element, at: Rect, radius: number, skip: Element | null):
       "data-hole-y": n(own.y - top),
       "data-hole-w": n(own.w),
       "data-hole-h": n(own.h),
-      "data-hole-r": n(radius / scale),
+      "data-hole-r": n(corner / scale),
       "data-hole-colour": colourOf(element),
     });
   };
@@ -207,7 +230,7 @@ function under(screen: Element, at: Rect, radius: number, skip: Element | null):
       // Under the screen's branch: lower, or as high and before it.
       const low = level(sibling);
       if (sibling === child || !shown(sibling) || low > own || (low === own && after.has(sibling))) continue;
-      if (meets(sibling, at)) hole(sibling, "under");
+      if (meets(sibling, body?.contains(sibling) ? full : at)) hole(sibling, "under");
     }
   }
   return found;
@@ -240,12 +263,18 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
       // Cut to the window and to each ancestor that clips; its corners are the nearest clipping one's.
       let clip = meet(rect, { x: 0, y: 0, w: innerWidth, h: innerHeight });
       let [radius, round]: [number, Element | null] = [0, null];
+      let fixed = false;
       for (let each = view.parentElement; each; each = each.parentElement) {
         const style = getComputedStyle(each);
+        if (fixed && !containsFixed(style)) continue;
+        if (style.position === "fixed") fixed = true;
         if (style.overflowX === "visible" && style.overflowY === "visible") continue;
-        // Inside its border, unless turned: then its box, near enough.
+        // Inside its border and scrollbars, keeping sub-pixel precision; if turned, its box.
         const { turn: turned, scale, box } = frameOf(each);
-        const inner = { x: box.left + each.clientLeft * scale, y: box.top + each.clientTop * scale, w: each.clientWidth * scale, h: each.clientHeight * scale };
+        const [bl, br, bt, bb] = [parseFloat(style.borderLeftWidth) || 0, parseFloat(style.borderRightWidth) || 0, parseFloat(style.borderTopWidth) || 0, parseFloat(style.borderBottomWidth) || 0];
+        const sx = each instanceof HTMLElement && (style.overflowY === "scroll" || style.overflowY === "auto") ? Math.max(0, each.offsetWidth - each.clientWidth - Math.round(bl + br)) : 0;
+        const sy = each instanceof HTMLElement && (style.overflowX === "scroll" || style.overflowX === "auto") ? Math.max(0, each.offsetHeight - each.clientHeight - Math.round(bt + bb)) : 0;
+        const inner = { x: box.left + bl * scale, y: box.top + bt * scale, w: Math.max(0, box.width - (bl + br + sx) * scale), h: Math.max(0, box.height - (bt + bb + sy) * scale) };
         clip = meet(clip, turned ? rectOf(box) : inner);
         if (!round && parseFloat(style.borderTopLeftRadius)) [radius, round] = [parseFloat(style.borderTopLeftRadius) * scale, each];
       }
@@ -253,22 +282,39 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
       if (!seen) return (hide(), false);
       const pip = view.closest("[data-place=pip]");
       const order = pip ? 1 + [...document.querySelectorAll("[data-place=pip]")].indexOf(pip) : 0;
-      const key = JSON.stringify([rect, clip, radius, turn.current.turn, devicePixelRatio, order]);
-      if (key === last) return false;
       const root = document.body ?? document.documentElement;
       const base = colourOf(root);
       // Cut only where it shows: a part scrolled away leaves what's over it (a header, a toolbar) be. Its corners are
-      // round only while none is cut away.
-      const whole = Math.abs(clip.w - rect.w) < 0.5 && Math.abs(clip.h - rect.h) < 0.5;
-      const found = under(view, clip, whole ? radius : 0, view.previousElementSibling);
-      for (const element of cut.keys()) if (!found.has(element)) mark(element, id, null);
-      found.forEach((attributes, element) => mark(element, id, attributes));
-      cut = found;
+      // round only while none is cut away. Re-evaluate cuts even when `rect` stays put (e.g. fixed PiP while sidebar moves).
+      const whole = Math.abs(clip.w - rect.w) < 1 && Math.abs(clip.h - rect.h) < 1;
+      const found = under(view, clip, rect, radius, whole, view.previousElementSibling);
+      let cutsChanged = found.size !== cut.size;
+      if (!cutsChanged) {
+        for (const [element, attributes] of found) {
+          const prev = cut.get(element);
+          if (!prev || !sameCut(prev, attributes)) {
+            cutsChanged = true;
+            break;
+          }
+        }
+      }
       // Behind its rounded corners, what's under the clipping element: the nearest cut outside it.
       const outside = [...found.keys()].find((element) => round && !round.contains(element) && element !== round && solid(colourOf(element)));
       const colour = channels(outside ? colourOf(outside) : base);
-      to.show({ id, device, rect: [rect.x, rect.y, rect.w, rect.h], clip: [clip.x, clip.y, clip.w, clip.h], radius, turn: turn.current.turn, colour, base: channels(base), order });
-      last = key;
+      const key = JSON.stringify([rect, clip, radius, turn.current.turn, devicePixelRatio, order, colour, base]);
+      if (key === last && !cutsChanged) return false;
+      if (cutsChanged) {
+        for (const element of cut.keys()) if (!found.has(element)) mark(element, id, null);
+        for (const [element, attributes] of found) {
+          const prev = cut.get(element);
+          if (!prev || !sameCut(prev, attributes)) mark(element, id, attributes);
+        }
+        cut = found;
+      }
+      if (key !== last) {
+        to.show({ id, device, rect: [rect.x, rect.y, rect.w, rect.h], clip: [clip.x, clip.y, clip.w, clip.h], radius, turn: turn.current.turn, colour, base: channels(base), order });
+        last = key;
+      }
       return true;
     };
     // Kept in line frame by frame while anything may move it, then idle once it's been still a moment.
@@ -282,9 +328,14 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
     };
     const resized = new ResizeObserver(kick);
     if (canvas.current) resized.observe(canvas.current);
-    const changed = new MutationObserver(kick);
+    const pips = canvas.current?.closest(".device-pips");
+    if (pips) resized.observe(pips);
+    if (document.body) resized.observe(document.body);
+    const changed = new MutationObserver((records) => {
+      if (records.some((r) => r.type !== "attributes" || !(r.attributeName?.startsWith("data-screen-") || r.attributeName?.startsWith("data-hole-")))) kick();
+    });
     changed.observe(document.documentElement, { attributes: true, childList: true, subtree: true });
-    const events = ["scroll", "resize", "transitionrun", "transitionstart", "animationstart", "visibilitychange"];
+    const events = ["scroll", "resize", "transitionrun", "transitionstart", "transitionend", "animationstart", "animationend", "visibilitychange"];
     for (const name of events) addEventListener(name, kick, { capture: true, passive: true });
     kick();
     kicked.current = kick;

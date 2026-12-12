@@ -143,7 +143,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows) as ModelRow[];
   const { groups, choice, model, agent, account, blocked: accountBlocked, accounts, pick: pickChoice, logins, login, on, canPick } =
-    useStartAgent(run, connected, projects.find((each) => each.id === project), latestOf(rows, project));
+    useStartAgent(run, connected, projects.find((each) => each.id === project), latestOf(rows, project ?? null));
 
   // The base branch, as the desktop's branch pill picks it: the project's branches, the checked-out one first; none
   // picked, the Mac starts from the checked-out one.

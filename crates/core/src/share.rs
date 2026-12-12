@@ -70,6 +70,23 @@ pub fn one_local(data: &Path, project: Option<&Project>, spec: &Spec) -> io::Res
     }
 }
 
+/// Sessions in archive's Undo grace that still occupy `project`'s own folder.
+pub fn archiving_local(data: &Path, project: Option<&Project>, spec: &Spec) -> Vec<String> {
+    let Some(folder) = project.map(|p| Path::new(&p.folder)) else {
+        return vec![];
+    };
+    if key(folder) != key(Path::new(&spec.cwd)) {
+        return vec![];
+    }
+    in_folder(data, folder, Some(&spec.id))
+        .into_iter()
+        .filter(|o| {
+            crate::session::lifecycle(&o.dir).0.is_none() && crate::session::archiving(&o.dir)
+        })
+        .map(|o| o.id)
+        .collect()
+}
+
 /// Whether `spec` holds its project's own folder, unarchived, so no other session may start there
 /// [D306].
 pub fn holds_local(spec: Option<&Spec>, projects: &[Project]) -> bool {
@@ -77,6 +94,7 @@ pub fn holds_local(spec: Option<&Spec>, projects: &[Project]) -> bool {
         (projects.iter())
             .any(|p| s.project.as_ref() == Some(&p.id) && Path::new(&p.folder) == Path::new(&s.cwd))
             && crate::session::lifecycle(&s.dir).0.is_none()
+            && !crate::session::archiving(&s.dir)
     })
 }
 

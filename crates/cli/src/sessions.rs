@@ -289,6 +289,8 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
         if !core::os::is_daemon_mode() {
             crate::sim::removed(data, id);
         }
+    } else {
+        eprintln!("brigadierd: delete of {id}: {}", reply["left"]);
     }
     Ok(reply)
 }
@@ -413,8 +415,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
             "worktrees": worktrees, "bytes": bytes, "over": over, "merged": merged, "branches": branches,
-            "removing": project.removing, "lost": lost,
-            "emulators": crate::sim::owners::project_avd_count(data, id)}),
+            "removing": project.removing, "lost": lost}),
         );
     }
     // Settling needs a host, which is refused once the project is marked as being removed.

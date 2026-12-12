@@ -1,9 +1,10 @@
 import { type ReactNode, useId, useState } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
+import { RailItem } from "../components/composer/rail";
 import { cx } from "../components/cx";
 import { CheckCircle, ChevronDown, Dot, Spinner, Tasks, Warning, X } from "../icons";
-import { Line, ROW } from "./source/rows";
+import { Line } from "./source/rows";
 import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, planCount, planEnded, planSaid } from "../../../shared/rows";
 
 export type Step = { text: string; status: string };
@@ -38,7 +39,7 @@ function StepRow({ step, working }: { step: Step; working: boolean }) {
   );
 }
 
-/** Plans opened by hand, by session: hiding the card unmounts it, and it comes back as it was left. */
+/** Plans opened by hand, by session: leaving the session unmounts it, and it comes back as it was left. */
 const planFolds = new Map<string, { open: boolean; earlier: boolean; shown: number; of?: string }>();
 
 /**
@@ -46,7 +47,7 @@ const planFolds = new Map<string, { open: boolean; earlier: boolean; shown: numb
  * update_plan), with the finished steps it has since left out: one line, the step under way (else the next one) and the
  * count, a cancelled step in neither number; it opens to the list, what's ended gathered in one row.
  */
-export function Plan({ owner, plan, working }: { owner: string; plan: readonly Step[]; working: boolean }) {
+function Plan({ owner, plan, working }: { owner: string; plan: readonly Step[]; working: boolean }) {
   const [fold, setFold] = useState(() => planFolds.get(owner) ?? { open: false, earlier: false, shown: FINISHED });
   const { open, earlier } = fold;
   const change = (next: Partial<typeof fold>) => {
@@ -69,7 +70,7 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
   const current = left.find((step) => step.status === "in_progress") ?? left[0];
   return (
     <Collapsible open={open} onOpenChange={(next) => change({ open: next })} className="flex min-h-0 flex-col">
-      <CollapsibleTrigger className={cx(ROW, "shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring")}>
+      <CollapsibleTrigger className="flex min-h-8 w-full min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-control px-2 text-start text-sm text-row-foreground transition-colors hover:text-foreground focus-visible:focus-ring">
         <span aria-hidden className="flex min-w-5 shrink-0 items-center justify-center svg:size-4">
           {over ? failed.length ? <Warning className="text-warning" /> : <CheckCircle className="text-success" /> : open ? <Tasks /> : mark(current?.status ?? "", working)}
         </span>
@@ -78,7 +79,7 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
         <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 transition motion-reduce:transition-none", open && "rotate-180")} />
       </CollapsibleTrigger>
       <CollapsibleContent className="flex min-h-0 flex-col data-starting-style:*:shrink-0">
-        <div className="-me-2.5 flex max-h-60 min-h-0 flex-col overflow-y-auto pt-1 scroll-gutter">
+        <div className="flex max-h-queue-max min-h-0 flex-col overflow-y-auto scroll-gutter">
           {ended.length > 0 && !over && (
             <button type="button" aria-expanded={earlier} aria-controls={past} onClick={() => change({ earlier: !earlier })} className="flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-label text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring">
               <span aria-hidden className="flex min-w-5 justify-center svg:size-4"><CheckCircle /></span>
@@ -96,5 +97,22 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
         </div>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/**
+ * The plan as a strip of the composer rail, above the field in a session's chat and a worker's tab alike; folding
+ * away as its plan goes, with the last steps it had still drawn while it folds.
+ */
+export function PlanStrip({ owner, plan, working }: { owner: string; plan?: readonly Step[] | null; working: boolean }) {
+  const [kept, setKept] = useState(plan);
+  if (plan?.length && plan !== kept) setKept(plan);
+  if (!kept?.length) return null;
+  return (
+    <RailItem label={PLAN_TITLE} shown={Boolean(plan?.length)}>
+      <div data-slot="plan-strip" className="px-1 py-1">
+        <Plan owner={owner} plan={kept} working={working} />
+      </div>
+    </RailItem>
   );
 }

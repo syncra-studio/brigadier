@@ -10,8 +10,8 @@ const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
  * A PiP's width as drawn (places.tsx): while dragged, or narrowed beside the one across, it isn't its saved width;
  * and narrowed, the most it may be drawn at.
  */
-/** `bar`: where its buttons go, beside it or, with no room either side, inside it; `bubble`, shrunk to one, `toBubble` shrinks or opens it. */
-export const PipWidth = createContext<{ width: number; most?: number; bar?: "before" | "after" | "inside"; bubble?: boolean; toBubble?: (bubble: boolean) => void } | undefined>(undefined);
+/** `bar`: where its buttons go, beside it or, with no room either side, inside it. */
+export const PipWidth = createContext<{ width: number; most?: number; bar?: "before" | "after" | "inside" } | undefined>(undefined);
 
 /**
  * A view's zoom (tab.tsx): the screen's width at Point accurate, in device points, from its native pixels over their

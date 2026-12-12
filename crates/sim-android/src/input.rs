@@ -85,10 +85,16 @@ pub(super) async fn send(e: &Emu, ev: pb::input_event::Type, live: bool) -> Resu
     }
     let (t, rx) = tokio::sync::mpsc::unbounded_channel();
     let mut client = e.client.clone();
+    let slot = e.input.clone();
+    let handle = t.clone();
     tokio::spawn(async move {
         let events = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
         if let Err(s) = client.stream_input_event(events).await {
             eprintln!("input: {}", words(s));
+        }
+        let mut current = lock(&slot);
+        if current.as_ref().is_some_and(|s| s.same_channel(&handle)) {
+            *current = None;
         }
     });
     t.send(ev).map_err(|_| "The input stream didn't open.")?;

@@ -242,6 +242,10 @@ pub trait Adapter: Sync {
     fn acks_control(&self, _msg: &Value) -> bool {
         self.acks()
     }
+    /// True when its reply to a steer says the agent read it: till then the steer waits, unjoined.
+    fn steer_waits_for_ack(&self) -> bool {
+        false
+    }
     /// Compactions before rebirth: 0 under default deterministic skeleton renewal (emergency
     /// mid-turn auto-compaction stays on as a safety net), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {

@@ -176,6 +176,10 @@ impl Thread {
         if kind.is_empty() || (kind == "text" && s(item, &["text"]).trim().is_empty()) {
             return;
         }
+        // A reply the agent follows with another, nothing run between, stays shown: never folded.
+        if item["commentary"] != true {
+            self.retain_reply(false, self.items.len());
+        }
         self.break_group();
         let streaming = kind == "text_delta";
         let at = self.add(

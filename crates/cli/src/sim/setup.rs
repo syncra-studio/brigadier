@@ -453,7 +453,6 @@ pub(super) fn remove_avd(data: &Path, name: &str) -> Result<(), String> {
             .and(gone(fs::remove_file(home.join(format!("{name}.ini")))))
             .map_err(|e| format!("Couldn't delete the emulator {name}: {e}"))?;
     }
-    super::owners::forget(data, name)?;
     records::avd_removed(data, name);
     Ok(())
 }

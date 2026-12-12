@@ -1,6 +1,6 @@
 // Full-screen mockup viewer on iPhone, portrait or landscape: live sandboxed HTML (SiteView, desktop pages fitted and
-// pinch-zoomed natively) or a pinch-zoomable still, under a collapsible floating Liquid Glass HUD with A / B / C pills,
-// Fit, Hide, the option's why, Comment and Build.
+// pinch-zoomed natively) or a pinch-zoomable still (static images and local previews' captured pictures), under a
+// collapsible floating Liquid Glass HUD with A / B / C pills, Fit, Hide, the option's why, Comment and Build.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -123,7 +123,7 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
         ) : shotAtt ? (
           <ZoomImage key={`${option.key}:${fitKey}`} owner={sourceSession} attachment={shotAtt} label={`${option.key} · ${option.name}`} />
         ) : (
-          <Centered words="Image unavailable." />
+          <Centered words={option.kind === "url" ? "Preview wasn’t captured." : "Image unavailable."} />
         )}
       </SafeAreaView>
 

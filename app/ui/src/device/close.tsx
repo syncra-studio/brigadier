@@ -8,37 +8,35 @@ import { ask } from "../daemon";
 import { store } from "../onboarding/api";
 import { getSettings, setSetting } from "../settings/api";
 import { DEVICE_WORDS as W } from "../../../shared/device";
-import { standIn } from "./add";
-import { closeTab, useViews, viewsProject } from "./views";
+import { closeTab, useViews, viewsSession } from "./views";
 
 /*
- * ✕ on a device tab (owner, 2026-12-06): Keep running only closes the view, as before; Shut down stops the device too.
+ * ✕ on a device tab: Keep running closes the view and releases this session's lease; Shut down stops the device too.
  * Don't ask again keeps the pick in Settings (`sim_close`).
  */
 
-const asking = store<{ project: string; device: string; name: string } | null>(null);
+const asking = store<{ session: string; device: string; name: string } | null>(null);
 
 function shutDown(device: string) {
-  ask({ op: "sim_control", project: viewsProject(), device, control: "shutdown" }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" }));
+  ask({ op: "sim_control", device, control: "shutdown" }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" }));
 }
 
 /** The panel tab's ✕ for `device`. */
 export function askClose(device: string, name: string) {
-  if (standIn(device)) return closeTab(device);
   const pick = getSettings()?.sim_close ?? "ask";
   if (pick !== "ask") {
     closeTab(device);
     if (pick === "shutdown") shutDown(device);
     return;
   }
-  asking.set({ project: viewsProject(), device, name });
+  asking.set({ session: viewsSession(), device, name });
 }
 
 /** Mounted once, in the main window's shell, so a PiP's ✕ asks with Files open too. */
 export function CloseDeviceDialog() {
   const pending = asking.use();
-  const { project } = useViews();
-  const now = pending?.project === project ? pending : null;
+  const { session } = useViews();
+  const now = pending?.session === session ? pending : null;
   const keep = useRef<HTMLButtonElement>(null);
   const [remember, setRemember] = useState(false);
   useEffect(() => {

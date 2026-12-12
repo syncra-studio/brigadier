@@ -4,7 +4,7 @@
 //! the Desktop, as Claude Code's do.
 
 use super::create::Booting;
-pub use super::create::create;
+pub use super::create::{create, delete};
 mod ios;
 mod reads;
 mod route;
@@ -134,6 +134,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
     }
     if what == "shutdown" && done.is_ok() {
         super::records::unbooted(data, &d.udid);
+        super::holder::clear_device(&d.udid);
     }
     match done {
         Ok(mut v) => {
@@ -455,8 +456,8 @@ fn droid(
     }
 }
 
-/// The project's Boot, answered once it's up. Recorded, so Remove stops it.
-pub fn boot(data: &Path, project: &str, device: &str) -> Value {
+/// Boots `device` (optionally attaching its soft lease to `session`), answered once it's up.
+pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let busy = super::holder::one_at_a_time(device);
     let _one = lock(&busy);
     let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == device));
@@ -465,8 +466,8 @@ pub fn boot(data: &Path, project: &str, device: &str) -> Value {
         Ok(None) => return json!({"ok": false, "error": format!("No device {device}.")}),
         Err(e) => return json!({"ok": false, "error": e}),
     };
-    if let Err(error) = super::owners::claim(data, project, device) {
-        return json!({"ok": false, "error": error});
+    if !session.is_empty() {
+        super::holder::try_lease(data, session, device);
     }
     let _booting = Booting::start(device);
     if !d.booted {

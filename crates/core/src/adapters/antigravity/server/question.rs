@@ -72,11 +72,26 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
         };
         prompts = vec![words, std::mem::take(&mut st.held)];
     }
+    // Unsent steers go last, with the last prompt: their ids settle as agy reads them, and a
+    // retry re-holds only what isn't theirs.
+    let (steered, mut steers) = super::steer::take(st);
+    let last = prompts.len() - 1;
+    let own = prompts[last].len();
+    prompts[last].extend(steered);
     let (mut cid, mut sent) = (Some(cid), true);
-    for (idx, prompt) in prompts.into_iter().filter(|p| !p.is_empty()).enumerate() {
+    for (idx, prompt) in prompts.into_iter().enumerate() {
+        if prompt.is_empty() {
+            continue;
+        }
         st.prompts += 1;
         let cid = cid.take().unwrap_or_default();
-        let retry = (retryable || (was_asked && idx > 0)).then(|| prompt.clone());
+        let keep = if idx == last { own } else { prompt.len() };
+        let retry = (retryable || (was_asked && idx > 0)).then(|| prompt[..keep].to_vec());
+        let steers = if idx == last {
+            std::mem::take(&mut steers)
+        } else {
+            vec![]
+        };
         let params = json!({"sessionId": sid, "prompt": prompt});
         let turn = st.turn;
         let id = ask(
@@ -88,6 +103,7 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
                 compact: false,
                 turn,
                 retry,
+                steers,
             },
         );
         // A failed write is answered at once, so its waiter is already gone.
@@ -99,16 +115,20 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
 /// A steer while a question, permission or answered waiter is clearing holds till agy resumes:
 /// agy would take it for the answer, or reject it with `-32603` while the waiter tears down.
 pub(super) fn held(st: &mut State, blocks: &Value) -> bool {
-    let hold = st.asked
-        || st.pending_ask.is_some()
-        || st.elicit.is_some()
-        || !st.awaiting.is_empty()
-        || st.flush_held;
+    let hold = holds(st);
     if hold {
         st.held
             .extend(blocks.as_array().into_iter().flatten().cloned());
     }
     hold
+}
+
+pub(super) fn holds(st: &State) -> bool {
+    st.asked
+        || st.pending_ask.is_some()
+        || st.elicit.is_some()
+        || !st.awaiting.is_empty()
+        || st.flush_held
 }
 
 /// Sends held blocks (answer images, steers, deny reasons) once agy has moved past its waiter.
@@ -124,7 +144,7 @@ pub(super) fn flush_held(st: &mut State) {
         return;
     }
     st.flush_held = false;
-    if !st.held.is_empty() {
+    if !st.held.is_empty() || super::steer::unsent(st) {
         send(st, vec![], String::new(), true);
     }
 }
