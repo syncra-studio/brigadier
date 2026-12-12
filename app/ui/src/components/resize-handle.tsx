@@ -10,7 +10,7 @@ export const px = (name: string) => {
 
 /**
  * The grab area straddling a column's edge (the old SidebarResizeHandle): Files' start edge, or with `end` the left
- * sidebar's: 8 wide just past its edge, top to bottom over the titlebar row too, the line on the edge itself [D21 D188]. The
+ * sidebar's: 8 wide just past its edge, top to bottom over the titlebar row too, with no line [D21 D188]. The
  * width goes on `holder`'s data-width while dragged. Dragged under `hideBelow` it closes; with `onOpen` the drag goes on,
  * and coming back over it opens again, a tap on the trackpad each way (no closer than half a second apart). Slowed near
  * `rest`, it holds there with a tap [Arc's numbers].
@@ -116,7 +116,8 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         end ? "app-no-drag end-0 top-0 w-2 translate-x-full rtl:-translate-x-full" : "start-0 top-0 w-resize-handle -translate-x-1/2 justify-center rtl:translate-x-1/2",
       )}
     >
-      <span className={cx("w-px bg-resize-line opacity-0 group-hover/resize:opacity-100 group-data-resizing/resize:opacity-100", end && "-translate-x-1/2 rtl:translate-x-1/2")} />
+      {/* The left sidebar's shows no line, as Arc's: the cursor alone says it resizes. */}
+      {!end && <span className="w-px bg-resize-line opacity-0 group-hover/resize:opacity-100 group-data-resizing/resize:opacity-100" />}
     </div>
   );
 }
