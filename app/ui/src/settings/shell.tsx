@@ -1,4 +1,4 @@
-import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { readAccounts, useFreshAccounts } from "../accounts/api";
 import { openProfile } from "../browser/imports";
@@ -6,8 +6,8 @@ import { reloadProfileTabs } from "../browser/profiles";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { showToast } from "../components/toast";
-import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
-import { ArrowLeft, type IconProps, MagnifyingGlassSearch, XCircleFilled } from "../icons";
+import { NavBadge, NavHeader, NavList, NavRow, NavSection } from "../components/nav";
+import { ArrowLeft, MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { useDaemon, view } from "../daemon";
 import { openFeedback } from "../feedback/state";
 import { errorText, loadProfile, replayIntro } from "../onboarding/api";
@@ -132,14 +132,6 @@ function reveal(label: string): void {
   requestAnimationFrame(find);
 }
 
-function SettingsBadge({ icon: Icon, tone, className }: { icon: ComponentType<IconProps>; tone: string; className?: string }) {
-  return (
-    <span aria-hidden className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", tone, className)}>
-      <Icon className="size-3.5" />
-    </span>
-  );
-}
-
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
 
 /** The sidebar while Settings is open: its title, the search, then the pages; typing lists the rows found. */
@@ -210,7 +202,7 @@ export function SettingsNav({ current }: { current: string }) {
               {results.map((result, index) => (
                   <li key={`${result.page.id}:${result.row?.label ?? ""}`}>
                     <NavRow data-active={index === active || undefined} className="items-start py-2.5" onMouseEnter={() => setActive(index)} onClick={() => openResult(result)}>
-                      <SettingsBadge icon={result.page.icon} tone={result.page.tone} className="mt-0.5" />
+                      <NavBadge icon={result.page.icon} tone={result.page.tone} className="mt-0.5" />
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate">{result.row?.label ?? result.page.label}</span>
                         {result.row && (
@@ -232,7 +224,7 @@ export function SettingsNav({ current }: { current: string }) {
                 {SETTINGS_PAGES.filter((page) => page.group === group).map((page) => (
                     <li key={page.id}>
                       <NavRow aria-current={page.id === settingsPage(current).id ? "page" : undefined} onClick={() => openSettings(page.id)}>
-                        <SettingsBadge icon={page.icon} tone={page.tone} />
+                        <NavBadge icon={page.icon} tone={page.tone} />
                         <span className="truncate">{page.label}</span>
                       </NavRow>
                     </li>

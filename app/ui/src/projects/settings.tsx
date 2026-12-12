@@ -4,24 +4,27 @@ import { Button } from "../components/button";
 import { CodeEditor } from "../components/code-editor";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
-import { Dialog, DialogContent, DialogTitle } from "../components/dialog";
+import { Dialog, DialogContent, DialogTitle, SHEET_FRAME } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
+import { NavBadge, NavList, NavRow } from "../components/nav";
 import { Select } from "../components/select";
 import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
 import { ProfileDisc } from "../browser/profile-mark";
 import { useDefaultProfile, useProfiles } from "../browser/profiles";
 import { useDaemon } from "../daemon";
-import { Copy, Folder, FolderOpen, Plus, Trash } from "../icons";
+import { ChatCompose, Copy, Folder, FolderOpen, Plus, Terminal, Trash } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
 import { useSettings } from "../settings/api";
 import { shortPath } from "../onboarding/sources";
 import { IconPicker } from "./icon-picker";
+import { ColourDots } from "./next-space";
+import { tintOf } from "../sidebar/row";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
@@ -32,9 +35,10 @@ import { fileManager } from "../../../shared/files";
 import { DefaultModel } from "./default-model";
 
 /*
- * A project's settings, a dialog over the page in front [D176 D780 D782]: everything set for one project in one list, no Plugins (Settings › Plugins, D185),
- * no search or Open on GitHub [D259]. Each row saves as it changes [D30], Rust's record holding it (nothing written into the repo, D211); a refusal shows its reason
- * under its row. Remove project is last, apart.
+ * A project's settings, a glass dialog over the page in front [D176 D780 D782]: its tile on top (icon, name typed in place, colour
+ * dots), then its groups in a rail and the picked group's rows beside it; no Plugins (Settings › Plugins, D185), no search or Open on
+ * GitHub [D259]. Each row saves as it changes [D30], Rust's record holding it (nothing written into the repo, D211), a colour
+ * retinting the space at once; a refusal shows its reason under its row. Remove project is last, apart.
  */
 
 /** Where its data comes from: the daemon. */
@@ -74,11 +78,13 @@ function Row({ label, line, error, wide = false, children }: { label: string; li
 }
 
 /** A text that saves when you leave it or press Enter; Escape puts the saved one back. `onBack`: it's the saved one again. */
-function SavedInput({ value, onSave, onBack, ...props }: { value: string; onSave: (value: string) => void; onBack: () => void; placeholder?: string; "aria-label": string; className?: string; inputMode?: "numeric" }) {
+function SavedInput({ value, onSave, onBack, plain = false, ...props }: { value: string; onSave: (value: string) => void; onBack: () => void; placeholder?: string; "aria-label": string; className?: string; inputMode?: "numeric"; plain?: boolean }) {
   const [typed, setTyped] = useState(value);
   useEffect(() => setTyped(value), [value]);
+  // `plain`: words typed over in place, a field only while hovered or typed in.
+  const Field = plain ? "input" : Input;
   return (
-    <Input
+    <Field
       {...props}
       value={typed}
       spellCheck={false}
@@ -118,8 +124,9 @@ export function ProjectSettingsHost() {
   }, []);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeProject()}>
-      <DialogContent frame="project-dialog max-w-wide-dialog gap-0 p-0">
-        <DialogTitle className="shrink-0 truncate ps-6 pe-12 pt-6 pb-5 leading-tight">{project ? `${project.name} settings` : "Project settings"}</DialogTitle>
+      {/* Focus waits on the card, so no ring sits on a group before the keys are used. */}
+      <DialogContent data-dialog="project-settings" frame={SHEET_FRAME} initialFocus={() => document.querySelector<HTMLElement>("[data-dialog=project-settings]")}>
+        <DialogTitle className={project ? "sr-only" : "shrink-0 truncate ps-6 pe-12 pt-6 pb-5 leading-tight"}>{project ? `${project.name} settings` : "Project settings"}</DialogTitle>
         {project ? (
           <ProjectSettings key={id} project={project} source={daemonSettings} />
         ) : (
@@ -163,9 +170,18 @@ function WorkInRow({ project, error, onSave }: { project: Project; error?: strin
   );
 }
 
+type Group = "project" | "sessions" | "setup" | "remove";
+const GROUPS = [
+  { id: "project", label: "Project", line: "Where it is and the GitHub account it uses", icon: Folder, tone: "bg-group-blue" },
+  { id: "sessions", label: "New sessions", line: "How each new session here starts", icon: ChatCompose, tone: "bg-group-purple" },
+  { id: "setup", label: "Setup", line: "Secret files and scripts for each new worktree", icon: Terminal, tone: "bg-group-orange" },
+  { id: "remove", label: "Remove", line: "Take it out of Brigadier", icon: Trash, tone: "bg-group-red" },
+] as const;
+
 function ProjectSettings({ project, source }: { project: Project; source: SettingsSource }) {
   // With none of its own, a project's branches start with Settings › Git's prefix.
   const inherited = useSettings().value?.branch_prefix ?? PROJECT_WORDS.branchPrefix.default;
+  const [group, setGroup] = useState<Group>("project");
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [checking, setChecking] = useState(true);
   const [repos, setRepos] = useState<string[] | null>(null);
@@ -246,10 +262,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
   const logins = github?.logins ?? [];
   const { sees, line: githubLine } = githubWords(github, checking);
 
-  const showGithub = github?.github ?? Boolean(account);
-  // If its GitHub facts arrive after opening Settings, add the row below the existing controls.
-  const [githubAtTop] = useState(showGithub);
-  const githubRow = showGithub && (
+  // Last in its group, so its GitHub facts arriving after it opens move nothing above.
+  const githubRow = (github?.github ?? Boolean(account)) && (
     <Row label={PROJECT_WORDS.github.label} line={githubLine} error={errors.github_account}>
       <Select
         label={PROJECT_WORDS.github.label}
@@ -268,120 +282,166 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
     </Row>
   );
 
+  const picked = GROUPS.find((each) => each.id === group)!;
   return (
-    <div className="scroll-gutter min-h-0 flex-1 overflow-y-auto border-t border-divider ps-6 pe-3.5 pb-6">
-      <ul aria-label="General">
-        <Row label="Name" line={project.icon ? "What the sidebar calls it; click its icon to change it" : "What the sidebar calls it; its icon is the folder's logo, else these initials — click it to pick another"} error={errors.name ?? errors.icon}>
-          {/* An image shows once Rust has copied it in; a colour or emoji at once [D30]. */}
-          <IconPicker id={project.id} name={project.name} icon={project.icon} onChange={(icon) => save("icon", icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
-          <SavedInput aria-label="Name" value={project.name} onSave={(name) => (name.trim() ? save("name", { name: name.trim() }, ["--name", name.trim()]) : refuse("name", "Name can't be empty."))} onBack={() => clear("name")} />
-        </Row>
-        <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
-          <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
-          <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
-            <FolderOpen />
-          </TooltipIconButton>
-          <TooltipIconButton tooltip="Copy path" size="icon-sm" onClick={() => copyWithToast(project.folder, "path")}>
-            <Copy />
-          </TooltipIconButton>
-          <Button variant="outline" size="sm" disabled={sessions > 0} onClick={() => void changeFolder()}>
-            Change
-          </Button>
-        </Row>
-        {folderKind && (
-        <Row label="Repositories" line="The repositories in this folder; a session works on its own copies of the ones it needs" error={errors.repos}>
-          <span className="min-w-0 truncate text-end text-xs text-muted-foreground" title={repos?.join(", ")}>
-            {repos === null ? (errors.repos ? "" : "Reading…") : repos.length === 0 ? "None yet" : `${plural(repos.length, "repository", "repositories")} · ${repos.slice(0, 3).join(", ")}${repos.length > 3 ? ` + ${repos.length - 3}` : ""}`}
-          </span>
-        </Row>
-        )}
-        {githubAtTop && githubRow}
-        <Row label={PROJECT_WORDS.defaultModel.label} line={PROJECT_WORDS.defaultModel.line} error={errors.default_agent}>
-          <DefaultModel project={project} onSave={(change, args) => save("default_agent", change, args)} />
-        </Row>
-        {!folderKind && <WorkInRow project={project} error={errors.work_in} onSave={({ change, arg }) => save("work_in", change, ["--work-in", arg])} />}
-        <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
-          <Select
-            label={PROJECT_WORDS.browserProfile.label}
-            // One that's gone is the default, as Rust resolves it [D769].
-            value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback.id}
-            align="end"
-            className="w-full"
-            onChange={(id) => save("browser_profile", { browser_profile: id }, ["--browser-profile", id])}
-            options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))}
+    <>
+      <div className="flex shrink-0 items-center gap-3.5 ps-6 pe-12 pt-6 pb-5">
+        {/* An image shows once Rust has copied it in; a colour or emoji at once [D30]. */}
+        <IconPicker big id={project.id} name={project.name} icon={project.icon} onChange={(icon) => save("icon", icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+          <SavedInput
+            plain
+            aria-label="Name"
+            className="-mx-1.5 w-full min-w-0 rounded-control bg-transparent px-1.5 text-lg font-semibold outline-none hover:bg-fill focus-visible:bg-fill focus-visible:focus-ring"
+            value={project.name}
+            onSave={(name) => (name.trim() ? save("name", { name: name.trim() }, ["--name", name.trim()]) : refuse("name", "Name can't be empty."))}
+            onBack={() => clear("name")}
           />
-        </Row>
-        <Row label={PROJECT_WORDS.trust.label} line={PROJECT_WORDS.trust.line} error={errors.trusted}>
-          <Switch aria-label={PROJECT_WORDS.trust.label} checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
-        </Row>
-        <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
-          <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? inherited} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
-        </Row>
-        <Row wide label={PROJECT_WORDS.secrets.label} line={PROJECT_WORDS.secrets.line} error={errors.include}>
-          <div className="flex w-full flex-col gap-1.5">
-            {files.map((file, index) => (
-              <div key={index} className="flex items-center gap-1">
-                <Input
-                  value={file}
-                  placeholder={PROJECT_WORDS.secrets.placeholder}
-                  spellCheck={false}
-                  aria-label={`Secret file ${index + 1}`}
-                  className="font-mono"
-                  onChange={(event) => setFiles(files.map((each, at) => (at === index ? event.target.value : each)))}
-                  onBlur={() => saveFiles(files)}
-                  onKeyDown={(event) => escape(event, files.join("\n") !== project.include.join("\n"), () => setFiles(project.include))}
-                />
-                <TooltipIconButton tooltip={`Remove ${file || "this file"}`} size="icon-md" onClick={() => saveFiles(files.filter((_, at) => at !== index))}>
-                  <Trash />
-                </TooltipIconButton>
-              </div>
+          {/* Its colour is its icon's: picked, the space and its badge take it at once. */}
+          <ColourDots value={tintOf(project)} onPick={(tint) => save("icon", { icon: `tag:${tint}` }, ["--icon", `tag:${tint}`])} />
+          <ErrorLine error={errors.name ?? errors.icon} />
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 border-t border-divider">
+        <nav aria-label="Groups" className="w-48 shrink-0 border-e border-divider p-2">
+          <NavList>
+            {GROUPS.map((each) => (
+              <li key={each.id}>
+                <NavRow aria-current={each.id === group ? "page" : undefined} onClick={() => setGroup(each.id)}>
+                  <NavBadge icon={each.icon} tone={each.tone} />
+                  <span className="truncate">{each.label}</span>
+                </NavRow>
+              </li>
             ))}
-            <Button variant="ghost" size="sm" className="self-start" onClick={() => setFiles([...files, ""])}>
-              <Plus />
-              {PROJECT_WORDS.secrets.add}
-            </Button>
+          </NavList>
+        </nav>
+        <div className="scroll-gutter flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto ps-6 pe-3.5 pt-4 pb-6">
+          <div className="flex flex-col gap-0.5 px-2">
+            <h2 className="text-sm font-medium">{picked.label}</h2>
+            <p className="text-xs text-muted-foreground">{picked.line}</p>
           </div>
-        </Row>
-        <Row wide label={PROJECT_WORDS.setup.label} line={`${PROJECT_WORDS.setup.line}; saved when you click away`} error={errors.setup}>
-          <div className="w-full" onBlur={() => setup !== project.setup && save("setup", { setup }, ["--setup", setup])} onKeyDown={(event) => escape(event, setup !== project.setup, () => setSetup(project.setup))}>
-            <CodeEditor value={setup} onChange={setSetup} language="bash" label={PROJECT_WORDS.setup.label} placeholder={PROJECT_WORDS.setup.placeholder} className="h-29 rounded-control bg-fill" />
-          </div>
-        </Row>
-        <Row label={PROJECT_WORDS.minutes.label} line={PROJECT_WORDS.minutes.line} error={errors.setup_minutes}>
-          <div className="w-20">
-            <SavedInput
-              aria-label="Time limit in minutes"
-              inputMode="numeric"
-              className="text-end"
-              value={String(project.setup_minutes ?? SETUP_MINUTES)}
-              onSave={(typed) => save("setup_minutes", { setup_minutes: Number(typed) }, ["--setup-minutes", typed.trim()])}
-              onBack={() => clear("setup_minutes")}
-            />
-          </div>
-          <span className="text-muted-foreground">{PROJECT_WORDS.minutes.unit}</span>
-        </Row>
-        <Row wide label={PROJECT_WORDS.background.label} line={PROJECT_WORDS.background.line} error={errors.background}>
-          <div className="w-full" onBlur={() => background !== (project.background ?? "") && save("background", { background }, ["--background", background])} onKeyDown={(event) => escape(event, background !== (project.background ?? ""), () => setBackground(project.background ?? ""))}>
-            <CodeEditor value={background} onChange={setBackground} language="bash" label={PROJECT_WORDS.background.label} placeholder={PROJECT_WORDS.background.placeholder} className="h-29 rounded-control bg-fill" />
-          </div>
-        </Row>
-        {!githubAtTop && githubRow}
-      </ul>
-      {/* Apart, last: nothing above it can lose anything [D782]. */}
-      <section className="mt-10 rounded-control border border-destructive-border p-1">
-        <ul aria-label="Remove project">
-          <li className="flex min-h-12 items-center gap-6 px-2 py-2.5 text-sm">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="font-medium text-foreground">{PROJECT_WORDS.remove.label}</span>
-              <span className="text-xs text-muted-foreground">{PROJECT_WORDS.remove.line(folderKind)}</span>
-            </div>
-            <Button variant="soft-destructive" size="sm" onClick={() => void openRemoveProject(project.id).then(() => closeProject(project.id))}>
-              <Trash />
-              Remove project…
-            </Button>
-          </li>
-        </ul>
-      </section>
-    </div>
+          {group === "remove" ? (
+            <section className="rounded-control border border-destructive-border p-1">
+              <ul aria-label="Remove project">
+                <li className="flex min-h-12 items-center gap-6 px-2 py-2.5 text-sm">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="font-medium text-foreground">{PROJECT_WORDS.remove.label}</span>
+                    <span className="text-xs text-muted-foreground">{PROJECT_WORDS.remove.line(folderKind)}</span>
+                  </div>
+                  <Button variant="soft-destructive" size="sm" onClick={() => void openRemoveProject(project.id).then(() => closeProject(project.id))}>
+                    <Trash />
+                    Remove project…
+                  </Button>
+                </li>
+              </ul>
+            </section>
+          ) : (
+            <ul aria-label={picked.label}>
+              {group === "project" && (
+                <>
+                  <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
+                    <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
+                    <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
+                      <FolderOpen />
+                    </TooltipIconButton>
+                    <TooltipIconButton tooltip="Copy path" size="icon-sm" onClick={() => copyWithToast(project.folder, "path")}>
+                      <Copy />
+                    </TooltipIconButton>
+                    <Button variant="outline" size="sm" disabled={sessions > 0} onClick={() => void changeFolder()}>
+                      Change
+                    </Button>
+                  </Row>
+                  {folderKind && (
+                  <Row label="Repositories" line="The repositories in this folder; a session works on its own copies of the ones it needs" error={errors.repos}>
+                    <span className="min-w-0 truncate text-end text-xs text-muted-foreground" title={repos?.join(", ")}>
+                      {repos === null ? (errors.repos ? "" : "Reading…") : repos.length === 0 ? "None yet" : `${plural(repos.length, "repository", "repositories")} · ${repos.slice(0, 3).join(", ")}${repos.length > 3 ? ` + ${repos.length - 3}` : ""}`}
+                    </span>
+                  </Row>
+                  )}
+                  {githubRow}
+                </>
+              )}
+              {group === "sessions" && (
+                <>
+                  <Row label={PROJECT_WORDS.defaultModel.label} line={PROJECT_WORDS.defaultModel.line} error={errors.default_agent}>
+                    <DefaultModel project={project} onSave={(change, args) => save("default_agent", change, args)} />
+                  </Row>
+                  {!folderKind && <WorkInRow project={project} error={errors.work_in} onSave={({ change, arg }) => save("work_in", change, ["--work-in", arg])} />}
+                  <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
+                    <Select
+                      label={PROJECT_WORDS.browserProfile.label}
+                      // One that's gone is the default, as Rust resolves it [D769].
+                      value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback.id}
+                      align="end"
+                      className="w-full"
+                      onChange={(id) => save("browser_profile", { browser_profile: id }, ["--browser-profile", id])}
+                      options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))}
+                    />
+                  </Row>
+                  <Row label={PROJECT_WORDS.trust.label} line={PROJECT_WORDS.trust.line} error={errors.trusted}>
+                    <Switch aria-label={PROJECT_WORDS.trust.label} checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
+                  </Row>
+                  <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
+                    <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? inherited} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
+                  </Row>
+                </>
+              )}
+              {group === "setup" && (
+                <>
+                  <Row wide label={PROJECT_WORDS.secrets.label} line={PROJECT_WORDS.secrets.line} error={errors.include}>
+                    <div className="flex w-full flex-col gap-1.5">
+                      {files.map((file, index) => (
+                        <div key={index} className="flex items-center gap-1">
+                          <Input
+                            value={file}
+                            placeholder={PROJECT_WORDS.secrets.placeholder}
+                            spellCheck={false}
+                            aria-label={`Secret file ${index + 1}`}
+                            className="font-mono"
+                            onChange={(event) => setFiles(files.map((each, at) => (at === index ? event.target.value : each)))}
+                            onBlur={() => saveFiles(files)}
+                            onKeyDown={(event) => escape(event, files.join("\n") !== project.include.join("\n"), () => setFiles(project.include))}
+                          />
+                          <TooltipIconButton tooltip={`Remove ${file || "this file"}`} size="icon-md" onClick={() => saveFiles(files.filter((_, at) => at !== index))}>
+                            <Trash />
+                          </TooltipIconButton>
+                        </div>
+                      ))}
+                      <Button variant="ghost" size="sm" className="self-start" onClick={() => setFiles([...files, ""])}>
+                        <Plus />
+                        {PROJECT_WORDS.secrets.add}
+                      </Button>
+                    </div>
+                  </Row>
+                  <Row wide label={PROJECT_WORDS.setup.label} line={`${PROJECT_WORDS.setup.line}; saved when you click away`} error={errors.setup}>
+                    <div className="w-full" onBlur={() => setup !== project.setup && save("setup", { setup }, ["--setup", setup])} onKeyDown={(event) => escape(event, setup !== project.setup, () => setSetup(project.setup))}>
+                      <CodeEditor value={setup} onChange={setSetup} language="bash" label={PROJECT_WORDS.setup.label} placeholder={PROJECT_WORDS.setup.placeholder} className="h-29 rounded-control bg-fill" />
+                    </div>
+                  </Row>
+                  <Row label={PROJECT_WORDS.minutes.label} line={PROJECT_WORDS.minutes.line} error={errors.setup_minutes}>
+                    <div className="w-20">
+                      <SavedInput
+                        aria-label="Time limit in minutes"
+                        inputMode="numeric"
+                        className="text-end"
+                        value={String(project.setup_minutes ?? SETUP_MINUTES)}
+                        onSave={(typed) => save("setup_minutes", { setup_minutes: Number(typed) }, ["--setup-minutes", typed.trim()])}
+                        onBack={() => clear("setup_minutes")}
+                      />
+                    </div>
+                    <span className="text-muted-foreground">{PROJECT_WORDS.minutes.unit}</span>
+                  </Row>
+                  <Row wide label={PROJECT_WORDS.background.label} line={PROJECT_WORDS.background.line} error={errors.background}>
+                    <div className="w-full" onBlur={() => background !== (project.background ?? "") && save("background", { background }, ["--background", background])} onKeyDown={(event) => escape(event, background !== (project.background ?? ""), () => setBackground(project.background ?? ""))}>
+                      <CodeEditor value={background} onChange={setBackground} language="bash" label={PROJECT_WORDS.background.label} placeholder={PROJECT_WORDS.background.placeholder} className="h-29 rounded-control bg-fill" />
+                    </div>
+                  </Row>
+                </>
+              )}
+            </ul>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
