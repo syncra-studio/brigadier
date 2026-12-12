@@ -3,7 +3,8 @@ import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } fr
 import type { OpenKind } from "../components/composer/chip";
 import { openWorker } from "../workers/live";
 import type { ComposerFieldHandle } from "../components/composer/field";
-import { type Commands, type Mention, PlusMenu, type SlashCommand } from "../components/composer/menus";
+import { type Commands, type Mention, type SlashCommand } from "../components/composer/menus";
+import { PlusMenu } from "../components/composer/plus-menu";
 import { TOOL_COMMANDS } from "../components/composer/tools";
 import { viewImage } from "../components/image-viewer";
 import { showToast } from "../components/toast";

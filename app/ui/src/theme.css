@@ -1281,6 +1281,15 @@
 @utility note-y {
   translate: 0 attr(data-y px, 0px);
 }
+/* A composer menu (`@`, `/`, +) by its card, where menus.tsx measures it: as wide, above it or below, at most
+   10.5 rows and never past the room it has. */
+@utility composer-menu-at {
+  top: attr(data-top px, auto);
+  bottom: attr(data-bottom px, auto);
+  left: attr(data-left px, 0px);
+  width: attr(data-width px, auto);
+  max-height: min(var(--spacing-command-list), attr(data-room px, var(--spacing-command-list)));
+}
 /* A mockup's pin, at fractions of its frame's width across and down (mockup/pins.tsx). */
 @utility mockup-at {
   left: calc(attr(data-x type(<number>), 0) * 100%);
