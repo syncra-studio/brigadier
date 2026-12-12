@@ -4,13 +4,13 @@
 // used of its limits; then its models, starred ones marked, older ones folded. A model or a login picks and closes;
 // a level, Fast and a star keep it open.
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { accountName, activeLimits, countdown, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
 import { effortOf, favorites, isOld as old, type Model, type ModelChoice, type ModelGroup, type Quota, star } from "../../../app/shared/session/model";
 import { effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import { haptic } from "../haptics";
-import { Card, Input } from "../kit";
+import { Card, Input, Switch } from "../kit";
 import { InView, Sheet } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
 import { color, opacity, space, spacing, text, touch } from "../theme";
@@ -164,7 +164,7 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
                 {/* The desktop's tip on Fast, which a phone has no hover for. */}
                 <Text style={g.detail}>{used.model.fast ?? noFast(used.model.name)}</Text>
               </View>
-              <Switch accessibilityLabel={MODEL_WORDS.fast} value={fastOn} disabled={!used.model.fast} onValueChange={(fast) => pick(used, { fast }, true)} />
+              <Switch label={MODEL_WORDS.fast} on={fastOn} disabled={!used.model.fast} onChange={(fast) => pick(used, { fast }, true)} />
             </View>
           </Card>
         </>
