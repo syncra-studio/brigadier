@@ -465,13 +465,6 @@ export function stepTab(owner: string, step: 1 | -1): void {
   selectTab(owner, order[(order.indexOf(now.active) + step + order.length) % order.length]!);
 }
 
-/** ⌘1 is Chat, ⌘2 to ⌘8 the tabs after it, ⌘9 the last, as browsers do. */
-export function selectNumber(owner: string, number: number): void {
-  const order = tabOrder(tabsOf(owner));
-  const id = number === 9 ? order.at(-1) : order[number - 1];
-  if (id) selectTab(owner, id);
-}
-
 /**
  * Home's tabs show on the session at once; `start --carry-tabs` moves what Rust has, so `start` waits its turn behind
  * Home's changes still out. The session's rev 0 yields to Rust's first answer after.

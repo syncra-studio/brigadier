@@ -24,9 +24,8 @@
   /* Menus, popovers, tooltips and the summary card: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
-  /* The summary card's edge, and its rows' hover [D136 D139]. */
+  /* The summary card's edge [D136]. */
   --color-summary-edge: #3b3b3b;
-  --color-summary-row-hover: #3d3d3d;
   /* A menu's and popover's fill: the popover at 90%, over a blur [D73]. */
   --color-menu: color-mix(in oklab, var(--color-popover) 90%, transparent);
   /* A pill's fill (a secondary button's), its edge (border), the active tab and picked row (ghost hover). */
@@ -3389,15 +3388,6 @@
 /* A highlighted token in the theme's own colour (data-colour, from shiki's pierre-dark) [D1059]. */
 @utility token-colour {
   color: attr(data-colour type(<color>), currentcolor);
-}
-
-/* A summary row's hover actions, over its words from transparent to the row's colour (the old app's row-backing). */
-@utility row-backing {
-  background-image: linear-gradient(to right, transparent, var(--row-backing, var(--color-popover)) calc(var(--spacing) * 4));
-}
-/* Over a summary card row's hover wash [D139]. */
-@utility row-backing-hover {
-  --row-backing: var(--color-summary-row-hover);
 }
 
 /* A message rail tick's line: its width grows by `data-grow` (0–1, the fisheye) toward the hovered size. */

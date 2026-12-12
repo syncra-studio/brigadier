@@ -8,6 +8,9 @@ import { cx } from "./cx";
  * their list away, and lists of rows.
  */
 
+/** A row's hover: the translucent fill at the row radius, kept while its `group/row` is hovered or its menu open. */
+export const ROW_FILL = "rounded-row hover:bg-fill group-hover/row:bg-fill group-has-data-popup-open/row:bg-fill focus-visible:focus-ring";
+
 /**
  * A navigation row (30 tall, r10): icon, label, then anything at its end. Hovered or current
  * (`aria-current`, `data-active`), it is filled; current, its words are white. Inside a `group/row` it stays filled while the pointer is anywhere in the row, its hover
@@ -18,8 +21,9 @@ export function NavRow({ className, ...props }: ComponentProps<"button">) {
     <button
       type="button"
       className={cx(
-        "relative flex min-h-nav-row w-full min-w-0 cursor-pointer items-center gap-2 rounded-row ps-2 pe-1.5 text-start text-sm text-foreground",
-        "hover:bg-fill group-hover/row:bg-fill group-has-data-popup-open/row:bg-fill focus-visible:focus-ring page-current:bg-selection page-current:text-primary data-active:bg-selection data-active:text-primary svg:shrink-0 svg:size-icon-md",
+        "relative flex min-h-nav-row w-full min-w-0 cursor-pointer items-center gap-2 ps-2 pe-1.5 text-start text-sm text-foreground",
+        ROW_FILL,
+        "page-current:bg-selection page-current:text-primary data-active:bg-selection data-active:text-primary svg:shrink-0 svg:size-icon-md",
         className,
       )}
       {...props}

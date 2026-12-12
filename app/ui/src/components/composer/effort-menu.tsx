@@ -55,7 +55,7 @@ export function EffortMenu({ groups, value, onChange, disabled, container, trigg
         <span className="truncate">{word}</span>
         {fast && at >= 0 && <Bolt aria-hidden className="size-icon-xs! text-glyph-5" />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent native={false} side="bottom" align="end" container={container} data-slot="effort-menu" className="w-49 p-1.5">
+      <DropdownMenuContent side="bottom" align="end" container={container} data-slot="effort-menu" className="w-49 p-1.5">
         {model.efforts.length > 0 && (
           <>
             <DropdownMenuLabel variant="heading" className="truncate pt-1 pb-1 text-xs! font-medium text-placeholder">{effortFor(model.name)}</DropdownMenuLabel>

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
+import { ROW_FILL } from "../components/nav";
 import { CheckCircle, ChevronDown, Spinner, Warning, X } from "../icons";
 import { PLAN_TITLE, planSaid } from "../../../shared/rows";
 
@@ -57,7 +58,7 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
   const at = plan.filter((step) => step.status === "completed" || step.status === "in_progress").length;
   return (
     <Collapsible open={open} onOpenChange={(next) => (planFolds.set(owner, next), setOpen(next))} className="flex min-h-0 flex-col">
-      <CollapsibleTrigger className="flex shrink-0 cursor-pointer items-center gap-2 rounded-sm text-label font-medium text-foreground focus-visible:focus-ring">
+      <CollapsibleTrigger className={cx("-mx-2 flex h-7 shrink-0 cursor-pointer items-center gap-2 px-2 text-label font-medium text-foreground", ROW_FILL)}>
         <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 text-muted-foreground transition motion-reduce:transition-none", !open && "-rotate-90")} />
         <span className="min-w-0 flex-1 truncate text-start">{PLAN_TITLE}</span>
         <span className="shrink-0 font-normal text-muted-foreground tabular-nums">{`${at} of ${total}`}</span>

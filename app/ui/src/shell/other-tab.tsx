@@ -15,7 +15,7 @@ import { FileIcon } from "../icons/file-types";
 import { useMockup } from "../mockup/live";
 import { findNotePin, findWebPin, toggleNotePin, toggleWebPin, usePins } from "../sidebar/pins";
 import { PIN_WORDS } from "../../../shared/pins";
-import { BUTTON, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
+import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
 import { useNoteEmoji, useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
 import { HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
@@ -32,7 +32,7 @@ function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
 }
 
 /** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu; `classes`, another bar's look for its parts. */
-export function TabFace({ id, name, icon, after, selected, classes, separator, closing, fresh, onFresh, keycap, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; keycap?: string | undefined; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+export function TabFace({ id, name, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}
@@ -73,13 +73,10 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
         {icon}
         <span className={classes?.title ?? cx(TITLE, italic && "italic")}>{name}</span>
         {after}
-        <Keycap keycap={keycap} />
       </button>
-      {!keycap && (
-        <button type="button" data-slot="tab-close" aria-label={`Close ${name} tab`} onClick={onClose} className={classes?.close ?? CLOSE}>
-          <X className="size-icon-sm" />
-        </button>
-      )}
+      <button type="button" data-slot="tab-close" aria-label={`Close ${name} tab`} onClick={onClose} className={classes?.close ?? CLOSE}>
+        <X className="size-icon-sm" />
+      </button>
     </>
   );
   if (!menu) return cloneElement(shell, {}, face);
@@ -95,7 +92,7 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle, as a button inside a sortable won't start one otherwise; Alt+←/→ moves it from the keyboard.
  * In an agent's `group`, its colour's line under it; folded, it shrinks away (tab-bar.tsx's GroupChip).
  */
-export function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, keycap, onClose, group }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; keycap: string | undefined; onClose: () => void; group?: TabGroup | undefined }) {
+export function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
   const folded = Boolean(group?.folded);
   const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing || folded, transition: SLIDE });
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
@@ -127,7 +124,6 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
       closing={closing}
       fresh={fresh}
       onFresh={() => setFresh(false)}
-      keycap={keycap}
       italic={tab.preview}
       folded={folded}
       color={group?.color}

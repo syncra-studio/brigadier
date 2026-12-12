@@ -75,8 +75,7 @@ export function PermissionPicker({
             <span className={cx("truncate", value === "full" && "text-full-access")}>{label}</span>
           </DropdownMenuTrigger>
         )}
-        {/* Drawn in the page, as the model's and the effort's are: the system's menu has no second line for what a level does. */}
-        <DropdownMenuContent native={false} side="bottom" align="start" data-slot="permission-menu" className="max-w-full p-1.5">
+        <DropdownMenuContent side="bottom" align="start" data-slot="permission-menu" className="max-w-full p-1.5">
           <DropdownMenuLabel variant="heading" className="pt-1 pb-1 text-xs! font-medium text-placeholder">{LEVEL_MENU.question}</DropdownMenuLabel>
           {untrusted && (
             // As wide as the menu, never widening it.

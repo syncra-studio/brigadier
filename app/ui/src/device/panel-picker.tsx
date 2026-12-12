@@ -5,7 +5,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Plus } from "../icons";
-import { setPanelOpen, setPanelView } from "../panel/memory";
+import { setPanelDevice } from "../panel/memory";
 import { openSettings } from "../settings/shell";
 import { own } from "../shell/tab-store";
 import { DEVICE_WORDS as W } from "../../../shared/device";
@@ -74,10 +74,10 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
     if (place === "window") return window.brigadier?.focusDeviceWindow(device);
     if (place === "panel") {
       showTab(device);
-      setPanelView(owner, "device");
+      setPanelDevice(owner, true);
       return;
     }
-    if (views.expanded) setPanelOpen(owner, false);
+    if (views.expanded) setPanelDevice(owner, false);
   };
 
   return (
@@ -85,7 +85,7 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
       <DropdownMenuTrigger render={<TooltipIconButton tooltip="Attach a device" size="icon-md" className="shrink-0" />}>
         <Plus />
       </DropdownMenuTrigger>
-      <DropdownMenuContent native={false} align="end" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
+      <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
         {(open.length > 0 || otherWindows.length > 0) && <DropdownMenuLabel>Open devices</DropdownMenuLabel>}
         {open.map((id) => {
           const place = whereIs(views, id);

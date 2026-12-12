@@ -1,6 +1,5 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
@@ -9,14 +8,20 @@ import { RowAction, RowActionsSlot } from "../components/row-action";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { newChat, newSession } from "../home/start";
-import { ArrowDown, Branch, Check, ChevronUpDown, Copy, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider } from "../icons";
+import { ArrowDown, Branch, Check, ChevronUpDown, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider } from "../icons";
 import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
 import { useGit } from "../panel/git";
-import { setPanelOpen, usePanelMemory } from "../panel/memory";
+import { type TouchedRepo, useBranchMenu } from "../panel/card";
+import { openPr } from "../panel/open";
+import { useCardBranch } from "../shell/summary-card";
+import { toggleSide, useSide } from "../shell/right-panel";
+import { daemonRun } from "../session/composer";
+import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { archiveRows } from "../sessions/archive";
 import { keysOf } from "../shortcuts";
+import { RowMenuItems } from "./menu";
 import { ProjectMenuItems } from "./project-row";
 import { ProjectBadge } from "./row";
 import type { Project } from "../projects/projects";
@@ -39,12 +44,35 @@ export const finished = (row: SessionRow) => row.mark === null && !row.running &
 /** The pages a tile opens; the one showing is lit and no session row is (qdM80). */
 export type Page = "home" | "pulls" | "notes" | "extensions";
 
-/** The top pill: the open session's branch, with Copy and the side panel's toggle; else Search (oRRjI, iKtFT). */
-export function TopPill({ active }: { active: string | null }) {
+/** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
+ *  Search, and the session's own menu, its row's; else Search (oRRjI, iKtFT). A session in several repos shows their
+ *  branch, or how many, and how many repos; a click opens its summary, whose Changes lists each repo's. */
+export function TopPill({ active, row, project, onRename }: { active: string | null; row?: SessionRow | undefined; project?: Project | undefined; onRename: (row: SessionRow) => void }) {
   const { source, target } = useGit();
-  const panel = usePanelMemory(active ?? "");
+  const pill = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const card = useCardBranch(active ?? "");
+  // A folder chat's pill is the repo its watch follows: Copy and Switch only, as that repo's row on the card.
+  const owner = active && !card.folderChat ? active : undefined;
+  const menu = useBranchMenu({ data: card.data, ops: card.ops, nowMs: Date.now(), project: card.project, owner, prs: card.prs, onViewPr: (pr) => owner && openPr(owner, pr), anchor: pill });
+  const failed = menu.updated && "error" in menu.updated ? menu.updated.error : null;
+  useEffect(() => {
+    if (failed) showToast(failed, { tone: "error" });
+  }, [failed]);
+  const side = useSide(active ?? "");
+  const [repos, setRepos] = useState<{ owner: string; list: TouchedRepo[] } | null>(null);
+  const updated = card.row?.updated;
+  useEffect(() => {
+    if (!active || !card.folderChat) return;
+    let live = true;
+    void daemonRun(["source", active, "repos"]).then((reply) => live && reply.ok && setRepos({ owner: active, list: reply.repos.filter((repo: TouchedRepo) => repo.claimed) }));
+    return () => {
+      live = false;
+    };
+  }, [active, card.folderChat, updated]);
+  const many = card.folderChat && repos?.owner === active && repos.list.length > 1 ? repos.list : null;
   const branch = active && target && "session" in target && target.session.split("@")[0] === active ? source?.branch : null;
-  if (!active || !branch)
+  if (!active || !(branch || many))
     return (
       <button type="button" onClick={openSearch} className="sidebar-pill cursor-pointer text-faint-foreground hover:bg-fill-hover focus-visible:focus-ring">
         <MagnifyingGlassSearch />
@@ -53,15 +81,38 @@ export function TopPill({ active }: { active: string | null }) {
       </button>
     );
   return (
-    <div className="sidebar-pill">
-      <Branch className="text-faint-foreground" />
-      <span className="min-w-0 flex-1 truncate">{branch}</span>
-      <TooltipIconButton tooltip="Copy branch name" className="-me-1" onClick={() => copyWithToast(branch, "Branch name")}>
-        <Copy />
+    <div ref={pill} className="sidebar-pill">
+      {many ? (
+        <button type="button" onClick={() => !side.cards.includes("summary") && toggleSide(active, "summary", side)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
+          <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
+          <span className="min-w-0 truncate">{many.every((repo) => repo.branch === many[0]!.branch) && many[0]!.branch ? many[0]!.branch : `${many.length} branches`}</span>
+          <span className="shrink-0 text-2xs text-faint-foreground">{many.length} repos</span>
+        </button>
+      ) : (
+        <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+          <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
+            <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
+            <span className="min-w-0 flex-1 truncate">{branch}</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent anchor={pill} align="start">
+            {menu.items}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {menu.pickers}
+      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1" onClick={openSearch}>
+        <MagnifyingGlassSearch />
       </TooltipIconButton>
-      <TooltipIconButton tooltip="Side panel" shortcut={keysOf("right-panel")[0]} pressed={panel.open} className="-me-1.5" onClick={() => setPanelOpen(active, !panel.open)}>
-        <SettingsSlider />
-      </TooltipIconButton>
+      {row && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger render={<TooltipIconButton tooltip="Session" className="-me-1.5" />}>
+            <SettingsSlider />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent anchor={pill} align="end">
+            <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }

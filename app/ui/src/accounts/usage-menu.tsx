@@ -235,7 +235,6 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
                 align="start"
                 // Out of this menu's glass, by it, so the list blurs the page as both menus do.
                 container={container}
-                native={false}
                 className="w-full"
                 onChange={(to) => (to === "switch" ? setAsking(true) : void choose(to))}
               />

@@ -7,12 +7,13 @@ import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ask, useDaemon } from "../daemon";
 import { newSession } from "../home/start";
-import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, Settings, Unarchive } from "../icons";
+import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, PullRequestOpen, Settings, Unarchive } from "../icons";
 import { Stack, StickyNote } from "../icons/tab";
 import { errorText, run, store } from "../onboarding/api";
 import { nextProjectTint, useCandidates } from "../projects/adding";
 import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
+import { prPageHash } from "../pull-requests/route";
 import { SearchField } from "../settings/archived-toolbar";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
@@ -27,8 +28,9 @@ import { attentionOf } from "../../../shared/rows";
 import { plural, SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
- * The Library: takes the window's edge with no row above it. Its rail holds four parts (Projects, Notes, Extensions,
- * Archive) with the traffic lights inside its top, and at its foot only a left arrow back to the sidebar and the gear.
+ * The Library: takes the window's edge with no row above it. Its rail holds Projects, Pull requests (which opens its
+ * page), Notes, Extensions and Archive, with the traffic lights inside its top, and at its foot only a left arrow back
+ * to the sidebar and the gear.
  * Beside a hairline sits the bare pane on the window's ground, wide for Projects and ~336px for the rest.
  */
 
@@ -79,8 +81,10 @@ export function FootButton({ tip, shortcut, side = "top", className, ...props }:
   );
 }
 
-const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
+// Pull requests has no pane: its row opens the page.
+const PARTS: { pane: Pane | "pulls"; label: string; icon: ReactNode }[] = [
   { pane: "projects", label: "Projects", icon: <Stack /> },
+  { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
   { pane: "notes", label: "Notes", icon: <StickyNote /> },
   { pane: "extensions", label: "Extensions", icon: <Plugin /> },
   { pane: "archive", label: "Archive", icon: <Archive /> },
@@ -120,7 +124,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
             type="button"
             aria-current={each.pane === pane ? "page" : undefined}
             className="app-no-drag library-tile"
-            onClick={() => show(each.pane)}
+            onClick={() => (each.pane === "pulls" ? ((window.location.hash = prPageHash()), close()) : show(each.pane))}
           >
             {each.icon}
             {each.label}

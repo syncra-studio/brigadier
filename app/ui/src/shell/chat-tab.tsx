@@ -42,7 +42,6 @@ const SWAP_OUT = "group-hover/tab:invisible group-has-data-popup-open/tab:invisi
 export const noAutoscroll = (event: ReactMouseEvent) => event.button === 1 && event.preventDefault();
 
 /** ⌘N while ⌘ is held, at the tab's end where its × is [D48]. */
-export const Keycap = ({ keycap }: { keycap?: string | undefined }) => (keycap ? <span className="shrink-0 text-2xs text-faint-foreground">{keycap}</span> : null);
 
 /** The tab menu's Close all asks first, for the owner here; never the Chat tab [D50]. */
 const closingAll = store<string | null>(null);
@@ -115,7 +114,7 @@ function ProjectSettingsButton({ named }: { named: { id: string; name: string; i
 /** A chat or session's first tab, never moved: its title and its state, and its "…" with the row's actions. It has no
  *  × [D45 D427 D197]; ⌘W, middle-click and Close leave it. `plain` while it's the only tab: no chip, its title plain in
  *  the titlebar, until a tab opens and it grows into tab 1 [D196]. */
-export function ChatTab({ owner, row, active, plain, separator, order, keycap }: { owner: string; row: SessionRow; active: boolean; plain: boolean; separator: boolean; order: string[]; keycap?: string | undefined }) {
+export function ChatTab({ owner, row, active, plain, separator, order }: { owner: string; row: SessionRow; active: boolean; plain: boolean; separator: boolean; order: string[] }) {
   const [renaming, setRenaming] = useState(false);
   const words = useStatusWords(row);
   const archived = Boolean(row.archived);
@@ -167,12 +166,11 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
         >
           {settingsButton ? <span className="tab-icon-spot size-icon-md shrink-0" /> : icon}
           <span className={TITLE}>{title}</span>
-          <Keycap keycap={keycap} />
         </button>
         {/* After the button it sits on, so its spot is laid out first. */}
         {settingsButton}
         {/* Never at the row's end [D200]: its own toggle right after the plain title [D222], or in the tab where another's × is. */}
-        {!archived && !keycap && (
+        {!archived && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("ms-1.5 shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" data-slot="tab-close" aria-label={CHAT_TAB_WORDS.actions} className={cx(DOTS_AT_REST, shown ? SWAP_IN : CLOSE_SHOWS)} />}>
               <DotsHorizontal className={plain ? undefined : "size-icon-sm"} />
@@ -181,9 +179,9 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
           </DropdownMenu>
         )}
         {/* Over the "…"'s own square, so the title's width holds as they swap. */}
-        {shown && !keycap && (
+        {shown && (
           <span data-slot="tab-mark" className={cx("pointer-events-none absolute inset-y-0 flex items-center justify-center", plain ? "end-0 w-7" : "end-1.5 w-4", SWAP_OUT)}>
-            <SidebarMark mark={shown} label={words ?? ""} />
+            <SidebarMark mark={shown} label={words ?? ""} row={row} />
           </span>
         )}
       </ContextMenuTrigger>
@@ -203,13 +201,12 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
 /** The Chat tab before there's a session to act on: Home's draft, New chat in its project, or a session whose row isn't
  *  read yet, blank until its title lands [D102]; a PR's review draft is named for it [D197]. No ×, as no chat tab has [D45 D197]. With no other tab there's none:
  *  it shrinks out as the others do and grows back with them [D831 D836 D196]. */
-export function BlankChatTab({ owner, project, title = owner === HOME ? "New chat" : "", active, closing, separator, keycap }: { owner: string; project: string | null; title?: string | undefined; active: boolean; closing: boolean; separator: boolean; keycap?: string | undefined }) {
+export function BlankChatTab({ owner, project, title = owner === HOME ? "New chat" : "", active, closing, separator }: { owner: string; project: string | null; title?: string | undefined; active: boolean; closing: boolean; separator: boolean }) {
   return (
     <div data-tab-id={CHAT} data-separator={separator || undefined} data-active={active || undefined} data-closing={closing || undefined} aria-hidden={closing || undefined} inert={closing} className={cx(TAB, LOOK(active))}>
       <button type="button" role="tab" aria-selected={active} tabIndex={active ? 0 : -1} title={title} onMouseDown={noAutoscroll} onClick={() => selectTab(owner, CHAT)} className={BUTTON}>
         <ProjectIcon project={project} />
         <span className={TITLE}>{title}</span>
-        <Keycap keycap={keycap} />
       </button>
     </div>
   );

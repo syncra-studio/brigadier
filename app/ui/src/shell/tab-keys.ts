@@ -4,7 +4,7 @@ import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { newId } from "../session/store";
 import { blocked } from "./titlebar";
-import { closeOthers, openTab, reopenTab, selectNumber, stepTab, tabsOf } from "./tab-store";
+import { closeOthers, openTab, reopenTab, stepTab, tabsOf } from "./tab-store";
 
 /** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
 export function useTabKeys(owner: string, archived: boolean): void {
@@ -20,7 +20,6 @@ export function useTabKeys(owner: string, archived: boolean): void {
       else if (is("reopen")) run = () => reopenTab(owner);
       else if (is("new-tab")) run = () => openTab(owner, "new");
       else if (is("new-note")) run = () => !archived && openTab(owner, "note", newId());
-      else if (is("show-tab")) run = () => selectNumber(owner, Number(event.code.slice(-1)));
       else if (is("switch-profile") && window.brigadier) {
         const profile = allProfiles()[Number(event.code.slice(-1)) - 1];
         // One from a page comes as a press made here (browser/keys.ts): the page had the keyboard, and keeps it.
@@ -39,7 +38,7 @@ export function useTabKeys(owner: string, archived: boolean): void {
 // shortcut: the wait before the badges show is our own pick; it keeps ⌘T and the like from flashing them.
 const HOLD_MS = 250;
 const MAC = window.brigadier?.platform === "darwin";
-/** ⌘ held alone for a moment, for the tabs' ⌘1…⌘9 badges [D48]; any other key, letting go or leaving the window ends it. */
+/** ⌘ held alone for a moment, for the sidebar rows' ⌘1…⌘9 badges [D48]; any other key, letting go or leaving the window ends it. */
 export function useCommandHeld(): boolean {
   const [held, setHeld] = useState(false);
   useEffect(() => {

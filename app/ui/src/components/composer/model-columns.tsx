@@ -70,10 +70,10 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
     onChange(choice);
     close();
   };
-  // ⌘1–9 pick the first nine while it's open; the tabs' own keys are off then (shell/titlebar's `blocked`).
+  // ⌘1–9 pick the first nine while it's open; the sidebar's own are off then (shell/titlebar's `blocked`).
   useEffect(() => {
     const press = (event: globalThis.KeyboardEvent) => {
-      const row = matches(event, "show-tab") && !switching && shown[Number(/[1-9]$/.exec(event.code)?.[0]) - 1];
+      const row = matches(event, "show-session") && !switching && shown[Number(/[1-9]$/.exec(event.code)?.[0]) - 1];
       if (!row) return;
       event.preventDefault();
       event.stopPropagation();
@@ -247,7 +247,7 @@ const beside = (root: RefObject<HTMLElement | null>): RefObject<HTMLElement | nu
   },
 });
 
-const JUMP = keysOf("show-tab")[0]!;
+const JUMP = keysOf("show-session")[0]!;
 const STAR_ON = "text-glyph-5";
 const NOTE = "px-2 py-3 text-xs text-placeholder";
 

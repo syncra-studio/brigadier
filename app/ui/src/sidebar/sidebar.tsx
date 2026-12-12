@@ -10,7 +10,9 @@ import { AddStrip, NextSpace } from "../projects/next-space";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
-import { matches } from "../shortcuts";
+import { matches, pressOf } from "../shortcuts";
+import { useCommandHeld } from "../shell/tab-keys";
+import { blocked } from "../shell/titlebar";
 import { ask } from "../daemon";
 import { showToast } from "../components/toast";
 import { askRename, join, pin, place, rename, useShown } from "./actions";
@@ -255,6 +257,8 @@ export function AppSidebar({
     spots.current = { id: current.id, tops };
   });
 
+  // Holding ⌘: the first nine rows' ⌘1–9.
+  const commandHeld = useCommandHeld();
   const latestRef = useRef({ order, active, activeRow, onOpen, current, spaces });
   latestRef.current = { order, active, activeRow, onOpen, current, spaces };
   const reveal = useCallback((id: string) => requestAnimationFrame(() => viewport.current?.querySelector(`[data-space-active] [data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" })), []);
@@ -281,12 +285,14 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
       };
-      // ⌃1–9, where Ctrl is not also the tabs' key (Windows and Linux keep ⌃1–9 for tabs).
+      // ⌘1–9 the first nine rows; ⌃1–9 the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
       const digit = Number(event.key);
+      const nth = cur.order[digit - 1];
       const action = Object.entries({
         "next-waiting": nextNeedingYou,
         "next-session": () => step(1),
         "previous-session": () => step(-1),
+        "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
         "show-space": digit >= 1 && digit <= 9 && (() => cur.spaces[digit - 1] && pickSpace(cur.spaces[digit - 1]!.id)),
         clear: !newPage.activeRef.current && cur.current.project && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
@@ -312,18 +318,7 @@ export function AppSidebar({
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
   const row = (each: SessionRow, badged: boolean) => (
-    <SessionRowItem
-      key={each.id}
-      row={each}
-      project={each.project === null ? undefined : projectOf.get(each.project)}
-      active={page === null && each.id === active}
-      badged={badged}
-      offline={offline}
-      onOpen={onOpen}
-      picked={picks.has(each.id)}
-      onClick={handleRowClick}
-      onRename={setRenaming}
-    />
+    <SessionRowItem key={each.id} row={each} project={each.project === null ? undefined : projectOf.get(each.project)} active={page === null && each.id === active} badged={badged} offline={offline} onOpen={onOpen} picked={picks.has(each.id)} onClick={handleRowClick} onRename={setRenaming} keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined} />
   );
   // A row dragged among the favourites pins it there, among the rest places it, unpinned (iKtFT); its line shows
   // where. In All, a row moves only within its own section.
@@ -374,7 +369,7 @@ export function AppSidebar({
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          <TopPill active={active} />
+          <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
           <Pins active={active} rows={shown} />
           <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
             <div ref={track} className="flex h-full w-full will-change-transform">
