@@ -8,6 +8,7 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
+import { openFeedback } from "../feedback/dialog";
 import { setDiscoverPref, useDiscoverPref } from "../home/discover";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
@@ -28,6 +29,7 @@ export const GENERAL_ROWS = {
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
   discover: { label: "Show starters on Home", description: "Shortcuts for mockups, parallel workers and extensions under the Home question", section: "Help" },
+  feedback: GENERAL_WORDS.feedback,
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
   updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
@@ -100,6 +102,11 @@ export function GeneralPage() {
           </SettingsRow>
           <SettingsRow label={GENERAL_ROWS.discover.label} description={GENERAL_ROWS.discover.description}>
             <Switch aria-label={GENERAL_ROWS.discover.label} checked={discoverShown} onCheckedChange={setDiscoverPref} />
+          </SettingsRow>
+          <SettingsRow label={GENERAL_ROWS.feedback.label} description={GENERAL_ROWS.feedback.description}>
+            <Button variant="soft" size="sm" onClick={() => void openFeedback()}>
+              Send feedback
+            </Button>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

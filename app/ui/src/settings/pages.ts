@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 import { PROVIDERS_ROWS, ProvidersPage } from "../accounts/providers";
-import { Archive, Bell, Branch, Globe, type IconProps, Key, KeyboardShortcut, Plugin, RobotHead, SettingsCog, ShieldTerminal, Shuffle, Storage } from "../icons";
+import { Archive, BarChart, Bell, Branch, Globe, type IconProps, Key, KeyboardShortcut, Plugin, RobotHead, SettingsCog, ShieldTerminal, Shuffle, Storage } from "../icons";
 import { BROWSER_ROWS, BrowserPage } from "./browser";
 import { BROWSER_IMPORT_ROWS } from "./browser-import";
 import { ARCHIVED_ROWS, ArchivedPage } from "./archived";
@@ -16,6 +16,7 @@ import { ROUTING_ROWS, RoutingSettings } from "./routing";
 import { SHORTCUTS_ROWS, ShortcutsPage } from "./shortcuts";
 import { SIMULATOR_WORDS } from "../../../shared/device";
 import { STORAGE_ROWS, StoragePage } from "./storage";
+import { USAGE_ROWS, UsagePage } from "./usage";
 import { VAULT_ROWS, VaultPage } from "./vault";
 
 /**
@@ -35,6 +36,7 @@ export type SettingsPageId =
   | "connections"
   | "shortcuts"
   | "providers"
+  | "usage"
   | "plugins"
   | "routing"
   | "configuration"
@@ -66,7 +68,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "general", label: "General", icon: SettingsCog, tone: "bg-group-grey", group: "top", component: GeneralPage, rows: Object.values(GENERAL_ROWS) },
   { id: "notifications", label: "Notifications", formerly: ["Alerts", "Sound"], icon: Bell, tone: "bg-group-red", group: "top", component: NotificationsPage, rows: Object.values(NOTIFICATIONS_ROWS) },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardShortcut, tone: "bg-group-indigo", group: "top", component: ShortcutsPage, rows: SHORTCUTS_ROWS },
-  { id: "providers", label: "Providers", formerly: ["Accounts", "Usage", "Switching", "Models"], icon: RobotHead, tone: "bg-group-purple", group: "Agents", component: ProvidersPage, rows: Object.values(PROVIDERS_ROWS) },
+  { id: "providers", label: "Providers", formerly: ["Accounts", "Switching", "Models"], icon: RobotHead, tone: "bg-group-purple", group: "Agents", component: ProvidersPage, rows: Object.values(PROVIDERS_ROWS) },
+  { id: "usage", label: "Usage", formerly: ["Limits", "Quota"], icon: BarChart, tone: "bg-group-cyan", group: "Agents", component: UsagePage, rows: Object.values(USAGE_ROWS) },
   // The one list of integrations (Voice, Computer Use, Simulators, Phone Connections, external), skills and MCP servers [D62, D138].
   {
     id: "plugins",

@@ -73,6 +73,7 @@ export const GENERAL_WORDS = {
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
   lidClosed: { label: "Keep going with the lid closed", description: "Applied whenever the computer is kept awake", section: "Power" },
+  feedback: { label: "Send feedback", description: "Report a problem or suggest something to improve", section: "Help" },
 } as const;
 
 export const CHAT_LAYOUTS: readonly { value: Settings["message_layout"]; label: string }[] = [
@@ -85,6 +86,15 @@ export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hin
   { value: "work", label: "While agents work", hint: "The screen stays on and the computer doesn't sleep while an agent is working" },
   { value: "always", label: "Always", hint: "The screen stays on and the computer doesn't sleep until you turn this off" },
 ];
+
+/** Tip for the top-row bulb while this computer is being kept awake; null when it may sleep. */
+export function keptAwakeTip(mode: Settings["awake"] | undefined, working: number, night: boolean, platform?: string): string | null {
+  const computer = platform === "darwin" ? "Mac" : "computer";
+  if (night) return `This ${computer} is kept awake for an overnight run. Click to change.`;
+  if (mode === "always") return `This ${computer} is kept awake. Click to change.`;
+  if (mode !== "off" && working > 0) return `This ${computer} is kept awake while agents work. Click to change.`;
+  return null;
+}
 
 /** macOS's own alert sounds, in /System/Library/Sounds, Funk the default: a notice plays one by its name. */
 export const NOTICE_SOUNDS = ["Funk", "Basso", "Blow", "Bottle", "Frog", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;

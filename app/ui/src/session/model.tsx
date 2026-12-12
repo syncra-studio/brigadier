@@ -6,6 +6,7 @@ import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { accountChoices, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
+import { UsageRing } from "../accounts/usage-ring";
 import { ModelPill } from "../components/composer/model-pill";
 import { Select } from "../components/select";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
@@ -278,9 +279,10 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
   return (
-    <div className="flex min-w-0 items-center justify-end gap-2">
+    <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
+      <UsageRing provider={value.provider} model={value.model} account={value.provider === row?.backend ? login : undefined} />
       <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountPicker={accountPicker} login={!accountPicker && row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
       <SetUpAgentDialog
         name={setUp}

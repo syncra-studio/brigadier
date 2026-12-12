@@ -323,6 +323,14 @@ export const AT_LIMIT = {
   },
 } as const;
 
+/** Settings › Usage and the composer ring's popover words. */
+export const USAGE_WORDS = {
+  title: "Usage",
+  description: "Usage limits across your agents and what Brigadier does when an account runs out.",
+  allAccounts: "All accounts, in Settings",
+  ringTip: (used: number, name: string) => `${used}% of ${name} limit used`,
+} as const;
+
 /** The fallback a reply's two switches make. */
 export const atLimit = (agents?: boolean, accounts?: boolean) => (agents ? "switch" : accounts ? "accounts" : "wait");
 export type AtLimit = ReturnType<typeof atLimit>;

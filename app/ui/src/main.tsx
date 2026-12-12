@@ -229,7 +229,8 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
   const home = active === null && settings === undefined && prs === undefined && notes === undefined;
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null;
-  const { tucked } = useLibrary();
+  const { pane } = useLibrary();
+  const projectCount = projects?.filter((project) => !project.leaving).length ?? 0;
   return (
     <div
       className="fixed inset-0"
@@ -238,7 +239,7 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={tucked ? "strip" : "pane"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : "pane"} data-projects={projectCount}>
         {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
@@ -255,7 +256,7 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          rail={({ spaces, onRename }) => <Library spaces={spaces} active={active} offline={daemon === null} page={page} settings={settings !== undefined && !settings.startsWith("plugins")} notes={notes} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} settings={settings !== undefined} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
           // Extensions is a Settings page with its own sidebar, the sidebar's Extensions tile its way there [D138].
           nav={settings?.startsWith("plugins") ? <ExtensionsNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
           page={page}
