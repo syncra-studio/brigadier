@@ -16,8 +16,8 @@ const ICONS = { device: Phone, files: Folder, plan: ListBullets, summary: Tasks 
 
 /**
  * The row's end (direction A): one round capsule in the tab bar's own look, its toggles in order, the phone where
- * Simulators is installed and the chat is in a project (a dot while a device is open), the files in a project, the
- * plan where there is one, then the summary. The cards are on together; the device takes the side alone, the cards
+ * Simulators is installed and the chat is in a project (a dot while a device is open), the summary, the plan where
+ * there is one, then the files in a project. The cards are on together; the device takes the side alone, the cards
  * unlit till it's off (right-panel.tsx toggleSide). Nothing here when there's nothing to show; the chat's "…" is on its
  * tab (chat-tab.tsx) [D200]. What the first message brings fades in; a session that has them shows them at once.
  */
