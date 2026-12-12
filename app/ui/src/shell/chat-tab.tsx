@@ -174,7 +174,7 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
         {/* Never at the row's end [D200]: its own toggle right after the plain title [D222], or in the tab where another's × is. */}
         {!archived && !keycap && (
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" data-slot="tab-close" aria-label={CHAT_TAB_WORDS.actions} className={cx(DOTS_AT_REST, shown ? SWAP_IN : CLOSE_SHOWS)} />}>
+            <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("ms-1.5 shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" data-slot="tab-close" aria-label={CHAT_TAB_WORDS.actions} className={cx(DOTS_AT_REST, shown ? SWAP_IN : CLOSE_SHOWS)} />}>
               <DotsHorizontal className={plain ? undefined : "size-icon-sm"} />
             </DropdownMenuTrigger>
             {actions}
