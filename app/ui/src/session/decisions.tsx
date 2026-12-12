@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
 import { type Footer, forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
+import { forgetCard, withMessage } from "../components/composer/question-kept";
+import type { Draft } from "../components/composer/draft";
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
 import type { Item, Session } from "../thread/item";
@@ -160,6 +162,25 @@ function send(run: Runner, session: string, answer: Answer): Promise<void> {
   });
 }
 
+// Each session's question card shown while it can take words (not held, not stale), and what brings it back from aside.
+const openCards = new Map<string, { question: PendingQuestion; show: () => void }>();
+/** The question card in `session` that waits on the user and can take words now, if one does. */
+export const openQuestion = (session: string) => openCards.get(session) ?? null;
+
+/**
+ * A message sent while the open card has answers given on it goes as that card's answer, in its open question, so they
+ * aren't lost; a plain send would end the card with the message alone. Whether it went so; refused, `onRefused`.
+ */
+export function answerWith(run: Runner, session: string, message: Draft, onRefused?: (error: string) => void): boolean {
+  const question = openCards.get(session)?.question;
+  if (!question || !standing(session, question).some((given) => given !== null)) return false;
+  void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }).then(
+    () => forgetCard(session, question),
+    (cause: Error) => onRefused?.(cause.message),
+  );
+  return true;
+}
+
 /** A worker's approval on its parent's card: the worker answers it. */
 type WorkerApproval = PendingApproval & { session: string };
 
@@ -282,6 +303,12 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
   const at = found >= 0 ? found : Math.min(shown.index, questions.length - 1);
   const question = questions[at];
   if (shown.id !== (question?.id ?? null)) setShown({ id: question?.id ?? null, index: Math.max(at, 0) });
+  const taking = question && !question.held && !dismiss(question.id) ? question : null;
+  useEffect(() => {
+    if (!taking) return;
+    openCards.set(id, { question: taking, show: () => setAside(false) });
+    return () => void openCards.delete(id);
+  });
   if (!question) return null;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
   // Start night sends every card's answers: one nothing waits on, or with no Skip, has nothing to send.

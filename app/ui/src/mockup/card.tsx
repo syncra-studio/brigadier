@@ -17,6 +17,7 @@ import { ROW } from "../components/thread/activity-row";
 import { ArrowUpRight, Check, ImageSquare } from "../icons";
 import { Grid } from "../icons/tab";
 import { daemonRun } from "../session/composer";
+import { answerWith } from "../session/decisions";
 import { sendMessage } from "../session/sent";
 import { openTab } from "../shell/tab-store";
 import { rememberMockup } from "./store";
@@ -122,7 +123,9 @@ export function MockupCard({
   };
   const build = (option: MockupOption) => {
     if (!owner || !canBuild) return;
-    void sendMessage(daemonRun, owner, buildOptionMessage(mockup, option));
+    // A question waiting with answers given takes it as its open question's answer, so they aren't lost.
+    const text = buildOptionMessage(mockup, option);
+    if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] })) void sendMessage(daemonRun, owner, text);
   };
 
   const gridCols = single
