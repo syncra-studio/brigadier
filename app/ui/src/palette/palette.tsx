@@ -22,6 +22,7 @@ import { prCommands, runPrCommand } from "../panel/create-pr";
 import { prPageHash } from "../pull-requests/route";
 import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
+import { openExtensions } from "../settings/plugins-nav";
 import { openSettings } from "../settings/shell";
 import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
@@ -91,6 +92,7 @@ const COMMANDS = [
   { id: "settings", title: "Settings" },
   { id: "pulls", title: "Pull requests" },
   { id: "notes", title: "Notes" },
+  { id: "extensions", title: "Extensions" },
 ];
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
@@ -424,7 +426,7 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id === "pulls" ? (window.location.hash = prPageHash()) : id === "notes" ? openNote() : startTour())}
+      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id === "pulls" ? (window.location.hash = prPageHash()) : id === "notes" ? openNote() : id === "extensions" ? openExtensions() : startTour())}
       onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />
   );

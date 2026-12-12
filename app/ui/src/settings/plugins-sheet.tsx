@@ -1,0 +1,131 @@
+import { type ComponentType, useState } from "react";
+
+import { cx } from "../components/cx";
+import { Dialog, DialogContent, DialogTitle, SHEET_FRAME } from "../components/dialog";
+import { NavList, NavRow, NavSection } from "../components/nav";
+import { ChevronRight, Globe, type IconProps, Mcp, Plugin, ToolsSkills } from "../icons";
+import type { ModItem } from "../../../shared/mods";
+import { SearchField } from "./archived-toolbar";
+import { ExtensionsPage, matches, PLUGINS_ROWS, usePlugins } from "./plugins";
+import { MOD_STYLE } from "./plugins-integrations";
+import { rowsOf } from "./plugins-list";
+import { setCapsView, sheet, useCapsView } from "./plugins-nav";
+
+/*
+ * Extensions in the main window: a large glass sheet over whatever is open (owner, 12 Dec). At its left a search and
+ * the rows, Built in, Yours and Add more, each ending in a quiet word or a warning dot; at its right the picked page,
+ * the Settings window's own, with a crumb back where it goes one level deeper.
+ */
+
+type Row = { id: string; name: string; icon: ComponentType<IconProps>; tone: string; word?: string | number; warn?: boolean; pick: () => void };
+
+const wordOf = (mod: ModItem) => (mod.status === "downloading" ? "Getting" : !mod.installed ? "Get" : mod.on ? "On" : "Off");
+
+export function ExtensionsSheet() {
+  const { open, detail } = sheet.use();
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && sheet.set({ open: false, detail })}>
+      <DialogContent frame={SHEET_FRAME}>
+        <DialogTitle className="sr-only">Extensions</DialogTitle>
+        <Sheet detail={detail} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The sheet's inside, mounted only while it is open: what it reads is asked for then. */
+function Sheet({ detail }: { detail: string | null }) {
+  const { show, add } = useCapsView();
+  const plugins = usePlugins();
+  const [query, setQuery] = useState("");
+  const { value, mods } = plugins;
+  const onDetail = (to: string | null) => sheet.set({ open: true, detail: to });
+
+  // The catalog's first-party mods first, installed or not; then the user's own.
+  const installed = mods?.installed ?? [];
+  const every = [...installed, ...(mods?.catalog ?? []).filter((each) => !installed.some((mine) => mine.id === each.id))];
+  const modRow = (mod: ModItem): Row => ({
+    id: `mod:${mod.id}`,
+    name: mod.name,
+    ...(MOD_STYLE[mod.id] ?? { icon: Plugin, tone: "bg-group-orange" }),
+    word: wordOf(mod),
+    warn: mod.status === "failed",
+    pick: () => (setCapsView({ add: null }), onDetail(`mod:${mod.id}`)),
+  });
+  const rows = value ? rowsOf(value) : [];
+  const needs = (kinds: string[]) => rows.some((row) => kinds.includes(row.kind) && row.items.some((item) => item.on && (item.status === "needs_sign_in" || item.status === "cant_reach")));
+  const count = (kinds: string[]) => (value ? rows.filter((row) => kinds.includes(row.kind)).length : undefined);
+  const list = (to: "skill" | "mcp") => () => (setCapsView({ show: to, add: null }), onDetail(null));
+  const sections: { title: string; rows: Row[] }[] = [
+    { title: "Built in", rows: every.filter((each) => each.tier === "first_party").map(modRow) },
+    {
+      title: "Yours",
+      rows: [
+        { id: "skill", name: PLUGINS_ROWS.skill.label, icon: ToolsSkills, tone: "bg-group-orange", word: count(["skill"]), warn: needs(["skill"]), pick: list("skill") },
+        { id: "mcp", name: PLUGINS_ROWS.server.label, icon: Mcp, tone: "bg-group-purple", word: count(["server", "service"]), warn: needs(["server", "service"]), pick: list("mcp") },
+        ...installed.filter((each) => each.tier !== "first_party").map(modRow),
+      ],
+    },
+    { title: "Add more", rows: [{ id: "browse", name: "Browse", icon: Globe, tone: "bg-group-teal", pick: () => (setCapsView({ add: "catalog" }), onDetail(null)) }] },
+  ];
+  const all = sections.flatMap((each) => each.rows);
+  // A mod's page is its own row; any other page sits under the list or Browse it was opened from.
+  const own = all.find((row) => row.id === detail);
+  const picked = own ? own.id : add === "catalog" ? "browse" : show === "skill" ? "skill" : "mcp";
+  const parent = all.find((row) => row.id === picked)!;
+  const entry = value?.catalog?.entries.find((each) => `catalog:${each.id}` === detail);
+  const item = value?.items.find((each) => each.key === detail);
+  const deeper = detail && !own ? (entry?.name ?? value?.catalog?.entries.find((each) => each.id === item?.catalog)?.name ?? item?.name ?? every.find((each) => `mod:${each.id}` === detail)?.name) : null;
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <nav aria-label="Extensions" className="flex w-62 shrink-0 flex-col gap-2 border-e border-divider px-2.5 pt-4 pb-2.5">
+        <h2 className="px-2 pb-1 text-nav-title font-semibold">Extensions</h2>
+        <div className="flex shrink-0">
+          <SearchField label="Search extensions" value={query} onChange={setQuery} />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          {sections.map((section) => {
+            const shown = section.rows.filter((row) => matches(query, row.name));
+            return (
+              shown.length > 0 && (
+                <NavSection key={section.title} title={section.title}>
+                  <NavList>
+                    {shown.map((row) => (
+                      <li key={row.id}>
+                        <NavRow aria-current={row.id === picked ? "page" : undefined} onClick={row.pick}>
+                          <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", row.tone)}>
+                            <row.icon aria-hidden className="size-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                          {row.warn ? <span aria-label="Needs you" className="me-1 size-1.5 shrink-0 rounded-full bg-warning" /> : <span className="shrink-0 text-xs text-faint-foreground">{row.word}</span>}
+                        </NavRow>
+                      </li>
+                    ))}
+                  </NavList>
+                </NavSection>
+              )
+            );
+          })}
+          {all.every((row) => !matches(query, row.name)) && <p className="px-2 text-xs text-faint-foreground">Nothing matches “{query.trim()}”</p>}
+        </div>
+      </nav>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {deeper ? (
+          <nav aria-label="Where you are" className="mx-auto flex w-full max-w-settings items-center gap-1 px-5 pt-4 text-xs text-faint-foreground">
+            <button type="button" className="cursor-pointer rounded-control hover:text-foreground focus-visible:focus-ring" onClick={() => onDetail(null)}>
+              {parent.name}
+            </button>
+            <ChevronRight aria-hidden className="size-3" />
+            <span className="truncate text-muted-foreground">{deeper}</span>
+          </nav>
+        ) : (
+          <div className="h-4 shrink-0" />
+        )}
+        <div className="flex min-h-0 flex-1">
+          <ExtensionsPage {...plugins} inline title={picked === "skill" ? PLUGINS_ROWS.skill.label : PLUGINS_ROWS.server.label} detail={detail} onDetail={onDetail} />
+        </div>
+      </div>
+    </div>
+  );
+}

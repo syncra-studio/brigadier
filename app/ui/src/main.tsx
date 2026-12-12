@@ -24,6 +24,7 @@ import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
+import { ExtensionsSheet } from "./settings/plugins-sheet";
 import { listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
@@ -446,6 +447,7 @@ createRoot(document.getElementById("root")!).render(
         </DrawBoundary>
         <Splash />
         <GlobalSearch />
+        <ExtensionsSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />
         <PrDialogHost />

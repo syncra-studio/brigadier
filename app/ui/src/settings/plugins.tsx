@@ -76,7 +76,8 @@ type Open =
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
 export const inCategory = (entry: Entry, category: string) => (category === "Popular" ? Boolean(entry.popular) : entry.category === category);
 
-function ExtensionsPage({
+/** `inline`: in the main window's sheet, Browse is its page, not a dialog over it, and `title` names the list. */
+export function ExtensionsPage({
   value,
   mods,
   onMods,
@@ -88,6 +89,8 @@ function ExtensionsPage({
   detail,
   onDetail,
   remote,
+  inline = false,
+  title = "Extensions",
 }: {
   value: Plugins | null;
   mods: ModsPageData | null;
@@ -100,6 +103,8 @@ function ExtensionsPage({
   detail: string | null;
   onDetail: (key: string | null) => void;
   remote: boolean;
+  inline?: boolean;
+  title?: string;
 }) {
   const { show, add } = useCapsView();
   const [query, setQuery] = useState("");
@@ -173,6 +178,8 @@ function ExtensionsPage({
   const close = () => setOpen(null);
   const toAdd = () => setCapsView({ add: "catalog" });
   const unadd = () => setCapsView({ add: null });
+  // Browse stays the sheet's page under what it opens, for the way back.
+  const leave = inline ? () => {} : unadd;
   let page;
   const controls = (
     <>
@@ -185,7 +192,22 @@ function ExtensionsPage({
       </Button>
     </>
   );
-  const onEntry = { onOpen: (entry: Entry) => (unadd(), onDetail(`catalog:${entry.id}`)), onInstall: (entry: Entry) => (unadd(), setOpen({ type: "catalog", entry })) };
+  const onEntry = { onOpen: (entry: Entry) => (leave(), onDetail(`catalog:${entry.id}`)), onInstall: (entry: Entry) => (leave(), setOpen({ type: "catalog", entry })) };
+  const catalog = shown && (
+    <AddCatalog
+      page={inline}
+      value={shown}
+      mods={mods}
+      browse={actions.browse}
+      onEntry={onEntry}
+      onOpen={(key) => (leave(), onDetail(key))}
+      onAdd={(first, added) => (leave(), setOpen({ type: "add", remote, first, added }))}
+      onOpenMod={(id) => (leave(), onDetail(`mod:${id}`))}
+      onInstallMod={(mod) => (leave(), onInstallMod(mod))}
+      onWay={(way) => setCapsView({ add: way })}
+      onClose={unadd}
+    />
+  );
   if (modDetail) {
     page = <IntegrationDetailsPage mod={modDetail} projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
   } else if (shown && (item || asked)) {
@@ -203,9 +225,11 @@ function ExtensionsPage({
         onView={(key, kind, at) => setOpen({ type: "view", key, kind, at, title: entry?.name ?? item?.name ?? key })}
       />
     );
+  } else if (inline && add === "catalog") {
+    page = catalog;
   } else {
     page = (
-      <SettingsPage title="Extensions" description={PLUGINS_LINE} actions={controls}>
+      <SettingsPage title={title} description={PLUGINS_LINE} actions={controls}>
         {!shown ? (
           error ? (
             <ErrorLine error={error} className="py-6 text-center" />
@@ -243,20 +267,7 @@ function ExtensionsPage({
         {page}
       </div>
       <ErrorLine error={failed} className="absolute inset-x-5 bottom-4 bg-background" />
-      {add === "catalog" && shown && (
-        <AddCatalog
-          value={shown}
-          mods={mods}
-          browse={actions.browse}
-          onEntry={onEntry}
-          onOpen={(key) => (unadd(), onDetail(key))}
-          onAdd={(first, added) => (unadd(), setOpen({ type: "add", remote, first, added }))}
-          onOpenMod={(id) => (unadd(), onDetail(`mod:${id}`))}
-          onInstallMod={(mod) => (unadd(), onInstallMod(mod))}
-          onWay={(way) => setCapsView({ add: way })}
-          onClose={unadd}
-        />
-      )}
+      {add === "catalog" && !inline && catalog}
       {add === "extension" && <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setCapsView({ show: "extension" }))} onClose={unadd} />}
       {signing && shown && (
         <InstallDialog
@@ -340,8 +351,8 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** Extensions: services, skills, MCP servers and Brigadier extensions, with its own sidebar (plugins-nav). */
-export function PluginsSettings({ detail }: { detail?: string }) {
+/** What Extensions' page reads and does, for the Settings window and the main window's sheet. */
+export function usePlugins() {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;
   const [value, setValue] = useState<Plugins | null>(last);
@@ -399,22 +410,14 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     reveal: (id) => run(["mods", "reveal", id]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
   };
-  return (
-    <ExtensionsPage
-      value={value}
-      mods={mods}
-      onMods={(next) => {
-        lastMods = next;
-        setMods(next);
-      }}
-      error={error}
-      offline={!online}
-      marks={marks}
-      actions={actions}
-      modActions={modActions}
-      detail={detail ?? null}
-      onDetail={(key) => (location.hash = key ? `#settings/plugins/${encodeURIComponent(key)}` : "#settings/plugins")}
-      remote
-    />
-  );
+  const onMods = (next: ModsPageData) => {
+    lastMods = next;
+    setMods(next);
+  };
+  return { value, mods, onMods, error, offline: !online, marks, actions, modActions, remote: true };
+}
+
+/** Extensions: services, skills, MCP servers and Brigadier extensions, with its own sidebar (plugins-nav). */
+export function PluginsSettings({ detail }: { detail?: string }) {
+  return <ExtensionsPage {...usePlugins()} detail={detail ?? null} onDetail={(key) => (location.hash = key ? `#settings/plugins/${encodeURIComponent(key)}` : "#settings/plugins")} />;
 }

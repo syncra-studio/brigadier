@@ -3,6 +3,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { CommandKindIcon } from "../components/composer/kind-icons";
 import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
 import { ArrowLeft, FolderOpen, Grid, Link, MagnifyingGlassSearch, Mcp, Plug, Plugin } from "../icons";
+import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
 /*
@@ -10,7 +11,8 @@ import { openSettingsRoute } from "./shell";
  * ways to add, and back to the rest of Settings. The page and the composer's Browse and add read and set the same view.
  */
 
-export type Show = "all" | "service" | "skill" | "server" | "extension";
+// "mcp": the main window's sheet's MCP servers, a service's server among them.
+export type Show = "all" | "service" | "skill" | "server" | "extension" | "mcp";
 export type Way = "catalog" | "folder" | "server" | "extension";
 type View = { show: Show; add: Way | null; counts: Partial<Record<Show, number>> };
 
@@ -24,7 +26,15 @@ export function setCapsView(change: Partial<View>): void {
   for (const listener of listeners) listener();
 }
 
-/** Opens Extensions, on Add's `way` where given. */
+/** The main window's Extensions sheet (plugins-sheet): open, and the detail of the `plugins/<detail>` route it shows. */
+export const sheet = store<{ open: boolean; detail: string | null }>({ open: false, detail: null });
+/** Opens the sheet at a `plugins` route, on Add's `way` where given; it shows MCP servers unless it last showed Skills. */
+export function openExtensionsSheet(route: string, way?: string): void {
+  setCapsView({ add: (way as Way | undefined) ?? null, show: view.show === "skill" ? "skill" : "mcp" });
+  sheet.set({ open: true, detail: route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null });
+}
+
+/** Opens Extensions, on Add's `way` where given: the sheet in the main window, Settings' page in its own. */
 export function openExtensions(way?: Way): void {
   openSettingsRoute("plugins", undefined, way);
 }

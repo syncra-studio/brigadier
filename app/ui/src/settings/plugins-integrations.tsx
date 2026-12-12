@@ -33,7 +33,7 @@ export type ModActions = {
   pickFolder: () => Promise<string | null>;
 };
 
-const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
+export const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
   voice: { icon: Mic, tone: "bg-group-pink" },
   "computer-use": { icon: Cursor, tone: "bg-group-blue" },
   simulators: { icon: Phone, tone: "bg-group-indigo" },

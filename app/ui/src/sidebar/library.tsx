@@ -15,10 +15,11 @@ import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { prPageHash } from "../pull-requests/route";
 import { SearchField } from "../settings/archived-toolbar";
+import { openExtensions } from "../settings/plugins-nav";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
 import { CandidateDetail, CardButton, type Look, NotAddedSection, useAddFromLibrary } from "./library-adding";
-import { ExtensionsPane, NotesPane } from "./library-panes";
+import { NotesPane } from "./library-panes";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
 import { ALL, type Space } from "./space";
@@ -29,13 +30,13 @@ import { plural, SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
  * The Library: takes the window's edge with no row above it. Its rail holds Projects, Pull requests (which opens its
- * page), Notes, Extensions and Archive, with the traffic lights inside its top, and at its foot only a left arrow back
+ * page), Notes, Extensions (its sheet) and Archive, with the traffic lights inside its top, and at its foot only a left arrow back
  * to the sidebar and the gear.
  * Beside a hairline sits the bare pane on the window's ground, wide for Projects and ~336px for the rest.
  */
 
-export type Pane = "projects" | "notes" | "extensions" | "archive";
-const VALID_PANES: readonly Pane[] = ["projects", "notes", "extensions", "archive"];
+export type Pane = "projects" | "notes" | "archive";
+const VALID_PANES: readonly Pane[] = ["projects", "notes", "archive"];
 const KEY = "library";
 
 function readPane(): Pane {
@@ -81,8 +82,8 @@ export function FootButton({ tip, shortcut, side = "top", className, ...props }:
   );
 }
 
-// Pull requests has no pane: its row opens the page.
-const PARTS: { pane: Pane | "pulls"; label: string; icon: ReactNode }[] = [
+// Pull requests and Extensions have no pane: their rows open the page and the sheet.
+const PARTS: { pane: Pane | "pulls" | "extensions"; label: string; icon: ReactNode }[] = [
   { pane: "projects", label: "Projects", icon: <Stack /> },
   { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
   { pane: "notes", label: "Notes", icon: <StickyNote /> },
@@ -124,7 +125,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
             type="button"
             aria-current={each.pane === pane ? "page" : undefined}
             className="app-no-drag library-tile"
-            onClick={() => (each.pane === "pulls" ? ((window.location.hash = prPageHash()), close()) : show(each.pane))}
+            onClick={() => (each.pane === "pulls" ? ((window.location.hash = prPageHash()), close()) : each.pane === "extensions" ? (openExtensions(), close()) : show(each.pane))}
           >
             {each.icon}
             {each.label}
@@ -148,8 +149,6 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
           <ProjectsPane spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
         ) : pane === "notes" ? (
           <NotesPane onClose={close} />
-        ) : pane === "extensions" ? (
-          <ExtensionsPane onClose={close} />
         ) : (
           <ArchivePane onClose={close} />
         )}

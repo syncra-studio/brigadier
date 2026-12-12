@@ -17,6 +17,7 @@ import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openTab, selectTab, useTabs } from "../shell/tab-store";
+import { sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { SPRINGS, spring } from "./motion";
 import type { SessionRow } from "./words";
@@ -312,6 +313,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   const reviews = useSections(REVIEW).read?.found[REVIEW[0]!]?.prs.length ?? 0;
   const browserPages = useBrowserPages();
   const homeProject = useHomeDraft().project ?? "";
+  const extensionsOpen = sheet.use().open;
 
   const inTabsView = hash === "" || hash.startsWith("#thread/");
   const tabs = useTabs(inTabsView ? (active ?? HOME) : "");
@@ -329,8 +331,9 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   const activeNoteTitle = useKnownNoteTitle(activeNote?.note ?? "");
   const activeNoteEmoji = useNoteEmoji(activeNote?.note ?? "");
 
-  const currentAppPage: AppPagePinId | null =
-    hash === "" && !frontTab
+  const currentAppPage: AppPagePinId | null = extensionsOpen
+    ? "extensions"
+    : hash === "" && !frontTab
       ? "home"
       : hash.startsWith("#pull-requests")
         ? "pulls"
@@ -348,7 +351,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     if (pin.kind === "page") {
       if (pin.page === "home") (newChat(), selectTab(HOME, CHAT));
       else {
-        // Extensions and Usage are Settings pages, in Settings' own window.
+        // Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute).
         const { hash } = appPageInfo(pin.page);
         const settings = settingsPageOf(hash);
         if (settings === null) window.location.hash = hash;

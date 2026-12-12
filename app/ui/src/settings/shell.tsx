@@ -18,7 +18,7 @@ import { matches } from "../shortcuts";
 import { loadSettings } from "./api";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { ExtensionsNav, setCapsView, type Way } from "./plugins-nav";
+import { ExtensionsNav, openExtensionsSheet, setCapsView, type Way } from "./plugins-nav";
 import { preloadRouting } from "./routing";
 
 /*
@@ -33,6 +33,8 @@ export const settingsPageOf = (hash: string): string | null => (hash.startsWith(
 
 /** This page is the Settings window's. */
 export const inSettingsWindow = new URLSearchParams(location.search).has("settings");
+// A device's own window has no Extensions sheet: it asks for Settings' window.
+const sheetHere = !inSettingsWindow && !new URLSearchParams(location.search).has("device");
 
 // Back to app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
 const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null;
@@ -48,9 +50,9 @@ const over: Record<string, (view: string) => void> = {
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-/** Settings at `route`, with `view` over it: here in its own window, else that window, opened or brought forward. */
+/** Settings at `route`, with `view` over it: here in its own window, else that window, opened or brought forward; Extensions in the main window is its sheet. */
 export function openSettingsRoute(route: string, row?: string, view?: string): void {
-  if (!inSettingsWindow) return window.brigadier?.openSettings({ route, row, view });
+  if (!inSettingsWindow) return sheetHere && route.split("/")[0] === "plugins" ? openExtensionsSheet(route, view) : window.brigadier?.openSettings({ route, row, view });
   if (view) over[route.split("/")[0]!]?.(view);
   window.location.hash = `${PREFIX}${route}`;
   if (row) reveal(row);
