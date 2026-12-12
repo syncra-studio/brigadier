@@ -272,7 +272,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
       <UsageRing provider={value.provider} model={value.model} account={value.provider === row?.backend ? login : undefined} accounts={value.provider === row?.backend ? usageAccounts : undefined} />
-      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
+      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
       <SwitchAgentDialog
         to={asking && loginName(asking.account)}
         connections={asking?.connections}
