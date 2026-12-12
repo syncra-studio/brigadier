@@ -1,4 +1,4 @@
-import { type DragEvent, Fragment, useEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -30,8 +30,8 @@ function LibraryButton() {
 const SPACE_DRAG = "application/x-brigadier-project";
 
 /**
- * Each space's icon, the one showing pressed; a blue dot where something waits on you (erUtr). The Inbox comes first,
- * a tray set apart by a hairline, counting what waits where a project shows its dot. A project's drags to
+ * Each space's icon, the one showing lit and the rest dimmed; a blue dot where something waits on you (erUtr). The Inbox
+ * comes first, a tray counting what waits where a project shows its dot. A project's drags to
  * its place among them; a chat let go on one joins it, and a session in a repository is refused with its tip saying why.
  * While the New project page is open, its dashed + ring joins the end of the row.
  */
@@ -96,36 +96,33 @@ function SpaceIcons({
         const refused = drop?.id === each.id && drop.as === "refused";
         const waiting = pressed ? 0 : each.rows.filter((row) => attentionOf([row], active)).length;
         return (
-          <Fragment key={each.id}>
-            {/* The one left closes after the next opens: it clears only its own tip. */}
-            <Tooltip open={tip === each.id || refused} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={each.project?.name ?? INBOX}
-                    aria-pressed={pressed}
-                    data-drop={(!refused && drop?.id === each.id && drop.as) || undefined}
-                    data-space-icon={each.id}
-                    className="sidebar-space-icon"
-                    onClick={() => onSpace(each.id)}
-                    {...(project && {
-                      draggable: true,
-                      onDragStart: (event: DragEvent) => event.dataTransfer.setData(SPACE_DRAG, project),
-                      onDragOver: over(project),
-                      onDragLeave: () => setDrop(null),
-                      onDrop: dropped(project),
-                    })}
-                  />
-                }
-              >
-                {each.project ? <SpaceBadge space={each} size="size-4.25 text-badge" /> : pressed ? <TrayFilled className="size-4.25" /> : <Tray className="size-4.25" />}
-                {waiting > 0 && (each.project ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
-              </TooltipTrigger>
-              <TooltipContent side="top">{refused ? "It works in its own repository" : (each.project?.name ?? INBOX)}</TooltipContent>
-            </Tooltip>
-            {!each.project && <span aria-hidden className="mx-1 h-3.5 w-px shrink-0 bg-fill-active" />}
-          </Fragment>
+          // The one left closes after the next opens: it clears only its own tip.
+          <Tooltip key={each.id} open={tip === each.id || refused} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={each.project?.name ?? INBOX}
+                  aria-pressed={pressed}
+                  data-drop={(!refused && drop?.id === each.id && drop.as) || undefined}
+                  data-space-icon={each.id}
+                  className="sidebar-space-icon"
+                  onClick={() => onSpace(each.id)}
+                  {...(project && {
+                    draggable: true,
+                    onDragStart: (event: DragEvent) => event.dataTransfer.setData(SPACE_DRAG, project),
+                    onDragOver: over(project),
+                    onDragLeave: () => setDrop(null),
+                    onDrop: dropped(project),
+                  })}
+                />
+              }
+            >
+              {each.project ? <SpaceBadge space={each} size="size-4.25 text-badge" /> : pressed ? <TrayFilled className="size-4.25" /> : <Tray className="size-4.25" />}
+              {waiting > 0 && (each.project ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
+            </TooltipTrigger>
+            <TooltipContent side="top">{refused ? "It works in its own repository" : (each.project?.name ?? INBOX)}</TooltipContent>
+          </Tooltip>
         );
       })}
       {newActive && (
@@ -172,8 +169,8 @@ export function SidebarBottom({
   onJoin: (session: string, project: string) => void;
 }) {
   return (
-    // The Library and + out at the sidebar's edges, clear of the spaces between them.
-    <div className="-mx-1 flex h-7.5 shrink-0 items-center">
+    // The Library and + out at the sidebar's edges, the spaces centred between them.
+    <div className="-mx-2 flex h-7.5 shrink-0 items-center">
       <LibraryButton />
       <span className="min-w-2.5 flex-1" />
       <SpaceIcons

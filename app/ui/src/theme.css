@@ -2117,15 +2117,15 @@
     opacity: 1;
   }
 }
-/* The foot's Library and + (oRRjI, aE7YA): 28 squares; pressed, they give a little. */
+/* The foot's Library and + (oRRjI, aE7YA): the strip's icon button, its size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: calc(var(--spacing) * 7);
-  height: calc(var(--spacing) * 7);
-  border-radius: var(--radius-control);
+  width: calc(var(--spacing) * 8);
+  height: calc(var(--spacing) * 7.5);
+  border-radius: var(--radius-icon-button);
   color: var(--color-strip-foreground);
   cursor: pointer;
   transition:
@@ -2147,7 +2147,7 @@
     @apply focus-ring;
   }
 }
-/* A space's icon in the foot (erUtr): the one showing pressed, the others' badges dimmed. */
+/* A space's icon in the foot (erUtr): the one showing lit and a little larger, the others dimmed until pointed at. */
 @utility sidebar-space-icon {
   position: relative;
   display: flex;
@@ -2162,18 +2162,26 @@
     background-color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
   & > :first-child {
-    opacity: 0.7;
-    transition: opacity var(--duration-sidebar-strip);
+    opacity: 0.45;
+    filter: saturate(0.5);
+    transition:
+      opacity var(--duration-sidebar-strip),
+      filter var(--duration-sidebar-strip),
+      scale var(--duration-sidebar-strip);
   }
   &:hover > :first-child,
   &[aria-pressed="true"] > :first-child {
     opacity: 1;
+    filter: none;
   }
   &:hover {
     background-color: var(--color-fill);
   }
   &[aria-pressed="true"] {
     background-color: var(--color-fill-active);
+    & > :first-child {
+      scale: 1.1;
+    }
   }
   &:active {
     scale: var(--scale-press-button);

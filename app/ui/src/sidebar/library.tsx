@@ -66,7 +66,7 @@ export function openLibrary({ open, setOpen, setLibrary }: ReturnType<typeof use
 /** Kept for swipe.ts; the edge-to-edge Library always shows its pane. */
 export const untuckLibrary = () => {};
 
-/** A 28 foot button with its tip; pressed, it gives a little (sidebar-foot-button). */
+/** A foot button, the strip's size, with its tip; pressed, it gives a little (sidebar-foot-button). */
 export function FootButton({ tip, shortcut, side = "top", className, ...props }: ComponentProps<"button"> & { tip: string; shortcut?: string; side?: "top" | "right" }) {
   return (
     <Tooltip>
