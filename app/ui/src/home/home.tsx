@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ModelChoice, ModelGroup, PickerProps } from "../components/composer/model-picker";
+import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
-import { Select } from "../components/select";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, INHERIT_ACCOUNT, nowOn } from "../../../shared/accounts";
+import { accountChoices, nowOn } from "../../../shared/accounts";
+import type { RingAccounts } from "../accounts/usage-ring";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
 import { SetupRow, launching } from "../components/thread/setup";
@@ -183,33 +183,19 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
     }
     return group;
   }) ?? null;
-  const accountPicker: NonNullable<PickerProps["accountPicker"]> = (group, container) => {
-    const name = group.provider;
-    const settings = accounts?.find((each) => each.name === name && each.accounts);
-    const options = settings ? accountChoices(settings) : [];
-    const picked = draft.accounts?.[name];
-    const preferred = accountFor(name);
-    if (options.length < 2 && picked === undefined && preferred === undefined) return null;
-    // Rust's prediction for the model picked here, which a limit of its own can send elsewhere [D182].
-    const inherited = preferred ?? nowOn(settings, model?.provider === name ? model.model : undefined) ?? (picked === undefined ? group.account : undefined);
-    const label = options.find((choice) => choice.value === inherited)?.label ?? "Account unavailable";
-    return (
-      <Select
-        label={`${group.label} account`}
-        value={picked ?? INHERIT_ACCOUNT}
-        className="max-w-36"
-        placeholder="Account unavailable"
-        container={container}
-        options={[{ value: INHERIT_ACCOUNT, label: `Default (${label})`, shown: label }, ...options]}
-        onChange={(value) => {
-          const picks = { ...draft.accounts };
-          if (value === INHERIT_ACCOUNT) delete picks[name];
-          else picks[name] = value;
-          setHomeDraft({ accounts: picks });
-        }}
-      />
-    );
-  };
+  // The ring's account list: Automatic starts on Rust's prediction for the model picked here, which a limit of its own can
+  // send elsewhere [D182]; a login picked here reloads its agent's models.
+  const inherited = projectAccount ?? nowOn(providerAccounts, model?.model) ?? (override === undefined ? agent?.account : undefined);
+  const usageAccounts: RingAccounts | undefined = showAccount && provider ? {
+    value: override,
+    automatic: choices.find((choice) => choice.value === inherited)?.label ?? "Account unavailable",
+    onPick: (value) => {
+      const picks = { ...draft.accounts };
+      if (value === undefined) delete picks[provider];
+      else picks[provider] = value;
+      setHomeDraft({ accounts: picks });
+    },
+  } : undefined;
   const verify = showAccount || projectDefault != null;
   const accountBlocked = verify && !freshOf(provider) ? listError ?? "Checking the selected agent and account…"
     : verify && (!agent || agent.unavailable || !listedModel)
@@ -245,7 +231,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
         groups={fresh || model ? pickerGroups : null}
         model={model}
         onModel={(choice) => setHomeDraft({ model: choice, modelPicked: true })}
-        accountPicker={accountPicker}
+        usageAccounts={usageAccounts}
         usageAccount={override ?? projectAccount}
         pickerProvider={provider}
         accountBlocked={accountBlocked}

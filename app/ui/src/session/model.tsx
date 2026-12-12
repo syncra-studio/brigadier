@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
@@ -6,9 +6,8 @@ import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { accountChoices, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
-import { UsageRing } from "../accounts/usage-ring";
+import { type RingAccounts, UsageRing } from "../accounts/usage-ring";
 import { ModelPill } from "../components/composer/model-pill";
-import { Select } from "../components/select";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
@@ -264,24 +263,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133]. Not with no
   // model named: "Choose model" is only shown, never sent as a model, so a model is picked first.
   const switchable = real !== null && logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
-  const accountPicker = switchable
-    ? (group: ModelGroup, container: RefObject<HTMLDivElement | null>) =>
-        group.provider === row?.backend ? (
-          <>
-            <Select label={`${group.label} account`} value={login} className="max-w-36" container={container} options={logins} onChange={pickLogin} disabled={disabled} />
-            {/* In the menu, as another agent's "Switch to X?" is, so it opens over it. */}
-            <SwitchAgentDialog
-              to={asking && loginName(asking.account)}
-              connections={asking?.connections}
-              onCancel={() => setAsking(null)}
-              onConfirm={() => {
-                if (asking) change(asking.choice, asking.account);
-                setAsking(null);
-              }}
-            />
-          </>
-        ) : null
-    : undefined;
+  const usageAccounts: RingAccounts | undefined = switchable ? { value: login, onPick: (account) => account !== undefined && pickLogin(account), disabled } : undefined;
 
   useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
@@ -289,8 +271,17 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
-      <UsageRing provider={value.provider} model={value.model} account={value.provider === row?.backend ? login : undefined} />
-      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountPicker={accountPicker} login={!accountPicker && row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
+      <UsageRing provider={value.provider} model={value.model} account={value.provider === row?.backend ? login : undefined} accounts={value.provider === row?.backend ? usageAccounts : undefined} />
+      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
+      <SwitchAgentDialog
+        to={asking && loginName(asking.account)}
+        connections={asking?.connections}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking) change(asking.choice, asking.account);
+          setAsking(null);
+        }}
+      />
       <SetUpAgentDialog
         name={setUp}
         onClose={() => {

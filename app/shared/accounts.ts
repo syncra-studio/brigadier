@@ -329,6 +329,10 @@ export const USAGE_WORDS = {
   description: "Usage limits across your agents and what Brigadier does when an account runs out.",
   allAccounts: "All accounts, in Settings",
   ringTip: (used: number, name: string) => `${used}% of ${name} limit used`,
+  ringAccounts: "Accounts and usage limits",
+  accounts: "Accounts",
+  automatic: "Automatic",
+  automaticLine: (name: string) => `Starts on the account in use, ${name} now`,
 } as const;
 
 /** The fallback a reply's two switches make. */
