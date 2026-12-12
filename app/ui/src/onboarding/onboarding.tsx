@@ -77,8 +77,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
             onLeaving={setIntroLeaving}
             onSound={(stop) => (stopSound.current = stop)}
             onContinue={() => {
-              // The name step even with a name kept, as a replay walks every step with what's there.
-              if (!profile.onboarded) go("name");
+              if (!profile.onboarded) go(profile.name ? "agents" : "name");
               setProfile(["--intro"], { intro_version: profile.intro_current }).catch((error: unknown) => console.error(error));
             }}
             onName={(name) => {

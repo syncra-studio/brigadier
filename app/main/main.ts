@@ -155,10 +155,11 @@ function serveUi(): void {
   });
 }
 
-function openWindow(route = ""): void {
+function openWindow(route = "", replay = false): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
-  // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged.
-  const hold = process.platform === "darwin" && !introSeen(dataDir) && !behind;
+  // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
+  // a replay is the user's own press, so it stages there too.
+  const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || !behind);
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -245,7 +246,7 @@ app.on("window-all-closed", () => app.quit());
 // one opens held and the old one goes. Not a relaunch: a quit stops the sessions' agents (daemon.ts).
 ipcMain.on("replay-intro", (event) => {
   const old = BrowserWindow.fromWebContents(event.sender);
-  openWindow();
+  openWindow("", true);
   old?.destroy();
 });
 // A folder the user picks, or null; what it is for is checked in Rust.

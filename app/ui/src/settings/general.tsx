@@ -26,7 +26,7 @@ export const GENERAL_ROWS = {
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
-  replay: { label: "Replay the intro", description: "The first launch again, from the start. Nothing is erased", section: "Help" },
+  replay: { label: "Replay the intro", description: "The opening animation again, then back to the app", section: "Help" },
   discover: { label: "Show starters on Home", description: "Shortcuts for mockups, parallel workers and extensions under the Home question", section: "Help" },
   feedback: GENERAL_WORDS.feedback,
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
@@ -119,7 +119,7 @@ export function GeneralPage() {
   );
 }
 
-/** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
+/** Help's replay: the intro once more, in a new window (main.ts). */
 function ReplayRow() {
   return (
     <SettingsRow label={GENERAL_ROWS.replay.label} description={GENERAL_ROWS.replay.description}>
@@ -130,6 +130,7 @@ function ReplayRow() {
   );
 }
 
+/** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
 function ThreadSection({ settings }: { settings: Settings }) {
   const save = useSave();
   const widgets = useSave();

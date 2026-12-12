@@ -167,7 +167,7 @@ export const intro = {
   onEnded: (listener: () => void) => window.brigadier?.onIntroEnded(listener) ?? (() => {}),
 };
 
-/** Settings › Replay the intro: Rust unsees the intro and setup, then a new window plays them; nothing else changes. */
+/** Settings › Replay the intro: Rust unsees the intro, then a new window plays it; nothing else changes. */
 export async function replayIntro(): Promise<void> {
   await run(["profile", "--replay"]);
   window.brigadier?.replayIntro();

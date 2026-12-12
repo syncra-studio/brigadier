@@ -44,8 +44,8 @@ pub(super) fn checked(data: &Path) -> io::Result<Value> {
 }
 
 /// `profile [--name N] [--intro] [--done] [--tour] [--replay]`: what onboarding keeps, in `profile.json`; `--tour` marks the
-/// tour offered or taken, so it never comes back on its own [D3109]. `--replay` unsees the intro, the setup and the tour,
-/// so the next window plays the first launch again; nothing else changes. Projects are records of their own
+/// tour offered or taken, so it never comes back on its own [D3109]. `--replay` unsees the intro alone,
+/// so the next window plays it again and Continue lands in the app. Projects are records of their own
 /// (`projects`); an explicit write drops the plain paths they moved from. A missing writer is filled
 /// from ready agents, and `--git-writer null` chooses that first model again when one is known.
 pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -74,8 +74,6 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     if has("--replay") {
         p["intro_version"] = 0.into();
-        p["onboarded"] = false.into();
-        p["tour_seen"] = false.into();
     }
     let filled = fill_writer(data, &mut p);
     if args.len() > 1 {
