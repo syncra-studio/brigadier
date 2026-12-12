@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { APPROVAL_WORDS, type Given, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
-import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
+import { ChevronDown, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
 import { answering, begin, forget, send, settle } from "../cards/answers";
@@ -11,7 +11,7 @@ import { haptic } from "../haptics";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
 import { color, fontWeight, radius, space, touch } from "../theme";
-import { CardHeader, CardInput, CloseButton, Marker, Problem, StepCounter } from "./CardParts";
+import { CardHeader, CardInput, CloseButton, HiddenCard, Marker, Problem, StepCounter } from "./CardParts";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
 import { type IconType } from "./rows/parts";
@@ -24,9 +24,13 @@ type Approval = PendingApproval & { session?: string; parent?: string };
 /**
  * What session `id` waits on the user for, each one at a time as the desktop's composer shows them [D104]: the
  * questions on its rail, ‹ 1 of 2 › between them; the approvals (its workers' too) in the composer card's place.
+ * `bars`: the ones the user hid, each a one-line bar for the rail that shows it again; `asking`, whether a question waits.
  */
-export function useWaiting(id: string, approvals: readonly PendingApproval[] = [], questions: readonly PendingQuestion[] = []): { question: ReactNode; approval: ReactNode } {
+export function useWaiting(id: string, approvals: readonly PendingApproval[] = [], questions: readonly PendingQuestion[] = []): { question: ReactNode; approval: ReactNode; bars: ReactNode[]; asking: boolean } {
   const session = id;
+  // The cards hidden, by id: one not hidden before shows open, so a new ask is never missed.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const hide = (card: string, on: boolean) => setHidden((was) => (on ? new Set(was).add(card) : new Set([...was].filter((each) => each !== card))));
   const all = useSyncExternalStore(answering.subscribe, answering.get);
   const { workers, seen } = useWorkerApprovals(session);
   const mine = (owner: string) => all.get(owner) ?? new Map();
@@ -51,8 +55,19 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const owner = approval.card?.session ?? session;
   const approvalError = approval.card ? answer(owner, approval.card.id)?.error : undefined;
   const questionError = question.card ? answer(session, question.card.id)?.error : undefined;
+  const approvalKey = approval.card ? `${owner}:${approval.card.id}` : "";
+  const questionHidden = question.card !== undefined && hidden.has(question.card.id);
+  const approvalHidden = approval.card !== undefined && hidden.has(approvalKey);
+  const items = question.card?.items.length ?? 0;
+  const itemAt = question.card ? Math.min(kept.get(`${session}\n${question.card.id}`)?.at ?? 0, items - 1) : 0;
+  const bars = [
+    questionHidden ? <HiddenCard key="question" icon={QuestionMarkCircle} label={["Question", items > 1 ? `${itemAt + 1} of ${items}` : "", "Tap to answer"].filter(Boolean).join(" · ")} onPress={() => hide(question.card!.id, false)} /> : null,
+    approvalHidden ? <HiddenCard key="approval" icon={ICONS[approval.card!.action] ?? Key} label={["Approval needed", shownApprovals.length > 1 ? `${approval.at + 1} of ${shownApprovals.length}` : "", "Tap to review"].filter(Boolean).join(" · ")} onPress={() => hide(approvalKey, false)} /> : null,
+  ].filter(Boolean);
   return {
-    question: question.card ? (
+    bars,
+    asking: question.card !== undefined,
+    question: question.card && !questionHidden ? (
       <View style={st.wrap} accessibilityLabel={WAITING_FOR_YOU}>
         <QuestionCard
           key={question.card.id}
@@ -60,6 +75,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
           session={session}
           error={questionError}
           onDismiss={questionError && !listed.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
+          onHide={() => hide(question.card!.id, true)}
         />
         {shownQuestions.length > 1 && (
           <View style={st.more}>
@@ -71,14 +87,15 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
         )}
       </View>
     ) : null,
-    approval: approval.card ? (
+    approval: approval.card && !approvalHidden ? (
       <ApprovalCard
-        key={`${owner}:${approval.card.id}`}
+        key={approvalKey}
         approval={approval.card}
         owner={owner}
         error={approvalError}
         onDismiss={approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
         step={{ index: approval.at, total: shownApprovals.length, onStep: approval.show }}
+        onHide={() => hide(approvalKey, true)}
       />
     ) : null,
   };
@@ -131,6 +148,8 @@ function useWorkerApprovals(session: string): { workers: Approval[]; seen: Set<s
 }
 
 const FLAG = "It can't start with --.";
+/** A card's Hide: it goes to a bar on the rail, its answers kept; not Skip, which answers. */
+const HIDE = "Hide";
 
 /** The card's icon by what it asks, as the desktop's describe gives it. */
 const ICONS: Partial<Record<PendingApproval["action"], IconType>> = { command: Dock, edit: PencilSquare, network: Globe, land: Commit, plan: Sparkle, message: Sparkle, browser: Globe, computer: Cursor, simulator: Phone };
@@ -145,7 +164,7 @@ const reasons = new Map<string, string>();
  * An approval, as the desktop's ApprovalCard: pinned header, scrollable body, and pinned action bar with a refusal
  * input that morphs the actions into Send when typed.
  */
-function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: Approval; owner: string; error?: string; onDismiss?: () => void; step?: Step }) {
+function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { approval: Approval; owner: string; error?: string; onDismiss?: () => void; step?: Step; onHide: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const stack = fontScale >= 1.35 || width < 340;
   const shown = describe(approval);
@@ -185,7 +204,12 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
         icon={icon}
         kind={shown.kind}
         agent={approval.agent}
-        trailing={step && step.total > 1 ? <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} /> : null}
+        trailing={
+          <>
+            {step && step.total > 1 ? <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} /> : null}
+            <CloseButton icon={ChevronDown} label={HIDE} onPress={onHide} />
+          </>
+        }
         title={
           <>
             <CodeSpans text={shown.title} />
@@ -240,7 +264,7 @@ const COMMIT_MS = 300;
  * A question card, as the desktop's: pinned header with round stepper and dismiss, scrollable option cards, and a
  * pinned footer input with Skip / Next / Submit.
  */
-function QuestionCard({ question, session, error, onDismiss }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void }) {
+function QuestionCard({ question, session, error, onDismiss, onHide }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void; onHide: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const stackFooter = fontScale >= 1.3 || width < 340;
   const key = `${session}\n${question.id}`;
@@ -300,12 +324,13 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
   const hasField = !question.held || Boolean(other);
-  const trailing = items.length > 1 || !question.held ? (
+  const trailing = (
     <>
       {items.length > 1 ? <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} /> : null}
+      <CloseButton icon={ChevronDown} label={HIDE} onPress={onHide} />
       {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} /> : null}
     </>
-  ) : null;
+  );
   return (
     <View style={st.card} accessibilityLabel="Question">
       <View style={st.live} accessibilityLiveRegion="polite">
