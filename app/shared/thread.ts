@@ -242,7 +242,7 @@ export type Item = Base &
      */
     | {
         kind: "switch";
-        state: "limit" | "switching" | "switched" | "failed" | "over";
+        state: "limit" | "next" | "switching" | "switched" | "failed" | "over";
         /** `picked`: the user picked another agent's model, and the next message went to it [D129]. */
         reason: "usage-limit" | "credits" | "unresumable" | "picked";
         from?: string | null;

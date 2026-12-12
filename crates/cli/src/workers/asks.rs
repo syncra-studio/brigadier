@@ -188,6 +188,31 @@ pub(crate) fn told_held(data: &Path, wid: &str, id: &str, why: &str) -> io::Resu
     write(data, &l, wid, (id, id), text, "")
 }
 
+/// Tells worker `wid`'s parent once when a review stays in the same state with nothing running so
+/// it never waits in silence.
+pub(crate) fn told_review_stuck(
+    data: &Path,
+    wid: &str,
+    id: &str,
+    state: &str,
+    by: &str,
+    mins: u64,
+) -> io::Result<()> {
+    let Some(l) = link(data, wid) else {
+        return Ok(());
+    };
+    let who = if by.is_empty() {
+        String::new()
+    } else {
+        format!(" by {by}")
+    };
+    let text = format!(
+        "Worker {} ({wid}) has been stuck in review ({state}{who}) for {mins} min with nothing running; its result has not been delivered. Inspect with `brigadier read {wid}` or stop it with `brigadier stop {wid}`.",
+        l.title
+    );
+    write(data, &l, wid, (id, ""), text, "")
+}
+
 /// One ask's record in the parent's results, once: its file's id and the ask it names.
 fn write(
     data: &Path,

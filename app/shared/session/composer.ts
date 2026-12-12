@@ -159,7 +159,7 @@ export const noMatch = (needle: string) => `No models match “${needle}”`;
 export const noFast = (name: string) => `${name} has no fast tier`;
 export const showOlder = (hidden: number) => `Older models · ${hidden}`;
 /** Another agent picked while a turn runs: it takes over from the hand-off as the turn ends [D98]. */
-export const afterTurn = (name: string) => `${name} after this turn`;
+export const afterTurn = (name: string) => `${name} next turn`;
 /**
  * "Switch to X?": the chat goes on with another agent, or another login; `fork`: the same with Fork's words
  * [D90, D162, D1071]. `connections`: what another login's servers and connectors change, said first [D225].

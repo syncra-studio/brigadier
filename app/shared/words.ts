@@ -410,8 +410,8 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
   const carry = change.reason === "usage-limit" ? resetWords(carries) : null;
   const back = carry ? ` · ${carry}` : change.reason !== "usage-limit" ? "" : change.resets && change.resets > Date.now() ? ` · try again at ${hhmm(change.resets)}` : " · try again later";
   switch (state) {
-    case "limit":
-      return { status: hit + back };
+    case "limit": return { status: hit + back };
+    case "next": return { words: to ? `Next turn: ${to}` : "Next turn" };
     case "switching":
       return { words: refused ? `Starting a new conversation on ${to}…` : to ? `Switching to ${to}…` : "Switching…" };
     case "switched":

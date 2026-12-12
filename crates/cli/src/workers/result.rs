@@ -117,6 +117,13 @@ pub(super) fn open(data: &Path, pid: &str) {
     open.get_or_insert_with(|| known(data)).insert(pid.into());
 }
 
+/// Clears the cached end snapshot for `wid` so the next pass re-checks its results and review.
+pub(super) fn recheck(wid: &str) {
+    if let Some(seen) = SEEN.lock().unwrap().as_mut() {
+        seen.remove(wid);
+    }
+}
+
 /// After a pass's rows: a worker whose reported turn ended gets its result written. Only a worker
 /// whose turns changed is folded.
 pub(super) fn written(data: &Path, wid: &str, row: &Value) {
@@ -129,8 +136,14 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     if row["running"] == true || writing(wid) || super::rewound::cut_off(data, wid) && !review() {
         return;
     }
-    // Its log's length too: a turn cut off again leaves both others as the last cut did.
-    let at = json!([row["finished"], row["state"], row["items"]]);
+    // Its log's length and review state too: a turn cut off again or a review moving on re-checks.
+    let at = json!([
+        row["finished"],
+        row["state"],
+        row["items"],
+        row["worker"]["reviewing"],
+        row["worker"]["review"],
+    ]);
     {
         let mut seen = SEEN.lock().unwrap();
         if seen
@@ -151,8 +164,8 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     std::thread::spawn(move || {
         // A bug in it still frees the worker for its next end.
         let waits = std::panic::catch_unwind(|| write_ended(&data, &wid, cut));
-        // One waiting on its background work is looked at again each pass, so its wait can run out.
-        if waits.is_ok_and(|w| w.unwrap_or(false)) {
+        // One waiting on background work, or whose check errored, is looked at again on the next pass.
+        if !matches!(waits, Ok(Ok(false))) {
             SEEN.lock().unwrap().as_mut().map(|s| s.remove(&wid));
         }
         WRITING.lock().unwrap().remove(&wid);

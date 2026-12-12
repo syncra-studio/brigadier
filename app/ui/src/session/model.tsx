@@ -103,7 +103,7 @@ export function PendingModelLine({ id }: { id: string }) {
     <div className="pt-2">
       {line.agent ? (
         <SwitchDivider
-          change={{ id: line.op, turnId: "", kind: "switch", state: "switching", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort }}
+          change={{ id: line.op, turnId: "", kind: "switch", state: "next", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort }}
           logo={modelLists.last()?.find((group) => group.provider === line.backend)?.mark}
         />
       ) : (
