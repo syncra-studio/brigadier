@@ -43,8 +43,8 @@ export function openSettingsWindow(kit: Kit, open: Open): void {
     return bringForward(settings, kit.behind);
   }
   const window = new BrowserWindow({
-    width: 780,
-    height: 540,
+    width: 960,
+    height: 680,
     minWidth: 640,
     minHeight: 420,
     show: false,

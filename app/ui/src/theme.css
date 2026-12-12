@@ -2959,12 +2959,11 @@
   }
 }
 /* Home and a thread take a little of the space's colour (frame-ground's tint), as Arc's page; other pages stay neutral.
-   The foot's flat colour is the ground what sits on it fills with (the bottom fade, the jump button), so none shows as a band. */
+   One even colour from top to foot, on every card (the main card, the side's), and what sits on it (the bottom fade,
+   the jump button) fills with the same, so none shows as a band. */
 @utility space-tint {
-  --tint-ground: color-mix(in srgb, var(--tint) 5%, var(--color-background));
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--tint) 13%, transparent) 0%, color-mix(in srgb, var(--tint) 5%, transparent) 70%);
-  /* One gradient over the window, so every card on it (the main card, the side's) is the same surface where it sits. */
-  background-attachment: fixed;
+  --tint-ground: color-mix(in srgb, var(--tint) 8%, var(--color-background));
+  background-image: linear-gradient(var(--tint-ground), var(--tint-ground));
 }
 /* The ground under it, tinted where it is (space-tint). */
 @utility ground-fill {
