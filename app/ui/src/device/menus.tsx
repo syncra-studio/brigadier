@@ -475,20 +475,24 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
   );
 }
 
-/** The pill's More (the pen's simulators design has no room for the rest): Screenshot and Record, then Edit, Device and View. */
-export function MoreMenu({ ios, action, flags, apps, app, place, on, run, className }: MenuProps & { action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; className?: string }) {
+/** The pill's More (the pen's simulators design has no room for the rest): Screenshot and Record, then Edit, Device and View; off its screen, only Open in's places. */
+export function MoreMenu({ live, ios, action, flags, apps, app, place, on, run, className }: MenuProps & { live: boolean; action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; className?: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<TooltipIconButton tooltip="More" size="icon-md" className={className} />}>
         <DotsHorizontal />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-56", SURFACE)}>
-        {item(W.screenshot, () => run("screenshot"), SHOWN.screenshot)}
-        {item(flags.recording ? W.stopRecording : W.record, () => run("record"), SHOWN.record)}
-        <DropdownMenuSeparator />
-        <EditMenu ios={ios} flags={flags} on={on} run={run} />
-        <DeviceMenu ios={ios} action={action} flags={flags} apps={apps} app={app} on={on} run={run} />
-        <ViewMenu place={place} on={on} run={run} />
+        {!live ? places(place, on) : (
+          <>
+            {item(W.screenshot, () => run("screenshot"), SHOWN.screenshot)}
+            {item(flags.recording ? W.stopRecording : W.record, () => run("record"), SHOWN.record)}
+            <DropdownMenuSeparator />
+            <EditMenu ios={ios} flags={flags} on={on} run={run} />
+            <DeviceMenu ios={ios} action={action} flags={flags} apps={apps} app={app} on={on} run={run} />
+            <ViewMenu place={place} on={on} run={run} />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
