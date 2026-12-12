@@ -1,13 +1,12 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { Segmented } from "../components/segmented";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Check, ChevronDown, Plus, ToolsSkills, X } from "../icons";
+import { Check, ChevronDown, Plus, ToolsSkills } from "../icons";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { modSizeText } from "../../../shared/mods";
 import { SearchField } from "./archived-toolbar";
@@ -17,7 +16,7 @@ import { Category, type EntryActions, type Found, Pick, PickGrid, SearchResults 
 import type { AddFirst } from "./plugins-dialogs";
 import { ModMark } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
-import { setCapsView, type Show, type Way } from "./plugins-nav";
+import type { Show, Way } from "./plugins-nav";
 
 /*
  * Extensions, as one list [D138]: what needs the user first, each with its fix where the cause is known; the
@@ -160,16 +159,13 @@ export type ListActions = {
   onAdd: () => void;
 };
 
-/** The page's list under the sidebar's kind and the page's search; the sidebar's counts follow it. */
+/** The page's list under the sheet's kind and the page's search. */
 export function CapsList({ value, mods, show, query, actions }: { value: Plugins; mods: ModsPageData | null; show: Show; query: string; actions: ListActions }) {
   const projects = value.projects;
   const problem = (item: Item) => item.on && (item.status === "needs_sign_in" || item.status === "cant_reach");
   const rows = rowsOf(value);
   const installed = mods?.installed ?? [];
   const offered = (mods?.catalog ?? []).filter((each) => !each.installed);
-  const counts = { service: 0, skill: 0, server: 0, extension: installed.length, all: rows.length + installed.length };
-  for (const row of rows) counts[row.kind]++;
-  useEffect(() => setCapsView({ counts }), [JSON.stringify(counts)]);
 
   const named = (item: Item) => value.catalog?.entries.find((each) => each.id === item.catalog)?.name ?? item.name;
   const kindOk = (kind: Show) => show === "all" || show === kind || (show === "mcp" && (kind === "server" || kind === "service"));
@@ -279,11 +275,10 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
 }
 
 /**
- * Add: one dialog, or the sheet's Browse page (`page`). The catalog by category, or a search over it, the MCP Registry and skills.sh; below it, a skill
+ * Browse, the sheet's page: the catalog by category, or a search over it, the MCP Registry and skills.sh; below it, a skill
  * from a folder or an MCP server of your own.
  */
 export function AddCatalog({
-  page = false,
   value,
   mods,
   browse,
@@ -293,9 +288,7 @@ export function AddCatalog({
   onOpenMod,
   onInstallMod,
   onWay,
-  onClose,
 }: {
-  page?: boolean;
   value: Plugins;
   mods: ModsPageData | null;
   browse: (kind: "server" | "skill", query: string) => Promise<Found[]>;
@@ -305,7 +298,6 @@ export function AddCatalog({
   onOpenMod: (id: string) => void;
   onInstallMod: (mod: ModItem) => void;
   onWay: (way: Exclude<Way, "catalog" | "extension">) => void;
-  onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
   const categories = value.catalog?.categories ?? [];
@@ -358,26 +350,9 @@ export function AddCatalog({
       </div>
     </>
   );
-  if (page)
-    return (
-      <SettingsPage title="Browse" description={line}>
-        <div className="flex flex-col gap-5">{body}</div>
-      </SettingsPage>
-    );
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-dialog="add-catalog" showCloseButton={false} frame="project-dialog max-w-install-dialog gap-5 overflow-y-auto p-6">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <DialogTitle className="min-w-0 flex-1">Add a capability</DialogTitle>
-            <DialogClose render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Close" />}>
-              <X />
-            </DialogClose>
-          </div>
-          <DialogDescription>{line}</DialogDescription>
-        </div>
-        {body}
-      </DialogContent>
-    </Dialog>
+    <SettingsPage title="Browse" description={line}>
+      <div className="flex flex-col gap-5">{body}</div>
+    </SettingsPage>
   );
 }

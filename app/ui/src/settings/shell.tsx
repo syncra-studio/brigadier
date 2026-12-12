@@ -18,7 +18,7 @@ import { matches } from "../shortcuts";
 import { loadSettings } from "./api";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
-import { ExtensionsNav, openExtensionsSheet, setCapsView, type Way } from "./plugins-nav";
+import { openExtensionsSheet } from "./plugins-nav";
 import { preloadRouting } from "./routing";
 
 /*
@@ -33,7 +33,7 @@ export const settingsPageOf = (hash: string): string | null => (hash.startsWith(
 
 /** This page is the Settings window's. */
 export const inSettingsWindow = new URLSearchParams(location.search).has("settings");
-// A device's own window has no Extensions sheet: it asks for Settings' window.
+// A device's own window has no Extensions sheet: it asks the main window for it.
 const sheetHere = !inSettingsWindow && !new URLSearchParams(location.search).has("device");
 
 // The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
@@ -43,16 +43,23 @@ window.addEventListener("hashchange", () => {
   if (inApp(window.location.hash)) app = window.location.hash;
 });
 
-// What opens over a page when asked: Extensions' way to add, Browser's or the Vault's dialog.
+// What opens over a page when asked: Browser's or the Vault's dialog.
 const over: Record<string, (view: string) => void> = {
-  plugins: (view) => setCapsView({ add: view as Way }),
   browser: (view) => (view === "clear" ? setClearingBrowsingData : setImportingBrowserData)(true),
   vault: (view) => setVaultModal(view as VaultModal),
 };
 
-/** Settings at `route`, with `view` over it: here in its own window, else that window, opened or brought forward; Extensions in the main window is its sheet. */
+// Extensions' old Settings pages, now the sheet's.
+const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
+
+/**
+ * Settings at `route`, with `view` over it: here in its own window, else that window, opened or brought forward.
+ * Extensions (`plugins`) is the main window's sheet, brought forward from any other window.
+ */
 export function openSettingsRoute(route: string, row?: string, view?: string): void {
-  if (!inSettingsWindow) return sheetHere && route.split("/")[0] === "plugins" ? openExtensionsSheet(route, view) : window.brigadier?.openSettings({ route, row, view });
+  if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
+  if (route.split("/")[0] === "plugins") return sheetHere ? openExtensionsSheet(route, view) : toApp("extensions", route, view ?? "");
+  if (!inSettingsWindow) return window.brigadier?.openSettings({ route, row, view });
   if (view) over[route.split("/")[0]!]?.(view);
   window.location.hash = `${PREFIX}${route}`;
   if (row) reveal(row);
@@ -60,12 +67,11 @@ export function openSettingsRoute(route: string, row?: string, view?: string): v
 
 /** Opens a page (or a detail sub-page), and brings the row labelled `row` into view once it shows. */
 export function openSettings(page: SettingsPageId = "general", row?: string, detail?: string): void {
-  const mod = ({ computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" } as Partial<Record<SettingsPageId, string>>)[page];
-  openSettingsRoute(mod ? `plugins/${encodeURIComponent(mod)}` : detail ? `${page}/${encodeURIComponent(detail)}` : page, row);
+  openSettingsRoute(detail ? `${page}/${encodeURIComponent(detail)}` : page, row);
 }
 
 /** From the Settings window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
-export const toApp = (command: "go" | "tour" | "replay-intro" | "feedback" | "open-profile" | "reload-profile", ...args: string[]) => window.brigadier?.toMain(command, args);
+export const toApp = (command: "go" | "tour" | "replay-intro" | "feedback" | "open-profile" | "reload-profile" | "extensions", ...args: string[]) => window.brigadier?.toMain(command, args);
 
 /** The app's place under the Pull Requests and Notes sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
 export function appPlace(): string {
@@ -99,6 +105,7 @@ export function listenToSettingsKeys(): void {
     else if (command === "feedback") void openFeedback();
     else if (command === "open-profile" && args?.length === 2) openProfile(args[0]!, args[1]!);
     else if (command === "reload-profile" && args?.[0] !== undefined) reloadProfileTabs(args[0]);
+    else if (command === "extensions" && args?.[0] !== undefined) openExtensionsSheet(args[0], args[1] || undefined);
   });
 }
 
@@ -271,7 +278,7 @@ export function SettingsWindow() {
     <div className="fixed inset-0 flex bg-background">
       <nav aria-label="Settings" className="frame-ground flex w-54 shrink-0 flex-col border-e border-divider">
         <div className="app-drag h-tab-bar shrink-0" />
-        {page.startsWith("plugins") ? <ExtensionsNav back={() => openSettings()} /> : <SettingsNav current={page} />}
+        <SettingsNav current={page} />
       </nav>
       <div className="flex min-w-0 flex-1 flex-col pt-tab-bar">
         <SettingsView page={page} />
