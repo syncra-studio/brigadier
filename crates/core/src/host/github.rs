@@ -77,6 +77,8 @@ pub fn github_repos(avatars: &Path) -> io::Result<Value> {
         return Ok(json!({"gh": "missing"}));
     };
     let logins = accounts::logins(&accounts::GH, HOST);
+    // Add project's account chips show these, so their pictures are kept with the list's.
+    avatars::keep_github_logins(avatars, &logins);
     // Each account by its own token, so a GH_TOKEN the daemon inherited never stands in for one; with none
     // in gh's file, gh as it runs.
     let reads: Vec<io::Result<Option<Vec<Value>>>> = thread::scope(|s| {

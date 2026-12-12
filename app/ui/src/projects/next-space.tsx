@@ -56,7 +56,7 @@ export function CandidateIcon({ candidate }: { candidate: Candidate }) {
 
 const CHIP = "flex h-6 shrink-0 cursor-pointer items-center rounded-capsule text-xs text-muted-foreground hover:bg-fill-hover hover:text-foreground aria-pressed:bg-fill-active aria-pressed:font-semibold aria-pressed:text-foreground";
 
-/** Whose GitHub's are, as their pictures: one keeps the list to its own and opens to its name, All shows everyone's. */
+/** The GitHub accounts signed in here, as their pictures: one keeps the list to what it sees and opens to its name, All shows everyone's. */
 function Accounts({ owners, value, onPick }: { owners: [string, number][]; value: string | null; onPick: (owner: string | null) => void }) {
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -137,7 +137,7 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-1.5">
-      <div className="flex h-6 shrink-0 items-center gap-1.75 ps-2 pe-0.5">
+      <div className="flex h-nav-row shrink-0 items-center gap-2 ps-2 pe-0.5">
         {chosen ? (
           <ProjectBadge id={chosen.project?.id} name={chosen.name} icon={`tag:${tint}`} size="size-4 text-badge" />
         ) : (

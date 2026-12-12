@@ -51,13 +51,13 @@ export function lookAround(): void {
       parent: history.status === "fulfilled" ? history.value.parent : was.parent,
     });
     const { github: now } = around.get();
-    if (now && "repos" in now) warmAvatars(new Set(now.repos.map((each) => ownerOf(each.name))));
+    if (now && "repos" in now) warmAvatars(new Set(now.repos.flatMap((each) => each.account ?? [])));
   });
 }
 
 const ownerOf = (repo: string) => repo.split("/")[0]!;
 
-/** Each daemon reads the GitHub list once it's up, and its owners' pictures load, so the first look shows both at once [D678, D627]. */
+/** Each daemon reads the GitHub list once it's up, and its accounts' pictures load, so the first look shows both at once [D678, D627]. */
 export function useWarmProjects(): void {
   const pid = useDaemon().daemon?.pid;
   useEffect(() => {
@@ -96,7 +96,7 @@ export type Sections = { first?: Candidate; sections: [string, Candidate[]][]; o
 
 /**
  * Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. `owner`
- * keeps GitHub's to one account's; `owners` is each account with how many of its match, newest first.
+ * keeps GitHub's to what one signed-in account sees; `owners` is each such account with how many of its match.
  */
 export function useCandidates(query: string, hidden = true, owner: string | null = null): Sections {
   const { nearby, github } = around.use();
@@ -110,14 +110,15 @@ export function useCandidates(query: string, hidden = true, owner: string | null
     const here = (nearby ?? [])
       .filter((each) => !added.has(each.path) && has(each.name))
       .map((each): Candidate => ({ key: `folder:${each.path}`, kind: "folder", name: each.name, hint: parentName(each.path), path: each.path }));
-    const seen = new Set<string>();
-    const mine = (github && "repos" in github ? github.repos : []).filter((each) => !seen.has(each.name) && (seen.add(each.name), !added.has(folderFromUrl(each.name).toLowerCase())));
+    // One a few accounts see comes once under each: counted for each, listed once.
+    const mine = (github && "repos" in github ? github.repos : []).filter((each) => !added.has(folderFromUrl(each.name).toLowerCase()));
     const counts = new Map<string, number>();
-    for (const each of mine) counts.set(ownerOf(each.name), (counts.get(ownerOf(each.name)) ?? 0) + Number(has(each.name, each.description)));
+    for (const each of mine) if (each.account) counts.set(each.account, (counts.get(each.account) ?? 0) + Number(has(each.name, each.description)));
     // An account whose last one was just added no longer narrows.
     const only = owner !== null && counts.has(owner) ? owner : null;
+    const seen = new Set<string>();
     const repos = mine
-      .filter((each) => (only === null || ownerOf(each.name) === only) && has(each.name, each.description))
+      .filter((each) => (only === null || each.account === only) && has(each.name, each.description) && !seen.has(each.name) && (seen.add(each.name), true))
       .map((each): Candidate => ({ key: `github:${each.name}`, kind: "github", name: folderFromUrl(each.name), hint: ownerOf(each.name), repo: each.name, account: each.account }));
     const out = !hidden ? [] : (projects ?? [])
       .filter((each) => each.out_of_sidebar && !each.leaving && has(each.name))
