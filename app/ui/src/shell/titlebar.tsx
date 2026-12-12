@@ -148,7 +148,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     if (!blocked()) (delta === -1 ? stepBack : stepForward)();
   };
   // The PR list, a PR and Notes have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
-  // and ⌘W leaves the list or Notes for the place before it, off this page, or Home; a PR's own tabs close its PR.
+  // and ⌘W leaves the list or Notes for the place before it, off this page, or Home; with a PR open it goes back to the list.
   const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null;
   const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null;
   const goTo = (at: number | null) => at !== null && (land(history.get().places[at]!, at), true);

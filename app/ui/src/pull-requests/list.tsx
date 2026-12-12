@@ -16,7 +16,8 @@ import { Avatar } from "../landing/pr-parts";
 import { useStored } from "../sidebar/sidebar";
 import { useScopes, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
-import { openPrPage, pastedRef, pinned, type PrRow } from "./route";
+import { blocked } from "../shell/titlebar";
+import { openPrPage, pastedRef, pinned, prPageHash, type PrRow } from "./route";
 import { SECTIONS, useSections } from "./sections";
 
 /*
@@ -47,9 +48,8 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   const words = useSettled(typed.trim());
   const scopes = useScopes();
   const { daemon } = useDaemon();
-  const signedOut = scopes?.accounts.length === 0;
   const searched = words ? [FOUND] : SHOWN;
-  const queries = scopes && !signedOut ? searched.map((each) => [STATES[state], each.query, words].join(" ")) : [];
+  const queries = searched.map((each) => [STATES[state], each.query, words].join(" "));
   const { read, reading, again } = useSections(queries);
   const pinnedRows = pinned.use();
   // A PR in an earlier section isn't listed again; Pinned first, none while words search.
@@ -67,16 +67,18 @@ export function PrCards({ current, children }: { current: string; children?: Rea
     const next = now.map((row) => fresh.get(row.ref) ?? row);
     if (next.some((row, i) => JSON.stringify(row) !== JSON.stringify(now[i]))) pinned.set(next);
   }, [read]);
-  const loading = !scopes || (!signedOut && !read?.error && found.some((each) => !each.rows));
+  // ⌘W puts the PR open back to the list, as closing its tab did.
+  useEffect(() => window.brigadier?.onMenu((command) => command === "close-tab" && current && !blocked() && (window.location.hash = prPageHash())), [current]);
+  const loading = !read?.error && found.some((each) => !each.rows);
   const empty = sections.every((each) => !each.rows?.length);
   const failed = empty ? (read?.error ?? (found.every((each) => each.error) ? found[0]!.error : null)) : null;
-  const waiting = words ? undefined : found[0]!.rows;
+  // Signed out only when the search also failed: a token in the environment reads without a listed account.
+  const signedOut = !!failed && scopes?.accounts.length === 0;
+  const waiting = words || state !== "open" ? undefined : found[0]!.rows;
   const retry = () => reading || again();
-  const body = signedOut ? (
-    <EmptyState variant="centered" title="Not signed in to GitHub" detail="Sign in with gh auth login in your terminal, then come back." className="px-4 py-12" />
-  ) : failed ? (
+  const body = failed ? (
     <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
-      <EmptyState variant="centered" title="Unable to load pull requests" detail={failed} />
+      <EmptyState variant="centered" title={signedOut ? "Not signed in to a code host" : "Unable to load pull requests"} detail={failed} />
       <Button variant="outline" size="sm" disabled={!daemon} onClick={retry}>
         Try again
       </Button>
