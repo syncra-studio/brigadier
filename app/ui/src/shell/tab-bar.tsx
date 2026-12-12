@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
@@ -168,6 +169,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const archived = Boolean(row?.archived);
   useTabKeys(owner, archived);
   const presence = useTabPresence(tabs);
+  const { open: sidebarOpen, library } = useSidebar();
   // The open right panel takes the row's end, its own head there (mockup A).
   const panel = usePanelShown(owner);
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
@@ -324,7 +326,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
   return (
     <>
-      <header data-slot="session-tabs" data-settled={settled || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded"} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
+      <header data-slot="session-tabs" data-settled={settled || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded" || (sidebarOpen && library)} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { cx } from "../components/cx";
+import { useSidebar } from "../components/sidebar";
 import { PullRequestOpen, X } from "../icons";
 import { StateIcon } from "../landing/pr-parts";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TITLE, TITLE_CLOSABLE } from "../shell/chat-tab";
@@ -14,6 +15,7 @@ import { closePrTab, prName, prPageHash, prTabOf, prTabs } from "./route";
  */
 
 export function PrTabs({ current }: { current: string }) {
+  const { open, library } = useSidebar();
   const tabs = prTabs.use();
   // A PR shown by its link alone (a review chat's start, a mention) gets its tab too.
   useEffect(() => {
@@ -52,7 +54,7 @@ export function PrTabs({ current }: { current: string }) {
     );
   };
   return (
-    <header className={cx(BAR, "session-tab-bar")}>
+    <header inert={open && library} className={cx(BAR, "session-tab-bar")}>
       {/* The tabs share its room (session-tab-list); the list takes Chat's width, as a session's Chat tab. */}
       <div className="@container flex min-w-0 flex-1 items-center self-stretch">
         <div role="tablist" aria-label="Pull request tabs" data-count={ids.length} className="session-tab-list app-no-drag hide-scrollbar flex h-8 min-w-0 items-center overflow-x-auto">

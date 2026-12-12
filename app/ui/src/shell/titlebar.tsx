@@ -5,14 +5,17 @@ import { useDaemon } from "../daemon";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
-import { ArrowLeft, ArrowRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
+import { ArrowLeft, ArrowRight, Lightbulb, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
 import { draftKey, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { prPageOf, prTabOf } from "../pull-requests/route";
+import { useSettings } from "../settings/api";
+import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
+import { GENERAL_WORDS, keptAwakeTip } from "../../../shared/settings";
 import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-store";
 
 // A browser's history [D170 replaced]: Back and Forward walk every page, chat and tab as they were visited, in order,
@@ -114,7 +117,7 @@ const LIGHTS_X = 16;
  * history of pages, chats and tabs [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
  */
 export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
-  const { open, toggleSidebar } = useSidebar();
+  const { open, library, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
   // Where you are: the page, Home's draft, and the tab with focus once its tabs are read.
   const draft = useHomeDraft();
@@ -128,7 +131,11 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   useEffect(() => record(here), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
-  const projects = useDaemon().projects;
+  const { projects, rows: daemonRows } = useDaemon();
+  const awakeMode = useSettings().value?.awake;
+  const working = daemonRows?.filter((row) => row.works).length ?? 0;
+  const night = Boolean(daemonRows?.some((row) => row.overnight?.state === "night"));
+  const awakeTip = keptAwakeTip(awakeMode, working, night, window.brigadier?.platform);
   const up = nextOf(-1, here, rows, projects);
   const forward = nextOf(1, here, rows, projects);
   const stepBack = () => {
@@ -279,7 +286,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         <ArrowLeft className="swipe-back" />
         <ArrowRight className="swipe-forward" />
       </div>
-      <div className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
+      <div inert={open && library} className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
         <TitlebarTips>
           {/* Its name says what a click does; aria-expanded would draw an open fill. */}
           <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" onClick={toggleSidebar}>
@@ -294,6 +301,17 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
           {!open && (
             <TooltipIconButton look="strip" tooltip="Search" shortcut={keysOf("search")[0]} onClick={openSearch}>
               <MagnifyingGlassSearch />
+            </TooltipIconButton>
+          )}
+          {awakeTip && (
+            <TooltipIconButton
+              look="strip"
+              data-slot="awake-bulb"
+              tooltip={awakeTip}
+              className="text-glyph-5 hover:text-glyph-5"
+              onClick={() => openSettings("general", GENERAL_WORDS.keepAwake.label)}
+            >
+              <Lightbulb />
             </TooltipIconButton>
           )}
         </TitlebarTips>

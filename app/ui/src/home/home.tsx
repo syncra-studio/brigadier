@@ -252,6 +252,7 @@ export function HomeDraft() {
         model={model}
         onModel={(choice) => setHomeDraft({ model: choice, modelPicked: true })}
         accountPicker={accountPicker}
+        usageAccount={override ?? projectAccount}
         pickerProvider={provider}
         accountBlocked={accountBlocked}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
