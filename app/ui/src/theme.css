@@ -1857,12 +1857,16 @@
   }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge. */
   --tabs-start: max(calc(var(--spacing-toggle-start) + var(--toggle-room)), var(--sidebar-shown));
-  /* While the Library is open, the top row hides and the content card rises to the top inset. */
+  /* While the Library is open, the top row hides and the content card rises to the top inset. Once settled,
+     visibility: hidden also drops the fixed header from Electron's drag regions over the Library's top controls. */
   & > :is(.titlebar-nav, .session-tab-bar) {
     opacity: clamp(0, 1 - var(--sidebar-page) * (1 - var(--sidebar-fold)) / 0.55, 1);
   }
   &[data-library-open][data-state="expanded"] > :is(.titlebar-nav, .session-tab-bar) {
     pointer-events: none;
+  }
+  &[data-library-open][data-state="expanded"]:not([data-paging]) > :is(.titlebar-nav, .session-tab-bar) {
+    visibility: hidden;
   }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
