@@ -315,8 +315,9 @@ export function HomeView(props: HomeProps) {
   if (props.review || bar) return composer;
   return (
     <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero, the composer under it as the page's one glass bar, centred together. */}
-      <div className="flex min-h-fit flex-1 flex-col items-center justify-center gap-6 px-4 py-8">
+      {/* The hero, the composer under it as the page's one glass bar, together in the page's upper part: a third of the room above them, the rest below. */}
+      <div className="flex min-h-fit flex-1 flex-col items-center gap-6 px-4 py-8">
+        <span aria-hidden className="-mb-6 flex-1" />
         <div className="flex flex-col items-center gap-5 select-none">
           <IntroMark clock={markClock} settled={false} alive still={matchMedia("(prefers-reduced-motion: reduce)").matches} className="size-14 overflow-visible text-foreground" />
           <h1 className="text-center font-display text-hero font-normal tracking-hero">
@@ -331,6 +332,7 @@ export function HomeView(props: HomeProps) {
           </h1>
         </div>
         <div className="home-composer -mb-3 w-full">{composer}</div>
+        <span aria-hidden className="-mt-6 flex-2" />
       </div>
     </div>
   );
