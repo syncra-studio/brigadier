@@ -39,6 +39,8 @@ function libraryWidth(el: HTMLElement, requirePane: boolean) {
 type SpaceGesture = {
   baseAt: number; slideW: number; startP: number; startPage: number; libW: number;
   p: number; page: number; damped: number; paged: boolean; banged: boolean; armed: boolean;
+  /** As Arc, one swipe moves one step: the spaces it may reach, and whether the Library or New project is next. */
+  lo: number; hi: number; toLibrary: boolean; toNew: boolean;
   tintScrub: Animation | null; tintKey: string;
 };
 
@@ -225,7 +227,14 @@ export function useSpaceSwipe(
       const startPage = cur.pageAt();
       const slideW = vp.clientWidth || 1;
       const libW = libraryWidth(el, true);
-      gestureRef.current = { baseAt: cur.at, slideW, startP, startPage, libW, p: startP, page: startPage, damped: 0, paged: startPage > 0, banged: false, armed: false, tintScrub: null, tintKey: "" };
+      const from = Math.round(startP);
+      const inLibrary = startPage > 0;
+      const lo = inLibrary ? 0 : clamp(from - 1, 0, maxP);
+      const hi = inLibrary ? 0 : clamp(from + 1, 0, maxP);
+      gestureRef.current = {
+        baseAt: cur.at, slideW, startP, startPage, libW, p: startP, page: startPage, damped: 0, paged: inLibrary, banged: false, armed: false, tintScrub: null, tintKey: "",
+        lo, hi, toLibrary: inLibrary || from === 0, toNew: !inLibrary && from >= maxP,
+      };
       holdTrack(startP);
       return true;
     },
@@ -236,7 +245,7 @@ export function useSpaceSwipe(
       const maxP = Math.max(n - 1, 0);
       // One continuous coordinate: positive enters Library past space 0; negative moves into spaces [0, maxP].
       const virtualX = gesture.startPage * gesture.libW + x - gesture.startP * gesture.slideW;
-      if (virtualX > 0) {
+      if (virtualX > 0 && gesture.toLibrary) {
         if (gesture.damped > 0) { gesture.damped = 0; gesture.armed = false; pullBand(0); }
         if (!gesture.paged) untuckLibrary();
         gesture.paged = true;
@@ -252,7 +261,7 @@ export function useSpaceSwipe(
         scrubPage(0);
       }
       const spaceP = -virtualX / gesture.slideW;
-      if (spaceP > maxP) {
+      if (spaceP > maxP && gesture.toNew) {
         const overPx = (spaceP - maxP) * gesture.slideW;
         const damped = rubber(overPx);
         gesture.damped = damped;
@@ -276,7 +285,7 @@ export function useSpaceSwipe(
         return;
       }
       if (gesture.damped > 0) { gesture.damped = 0; gesture.armed = false; pullBand(0); }
-      gesture.p = spaceP;
+      gesture.p = clamp(spaceP, gesture.lo, gesture.hi);
       holdTrack(gesture.p);
       scrubTint(gesture, gesture.p);
     },
@@ -324,6 +333,7 @@ export function useSpaceSwipe(
       } else {
         target = clamp(Math.round(gesture.p), 0, maxP);
       }
+      target = clamp(target, gesture.lo, gesture.hi);
       if (target !== cur.at) tap();
       springTrack(gesture.p, target, SPRINGS.swipe);
       settleTint(gesture, target, SPRINGS.swipe);
