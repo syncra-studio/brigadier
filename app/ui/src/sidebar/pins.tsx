@@ -4,6 +4,7 @@ import { APP_PAGES, type AppPagePinId, DEFAULT_PINS, PIN_WORDS, type Pin, appPag
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { shownAddress } from "../browser/address";
 import { originOf, useBrowserPages } from "../browser/pages";
+import { NavBadge } from "../components/nav";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
@@ -220,6 +221,21 @@ const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; colour:
   usage: { icon: BarChartFilled, colour: "orange" },
 };
 
+/** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
+export function PageChip({ page }: { page: AppPagePinId }) {
+  const { icon, colour } = PAGE_TILES[page];
+  return <NavBadge icon={icon} tone={`bg-group-${colour}`} />;
+}
+
+/** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */
+export function openAppPage(page: AppPagePinId): void {
+  if (page === "home") return void (newChat(), selectTab(HOME, CHAT));
+  const { hash } = appPageInfo(page);
+  const settings = settingsPageOf(hash);
+  if (settings === null) window.location.hash = hash;
+  else openSettingsRoute(settings);
+}
+
 function WebFavicon({ src, className, fallback }: { src: string | null | undefined; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || src === failed) return fallback ?? <Globe className={className} />;
@@ -347,16 +363,8 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   };
 
   const openPin = (pin: Pin): void => {
-    if (pin.kind === "page") {
-      if (pin.page === "home") (newChat(), selectTab(HOME, CHAT));
-      else {
-        // Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute).
-        const { hash } = appPageInfo(pin.page);
-        const settings = settingsPageOf(hash);
-        if (settings === null) window.location.hash = hash;
-        else openSettingsRoute(settings);
-      }
-    } else if (pin.kind === "web") {
+    if (pin.kind === "page") openAppPage(pin.page);
+    else if (pin.kind === "web") {
       if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
       else (openTab(HOME, "browser", pin.url), (window.location.hash = ""));
     } else {

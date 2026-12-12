@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../compon
 import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
+import { NavBadge } from "../components/nav";
 import { ask, useDaemon } from "../daemon";
 import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
 import { HomeDraft } from "../home/home";
@@ -17,19 +18,19 @@ import { startTour } from "../onboarding/tour";
 import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
 import { showProject } from "../projects/store";
-import { openNote } from "../notes/route";
 import { prCommands, runPrCommand } from "../panel/create-pr";
-import { prPageHash } from "../pull-requests/route";
 import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
-import { openExtensions } from "../settings/plugins-nav";
+import { settingsPage } from "../settings/pages";
 import { openSettings } from "../settings/shell";
+import { openAppPage, PageChip } from "../sidebar/pins";
 import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
 import { RowMark } from "../sidebar/row";
 import { type Project, type SessionRow, statusWords } from "../sidebar/words";
 import { ADD_WORDS } from "../../../shared/projects";
 import type { Hit } from "../../../shared/rows";
+import { APP_PAGES, type AppPagePinId } from "../../../shared/pins";
 
 export type { Hit };
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
@@ -81,19 +82,18 @@ export function Marked({ text, at }: { text: string; at: [number, number][] }) {
 type Result =
   | { kind: "project"; id: string; project: Project; at: [number, number][]; count: number }
   | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit }
-  | { kind: "command"; id: string; title: string; at?: [number, number][] }
+  | { kind: "command"; id: string; title: string; page?: AppPagePinId; at?: [number, number][] }
   | { kind: "add"; id: string; candidate: Candidate };
 type Group = { value: "Projects" | "Sessions" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
 
-/** What ⌘K runs besides opening things [D3109]; the session in front's PR commands join them [D170]. */
-const COMMANDS = [
+/** What ⌘K runs besides opening things [D3109], the app's pages as their pins; the session in front's PR commands join them [D170]. */
+const COMMANDS: { id: string; title: string; page?: AppPagePinId }[] = [
   { id: "tour", title: "Take the tour" },
   { id: "summary", title: "Toggle summary" },
   { id: "settings", title: "Settings" },
-  { id: "pulls", title: "Pull requests" },
-  { id: "notes", title: "Notes" },
-  { id: "extensions", title: "Extensions" },
+  ...APP_PAGES.map((each) => ({ id: `page:${each.page}`, title: each.label, page: each.page })),
 ];
+const SETTINGS = settingsPage("general");
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
 const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
@@ -192,7 +192,10 @@ const end = (detail: ReactNode, verb = "Open") => (
 
 function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
-  if (result.kind === "command") return <MenuRow icon={<PlayTriangle />} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
+  if (result.kind === "command") {
+    const icon = result.page ? <PageChip page={result.page} /> : result.id === "settings" ? <NavBadge icon={SETTINGS.icon} tone={SETTINGS.tone} /> : <PlayTriangle />;
+    return <MenuRow icon={icon} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
+  }
   if (result.kind === "project") {
     const { project, at, count } = result;
     return <MenuRow icon={<Folder />} title={<Marked text={project.name} at={at} />} hint={end(`${count} ${count === 1 ? "session" : "sessions"}`)} />;
@@ -426,7 +429,9 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id === "pulls" ? (window.location.hash = prPageHash()) : id === "notes" ? openNote() : id === "extensions" ? openExtensions() : startTour())}
+      onCommand={(id) =>
+        runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
+      }
       onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />
   );
