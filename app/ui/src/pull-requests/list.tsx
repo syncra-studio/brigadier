@@ -5,7 +5,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../componen
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Skeleton } from "../components/skeleton";
@@ -13,8 +13,10 @@ import { useDaemon } from "../daemon";
 import { Check, DotsHorizontal, Filter, MagnifyingGlassSearch, Spinner, X, XCircleFilled } from "../icons";
 import { PullRequestOpen } from "../icons/source";
 import { Avatar } from "../landing/pr-parts";
+import { Login } from "../projects/settings";
 import { useStored } from "../sidebar/sidebar";
-import { useScopes, useSettled } from "./inbox";
+import { INBOX } from "../sidebar/space";
+import { ALL, inProject, useScoped, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
 import { blocked } from "../shell/titlebar";
 import { openPrPage, pastedRef, pinned, prPageHash, type PrRow } from "./route";
@@ -23,7 +25,8 @@ import { SECTIONS, useSections } from "./sections";
 /*
  * The Pull Requests page (EeR6H, CZ4nX): beside the sidebar its list card, the filter (Open or Closed) and a search that
  * takes GitHub's qualifiers or a pasted link, then Pinned, Needs your review and Yours; each row its author, title,
- * "repo #n · age" and its checks. Beside it the PR picked, or with none how many wait on you and Review next.
+ * "repo #n · age" and its checks. The filter also picks a Project and an Account, as the inbox's menus did; opened from a
+ * project's space it starts on that project. Beside it the PR picked, or with none how many wait on you and Review next.
  * Too narrow for both (the main area under 38rem, card-one-row), only one shows: the PR picked, else the list.
  */
 
@@ -44,17 +47,27 @@ const CHECKS: Record<string, [ReactNode, string]> = {
 
 export function PrCards({ current, children }: { current: string; children?: ReactNode }) {
   const [state, setState] = useStored<State>("pullRequests.list", "open");
+  const [pick, setPick] = useStored<{ project: string; account?: string }>("pullRequests.scope", { project: ALL });
   const [typed, setTyped] = useState("");
   const words = useSettled(typed.trim());
-  const scopes = useScopes();
-  const { daemon } = useDaemon();
+  const { daemon, projects } = useDaemon();
+  // Opened from a project's space, that project; from All or the Inbox, the pick kept. Read once, as New chat reads it.
+  useEffect(() => {
+    const space = JSON.parse(localStorage.getItem("sidebar.space") ?? `"${ALL}"`) as string;
+    if (space !== ALL && space !== INBOX && space !== pick.project) setPick({ ...pick, project: space });
+  }, []);
+  // With no account picked, the project's own, as its Pull requests tab was preset.
+  const { scopes, project, account, repos, scoped, as } = useScoped(pick, projects?.find((each) => each.id === pick.project)?.github_account ?? ALL);
   const searched = words ? [FOUND] : SHOWN;
-  const queries = searched.map((each) => [STATES[state], each.query, words].join(" "));
-  const { read, reading, again } = useSections(queries);
+  const queries = scoped ? searched.map((each) => [STATES[state], each.query, repos, words].filter(Boolean).join(" ")) : [];
+  const { read, reading, again } = useSections(queries, as);
+  const filtered = state === "closed" || !!project || account !== ALL;
+  // What the filter narrows to, for the empty lines: "in Brigadier as @someone".
+  const where = [project && `in ${project.name}`, account !== ALL && `as @${account}`].filter(Boolean).join(" ");
   const pinnedRows = pinned.use();
   // A PR in an earlier section isn't listed again; Pinned first, none while words search.
   const seen = new Set<string>();
-  const pins = words ? [] : [{ id: "pinned", title: "Pinned", rows: pinnedRows.filter((row) => (row.state === "open") === (state === "open") && seen.add(row.ref)), error: null }];
+  const pins = words ? [] : [{ id: "pinned", title: "Pinned", rows: pinnedRows.filter((row) => (row.state === "open") === (state === "open") && inProject(row, project) && seen.add(row.ref)), error: null }];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
     return { id: each.id, title: each.title, rows: got?.prs.filter((row) => !seen.has(row.ref) && seen.add(row.ref)), error: got?.error ?? null };
@@ -69,14 +82,16 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   }, [read]);
   // ⌘W puts the PR open back to the list, as closing its tab did.
   useEffect(() => window.brigadier?.onMenu((command) => command === "close-tab" && current && !blocked() && (window.location.hash = prPageHash())), [current]);
-  const loading = !read?.error && found.some((each) => !each.rows);
+  const loading = scoped && !read?.error && found.some((each) => !each.rows);
   const empty = sections.every((each) => !each.rows?.length);
   const failed = empty ? (read?.error ?? (found.every((each) => each.error) ? found[0]!.error : null)) : null;
   // Signed out only when the search also failed: a token in the environment reads without a listed account.
   const signedOut = !!failed && scopes?.accounts.length === 0;
   const waiting = words || state !== "open" ? undefined : found[0]!.rows;
   const retry = () => reading || again();
-  const body = failed ? (
+  const body = !scoped ? (
+    <EmptyState variant="centered" title="No connected git host repository" detail={`${project!.name} isn't on a connected git host`} className="px-4 py-12" />
+  ) : failed ? (
     <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
       <EmptyState variant="centered" title={signedOut ? "Not signed in to a code host" : "Unable to load pull requests"} detail={failed} />
       <Button variant="outline" size="sm" disabled={!daemon} onClick={retry}>
@@ -93,7 +108,7 @@ export function PrCards({ current, children }: { current: string; children?: Rea
       ))}
     </div>
   ) : empty ? (
-    <EmptyState variant="centered" title="No pull requests" detail={words ? "None match this search" : `You have no ${state} pull requests`} className="px-4 py-12" />
+    <EmptyState variant="centered" title="No pull requests" detail={words ? "None match this search" : `You have no ${state} pull requests${where && ` ${where}`}`} className="px-4 py-12" />
   ) : (
     sections.map(
       (each) =>
@@ -119,14 +134,34 @@ export function PrCards({ current, children }: { current: string; children?: Rea
         <div className="flex h-7 shrink-0 items-center ps-2">
           <h1 className="min-w-0 flex-1 truncate text-base font-semibold">Pull Requests</h1>
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={<TooltipIconButton look="bar" className={cx("rounded-capsule", state === "closed" && "text-link")} tooltip="Filter" />}>
+            <DropdownMenuTrigger render={<TooltipIconButton look="bar" className={cx("rounded-capsule", filtered && "text-link")} tooltip="Filter" />}>
               <Filter />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel variant="heading">Show</DropdownMenuLabel>
               <DropdownMenuRadioGroup value={state} onValueChange={(next: State) => setState(next)}>
                 <DropdownMenuRadioItem value="open" indicator={<Check className="size-icon-md" />}>Open</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="closed" indicator={<Check className="size-icon-md" />}>Closed</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel variant="heading">Project</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={project ? project.id : ALL} onValueChange={(id: string) => setPick({ ...pick, project: id })}>
+                <DropdownMenuRadioItem value={ALL} indicator={<Check className="size-icon-md" />}>All projects</DropdownMenuRadioItem>
+                {scopes?.projects.map((each) => (
+                  <DropdownMenuRadioItem key={each.id} value={each.id} indicator={<Check className="size-icon-md" />}>
+                    <span className="truncate">{each.name}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel variant="heading">Account</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={account} onValueChange={(login: string) => setPick({ ...pick, account: login })}>
+                <DropdownMenuRadioItem value={ALL} indicator={<Check className="size-icon-md" />}>All accounts</DropdownMenuRadioItem>
+                {scopes?.accounts.map((login) => (
+                  <DropdownMenuRadioItem key={login} value={login} label={login} indicator={<Check className="size-icon-md" />}>
+                    <Login login={login} />
+                  </DropdownMenuRadioItem>
+                ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -164,7 +199,11 @@ export function PrCards({ current, children }: { current: string; children?: Rea
           </span>
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-medium">Pick a pull request</h2>
-            {waiting && <p className="text-sm text-faint-foreground">{waiting.length ? `${waiting.length} ${waiting.length === 1 ? "is" : "are"} waiting for your review` : "None are waiting for your review"}</p>}
+            {waiting ? (
+              <p className="text-sm text-faint-foreground">{`${waiting.length ? `${waiting.length} ${waiting.length === 1 ? "is" : "are"}` : "None are"} waiting for your review${where && ` ${where}`}`}</p>
+            ) : (
+              scoped && empty && !words && !loading && !failed && <p className="text-sm text-faint-foreground">{`No ${state} pull requests${where && ` ${where}`}`}</p>
+            )}
           </div>
           {!!waiting?.length && (
             <Button size="sm" onClick={() => openPrPage(waiting[0]!)}>
