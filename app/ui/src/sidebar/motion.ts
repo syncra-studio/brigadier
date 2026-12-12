@@ -24,6 +24,10 @@ export const SPRINGS = {
   row: [0.126, 1],
   /** A tile pressed (Arc's favourites'). */
   tile: [0.4, 0.6],
+  /** A tile moving to its new slot: a drag's empty slot, a pin added, removed or reordered (Arc's favourites'). */
+  tileMove: [0.18, 0.9],
+  /** Tiles changing size as a row takes more or fewer of them. */
+  tileReflow: [0.3, 0.95],
   /** A row's Pin or Archive pressed (Arc's close button). */
   action: [0.3, 0.6],
 } as const satisfies Record<string, Spring>;

@@ -1,4 +1,4 @@
-import { type ComponentProps, type ComponentType, type DragEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ComponentType, type DragEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, DEFAULT_PINS, PIN_WORDS, type Pin, appPageInfo, findNotePin, findPagePin, findWebPin, newPinId, pagePinId, samePlace } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -17,6 +17,7 @@ import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openTab, selectTab, useTabs } from "../shell/tab-store";
+import { SPRINGS, spring } from "./motion";
 import type { SessionRow } from "./words";
 
 /*
@@ -135,6 +136,67 @@ export function dropNotePin(note: string): void {
 // The Pull requests tile's count: the open PRs waiting on your review, the page's own read.
 const REVIEW = ["is:open user-review-requested:@me"];
 const PIN_DRAG = "application/x-brigadier-pin";
+const ADD_SLOT = "add";
+
+/**
+ * Each tile springs from where it shows to its slot when pins move, come or go, or a row takes more or fewer. A
+ * width change alone (the sidebar's edge dragged) just follows. The slot holds the layout box; its tile moves.
+ */
+function useTileMotion(nav: RefObject<HTMLElement | null>): void {
+  const last = useRef<{ at: Map<string, DOMRect>; across: number }>({ at: new Map(), across: 0 });
+  const moving = useRef(new WeakMap<Element, Animation>());
+  const settle = (resized: boolean) => {
+    const list = nav.current;
+    if (!list) return;
+    const box = list.getBoundingClientRect();
+    if (!box.width) return;
+    const slots = [...list.children] as HTMLElement[];
+    const at = new Map<string, DOMRect>();
+    for (const slot of slots) {
+      const r = slot.getBoundingClientRect();
+      at.set(slot.dataset.pinSlot!, new DOMRect(r.x - box.x, r.y - box.y, r.width, r.height));
+    }
+    const top = [...at.values()][0]?.y ?? 0;
+    const across = [...at.values()].filter((each) => Math.abs(each.y - top) < 1).length;
+    const was = last.current;
+    last.current = { at, across };
+    if (was.at.size === 0 || (resized && across === was.across)) return;
+    const reflow = [...at].some(([key, now]) => Math.abs((was.at.get(key)?.width ?? now.width) - now.width) > 0.5);
+    const motion = spring(reflow ? SPRINGS.tileReflow : SPRINGS.tileMove);
+    if (!motion.duration) return;
+    for (const slot of slots) {
+      const tile = slot.firstElementChild as HTMLElement | null;
+      const now = at.get(slot.dataset.pinSlot!)!;
+      const then = was.at.get(slot.dataset.pinSlot!);
+      if (!tile) continue;
+      if (then && Math.abs(then.x - now.x) < 0.5 && Math.abs(then.y - now.y) < 0.5 && Math.abs(then.width - now.width) < 0.5) continue;
+      // From where it shows, maybe mid-spring: its old slot plus how far the spring still has it off its slot.
+      const shown = tile.getBoundingClientRect();
+      const x = then ? then.x + shown.x - box.x - 2 * now.x : 0;
+      const y = then ? then.y + shown.y - box.y - 2 * now.y : 0;
+      const width = then ? then.width + shown.width - now.width : 0;
+      moving.current.get(tile)?.cancel();
+      const frames: Keyframe[] = then
+        ? [
+            { translate: `${x}px ${y}px`, width: `${width}px` },
+            { translate: "0px 0px", width: "100%" },
+          ]
+        : [
+            { opacity: 0, scale: 0.8 },
+            { opacity: 1, scale: 1 },
+          ];
+      moving.current.set(tile, tile.animate(frames, motion));
+    }
+  };
+  useLayoutEffect(() => settle(false));
+  useEffect(() => {
+    const list = nav.current;
+    if (!list) return;
+    const watch = new ResizeObserver(() => settle(true));
+    watch.observe(list);
+    return () => watch.disconnect();
+  }, []);
+}
 
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
@@ -184,7 +246,7 @@ function PinTile({
   lit,
   reviews,
   liveIcon,
-  dropSide,
+  lifted,
   onOpen,
   drag,
 }: {
@@ -192,15 +254,9 @@ function PinTile({
   lit: boolean;
   reviews: number;
   liveIcon: string | null;
-  dropSide: "before" | "after" | undefined;
+  lifted: boolean;
   onOpen: () => void;
-  drag: {
-    onDragStart: (event: DragEvent) => void;
-    onDragOver: (event: DragEvent<HTMLElement>) => void;
-    onDragLeave: (event: DragEvent<HTMLElement>) => void;
-    onDrop: (event: DragEvent) => void;
-    onDragEnd: () => void;
-  };
+  drag: { onDragStart: (event: DragEvent) => void; onDragEnd: () => void };
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
@@ -226,9 +282,9 @@ function PinTile({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div draggable {...drag} className="min-w-0" />}>
+      <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} {...drag} />}>
         <Tooltip>
-          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-drop={dropSide} className="sidebar-tile w-full" onClick={onOpen} />}>
+          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} className="sidebar-tile w-full" onClick={onOpen} />}>
             {icon}
             {count > 0 && <span className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
           </TooltipTrigger>
@@ -245,7 +301,7 @@ function PinTile({
   );
 }
 
-/** The sidebar's pinned places: 4 to a row, wrapping, ending with a dashed Pin tile. */
+/** The sidebar's pinned places: rows of at most 4 that fill the width, ending with a dashed Pin tile. */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
   const pins = usePins();
@@ -310,32 +366,38 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     return fallback;
   };
 
+  // A dragged tile lifts out; the rest make room where it would land as the pointer moves, and a drop puts it there.
+  const nav = useRef<HTMLElement>(null);
   const dragging = useRef<string | null>(null);
-  const [drop, setDrop] = useState<{ id: string; side: "before" | "after" } | null>(null);
-  const clearDrop = (event: DragEvent<HTMLElement>) => !event.currentTarget.contains(event.relatedTarget as Node) && setDrop(null);
+  const [lift, setLift] = useState<{ id: string; at: number } | null>(null);
+  const from = lift ? pins.findIndex((each) => each.id === lift.id) : -1;
+  const laid = from < 0 ? pins : pins.toSpliced(from, 1).toSpliced(lift!.at, 0, pins[from]!);
+  useTileMotion(nav);
 
-  const onDragOverTile = (targetId: string, onlyBefore = false) => (event: DragEvent<HTMLElement>) => {
-    if (!event.dataTransfer.types.includes(PIN_DRAG) || dragging.current === targetId) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    const box = event.currentTarget.getBoundingClientRect();
-    const side: "before" | "after" = onlyBefore || event.clientX < box.left + box.width / 2 ? "before" : "after";
-    if (drop?.id !== targetId || drop.side !== side) (window.brigadier?.haptic("generic"), setDrop({ id: targetId, side }));
+  const liftTo = (at: number) => {
+    if (!lift || at < 0 || at === lift.at) return;
+    window.brigadier?.haptic("generic");
+    setLift({ id: lift.id, at });
   };
 
-  const onDropOnTile = (targetId: string | null) => (event: DragEvent) => {
-    const moved = event.dataTransfer.getData(PIN_DRAG) || dragging.current;
-    const atSide = drop?.side;
-    setDrop(null);
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes(PIN_DRAG) || !lift) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const over = [...event.currentTarget.children].find((slot) => {
+      const box = slot.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
+    }) as HTMLElement | undefined;
+    const key = over?.dataset.pinSlot;
+    if (key) liftTo(key === ADD_SLOT ? laid.length - 1 : laid.findIndex((each) => each.id === key));
+  };
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    const next = laid.map((each) => each.id);
+    if (lift && next.some((each, at) => each !== pins[at]?.id)) orderPins(next);
     dragging.current = null;
-    if (!moved || moved === targetId) return;
-    const ids = pins.map((each) => each.id);
-    if (!ids.includes(moved)) return;
-    const rest = ids.filter((each) => each !== moved);
-    const index = targetId === null ? rest.length : rest.indexOf(targetId) + (atSide === "after" ? 1 : 0);
-    if (index < 0) return;
-    const next = rest.toSpliced(index, 0, moved);
-    if (next.some((each, at) => each !== ids[at])) orderPins(next);
+    setLift(null);
   };
 
   let openNowOffer: Offer | null = null;
@@ -359,65 +421,65 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   const unpinnedPages = APP_PAGES.filter((each) => !findPagePin(pins, each.page) && openNowOffer?.key !== `page:${each.page}`);
 
   return (
-    <nav aria-label={PIN_WORDS.listLabel} className="grid shrink-0 grid-cols-4 gap-1">
-      {pins.map((pin) => (
+    <nav
+      ref={nav}
+      aria-label={PIN_WORDS.listLabel}
+      data-count={pins.length + 1}
+      className="sidebar-tiles shrink-0"
+      onDragOver={onDragOver}
+      onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node) && liftTo(from)}
+      onDrop={onDrop}
+    >
+      {laid.map((pin, index) => (
         <PinTile
           key={pin.id}
           pin={pin}
           lit={isLit(pin)}
           reviews={reviews}
           liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
-          dropSide={drop?.id === pin.id ? drop.side : undefined}
+          lifted={lift?.id === pin.id}
           onOpen={() => openPin(pin)}
           drag={{
             onDragStart: (event) => {
               dragging.current = pin.id;
               event.dataTransfer.setData(PIN_DRAG, pin.id);
               event.dataTransfer.effectAllowed = "move";
+              // Emptied once the drag has its picture of the tile.
+              requestAnimationFrame(() => dragging.current === pin.id && setLift({ id: pin.id, at: index }));
             },
-            onDragOver: onDragOverTile(pin.id),
-            onDragLeave: clearDrop,
-            onDrop: onDropOnTile(pin.id),
-            onDragEnd: () => ((dragging.current = null), setDrop(null)),
+            onDragEnd: () => ((dragging.current = null), setLift(null)),
           }}
         />
       ))}
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger
-          render={
-            <AddTileButton
-              data-drop={drop?.id === "__end__" ? "before" : undefined}
-              onDragOver={onDragOverTile("__end__", true)}
-              onDragLeave={clearDrop}
-              onDrop={onDropOnTile(null)}
-            />
-          }
-        />
-        <DropdownMenuContent align="start">
-          {openNowOffer && (
-            <>
-              <DropdownMenuLabel>{PIN_WORDS.openNow}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={openNowOffer.onPick}>
-                {openNowOffer.icon}
-                <span className="min-w-0 flex-1 truncate">{openNowOffer.label}</span>
-              </DropdownMenuItem>
-            </>
-          )}
-          {openNowOffer && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
-          {unpinnedPages.length > 0 && (
-            <>
-              <DropdownMenuLabel>{PIN_WORDS.pages}</DropdownMenuLabel>
-              {unpinnedPages.map((each) => (
-                <DropdownMenuItem key={each.page} onClick={() => pinPage(each.page)}>
-                  {pageIcon(each.page)}
-                  {each.label}
+      <div data-pin-slot={ADD_SLOT}>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger render={<AddTileButton />} />
+          <DropdownMenuContent align="start">
+            {openNowOffer && (
+              <>
+                <DropdownMenuLabel>{PIN_WORDS.openNow}</DropdownMenuLabel>
+                <DropdownMenuItem onClick={openNowOffer.onPick}>
+                  {openNowOffer.icon}
+                  <span className="min-w-0 flex-1 truncate">{openNowOffer.label}</span>
                 </DropdownMenuItem>
-              ))}
-            </>
-          )}
-          {!openNowOffer && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
-        </DropdownMenuContent>
-      </DropdownMenu>
+              </>
+            )}
+            {openNowOffer && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
+            {unpinnedPages.length > 0 && (
+              <>
+                <DropdownMenuLabel>{PIN_WORDS.pages}</DropdownMenuLabel>
+                {unpinnedPages.map((each) => (
+                  <DropdownMenuItem key={each.page} onClick={() => pinPage(each.page)}>
+                    {pageIcon(each.page)}
+                    {each.label}
+                  </DropdownMenuItem>
+                ))}
+              </>
+            )}
+            {!openNowOffer && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </nav>
   );
 }
