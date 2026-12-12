@@ -247,9 +247,10 @@ export function MenuRow({
   const end = hint !== undefined && hint !== null && hint !== false && (
     <span
       data-slot="menu-row-hint"
-      className={cx("flex shrink-0 items-center gap-2 text-muted-foreground", !twoLine && "ms-auto text-xs", mono && "font-mono")}
+      // At most half the row, a long one (a command's arguments) cut, so the name always shows.
+      className={cx("flex max-w-1/2 shrink-0 items-center gap-2 text-muted-foreground", !twoLine && "ms-auto text-xs", mono && "font-mono")}
     >
-      {hint}
+      {typeof hint === "string" ? <span className="min-w-0 truncate">{hint}</span> : hint}
     </span>
   );
   return (
@@ -269,7 +270,7 @@ export function MenuRow({
         </span>
       ) : (
         <>
-          <span className={detail ? "shrink-0" : "min-w-0 flex-1 truncate"}>{title}</span>
+          <span className={cx("min-w-0 truncate", !detail && "flex-1")}>{title}</span>
           {detail && <span data-slot="menu-row-detail" className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>}
           {end}
         </>

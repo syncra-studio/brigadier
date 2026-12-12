@@ -1,20 +1,21 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { LexicalTypeaheadMenuPlugin, MenuOption, type MenuRenderFn, type MenuTextMatch } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { COMMAND_PRIORITY_HIGH } from "lexical";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Paperclip, Plus } from "../../icons";
+import { MagnifyingGlassSmSearch, Paperclip, Plus } from "../../icons";
 import { openExtensions } from "../../settings/plugins-nav";
 import { cx } from "../cx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, itemClasses, MenuRow } from "../menu";
+import { itemClasses, MenuRow } from "../menu";
+import { spacingPx } from "../tooltip";
 import type { ComposerFieldHandle } from "./field";
 import { CommandKindIcon, MentionKindIcon } from "./kind-icons";
 import { $putWithSpace, ChipNode } from "./chip";
 import type { Chip } from "./draft";
 import { PlusButton } from "./composer";
 import { ToolIcon } from "./tools";
-import { commandHeading, KIND_HEADINGS, MENU_NOTES } from "../../../../shared/session/composer";
+import { commandHeading, COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES } from "../../../../shared/session/composer";
 import { commandMatches, type CommandKind, fuzzyMatch, type Mention, type MentionGroup } from "../../../../shared/menus";
 export { fuzzyMatch };
 export type { Mention };
@@ -99,19 +100,81 @@ class Row<T> extends MenuOption {
   }
 }
 
+/** The room around the card: the box that would cut a menu off (the page's panel), else the window. */
+function roomAround(card: HTMLElement) {
+  for (let up = card.parentElement; up; up = up.parentElement) {
+    const style = getComputedStyle(up);
+    if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+    const box = up.getBoundingClientRect();
+    return { top: Math.max(0, box.top), bottom: Math.min(innerHeight, box.bottom) };
+  }
+  return { top: 0, bottom: innerHeight };
+}
+
 /**
- * The `@` and `/` menus' panel: inside the composer card, as wide as it and just above it (over the rail,
- * hidden meanwhile); it scrolls past 10.5 rows. Headings and notes are `MenuHeading` and `MenuNote`.
- * The look [D332]: opaque in a hairline, 4px above the card, rows scrolling inside its 4px gutter, never cut.
+ * Where a composer menu opens, beside the card in its column: above it, or below it where there's more room there
+ * (Home's card, high in the page), as wide as it and 4px from it; never past the box around it, at most 10.5 rows.
+ * Measured before it's drawn, again as the card or window grows.
  */
-function ComposerMenu({ children }: { children: ReactNode }) {
+function usePlace(host: HTMLElement) {
+  const [place, setPlace] = useState<{ below: boolean; style: CSSProperties } | null>(null);
+  useLayoutEffect(() => {
+    const card = host.querySelector<HTMLElement>(":scope > [data-slot=composer-card]");
+    if (!card) return;
+    const measure = () => {
+      const at = card.getBoundingClientRect();
+      const column = host.getBoundingClientRect();
+      const box = roomAround(card);
+      const gap = spacingPx();
+      const above = at.top - box.top;
+      const below = box.bottom - at.bottom > above;
+      // The gap to the card and as much again to the box's edge.
+      const room = (below ? box.bottom - at.bottom : above) - 2 * gap;
+      setPlace({
+        below,
+        style: {
+          left: at.left - column.left,
+          width: at.width,
+          maxHeight: `min(var(--spacing-command-list), ${room}px)`,
+          ...(below ? { top: at.bottom - column.top + gap } : { bottom: column.bottom - at.top + gap }),
+        },
+      });
+    };
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(card);
+    addEventListener("resize", measure);
+    return () => {
+      resized.disconnect();
+      removeEventListener("resize", measure);
+    };
+  }, [host]);
+  return place;
+}
+
+/**
+ * The three composer menus' panel (`@`, `/` and +): the app's glass, as wide as the card and 4px from it, above it or
+ * below as `usePlace` says (over the rail, hidden meanwhile); its rows scroll past 10.5, `top` (+'s filter) and
+ * `footer` (Browse and add) stay put. Headings and notes are `MenuHeading` and `MenuNote`.
+ */
+function ComposerMenu({ column, children, top, footer, list }: { column: HTMLElement; children: ReactNode; top?: ReactNode; footer?: ReactNode; list?: ComponentProps<"div"> }) {
+  const place = usePlace(column);
   return (
     <div
       data-slot="composer-menu"
+      data-side={place?.below ? "bottom" : "top"}
+      // A press anywhere but its filter keeps the keyboard where it is (the field, or the filter).
+      onMouseDown={(event) => event.target instanceof HTMLInputElement || event.preventDefault()}
+      style={place?.style}
       // Unlabelled inside Lexical's anchor, which is the listbox the field's aria-controls names.
-      className="absolute start-0 bottom-full z-popup mb-1 flex max-h-command-list w-full flex-col overflow-hidden rounded-menu border border-border bg-popover p-1 text-foreground outline-none"
+      // Measured before it's first painted, so it's never hidden: the + menu's filter takes the keyboard as it mounts.
+      className="absolute z-popup flex cursor-default flex-col overflow-hidden rounded-menu p-1 text-foreground glass outline-none"
     >
-      <div data-slot="composer-menu-list" className="flex min-h-0 flex-col overflow-y-auto">{children}</div>
+      {top}
+      <div data-slot="composer-menu-list" {...list} className="flex min-h-0 flex-col overflow-y-auto">
+        {children}
+      </div>
+      {footer}
     </div>
   );
 }
@@ -128,22 +191,25 @@ function useSlow(waiting: boolean): boolean {
   return slow;
 }
 
-/** The composer card the field is in, once it's in the page: Lexical's menu anchor goes there. */
-function useCard(): HTMLElement | null {
+/**
+ * The column around the composer card the field is in, once it's in the page: Lexical's menu anchor goes there, beside
+ * the card, not in it: a card of glass would keep its menu's glass from blurring what's behind.
+ */
+function useColumn(): HTMLElement | null {
   const [editor] = useLexicalComposerContext();
-  const [card, setCard] = useState<HTMLElement | null>(null);
-  useEffect(() => editor.registerRootListener((root) => setCard(root?.closest<HTMLElement>("[data-slot=composer-card]") ?? null)), [editor]);
+  const [column, setColumn] = useState<HTMLElement | null>(null);
+  useEffect(() => editor.registerRootListener((root) => setColumn(root?.closest("[data-slot=composer-card]")?.closest<HTMLElement>("[data-slot=composer]") ?? null)), [editor]);
   // Lexical mounts its menu's empty role=listbox at once and adds it back on open: left in, it reads as an open menu to everything that yields to one (Esc Esc, a card's keys).
-  useLayoutEffect(() => card?.querySelectorAll(":scope > [role=listbox]:empty").forEach((anchor) => anchor.remove()), [card]);
-  return card;
+  useLayoutEffect(() => column?.querySelectorAll(":scope > [role=listbox]:empty").forEach((anchor) => anchor.remove()), [column]);
+  return column;
 }
 
 /**
  * The panel, in Lexical's anchor (the listbox its `#typeahead-menu` scroll helper and aria-controls expect). The
- * anchor is `display: contents` in the card, so the panel sits by the card, not at the caret Lexical places it.
+ * anchor is `display: contents` in the card's column, so the panel sits by the card, not at the caret Lexical places it.
  */
-function Panel({ anchor, children }: { anchor: RefObject<HTMLElement | null>; children: ReactNode }) {
-  return anchor.current ? createPortal(<ComposerMenu>{children}</ComposerMenu>, anchor.current) : null;
+function Panel({ anchor, column, footer, children }: { anchor: RefObject<HTMLElement | null>; column: HTMLElement; footer?: ReactNode; children: ReactNode }) {
+  return anchor.current ? createPortal(<ComposerMenu column={column} footer={footer}>{children}</ComposerMenu>, anchor.current) : null;
 }
 const ANCHOR = "contents!";
 
@@ -194,22 +260,38 @@ function ComposerMenuOption({ selected, disabled, className, ...props }: Compone
   );
 }
 
-/** The last row of the + and / menus: Extensions, on Add [D138]. */
-const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" hint="Services, skills, MCP servers and extensions" />;
+/** The last row of the + and / menus, pinned under their list: Extensions, on Add [D138]. */
+/** The + menu's filter's words. */
+const PLUS_SEARCH = "Search files, tools, skills and chats";
+const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" detail="Services, skills, MCP servers and extensions" />;
+const browse = () => openExtensions("catalog");
+function BrowseFooter({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex shrink-0 flex-col">
+      <div role="separator" className="mx-1 my-1 h-px bg-border" />
+      {children}
+    </div>
+  );
+}
+/** Browse and add where the keys can't reach it (the `/` menu with nothing matching): the pointer's alone. */
 function BrowseOption() {
   const [over, setOver] = useState(false);
   return (
-    <>
-      <div role="separator" className="mx-1 my-1 h-px bg-border" />
-      <ComposerMenuOption selected={over} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onClick={() => openExtensions("catalog")}>
-        {BROWSE}
-      </ComposerMenuOption>
-    </>
+    <ComposerMenuOption selected={over} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onClick={browse}>
+      {BROWSE}
+    </ComposerMenuOption>
   );
 }
 
 /** Where the pointer last moved over a menu row. */
 const pointer = { x: -1, y: -1 };
+/** A move, as the old app's rows, and a real one: a list scrolled by the arrows under a still pointer keeps the
+ * arrows' row, though the browser says the pointer moved onto another [D2105]. */
+function moved(event: { clientX: number; clientY: number }): boolean {
+  if (event.clientX === pointer.x && event.clientY === pointer.y) return false;
+  Object.assign(pointer, { x: event.clientX, y: event.clientY });
+  return true;
+}
 
 /** One option row: highlighted by the keys or the pointer, picked by a click without the field losing focus. */
 function OptionRow<T>({
@@ -232,13 +314,7 @@ function OptionRow<T>({
       id={`typeahead-item-${index}`}
       selected={props.selectedIndex === index}
       disabled={disabled}
-      // A move, as the old app's rows, and a real one: a list scrolled by the arrows under a still pointer keeps the
-      // arrows' row, though the browser says the pointer moved onto another [D2105].
-      onMouseMove={(event) => {
-        if (event.clientX === pointer.x && event.clientY === pointer.y) return;
-        Object.assign(pointer, { x: event.clientX, y: event.clientY });
-        if (props.selectedIndex !== index) props.setHighlightedIndex(index);
-      }}
+      onMouseMove={(event) => moved(event) && props.selectedIndex !== index && props.setHighlightedIndex(index)}
       onClick={() => props.selectOptionAndCleanUp(option)}
     >
       {children}
@@ -258,11 +334,11 @@ export function MentionPlugin({ results, onQuery, onDirect }: Mentions) {
   const empty = options.length === 0 && !groups.some((group) => group.note);
   const [open, setOpen] = useState(false);
   const slow = useSlow(open && empty && !answered);
-  const card = useCard();
-  if (!card) return null;
+  const column = useColumn();
+  if (!column) return null;
   return (
     <LexicalTypeaheadMenuPlugin<Row<Mention>>
-      parent={card}
+      parent={column}
       anchorClassName={ANCHOR}
       triggerFn={AT}
       commandPriority={COMMAND_PRIORITY_HIGH}
@@ -290,7 +366,7 @@ export function MentionPlugin({ results, onQuery, onDirect }: Mentions) {
         let at = 0;
         if (empty && !answered && !slow) return null;
         return (
-          <Panel anchor={anchor}>
+          <Panel anchor={anchor} column={column}>
             {groups.map((group, index) => {
               if (group.items.length === 0 && !group.note) return null;
               return (
@@ -324,14 +400,18 @@ export function MentionPlugin({ results, onQuery, onDirect }: Mentions) {
  */
 export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
   const [query, setQuery] = useState("");
-  const options = useMemo(() => commandMatches(commands ?? [], query).map((command) => new Row(command, command.id)), [commands, query]);
+  // Browse and add is the last option while any command matches; with none, Enter stays the field's.
+  const options = useMemo(() => {
+    const found = commandMatches(commands ?? [], query).map((command) => new Row<SlashCommand | null>(command, command.id));
+    return found.length > 0 ? [...found, new Row<SlashCommand | null>(null, "browse")] : found;
+  }, [commands, query]);
   const [open, setOpen] = useState(false);
   const slow = useSlow(open && commands === null);
-  const card = useCard();
-  if (!card) return null;
+  const column = useColumn();
+  if (!column) return null;
   return (
-    <LexicalTypeaheadMenuPlugin<Row<SlashCommand>>
-      parent={card}
+    <LexicalTypeaheadMenuPlugin<Row<SlashCommand | null>>
+      parent={column}
       anchorClassName={ANCHOR}
       triggerFn={SLASH}
       commandPriority={COMMAND_PRIORITY_HIGH}
@@ -344,22 +424,40 @@ export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
       onClose={() => setOpen(false)}
       onSelectOption={(option, replacing, close) => {
         const command = option.value;
-        if (command.disabled) return;
-        if (!command.instant) $putWithSpace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }), replacing);
+        if (command?.disabled) return;
+        if (command && !command.instant) $putWithSpace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }), replacing);
         else {
           replacing?.remove();
           // After the pick's update, so the command sees the text without its `/`.
-          queueMicrotask(() => onRun(command));
+          queueMicrotask(() => (command ? onRun(command) : browse()));
         }
         close();
       }}
-      menuRenderFn={(anchor, props) =>
-        commands === null && !slow ? null : (
-          <Panel anchor={anchor}>
-            {props.options.map((option, index) => {
-              const command = option.value;
+      menuRenderFn={(anchor, props) => {
+        if (commands === null && !slow) return null;
+        const last = props.options.at(-1);
+        const browsing = last?.value === null ? last : null;
+        const rows = browsing ? props.options.slice(0, -1) : props.options;
+        return (
+          <Panel
+            anchor={anchor}
+            column={column}
+            footer={
+              <BrowseFooter>
+                {browsing ? (
+                  <OptionRow option={browsing} index={rows.length} props={props}>
+                    {BROWSE}
+                  </OptionRow>
+                ) : (
+                  <BrowseOption />
+                )}
+              </BrowseFooter>
+            }
+          >
+            {rows.map((option, index) => {
+              const command = option.value!;
               const group = commandHeading(command);
-              const previous = index > 0 ? commandHeading(props.options[index - 1]!.value) : null;
+              const previous = index > 0 ? commandHeading(rows[index - 1]!.value!) : null;
               return (
                 <div key={option.key} className="contents">
                   {group && group !== previous && <MenuHeading>{group}</MenuHeading>}
@@ -369,27 +467,31 @@ export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
                 </div>
               );
             })}
-            {props.options.length === 0 && <MenuNote>{commands ? MENU_NOTES.noCommands : MENU_NOTES.loading}</MenuNote>}
-            <BrowseOption />
+            {rows.length === 0 && <MenuNote>{commands ? MENU_NOTES.noCommands : MENU_NOTES.loading}</MenuNote>}
           </Panel>
-        )
-      }
+        );
+      }}
     />
   );
 }
 
 /** The chats the + lists, as the old app's menu kept them to a few. */
 const CHAT_ROWS = 5;
+/** The kinds of the `/` menu's rows the + lists, in its order. */
+const PLUS_KINDS = ["tool", "skill", "mcp", "prompt"] as const;
+
+type PlusRow = { key: string; row: ReactNode; pick: () => void; disabled?: boolean };
 
 /**
- * The + ("Add files and more"): a menu as wide as the composer card, just above it (over the rail, hidden
- * meanwhile): "Add" then Files, which opens the system's file picker, then the `/` menu's tools, skills, MCP servers and prompts
- * and the `@` menu's chats in their own rows, each picked in where the caret last was, as the `/` menu does (the
- * end if the field never had one). Closed, the keyboard goes back to typing.
+ * The + ("Add files and more"), by the card as the `@` and `/` menus are: a filter that takes the keyboard, then
+ * "Add" and Files, which opens the system's file picker, the `/` menu's tools, skills, MCP servers and prompts and the
+ * `@` menu's chats, each picked in where the caret last was, as the `/` menu does (the end if the field never had one),
+ * then Browse and add. Typing filters them as the `/` menu does; ↑ ↓ move, Enter or Tab picks, Esc closes, and the
+ * keyboard goes back to the field.
  */
 export function PlusMenu({
   onFiles,
-  field: composerField,
+  field,
   commands,
   chats,
 }: {
@@ -400,56 +502,29 @@ export function PlusMenu({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [card, setCard] = useState<HTMLElement | null>(null);
-  const field = () => card?.querySelector<HTMLElement>("[contenteditable]") ?? null;
-  const add = (chip: Chip) => composerField.current!.insert(chip);
-  const kind = (wanted: "tool" | "skill" | "mcp" | "prompt") => {
-    const listed = commands.commands?.filter((command) => command.kind === wanted && !command.from) ?? [];
-    return (
-      listed.length > 0 && (
-        <>
-          <DropdownMenuLabel variant="heading">{KIND_HEADINGS[wanted]}</DropdownMenuLabel>
-          {listed.map((command) => (
-            <DropdownMenuItem
-              key={command.id}
-              disabled={command.disabled}
-              onClick={() => (command.instant ? commands.onRun(command) : add({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }))}
-            >
-              <CommandRow command={command} query="" />
-            </DropdownMenuItem>
-          ))}
-        </>
-      )
-    );
+  const [column, setColumn] = useState<HTMLElement | null>(null);
+  const close = (back: boolean) => {
+    setColumn(null);
+    if (back) field.current?.focus();
   };
   return (
     <>
-      <DropdownMenu
-        onOpenChange={(open) => {
-          setCard(open ? (trigger.current?.closest<HTMLElement>("[data-slot=composer-card]") ?? null) : card);
-          if (open) commands.onMenu();
+      <PlusButton
+        ref={trigger}
+        data-slot="plus-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={column !== null}
+        onClick={() => {
+          if (column) return close(true);
+          setColumn(trigger.current?.closest("[data-slot=composer-card]")?.closest<HTMLElement>("[data-slot=composer]") ?? null);
+          commands.onMenu();
         }}
-      >
-        <DropdownMenuTrigger render={<PlusButton ref={trigger} data-slot="plus-trigger" />} />
-        <DropdownMenuContent side="top" align="start" anchor={card} className="max-h-command-list w-anchor" finalFocus={() => field() ?? true}>
-          <DropdownMenuLabel variant="heading">Add</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => input.current?.click()}>
-            <MenuRow icon={<Paperclip />} title="Files" />
-          </DropdownMenuItem>
-          {kind("tool")}
-          {kind("skill")}
-          {kind("mcp")}
-          {kind("prompt")}
-          {chats.length > 0 && <DropdownMenuLabel variant="heading">Chats</DropdownMenuLabel>}
-          {chats.slice(0, CHAT_ROWS).map((chat) => (
-            <DropdownMenuItem key={chat.id} onClick={() => add({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}>
-              <MentionRow item={chat} query="" />
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => openExtensions("catalog")}>{BROWSE}</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      />
+      {column &&
+        createPortal(
+          <PlusPanel column={column} commands={commands} chats={chats} trigger={trigger} close={close} files={() => input.current?.click()} add={(chip) => field.current?.insert(chip)} />,
+          column,
+        )}
       <input
         ref={input}
         type="file"
@@ -462,5 +537,145 @@ export function PlusMenu({
         }}
       />
     </>
+  );
+}
+
+function PlusPanel({
+  column,
+  commands,
+  chats,
+  trigger,
+  close,
+  files,
+  add,
+}: {
+  column: HTMLElement;
+  commands: Commands;
+  chats: readonly Mention[];
+  trigger: RefObject<HTMLElement | null>;
+  close: (back: boolean) => void;
+  files: () => void;
+  add: (chip: Chip) => void;
+}) {
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const [cursor, setAt] = useState(0);
+  const listed = commands.commands?.filter((command) => !command.from) ?? [];
+  const groups: { heading: string; rows: PlusRow[] }[] = [];
+  if (!query || fuzzyMatch("Files", query)) groups.push({ heading: "Add", rows: [{ key: "files", row: <MenuRow icon={<Paperclip />} title={<MatchedText text="Files" query={query} />} />, pick: files }] });
+  for (const kind of PLUS_KINDS) {
+    const rows = commandMatches(
+      listed.filter((command) => command.kind === kind),
+      query,
+    ).map((command) => ({
+      key: command.id,
+      disabled: command.disabled,
+      row: <CommandRow command={command} query={query} />,
+      pick: () => (command.instant ? commands.onRun(command) : add({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label })),
+    }));
+    if (rows.length > 0) groups.push({ heading: KIND_HEADINGS[kind], rows });
+  }
+  const found = chats.filter((chat) => !query || fuzzyMatch(chat.name ?? chat.label, query)).slice(0, CHAT_ROWS);
+  if (found.length > 0)
+    groups.push({ heading: "Chats", rows: found.map((chat) => ({ key: chat.id, row: <MentionRow item={chat} query={query} />, pick: () => add({ kind: "mention", id: chat.id, type: "chat", label: chat.label }) })) });
+  const rows = groups.flatMap((group) => group.rows);
+  // Browse and add, pinned under the list, is the last.
+  const count = rows.length + 1;
+  // Kept on the list as it changes (the commands come in while it's open).
+  const at = Math.min(cursor, count - 1);
+  const choose = (index: number) => {
+    const row = rows[index];
+    if (row?.disabled) return;
+    if (!row) {
+      close(false);
+      return browse();
+    }
+    row.pick();
+    close(true);
+  };
+
+  const panel = useRef<HTMLDivElement>(null);
+  // A press or the keyboard anywhere else closes it, the keyboard left where it went.
+  useEffect(() => {
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) close(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, []);
+  // The highlighted row in sight; the first with its heading.
+  useLayoutEffect(() => {
+    const row = document.getElementById(`${id}-${at}`);
+    if (at === 0) row?.parentElement?.scrollTo({ top: 0 });
+    else row?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+
+  const option = (index: number, row: ReactNode, disabled?: boolean) => (
+    <ComposerMenuOption
+      key={index}
+      id={`${id}-${index}`}
+      selected={at === index}
+      disabled={disabled}
+      onMouseMove={(event) => moved(event) && setAt(index)}
+      onClick={() => choose(index)}
+    >
+      {row}
+    </ComposerMenuOption>
+  );
+  let index = 0;
+  return (
+    <div ref={panel} className="contents">
+      <ComposerMenu
+        column={column}
+        list={{ id, role: "listbox", "aria-label": COMPOSER_WORDS.add }}
+        top={
+          <>
+            <label className="flex h-8 shrink-0 cursor-text items-center gap-2 px-2 text-label">
+              <MagnifyingGlassSmSearch aria-hidden className="size-icon-sm shrink-0 text-muted-foreground" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(event) => (setQuery(event.target.value), setAt(0))}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "ArrowDown") setAt((at + 1) % count);
+                  else if (event.key === "ArrowUp") setAt((at - 1 + count) % count);
+                  else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) choose(at);
+                  else if (event.key === "Escape") {
+                    event.stopPropagation();
+                    close(true);
+                  } else return;
+                  event.preventDefault();
+                }}
+                placeholder={PLUS_SEARCH}
+                aria-label={PLUS_SEARCH}
+                role="combobox"
+                aria-expanded
+                aria-controls={id}
+                aria-activedescendant={`${id}-${at}`}
+                autoComplete="off"
+                spellCheck={false}
+                className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-placeholder"
+              />
+            </label>
+            <div role="separator" className="mx-1 my-1 h-px bg-border" />
+          </>
+        }
+        footer={<BrowseFooter>{option(rows.length, BROWSE)}</BrowseFooter>}
+      >
+        {groups.map((group) => (
+          <div key={group.heading} className="contents">
+            <MenuHeading>{group.heading}</MenuHeading>
+            {group.rows.map((row) => option(index++, row.row, row.disabled))}
+          </div>
+        ))}
+        {commands.commands === null ? <MenuNote>{MENU_NOTES.loading}</MenuNote> : rows.length === 0 && <MenuNote>{MENU_NOTES.noResults}</MenuNote>}
+      </ComposerMenu>
+    </div>
   );
 }
