@@ -157,7 +157,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   }, [connected]);
   // Sessions' own branches only on a search; the upstreams a branch went apart from too, never to switch to.
   const listed = repo ? baseBranches(repo) : [];
-  const more = repo ? baseBranches(repo, " ").filter((each) => !listed.includes(each)) : [];
+  const more = repo ? baseBranches(repo, "*").filter((each) => !listed.includes(each)) : [];
   const local = listed.filter((each) => repo?.branches.includes(each));
   // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
   const [carry, setCarry] = useState(false);

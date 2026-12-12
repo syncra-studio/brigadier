@@ -28,15 +28,25 @@ pub fn update(
     let Some(path) = live(&owned) else {
         return err("This session's folder is gone.".into());
     };
-    let base = format!("refs/heads/{}", owned.base);
-    fast_forward(
-        data,
-        busy,
-        Path::new(&owned.repo),
-        Some(Path::new(&spec.cwd)),
-        &owned.base,
-        &base,
-    )?;
+    // Started from an upstream itself (origin/main): rebased onto it as it is, nothing to move.
+    let repo = Path::new(&owned.repo);
+    let remote = format!("refs/remotes/{}", owned.base);
+    let base = if !has_branch(repo, &owned.base)
+        && git(repo, &["rev-parse", "--verify", "--quiet", &remote]).is_ok()
+    {
+        remote
+    } else {
+        let base = format!("refs/heads/{}", owned.base);
+        fast_forward(
+            data,
+            busy,
+            repo,
+            Some(Path::new(&spec.cwd)),
+            &owned.base,
+            &base,
+        )?;
+        base
+    };
     let here = checkout(data, &Target::Session(id))?;
     if sharing(data, &here).iter().any(|id| busy(id)) {
         return Ok(Some("busy"));

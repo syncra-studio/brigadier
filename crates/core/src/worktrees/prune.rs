@@ -302,7 +302,8 @@ pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
         if ahead > 0 && behind > 0 && !upstreams.contains(&up) {
             upstreams.push(up);
         }
-        let ours = name.starts_with(&prefix) || made.iter().any(|m| m == name);
+        let ours =
+            (!prefix.is_empty() && name.starts_with(&prefix)) || made.iter().any(|m| m == name);
         if ours && current.as_deref() != Some(name) {
             own.push(name);
         }
