@@ -80,11 +80,14 @@ fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
 /// True when the session is at a clean quiescence point between tasks: no live subagents/wakes,
 /// no active workers, no queued follow-ups, and the last turn finished cleanly with no open card.
 fn at_lull(spec: &Spec, f: &Fold) -> bool {
+    let unanswered = |l: &Value| {
+        l["unanswered"] == true || l["unanswered"].as_array().is_some_and(|a| !a.is_empty())
+    };
     let clean_last = f
         .last
         .as_ref()
-        .is_some_and(|l| l["outcome"] == "done" && l["unanswered"] != true);
-    if !clean_last || busy(f) || !f.waiting.is_empty() {
+        .is_some_and(|l| l["outcome"] == "done" && !unanswered(l));
+    if !clean_last || busy(f) || crate::fold::open_card(f) || !f.waiting.is_empty() {
         return false;
     }
     !crate::handoff::workers(&spec.dir, &[])
@@ -95,7 +98,12 @@ fn at_lull(spec: &Spec, f: &Fold) -> bool {
 /// True when the session has sat idle long enough for prompt cache expiry (`>= 55 min` default)
 /// with context already at or above the idle renewal floor (60k default, or 35% of smaller window).
 fn idle_expired(spec: &Spec, f: &Fold) -> bool {
-    if !crate::handoff::skeleton::on() || began_past(spec, f) || compacting(f) || busy(f) {
+    if !crate::handoff::skeleton::on()
+        || began_past(spec, f)
+        || compacting(f)
+        || busy(f)
+        || crate::fold::open_card(f)
+    {
         return false;
     }
     let ms = idle_renew_ms();
@@ -132,7 +140,7 @@ const SLOW_MS: u64 = 120_000;
 /// them; else "compact".
 pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let (c, most) = (&f.cycle, compactions(backend(spec, f)));
-    if compacting(f) || began_past(spec, f) {
+    if compacting(f) || began_past(spec, f) || crate::fold::open_card(f) {
         return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
@@ -308,6 +316,9 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
     // Continue carries a stalled one on.
     let last = f.last.as_ref()?;
+    if crate::fold::open_card(f) {
+        return None;
+    }
     // Its summary turn ended, however: a cut renews at once, said before it or while it ran, and
     // so does a turn ended done past its line or with an agent picked while it ran [D10, D98]; an
     // agent picked between turns at the next message.

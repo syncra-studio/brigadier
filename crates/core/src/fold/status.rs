@@ -79,6 +79,17 @@ pub fn held(fold: &Fold) -> bool {
     fold.hold.as_ref().is_some_and(|h| h["phase"] == "asked")
 }
 
+/// Whether a question or approval card waits on the user (an open or held turn's ask, an
+/// outliving card kept past its turn, or a worker's routing hold).
+pub fn open_card(fold: &Fold) -> bool {
+    held(fold)
+        || !fold.kept.is_empty()
+        || fold
+            .turn
+            .as_ref()
+            .is_some_and(|t| t.question.is_some() || !t.asks.is_empty())
+}
+
 /// What a switch can act on [D51]: the limit (or refused resume) the last turn ended on. Only
 /// while no turn is open.
 pub fn switchable(fold: &Fold) -> Option<&'static str> {
@@ -149,12 +160,15 @@ pub fn mark(
         .unwrap_or(0);
     match state {
         "waiting_answer" | "sign_in" => Some("needs"),
-        // An approval card its ended turn left up: between turns still, so its queue and
-        // results go in.
+        // An approval card its ended turn left up still needs the user between turns and mid-turn.
         "idle" | "idle_jobs" if !fold.kept.is_empty() => Some("needs"),
         // A start past its clock still has its agent alive: calm, never amber [D148].
         "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
-        | "checking" | "asking" | "reconnecting" => Some("working"),
+        | "checking" | "asking" | "reconnecting" => Some(if fold.kept.is_empty() {
+            "working"
+        } else {
+            "needs"
+        }),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
         "idle" | "idle_jobs" | "stopped" if holding => Some("working"),
         // The agent is done; what it left running is only a calm mark [D68, D105].
