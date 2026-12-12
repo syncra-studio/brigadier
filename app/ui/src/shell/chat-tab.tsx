@@ -23,14 +23,14 @@ import { CHAT_TAB_WORDS } from "../../../shared/words";
 // A tab [D44]: 32 tall on the row's middle line, its fill (session-tab's ::after) in front and on hover only.
 export const TAB = "session-tab app-no-drag group/tab flex items-center select-none";
 export const LOOK = (active: boolean) => (active ? "text-chat-title" : "text-toolbar-foreground");
-// Its 16 icon and title centred in it, 28 kept clear at its start for × and 11 at its end (session-tab); a title too
+// Its 16 icon and title centred in it, 28 kept clear at its end for × and 11 at its start (session-tab); a title too
 // long ends in "…", as Safari's.
 export const BUTTON = "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-capsule focus-visible:focus-ring";
 export const TITLE = "tab-title min-w-0 text-start";
-// ×: as Safari's, a 16 circle 6 in from the tab's start, its 14 glyph, on any tab only while it's hovered [D44].
+// ×: a 16 circle 6 in from the tab's end, its 14 glyph, only while its tab is hovered and wide enough for a title [D44].
 const CLOSE_LOOK = "pointer-events-none absolute inset-y-0 my-auto flex cursor-pointer items-center justify-center opacity-0 hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
 const CLOSE_SHOWS = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100";
-const CLOSE_AT_REST = cx(CLOSE_LOOK, "start-1.5 size-4 rounded-full hover:bg-fill-hover");
+const CLOSE_AT_REST = cx(CLOSE_LOOK, "end-1.5 size-4 rounded-full hover:bg-fill-hover");
 export const CLOSE = cx(CLOSE_AT_REST, CLOSE_SHOWS);
 // The same × with no place or size, for another bar to set its own (the Devices panel's, D118).
 export const CLOSE_UNPLACED = cx(CLOSE_LOOK, "rounded-sm hover:bg-fill", CLOSE_SHOWS);

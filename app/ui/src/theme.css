@@ -2782,26 +2782,18 @@
     /* At once: its share and its width would ease apart and swell it on the way. */
     transition: none;
   }
-  /* Its icon and title centred between two springs, the start one 28 at least with the 6 gap, the end one 11. */
+  /* Its icon and title centred between two springs, the end one 28 at least with the 6 gap for its × (Chat's "…"),
+     the start one 11. */
   & > [role="tab"]::before,
   & > [role="tab"]::after {
     content: "";
     flex: 1 1 0;
   }
   & > [role="tab"]::before {
-    min-width: 22px;
-  }
-  & > [role="tab"]::after {
     min-width: 5px;
   }
-  /* Chat has no ×, and its "…" at its end instead. */
-  &[data-tab-id="chat"] > [role="tab"] {
-    &::before {
-      min-width: 5px;
-    }
-    &::after {
-      min-width: 22px;
-    }
+  & > [role="tab"]::after {
+    min-width: 22px;
   }
   /* The only tab: no chip, its title plain and white, its icon 16 in and its title 48,
      growing from its title's width into tab 1 as a tab opens [D196]. */
@@ -2884,7 +2876,8 @@
     }
   }
 }
-/* Too narrow for its title, as Safari's: its icon alone, centred, and on hover its × in the icon's place. */
+/* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
+   one stays wide and keeps its ×. */
 @container session-tab (width < 100px) {
   .session-tab > [role="tab"] {
     &::before,
@@ -2895,14 +2888,17 @@
       display: none;
     }
   }
-  /* Chat's mark too, in its icon's place. */
-  .session-tab:is(:hover:has(> [data-slot="tab-close"]), :has(> [data-slot="tab-mark"])) {
+  .session-tab > [data-slot="tab-close"] {
+    display: none;
+  }
+  /* Chat's mark, in its icon's place. */
+  .session-tab:has(> [data-slot="tab-mark"]) {
     & > [role="tab"] > :first-child,
     & > .tab-project-settings {
       visibility: hidden;
     }
   }
-  .session-tab > :is([data-slot="tab-close"], [data-slot="tab-mark"]) {
+  .session-tab > [data-slot="tab-mark"] {
     inset-inline: 0;
     margin-inline: auto;
   }
