@@ -152,7 +152,7 @@ export function discard(id: string) {
   if (!now || now.busy) return;
   const { run, drafts, uncertain } = forMac(now.pk);
   const { key, entry } = now;
-  if (entry.offline && macNow() !== now.pk) return (drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }), put(id, { back: true }));
+  if (entry.offline) return (drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }), put(id, { back: true }));
   put(id, { busy: true });
   void run(["draft", key, "drop", entry.cid]).then((reply) => {
     put(id, { busy: false });
