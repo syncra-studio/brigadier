@@ -8,7 +8,6 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { setDiscoverPref, useDiscoverPref } from "../home/discover";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { GENERAL_WORDS, KEEP_AWAKE } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
@@ -27,7 +26,6 @@ export const GENERAL_ROWS = {
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
   replay: { label: "Replay the intro", description: "The opening animation again, then back to the app", section: "Help" },
-  discover: { label: "Show starters on Home", description: "Shortcuts for mockups, parallel workers and extensions under the Home question", section: "Help" },
   feedback: GENERAL_WORDS.feedback,
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
@@ -50,12 +48,9 @@ export function useSave() {
 
 export function GeneralPage() {
   const { value: settings, error } = useSettings();
-  const { daemon, rows } = useDaemon();
+  const { daemon } = useDaemon();
   const update = useUpdateStatus();
   const appVersion = update?.appVersion ?? daemon?.version;
-  const discover = useDiscoverPref();
-  const freshHome = (rows?.filter((row) => !row.archived).length ?? 0) < 3;
-  const discoverShown = discover === "on" || (discover === "auto" && freshHome);
   // A paired phone can change the same settings while this page is open.
   useEffect(() => {
     if (!daemon) return;
@@ -92,9 +87,6 @@ export function GeneralPage() {
             </Button>
           </SettingsRow>
           <ReplayRow />
-          <SettingsRow label={GENERAL_ROWS.discover.label} description={GENERAL_ROWS.discover.description}>
-            <Switch aria-label={GENERAL_ROWS.discover.label} checked={discoverShown} onCheckedChange={setDiscoverPref} />
-          </SettingsRow>
           <SettingsRow label={GENERAL_ROWS.feedback.label} description={GENERAL_ROWS.feedback.description}>
             <Button variant="soft" size="sm" onClick={() => toApp("feedback")}>
               Send feedback
