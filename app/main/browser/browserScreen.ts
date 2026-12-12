@@ -62,6 +62,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   if (requested.get(guest.id) !== op.token || guest.isDestroyed()) throw new Error("This live view ended.");
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
   const watch: Watch = { dialogs: new Set(), control: false, input: Promise.resolve(), ready: Promise.resolve(), ended: false, token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
+  const maxWidth = op.maxWidth === 1280 ? 1280 : 780;
   const start = () => watch.ready = watch.ready.then(async () => {
     if (watch.ended) return;
     await guest.debugger.sendCommand("Page.stopScreencast");
@@ -70,7 +71,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     // A new document has a new compositor; its old frame acknowledgments cannot unblock it.
     await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
     // Keep the final paint when the phone's acknowledgments fill Chromium's frame queue.
-    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 780, maxFramesInFlight: 1, sendLastFrame: true });
+    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth, maxFramesInFlight: 1, sendLastFrame: true });
   });
   const navigated = () => { void start().catch(() => { void watch.end(); }); };
   const message = (_event: Electron.Event, method: string, params: Record<string, any>) => {
@@ -154,4 +155,44 @@ export function screenInput(guest: WebContents, token: unknown, input: (send: (m
   });
   if (!interrupt) watch.input = run.catch(() => {});
   return Promise.race([run, dialog]);
+}
+
+type Send = (method: string, params: object) => Promise<unknown>;
+const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
+
+/** One phone input, checked again here: pointer, keys, text, scroll, dialog answers and the tab's own navigation. */
+export async function phoneInput(guest: WebContents, op: Record<string, any>, send: Send, mark: (type: "mouseDown" | "keyDown") => void, keys: (key: string, modifiers: string[]) => Electron.KeyboardInputEvent[]): Promise<void> {
+  const zoom = guest.getZoomFactor();
+  const pointer = (type: string, button: "none" | "left" | "right", buttons: number) =>
+    send("Input.dispatchMouseEvent", { type, x: op.x / zoom, y: op.y / zoom, button, buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+  const at = finite(op.x) && finite(op.y);
+  if ((op.kind === "click" || op.kind === "rightclick") && at) {
+    const [button, buttons] = op.kind === "click" ? ["left", 1] as const : ["right", 2] as const;
+    mark("mouseDown");
+    await pointer("mouseMoved", "none", 0);
+    await pointer("mousePressed", button, buttons);
+    await pointer("mouseReleased", button, 0);
+  } else if (op.kind === "move" && at) {
+    await pointer("mouseMoved", "none", 0);
+  } else if (op.kind === "type" && typeof op.text === "string" && op.text.length <= 65_536) {
+    await guest.insertText(op.text);
+  } else if (op.kind === "key" && typeof op.key === "string") {
+    const events = keys(op.key, []);
+    mark("keyDown");
+    for (const each of events) guest.sendInputEvent(each);
+  } else if (op.kind === "scroll" && at && finite(op.dx) && finite(op.dy)) {
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x / zoom, y: op.y / zoom, deltaX: op.dx / zoom, deltaY: op.dy / zoom });
+  } else if (op.kind === "dialog" && typeof op.accept === "boolean" && typeof op.prompt === "string" && op.prompt.length <= 65_536) {
+    await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
+    setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));
+  } else if (op.kind === "back") {
+    if (guest.navigationHistory.canGoBack()) guest.navigationHistory.goBack();
+  } else if (op.kind === "forward") {
+    if (guest.navigationHistory.canGoForward()) guest.navigationHistory.goForward();
+  } else if (op.kind === "reload") {
+    guest.reload();
+  } else if (op.kind === "navigate" && typeof op.url === "string" && op.url.length <= 8_192 && /^https?:$/.test(new URL(op.url).protocol)) {
+    // Not awaited: the page answers by its next frames, and a slow page holds no other input.
+    void guest.loadURL(op.url).catch(() => {});
+  } else throw new Error("Unknown phone input");
 }
