@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
@@ -49,12 +49,20 @@ export function SwitchRow({ item }: { item: Switch }) {
   const others = list.filter((a) => !on(a) && a.check.signed_in === true && a.check.kept_apart !== false);
   // Only the newest choice's look counts; an older one's late reply is dropped.
   const looked = useRef(0);
+  // Rust's row moved on (switching, failed, back to limit): its state is the truth, and a click's late reply is dropped.
+  useEffect(() => {
+    looked.current++;
+    setPending(null);
+  }, [item.id, item.state]);
   const go = (account: string | undefined, to: string, auto = false) => {
     if (!session) return;
-    looked.current++;
+    const mine = ++looked.current;
     setPending({ account, to, auto });
-    // Done when Rust's row turns switched; only a refusal comes back here.
-    switchSession(session.id, account, auto).catch((cause) => setPending({ account, to, auto, error: errorText(cause) }));
+    // Taken: Rust's row says the rest; refused: failed with Try again.
+    switchSession(session.id, account, auto).then(
+      () => mine === looked.current && setPending(null),
+      (cause) => mine === looked.current && setPending({ account, to, auto, error: errorText(cause) }),
+    );
   };
   const [asking, setAsking] = useState<{ account: string; connections: Connections } | null>(null);
   // A login the user picks whose connections differ asks first, naming them [D225].
@@ -103,7 +111,8 @@ export function SwitchRow({ item }: { item: Switch }) {
         actions={actions}
         carries={live ? session?.reset : null}
         logo={listOf()?.find((group) => group.provider === row.toBackend)?.mark}
-        onRetry={() => (pending?.look && pending.account !== undefined ? ask(pending.account) : pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true))}
+        // A picked switch that failed isn't at a limit, so it has no automatic one to try again.
+        onRetry={pending || item.reason !== "picked" ? () => (pending?.look && pending.account !== undefined ? ask(pending.account) : pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true)) : undefined}
       />
       {live && agents === undefined && <ErrorLine error={error} />}
       <SwitchAgentDialog

@@ -227,7 +227,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     setPending({ op, choice, account });
     setError(null);
     const named = groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
-    const line = account !== undefined ? { op, from: loginName(login), to: named, agent: loginName(account) } : pickLine(groups, row, choice, op);
+    // Its own login picked back only cancels the login picked, as a model pick back to its agent does.
+    const back = account !== undefined && accountId(own, account) === currentLogin;
+    const line = account !== undefined && !back ? { op, from: loginName(login), to: named, agent: loginName(account), backend: choice.provider, effort: choice.effort } : pickLine(groups, back && row ? { ...row, picked: null } : row, choice, op);
     if (line) pick(id, line);
     run(setArgs(id, choice, op, account)).then(() => settle(id, op), (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
