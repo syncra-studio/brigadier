@@ -142,7 +142,7 @@ export const MODEL_WORDS = {
   checking: "Checking its connections…",
   noneListed: "No models listed yet",
   noEfforts: "No effort levels",
-  search: "Search all models",
+  search: "Search models",
   favorites: "Favorites",
   noFavorites: "Star a model and it shows here.",
   star: "Add to favorites",
@@ -157,6 +157,10 @@ export const notSetUp = (label: string, unavailable?: string | null) =>
   unavailable === "install" ? `${label} isn't installed. Install it and its models show here.` : `${label} isn't signed in. Sign in and its models show here.`;
 export const noMatch = (needle: string) => `No models match “${needle}”`;
 export const noFast = (name: string) => `${name} has no fast tier`;
+/** The effort menu's heading. */
+export const effortFor = (name: string) => `Effort for ${name}`;
+/** A chip's tip: the agent, and how much of it its tightest limit has used. */
+export const agentUsed = (label: string, used: number | null) => (used === null ? label : `${label}: ${used}% used`);
 export const showOlder = (hidden: number) => `Older models · ${hidden}`;
 /** Another agent picked while a turn runs: it takes over from the hand-off as the turn ends [D98]. */
 export const afterTurn = (name: string) => `${name} after this turn`;
