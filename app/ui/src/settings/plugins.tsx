@@ -91,6 +91,7 @@ export function ExtensionsPage({
   remote,
   inline = false,
   title = "Extensions",
+  onShown,
 }: {
   value: Plugins | null;
   mods: ModsPageData | null;
@@ -105,6 +106,7 @@ export function ExtensionsPage({
   remote: boolean;
   inline?: boolean;
   title?: string;
+  onShown?: (shown: Plugins | null) => void;
 }) {
   const { show, add } = useCapsView();
   const [query, setQuery] = useState("");
@@ -114,6 +116,7 @@ export function ExtensionsPage({
   const ops = useRef(0);
   const confirmed = useRef<{ base: Plugins; shown: Plugins } | null>(null);
   const shown = mine && mine.base === value ? mine.shown : value;
+  useEffect(() => onShown?.(shown), [shown]);
 
   const change = (next: Plugins, send: () => Promise<Plugins>): Promise<boolean> => {
     if (!value || !shown) return Promise.resolve(false);
@@ -204,7 +207,7 @@ export function ExtensionsPage({
       onAdd={(first, added) => (leave(), setOpen({ type: "add", remote, first, added }))}
       onOpenMod={(id) => (leave(), onDetail(`mod:${id}`))}
       onInstallMod={(mod) => (leave(), onInstallMod(mod))}
-      onWay={(way) => setCapsView({ add: way })}
+      onWay={(way) => (inline ? setOpen({ type: "add", remote, first: { form: { kind: way === "folder" ? "skill" : "server", remote } } }) : setCapsView({ add: way }))}
       onClose={unadd}
     />
   );
@@ -225,7 +228,7 @@ export function ExtensionsPage({
         onView={(key, kind, at) => setOpen({ type: "view", key, kind, at, title: entry?.name ?? item?.name ?? key })}
       />
     );
-  } else if (inline && add === "catalog") {
+  } else if (inline && add === "catalog" && shown) {
     page = catalog;
   } else {
     page = (
@@ -301,7 +304,7 @@ export function ExtensionsPage({
             )
           }
           actions={actions}
-          onClose={() => (close(), unadd())}
+          onClose={() => (close(), add !== "catalog" && unadd())}
         />
       )}
       {open?.type === "catalog" && shown && (
