@@ -2947,6 +2947,28 @@
     line-height: var(--text-lg--line-height);
   }
 }
+/* ⌘K's New session: Home's composer in the bar's glass, one sheet, its card's own ground cleared; the field the search's size. */
+@utility commander-composer {
+  /* Its icon and ends where the search row has them, at 20px in. */
+  & > * {
+    padding-inline: calc(var(--spacing) * 3);
+  }
+  & [data-slot="composer"] {
+    padding-inline: 0;
+  }
+  /* Its row as the drawing has it, on one line: no attach, Overnight or usage ring. */
+  & :is([data-slot="plus-trigger"], [data-slot="overnight-pill"], :has(+ [data-slot="overnight-pill"]), [data-slot="composer-usage-ring"]) {
+    display: none;
+  }
+  & [data-slot="composer-card"] {
+    background-color: transparent;
+    box-shadow: none;
+  }
+  & [data-slot="composer-field"] {
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+  }
+}
 /* Home's mark brightening under the pointer. */
 @utility hero-mark {
   transition-property: opacity;
