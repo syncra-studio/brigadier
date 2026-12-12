@@ -353,13 +353,15 @@ impl Fold {
             // A command or watch sent to the background, by what the agent said it does [D187].
             "background" => {
                 self.tasks.push((ts, str_of("task")));
-                if let Some(label) = item["label"].as_str().filter(|l| !l.is_empty()) {
+                if let Some(label) = item["label"].as_str().filter(|l| !l.trim().is_empty()) {
                     self.typed.insert(str_of("task"), label.into());
                 }
             }
             "tool" => {
-                if let (Some("run"), Some(input)) = (item["step"].as_str(), item["input"].as_str())
-                {
+                if let (Some("run"), Some(input)) = (
+                    item["step"].as_str(),
+                    item["input"].as_str().filter(|s| !s.trim().is_empty()),
+                ) {
                     self.typed.insert(str_of("id"), input.into());
                 }
                 if item["step"] == "agent" && item["parent"].is_null() {
@@ -368,7 +370,7 @@ impl Fold {
                 }
                 if item["parent"].is_null() && item["step"].as_str().is_some_and(|s| !s.is_empty())
                 {
-                    self.calls.push(json!({"id": item["id"], "step": item["step"], "name": item["name"], "input": item["input"], "description": item["description"], "at": ts}));
+                    self.calls.push(json!({"id": item["id"], "step": item["step"], "name": item["name"], "input": item["input"], "description": item["description"], "command": item["command"], "at": ts}));
                 }
                 self.run_started(item, ts);
                 let again = str_of("step").is_empty() || !self.new_call(item);
@@ -377,13 +379,14 @@ impl Fold {
                 }
             }
             "tool_done" => {
-                let typed = self.typed.remove(&str_of("id"));
+                let typed = self.typed.remove(&str_of("id")).filter(|s| !s.trim().is_empty())
+                    .or_else(|| self.calls.iter().find(|c| c["id"] == item["id"]).and_then(live::call_label));
                 self.calls.retain(|c| c["id"] != item["id"]);
                 if let (true, Some(task)) = (item["cut"] == true, item["child"].as_str()) {
                     self.tasks.push((ts, task.into()));
                     // What the agent said it does, when its CLI said so first, before the command.
-                    if let Some(typed) = typed {
-                        self.typed.entry(task.into()).or_insert(typed);
+                    if let Some(typed) = typed && self.typed.get(task).is_none_or(|s| s.trim().is_empty()) {
+                        self.typed.insert(task.into(), typed);
                     }
                 }
                 if item["parent"].is_null() && self.agents.remove(&str_of("id")) {
