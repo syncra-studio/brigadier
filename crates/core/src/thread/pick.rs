@@ -17,6 +17,8 @@ impl Thread {
     }
 
     pub(super) fn picked(&mut self, note: &Value, (was, back): (Option<String>, bool)) {
+        // A pick at a limit is the user's answer to it: no later switch takes that row [D51].
+        self.end_limit();
         match note["pick"] == true {
             false => self.model_picked(s(note, &["backend"]).into(), was, note, back),
             true if note["to_label"].is_string() => self.agent_picked(note),
@@ -31,14 +33,15 @@ impl Thread {
         let Some(model) = model.or_else(|| self.fold.models.get(&backend).cloned()) else {
             return;
         };
-        if back && note["to_label"].is_string() {
-            // Back to the conversation that runs: nothing to hand off, so it's done at once.
-            self.agent_picked(note);
-            if let Some(at) = self.pick_row.take() {
-                self.switched(at);
-            }
-            self.ran = Some((backend, model));
-            return;
+        // Back to the conversation that runs: the pick it undoes never took effect, so it hides,
+        // and only a model changed says so.
+        let pending = |at: &mut usize| {
+            self.items[*at]["state"] == "next" || self.items[*at]["kind"] == "line"
+        };
+        let undone = (back && note["to_label"].is_string()).then(|| self.pick_row.take_if(pending));
+        if let Some(at) = undone.flatten() {
+            self.items[at]["hidden"] = true.into();
+            self.changed_items.insert(at);
         }
         let Some(from) = was.filter(|m| !m.is_empty() && *m != model) else {
             return;
@@ -102,7 +105,20 @@ impl Thread {
             .turn
             .as_ref()
             .is_some_and(|t| t.origin == "summary");
-        let shown = !summary && matches!(kind, "text" | "text_delta" | "tool" | "compaction");
+        let shown = !summary
+            && matches!(
+                kind,
+                "text"
+                    | "text_delta"
+                    | "tool"
+                    | "compaction"
+                    | "reasoning"
+                    | "reasoning_delta"
+                    | "question"
+                    | "approval"
+                    | "plan"
+                    | "image"
+            );
         if let Some(at) = self.switching.take_if(|_| shown) {
             self.switched(at);
         }
@@ -114,8 +130,8 @@ impl Thread {
         let picked = self.pick_row.filter(|_| !cut);
         // Another agent picked mid-turn took over only at its end: its row moves below the turn's
         // last reply, which its old agent wrote [D557].
-        let moved =
-            picked.filter(|&at| self.items[at]["kind"] == "switch" && at + 1 < self.items.len());
+        // A model's line too, so it sits between the turns.
+        let moved = picked.filter(|&at| at + 1 < self.items.len());
         if let Some(at) = moved {
             let mut row = self.items[at].clone();
             self.items[at]["hidden"] = true.into();
@@ -132,6 +148,21 @@ impl Thread {
         let picked = self.pick_row.filter(|at| !cut && !waits(at));
         for at in self.switching.take().into_iter().chain(picked) {
             self.switched(at);
+        }
+    }
+
+    /// A new switch live: one before it that never settled is done, never left switching.
+    pub(super) fn set_switching(&mut self, at: Option<usize>) {
+        if let Some(was) = self.switching.filter(|&w| Some(w) != at) {
+            self.switched(was);
+        }
+        self.switching = at;
+    }
+
+    /// Its launch gone with no output (exited, never spawned): the switch is settled anyway.
+    pub(super) fn switch_orphaned(&mut self) {
+        if self.fold.turn.as_ref().is_some_and(|t| t.orphaned) {
+            self.set_switching(None);
         }
     }
 
