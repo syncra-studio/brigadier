@@ -130,7 +130,8 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
       v.z = 1;
       v.tx = v.ty = 0;
       paint(true);
-    });
+    })
+    .onFinalize(() => { v.zooming = false; });
 
   const scroll = Gesture.Pan().runOnJS(true).minPointers(2).maxPointers(2)
     .onStart((e) => { v.lx = e.translationX; v.ly = e.translationY; })

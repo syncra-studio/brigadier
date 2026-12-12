@@ -3,6 +3,7 @@
 // drives is taken over at once; a floating dock has Back, Forward, Reload, the mode, Right-click and Keys; the URL pill
 // opens an address; the HUD hides for edge-to-edge browsing.
 import { askText } from "../ask";
+import { Asks } from "../Asks";
 import * as Haptics from "expo-haptics";
 import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -322,6 +323,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
             ) : null}
           </KeyboardAvoidingView>
         </SafeAreaView>
+        <Asks />
       </GestureHandlerRootView>
     </Modal>
   );
