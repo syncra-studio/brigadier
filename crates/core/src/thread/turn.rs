@@ -292,7 +292,7 @@ impl Thread {
             .pick_row
             .take_if(|at| self.items[*at]["kind"] == "line")
         {
-            self.switching = Some(at);
+            self.set_switching(Some(at));
         }
         // A rebirth shows as one divider, its message under it; a cut another turn beat fails, a pick's ends done [D88, D112, D203].
         // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
@@ -341,6 +341,7 @@ impl Thread {
                 "to": sw["to_label"], "model": named, "handoff": sw["fresh"],
                 "automatic": sw["auto"], "moved": sw["moved"], "connections": sw["connections"], "error": null,
                 "agent": agent, "toBackend": to_b, "effort": sw["to"]["effort"], "login": login});
+            picked.is_some().then(|| self.end_limit());
             let at = match picked.or_else(|| self.limit_row.take()) {
                 Some(at) => at,
                 None => self.add(json!({"kind": "switch", "reason": reason(sw["why"].as_str())})),
@@ -350,7 +351,7 @@ impl Thread {
                 self.items[at][k] = v.clone();
             }
             self.changed_items.insert(at);
-            self.switching = live.then_some(at);
+            self.set_switching(live.then_some(at));
             // A worker's result a pick waited for still draws its row [session-design-research D99].
             let result = t.origin.starts_with("result:");
             if t.origin != "user" && !result && t.parts["brief"] != true {

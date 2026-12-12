@@ -72,7 +72,7 @@ fn sent(
     // session-design-research D99].
     let picking = (matches!(origin, "user" | "system")
         || origin.starts_with("result:")
-        || (origin.starts_with("peer:") && retry_of.is_some()))
+        || origin.starts_with("peer:"))
         && backend.is_none()
         && f.picked.is_some()
         && f.turn.is_none();

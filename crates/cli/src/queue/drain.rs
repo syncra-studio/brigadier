@@ -80,6 +80,7 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
         let waits = |i: &Item| i.own() && i.handed.is_none() && i.error.is_none();
         if inbox
             && matches!(state, "working" | "silent")
+            && row["picked"].is_null()
             && !q.paused
             && !q.stopping
             && q.items.iter().any(waits)

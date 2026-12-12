@@ -13,10 +13,16 @@ use std::time::{Duration, Instant};
 /// the limit's fixed cid keep it to one, whoever else acts on the same limit.
 pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<String, Value>) {
     seen.retain(|id, _| rows.contains_key(id));
+    SETTLED
+        .lock()
+        .unwrap()
+        .retain(|id, _| rows.contains_key(id));
     let mut settings = None; // read once a pass, and only with a session at its limit
     for (id, row) in rows {
         let Some(why) = switchable(row) else {
+            // Its attempt is over too: a retry still asleep finds no row to switch on waking.
             seen.remove(id);
+            SETTLED.lock().unwrap().remove(id);
             continue;
         };
         let settings = settings.get_or_insert_with(|| brigadier::switch_settings(data));
@@ -69,7 +75,10 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
                 let wait = match &r {
                     _ if quiet => Some(15 << tries),
                     Ok(r) if r["error"] == "no_target" && waits < WAITS => {
-                        (r["until"].as_u64()).map(|at| at.saturating_sub(log::now_ms()) / 1000 + 60)
+                        let now = log::now_ms(); // a reset already past is no wait
+                        (r["until"].as_u64())
+                            .filter(|&at| at > now)
+                            .map(|at| (at - now) / 1000 + 60)
                     }
                     _ => None,
                 };
@@ -94,10 +103,12 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
 /// Why a row's limit could move on: a worker's only at its usage limit, by its own routing row
 /// whatever the session settings [D2037, D2041]; nothing else moves it.
 fn switchable(row: &Value) -> Option<&str> {
-    let worker = !row["worker"].is_null();
-    // An archived session moves on only once restored.
+    let w = &row["worker"];
+    // An archived session moves on only once restored; a reviewer's limit is its end, and a held
+    // worker waits on the user's call: never moved [D3026, D2028].
     let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
-    (row["switchable"].as_str()).filter(|w| !archived && (!worker || *w == "limited"))
+    let held = !w["reviews"].is_null() || !w["due"].is_null() || row["state"] == "waiting_answer";
+    (row["switchable"].as_str()).filter(|s| !archived && (w.is_null() || *s == "limited" && !held))
 }
 
 /// Whether the daemon's own move of session `id` is under way: what's queued for it waits on that.

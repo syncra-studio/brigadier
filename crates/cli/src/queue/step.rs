@@ -30,6 +30,10 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     ) else {
         return Ok(());
     };
+    let spec = core::load(data, id)?;
+    if picks_next(&spec) {
+        return Ok(());
+    }
     let now = log::now_ms();
     // Claimed under the queue's lock and kept on disk: an Edit or Delete after this is refused.
     // A `/` command waits for the turn's end [D60].
@@ -62,7 +66,6 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     }
     let path = dir.join("log");
     let from = fs::metadata(&path).map_or(0, |m| m.len());
-    let spec = core::load(data, id)?;
     let mut sent = vec![];
     for item in &rows {
         let cid = item.cid();
@@ -108,6 +111,22 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
         held(&path, from, &sent);
     }
     Ok(())
+}
+
+/// Another agent or login picked, or a model or effort the child wasn't given, while the turn
+/// runs: what waits starts the next turn on it, never goes into this one [D90, D129].
+/// As a launch reads it: Routing's rules applied, so a capped effort is no change.
+fn picks_next(spec: &core::Spec) -> bool {
+    let Ok(f) = core::fold(&spec.dir, true).map(|f| f.fold) else {
+        return false;
+    };
+    let b = f.turn.as_ref().map_or(&f.backend, |t| &t.backend);
+    let next = core::as_run(spec, &f, b, None).ruled(b).ok();
+    let given = |k: &str| f.given.as_ref().and_then(|g| g[k].as_str());
+    let differs = next.filter(|_| f.given.is_some()).is_some_and(|n| {
+        given("model") != n.model.as_deref() || given("effort") != n.effort.as_deref()
+    });
+    f.picked.is_some() || differs
 }
 
 /// Till Claude says it holds each (its `command_lifecycle` for it), [`ACK`] at most.

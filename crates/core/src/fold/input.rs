@@ -213,7 +213,10 @@ impl Fold {
                 true => self.fast.insert(to.into()),
                 false => self.fast.remove(to),
             };
-            self.picked = None;
+            // A rebirth or cut renews the same agent: a pick still waits for its own turn.
+            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) {
+                self.picked = None;
+            }
             // For delete, `convs` keeps the old conversation, or the same one's new account.
             if switch["fresh"] == true {
                 self.renewing = None;
