@@ -331,7 +331,8 @@ const send = (...args: string[]) => {
   return sent;
 };
 const asked = () => run(["plugins", "ask"]).then((page) => (last = page as Plugins));
-const notifyVoice = () => window.dispatchEvent(new Event("brigadier:voice-changed"));
+// This window at once, the other (Settings or the app) through its storage event.
+const notifyVoice = () => (window.dispatchEvent(new Event("brigadier:voice-changed")), localStorage.setItem("voiceChanged", String(Date.now())));
 const sendMods = (...args: string[]) =>
   run(["mods", ...args]).then((page) => {
     lastMods = page as ModsPageData;

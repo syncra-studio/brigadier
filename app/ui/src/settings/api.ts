@@ -61,7 +61,7 @@ async function saveShown(change: Partial<Settings>, args: string[]): Promise<voi
   try {
     confirmed = (await save) as Settings;
     // The other window (Settings or the app) reads them again, as its storage event says.
-    localStorage.setItem("settingsSaved", String(Date.now()));
+    localStorage.setItem("settingsSaved", `${Object.keys(change)} ${Date.now()}`);
   } finally {
     pending.splice(pending.indexOf(change), 1);
     show();

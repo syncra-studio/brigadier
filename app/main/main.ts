@@ -330,7 +330,7 @@ const openSettings = () => openSettingsWindow(settingsKit, { route: "general" })
 // picker, several at once) and View › Add project…, each told to the page, which does the rest [D165].
 function setMenu(): void {
   const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) =>
-    isSettingsWindow(window) ? toMain(settingsKit, command, paths) : window?.webContents.send("menu", command, paths);
+    isSettingsWindow(window) && command !== "undo" ? toMain(settingsKit, command, paths) : window?.webContents.send("menu", command, paths);
   const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && closesTab.has(window.webContents) ? tell(window, "close-tab") : window?.close());
   const openFolder = async (window: BrowserWindow | undefined) => {
     const paths = await pickFolders(window ?? null, { multi: true });

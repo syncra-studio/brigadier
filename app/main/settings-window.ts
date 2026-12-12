@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { reloadAfterCrash } from "./crashes";
 
-import { BrowserWindow, ipcMain, type WebContents } from "electron";
+import { app, BrowserWindow, ipcMain, type WebContents } from "electron";
 
 /*
  * Settings' own window, as Arc's and Safari's (owner, 2026-12-12): one, its page the app's at `?settings`, wired as the
@@ -78,11 +78,16 @@ export function openSettingsWindow(kit: Kit, open: Open): void {
 /** Whether `window` is Settings', whose menu commands are the app's. */
 export const isSettingsWindow = (window: BrowserWindow | undefined) => window !== undefined && window === settings;
 
-/** The Settings window's ask of the app, or a menu's: the main window comes forward and does it; a link with none opens one there. */
+/** The Settings window's ask of the app, or a menu's: the main window comes forward and does it; with none, a new one does. */
 export function toMain(kit: Kit, command: string, args?: string[]): void {
   const main = kit.main();
   const window = main && BrowserWindow.fromWebContents(main);
-  if (!main || !window) return command === "go" && args?.[0] !== undefined ? kit.openMain(args[0]) : undefined;
+  if (!main || !window) {
+    if (command === "go") return args?.[0] !== undefined ? kit.openMain(args[0]) : undefined;
+    // Made inside openMain; its page hears menu commands from its first script on.
+    app.once("browser-window-created", (_event, made) => made.webContents.once("did-finish-load", () => made.webContents.send("menu", command, args)));
+    return kit.openMain("");
+  }
   bringForward(window, kit.behind);
   main.send("menu", command, args);
 }
