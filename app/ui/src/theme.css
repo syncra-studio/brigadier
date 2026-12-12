@@ -1972,7 +1972,6 @@
     --tiles-most: 4;
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
-    display: flex;
     flex: none;
     width: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
     @container (width < 10rem) {
