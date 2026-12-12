@@ -36,6 +36,7 @@ pub mod overnight;
 pub mod owner;
 mod panel;
 pub mod peers;
+mod pins;
 mod plugins;
 pub mod preview;
 pub mod queue;
@@ -217,7 +218,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
-        | "storage" | "voice" | "sim" => &[][..],
+        | "storage" | "voice" | "sim" | "pins" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -423,6 +424,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "settings" => settings::run(data, args),
         "routing" => routing::run(data, args),
         "plugins" => plugins::run(data, args),
+        "pins" => pins::run(data, args),
         "models" | "set" => models::run(data, args),
         "accounts" | "switching" | "switch" | "rebirth" | "reconnect" => accounts::run(data, args),
         "reset" => accounts::run(data, args),

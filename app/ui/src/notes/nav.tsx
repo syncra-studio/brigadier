@@ -25,6 +25,7 @@ import { BackToApp } from "../settings/shell";
 import { setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
 import { HIDE_ON_HOVER, ProjectBadge } from "../sidebar/row";
+import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { useStored } from "../sidebar/sidebar";
 import { Starters } from "./starters";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
@@ -52,6 +53,7 @@ const ROOM_FOR_ONE = "group-hover/row:pe-8 group-has-focus-visible/row:pe-8 grou
  *  right-click open its tab's File actions, with Pin; Rename takes the name where it is. */
 export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: boolean; end?: ReactNode; onOpen: () => void }) {
   const { emoji } = splitHead(note.head);
+  const pins = usePins();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const title = note.title || UNTITLED_NOTE;
@@ -81,8 +83,10 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
   const items = (
     <NoteFileItems
       pinned={note.pinned}
+      sidebarPinned={Boolean(findNotePin(pins, note.project, note.id))}
       onRename={() => requestAnimationFrame(() => setRenaming(true))}
       onPin={() => void run(["pin", note.id, note.pinned ? "off" : "on"])}
+      onSidebarPin={() => toggleNotePin(note.project, note.id, title, emoji)}
       onCopy={() => whole((content) => void copyNote(content).then((said) => showToast(said)))}
       onDownload={() => whole((content) => downloadNote(content, title))}
       onDelete={() => setDeleting(true)}

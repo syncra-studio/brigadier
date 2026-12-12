@@ -397,7 +397,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
         <BrowserShotButton id={id} ready={ready} />
         <BrowserPickButton id={id} ready={ready} />
         <BrowserDevButton id={id} ready={ready} />
-        <BrowserOptions ready={ready} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
+        <BrowserOptions ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
       </div>
       {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
       <AgentSessionBar owner={owner} driver={tab.driver} />

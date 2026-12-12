@@ -2,8 +2,11 @@ import { useRef } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { DotsHorizontal, Minus, Plus, Reload } from "../icons";
+import { DotsHorizontal, Minus, Pin, Plus, Reload, Unpin } from "../icons";
 import { openBrowserSettings, openVaultSettings } from "../settings/browser-parts";
+import { findWebPin, toggleWebPin, usePins } from "../sidebar/pins";
+import { PIN_WORDS } from "../../../shared/pins";
+import { shownAddress } from "./address";
 import { stepZoom, ZOOM_LEAST, ZOOM_MOST, zoomLabel } from "./keys";
 
 /** The zoom stepper's buttons: faint while they can't act. */
@@ -15,6 +18,9 @@ const STEP = "flex size-6 items-center justify-center hover:bg-fill disabled:opa
  */
 export function BrowserOptions({
   ready,
+  url,
+  title,
+  favicon,
   zoom,
   onFind,
   onPrint,
@@ -22,11 +28,17 @@ export function BrowserOptions({
 }: {
   /** A page is open to act on. */
   ready: boolean;
+  url?: string;
+  title?: string;
+  favicon?: string | null;
   zoom: number;
   onFind: () => void;
   onPrint: () => void;
   onZoom: (zoom: number) => void;
 }) {
+  const pins = usePins();
+  const pinnable = Boolean(url && /^https?:\/\//i.test(url));
+  const pinned = pinnable ? findWebPin(pins, url!) : undefined;
   // Find in page puts the keyboard in its field: the menu doesn't take it back to its button.
   const keepFocus = useRef(false);
   return (
@@ -57,6 +69,15 @@ export function BrowserOptions({
         <DropdownMenuItem disabled={!ready} className="h-browser-menu-item" onClick={onPrint}>
           Print
         </DropdownMenuItem>
+        {pinnable && (
+          <DropdownMenuItem
+            className="h-browser-menu-item"
+            onClick={() => toggleWebPin(url!, title || shownAddress(url!, false), favicon)}
+          >
+            {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
+            {pinned ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator className="mx-2" />
         <div role="group" aria-label="Zoom" className="flex h-browser-menu-item items-center gap-1 ps-2 pe-1 text-sm">
           <span className="flex-1">Zoom</span>

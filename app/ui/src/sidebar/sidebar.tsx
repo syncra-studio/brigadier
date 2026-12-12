@@ -18,16 +18,17 @@ import { SidebarBottom } from "./bottom";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { useNewProjectStep } from "./new-step";
+import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { held, ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
-import { ALL, ClearLine, EmptySpace, finished, NEW_SPACE, type Page, SectionLabel, type Space, SpaceHeader, Tiles, TopPill } from "./space";
+import { ALL, ClearLine, EmptySpace, finished, NEW_SPACE, type Page, SectionLabel, type Space, SpaceHeader, TopPill } from "./space";
 import { press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
 import { needsYou } from "../../../shared/rows";
 
 /*
- * The app's sidebar (oRRjI, fn0j4): the top pill, the four tiles, then one space's sessions under its header: All, by
+ * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one space's sessions under its header: All, by
  * what needs you, what works and the rest; or one project, its favourites (pinned) over the Clear line, then the rest by
  * your last send and New session. The foot has the Library, every space's icon and +. Two fingers across the list, ⌃1–9
  * or a foot icon change the space; the open project tints the window (frame-ground). Pins are Rust's; the space, width
@@ -370,7 +371,7 @@ export function AppSidebar({
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
           <TopPill active={active} />
-          <Tiles page={page} />
+          <Pins active={active} rows={shown} />
           <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
             <div ref={track} className="flex h-full w-full will-change-transform">
               {spaces.map((each, index) => {

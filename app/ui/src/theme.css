@@ -1934,14 +1934,17 @@
     height: var(--spacing-icon-xs);
   }
 }
-/* A tile under the pill (oRRjI, qdM80): at rest, hovered, and lit while its page shows. */
+/* A pinned place's tile under the pill: icon and short name, 4 to a row, wrapping. */
 @utility sidebar-tile {
   position: relative;
   display: flex;
-  flex: 1;
+  min-width: 0;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(var(--spacing) * 8.5);
+  gap: calc(var(--spacing) * 0.75);
+  height: calc(var(--spacing) * 11.5);
+  padding-inline: var(--spacing);
   border-radius: var(--radius-control);
   background-color: var(--color-fill);
   color: var(--color-strip-foreground);
@@ -1950,7 +1953,8 @@
   transition:
     background-color var(--duration-sidebar-hover),
     color var(--duration-sidebar-hover);
-  & svg {
+  & > svg {
+    flex-shrink: 0;
     width: var(--spacing-icon-md);
     height: var(--spacing-icon-md);
   }
@@ -1962,15 +1966,61 @@
     background-color: var(--color-fill-active);
     color: var(--color-foreground);
   }
+  &[data-pin-add] {
+    background-color: transparent;
+    border: 1px dashed var(--color-input);
+    color: var(--color-faint-foreground);
+    &:hover,
+    &[aria-expanded="true"] {
+      background-color: var(--color-fill);
+      color: var(--color-foreground);
+    }
+  }
+  &[data-drop="before"],
+  &[data-drop="after"] {
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: var(--spacing);
+      width: 2px;
+      border-radius: var(--radius-capsule);
+      background-color: var(--color-link);
+      pointer-events: none;
+    }
+  }
+  &[data-drop="before"]::after {
+    inset-inline-start: -3px;
+  }
+  &[data-drop="after"]::after {
+    inset-inline-end: -3px;
+  }
   &:focus-visible {
     @apply focus-ring;
   }
 }
-/* Pull requests' count, over its icon's top end. */
+/* A pin tile's short name under its icon: single line, truncated to fit the tile. */
+@utility sidebar-tile-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  line-height: 1.2;
+  letter-spacing: var(--tracking-tooltip);
+}
+/* A web pin's favicon inside its tile: 16 square. */
+@utility sidebar-tile-favicon {
+  width: var(--spacing-icon-md);
+  height: var(--spacing-icon-md);
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  object-fit: contain;
+}
+/* Pull requests' count, in its tile's top end corner. */
 @utility sidebar-tile-count {
   position: absolute;
-  top: calc(var(--spacing) * -1.5);
-  inset-inline-start: calc(var(--spacing) * 3.75);
+  top: calc(var(--spacing) * 0.75);
+  inset-inline-end: var(--spacing);
   min-width: calc(var(--spacing) * 3.5);
   height: calc(var(--spacing) * 3.5);
   padding-inline: var(--spacing);
@@ -1978,7 +2028,7 @@
   background-color: var(--color-fill-active);
   color: var(--color-foreground);
   font-size: var(--text-badge);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }

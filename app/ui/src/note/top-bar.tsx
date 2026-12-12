@@ -12,6 +12,7 @@ import { Download, Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
 import { EMOJI, headOf, NOTE_WORDS } from "../../../shared/notes";
+import { PIN_WORDS } from "../../../shared/pins";
 import { applyBlock, BLOCKS } from "./blocks";
 import { BlockRow } from "./tools";
 
@@ -73,7 +74,7 @@ export function downloadNote(content: Content, name: string) {
 }
 
 /** A note's File actions: in its tab's File menu, and its sidebar row's ⋯ and right-click menus alike. `item` is each row's look. */
-export function NoteFileItems({ item, pinned, onRename, onPin, onCopy, onDownload, onDelete }: { item?: string; pinned?: boolean; onRename?: () => void; onPin?: () => void; onCopy: () => void; onDownload: () => void; onDelete: () => void }) {
+export function NoteFileItems({ item, pinned, sidebarPinned, onRename, onPin, onSidebarPin, onCopy, onDownload, onDelete }: { item?: string; pinned?: boolean; sidebarPinned?: boolean; onRename?: () => void; onPin?: () => void; onSidebarPin?: () => void; onCopy: () => void; onDownload: () => void; onDelete: () => void }) {
   return (
     <>
       {onRename && (
@@ -86,6 +87,12 @@ export function NoteFileItems({ item, pinned, onRename, onPin, onCopy, onDownloa
         <DropdownMenuItem className={item} onClick={onPin}>
           {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
           {pinned ? "Unpin" : "Pin"}
+        </DropdownMenuItem>
+      )}
+      {onSidebarPin && (
+        <DropdownMenuItem className={item} onClick={onSidebarPin}>
+          {sidebarPinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
+          {sidebarPinned ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
         </DropdownMenuItem>
       )}
       <DropdownMenuItem className={item} onClick={onCopy}>
@@ -106,7 +113,7 @@ export function NoteFileItems({ item, pinned, onRename, onPin, onCopy, onDownloa
 }
 
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
-export function NoteTopBar({ content, getContent, name, listing, editor, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
+export function NoteTopBar({ content, getContent, name, listing, editor, sidebarPinned, onSidebarPin, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -140,6 +147,8 @@ export function NoteTopBar({ content, getContent, name, listing, editor, onList,
           )}
           <NoteFileItems
             item={item}
+            sidebarPinned={sidebarPinned}
+            onSidebarPin={onSidebarPin}
             onRename={onRename && (() => (renaming.current = true))}
             onCopy={() => void copyNote(getContent ? getContent() : content).then(setNotice)}
             onDownload={() => downloadNote(getContent ? getContent() : content, name)}

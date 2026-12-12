@@ -6,16 +6,12 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { newChat, newSession } from "../home/start";
-import { ArrowDown, Branch, Check, Chats, ChevronUpDown, Copy, DotsHorizontal, MagnifyingGlassSearch, Plugin, Plus, PullRequestOpen, SettingsSlider, Sparkle } from "../icons";
-import { House, StickyNote } from "../icons/tab";
-import { openNote } from "../notes/route";
+import { newSession } from "../home/start";
+import { ArrowDown, Branch, Check, Chats, ChevronUpDown, Copy, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider, Sparkle } from "../icons";
 import { openSearch } from "../palette/palette";
 import { useGit } from "../panel/git";
 import { setPanelOpen, usePanelMemory } from "../panel/memory";
 import { openAddProject } from "../projects/store";
-import { useSections } from "../pull-requests/sections";
 import { archiveRows } from "../sessions/archive";
 import { keysOf } from "../shortcuts";
 import { ProjectMenuItems } from "./project-row";
@@ -25,8 +21,8 @@ import type { SessionRow } from "./words";
 import { attentionOf, needsYou } from "../../../shared/rows";
 
 /*
- * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, the four
- * tiles, the space's header and its switcher, the Clear line and an empty project.
+ * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, the space's
+ * header and its switcher, the Clear line and an empty project.
  */
 
 /** The space showing every project's sessions. */
@@ -63,33 +59,6 @@ export function TopPill({ active }: { active: string | null }) {
       <TooltipIconButton tooltip="Side panel" shortcut={keysOf("right-panel")[0]} pressed={panel.open} className="-me-1.5" onClick={() => setPanelOpen(active, !panel.open)}>
         <SettingsSlider />
       </TooltipIconButton>
-    </div>
-  );
-}
-
-// The Pull requests tile's count: the open PRs waiting on your review, the page's own read.
-const REVIEW = ["is:open user-review-requested:@me"];
-
-/** The four tiles under the pill: Home, Pull requests with its count, Notes, Extensions (oRRjI, qdM80). */
-export function Tiles({ page }: { page: Page | null }) {
-  const reviews = useSections(REVIEW).read?.found[REVIEW[0]!]?.prs.length ?? 0;
-  const tile = (id: Page, label: string, icon: ReactNode, open: () => void, count = 0) => (
-    <Tooltip>
-      <TooltipTrigger render={<button type="button" aria-label={label} aria-current={page === id ? "page" : undefined} className="sidebar-tile" onClick={open} />}>
-        <span className="relative">
-          {icon}
-          {count > 0 && <span className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
-  );
-  return (
-    <div className="flex shrink-0 gap-1.25">
-      {tile("home", "Home", <House />, newChat)}
-      {tile("pulls", "Pull requests", <PullRequestOpen />, () => (window.location.hash = "#pull-requests"), reviews)}
-      {tile("notes", "Notes", <StickyNote />, () => openNote())}
-      {tile("extensions", "Extensions", <Plugin />, () => (window.location.hash = "#settings/plugins"))}
     </div>
   );
 }

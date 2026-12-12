@@ -15,7 +15,9 @@ import { EditPencil, Trash } from "../icons/thread";
 import { ago } from "../panel/words";
 import { deletedNotes } from "../notes/route";
 import { setNoteTitle } from "../shell/note-tab";
+import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
+import { PIN_WORDS } from "../../../shared/pins";
 import { DeletedLine } from "./top-bar";
 import { useNoteChanges } from "./run";
 import { type daemonRun, failure } from "../session/composer";
@@ -31,6 +33,7 @@ const SEARCH_AFTER_MS = 120;
  */
 export function NotesColumn({
   note,
+  project,
   run,
   renaming,
   onRenaming,
@@ -40,6 +43,7 @@ export function NotesColumn({
   onDeleteOpen,
 }: {
   note: string;
+  project: string;
   run: typeof daemonRun;
   renaming: string | null;
   onRenaming: (id: string | null) => void;
@@ -48,6 +52,7 @@ export function NotesColumn({
   onRenameOpen: (name: string) => void;
   onDeleteOpen: () => void;
 }) {
+  const pins = usePins();
   const [notes, setNotes] = useState<Listed[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -155,6 +160,13 @@ export function NotesColumn({
                   >
                     {row.pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
                     {row.pinned ? "Unpin" : "Pin"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="note-menu-item"
+                    onClick={() => toggleNotePin(project, row.id, title, emoji)}
+                  >
+                    {findNotePin(pins, project, row.id) ? <Unpin aria-hidden /> : <Pin aria-hidden />}
+                    {findNotePin(pins, project, row.id) ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem className="note-menu-item" variant="destructive" onClick={() => setDeleting(row)}>

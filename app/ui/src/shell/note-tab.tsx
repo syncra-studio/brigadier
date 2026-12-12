@@ -8,14 +8,15 @@ import { failure } from "../session/composer";
 import { newId } from "../session/store";
 import { NoteWithChat } from "../note/chat";
 import { NotesColumn } from "../note/list";
-import { useNoteChanges, useNoteRun } from "../note/run";
+import { useNoteChanges, useNoteRun, useNotesProject } from "../note/run";
 import { NoteEditor, exportNote, focusNoteStart } from "../note/editor";
 import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
+import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import "../note/page.css";
 import { deletedNotes } from "../notes/route";
-import { CHAT, closeTab, openTab, replaceTab, selectTab } from "./tab-store";
+import { CHAT, closeTab, HOME, openTab, replaceTab, selectTab } from "./tab-store";
 import { quoted } from "../note/tools";
 import { putBack } from "../session/side";
 import type { Chip } from "../components/composer/draft";
@@ -23,15 +24,22 @@ import type { Chip } from "../components/composer/draft";
 /** How long typing rests before an edit is kept, as the old app's. */
 const KEEP_AFTER_MS = 500;
 
-// Each note's name as Rust last gave it, by its id, for its tabs in any session [D244 D913].
+// Each note's name and emoji as Rust last gave them, by id, for its tabs and sidebar pins [D244 D913].
 const titles = new Map<string, string>();
+const emojis = new Map<string, string | null>();
 const listeners = new Set<() => void>();
 export function setNoteTitle(note: string, title: string): void {
   titles.set(note, title);
   for (const listener of listeners) listener();
 }
+export function setNoteEmoji(note: string, emoji: string | null): void {
+  emojis.set(note, emoji);
+  for (const listener of listeners) listener();
+}
 const subscribe = (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener));
 export const useNoteTitle = (note: string) => useSyncExternalStore(subscribe, () => titles.get(note)) || UNTITLED_NOTE;
+export const useKnownNoteTitle = (note: string) => useSyncExternalStore(subscribe, () => (note ? titles.get(note) : undefined));
+export const useNoteEmoji = (note: string) => useSyncExternalStore(subscribe, () => (note ? (emojis.get(note) ?? null) : null));
 // The notes read in this run: at a note's first, no undo holds an image it left out.
 const opened = new Set<string>();
 // Whether the notes column shows, the same in every note tab.
@@ -54,6 +62,9 @@ export type NotePage = { open: (note: string) => void; gone: () => void; hold: (
 export function NoteTab({ owner, note, tabId, active, page }: { owner: string; note: string; tabId: string; active: boolean; page?: NotePage }) {
   const { daemon, rows } = useDaemon();
   const offline = daemon === null;
+  const homeProject = useNotesProject(owner);
+  const noteProject = owner === HOME ? (homeProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
+  const pins = usePins();
   const [self] = useState(() => ({}));
   const run = useNoteRun(owner, self);
   // Changed in another view: read again, as when its chat writes it [D922].
@@ -92,9 +103,10 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     base.current = next.revision;
     bodyDirty.current = false;
     latest.current = { emoji: next.emoji, title: next.title, body: next.body };
+    setNoteEmoji(note, next.emoji);
     setContent({ emoji: next.emoji, title: next.title, body: next.body });
     setVersion((n) => n + 1);
-  }, []);
+  }, [note]);
   // Serializes Lexical body lazily when saving, flushing, changing title/emoji, or copying/downloading.
   const flushBody = useCallback((): Content => {
     if (bodyDirty.current && editor.current) {
@@ -230,6 +242,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
   const change = (next: Partial<Content>) => {
     const baseContent = flushBody();
     const now = { ...baseContent, ...next };
+    if ("emoji" in next) setNoteEmoji(note, now.emoji);
     setContent(now);
     latest.current = pending.current = now;
     writeGen.current += 1;
@@ -296,6 +309,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
         {list && (
           <NotesColumn
             note={note}
+            project={noteProject}
             run={run}
             renaming={renaming}
             onRenaming={setRenaming}
@@ -312,6 +326,8 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
             name={title}
             listing={list}
             editor={() => editor.current}
+            sidebarPinned={Boolean(findNotePin(pins, noteProject, note))}
+            onSidebarPin={() => toggleNotePin(noteProject, note, title, content.emoji)}
             onList={page ? undefined : () => showList(!list)}
             onRename={page ? startInlineRename : () => (showList(true), setRenaming(note))}
             onDelete={remove}

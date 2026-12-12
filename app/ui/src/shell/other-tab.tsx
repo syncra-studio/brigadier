@@ -9,14 +9,17 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../componen
 import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { baseName } from "../files/tree";
-import { Pin, X } from "../icons";
+import { useDaemon } from "../daemon";
+import { Pin, Unpin, X } from "../icons";
 import { DeviceTabIcon, useDeviceTitle } from "../device/places";
 import { FileIcon } from "../icons/file-types";
 import { useMockup } from "../mockup/live";
+import { findNotePin, findWebPin, toggleNotePin, toggleWebPin, usePins } from "../sidebar/pins";
+import { PIN_WORDS } from "../../../shared/pins";
 import { BUTTON, BUTTON_CLOSABLE, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
-import { useNoteTitle } from "./note-tab";
+import { useNoteEmoji, useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
-import { justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS } from "./tab-store";
+import { HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
 
 /** A file tab is named by its file, a PR tab by its number; a Review or Agents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
@@ -100,12 +103,22 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
+  const noteEmoji = useNoteEmoji(tab.kind === "note" ? (tab.target ?? "") : "");
+  const pins = usePins();
+  const { rows } = useDaemon();
+  const tabsProject = useTabsProject();
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
   // A mockup by its title, its kind's name till it's read.
   const mockup = useMockup(owner, tab.kind === "mockup" ? (tab.target ?? "") : "");
   const device = useDeviceTitle(tab.kind === "device" ? tab.target : undefined).title;
   const name = tab.kind === "device" ? (device ?? TAB_KINDS.device.name) : tab.kind === "note" ? note : tab.kind === "mockup" ? (mockup?.title ? `${TAB_KINDS.mockup.name} · ${mockup.title}` : TAB_KINDS.mockup.name) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
+  const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
+  const pinnableWeb = /^https?:\/\//i.test(browserUrl);
+  const webPin = pinnableWeb ? findWebPin(pins, browserUrl) : undefined;
+  const noteProject = owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
+  const pinnableNote = tab.kind === "note" && Boolean(tab.target);
+  const notePin = pinnableNote ? findNotePin(pins, noteProject, tab.target!) : undefined;
   return (
     <TabFace
       id={tab.id}
@@ -138,6 +151,24 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
               <DropdownMenuItem onClick={() => keepTab(owner, tab.id)}>
                 <Pin />
                 Keep open
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {pinnableWeb && (
+            <>
+              <DropdownMenuItem onClick={() => toggleWebPin(browserUrl, page?.title || shownAddress(browserUrl, false), page?.favicon)}>
+                {webPin ? <Unpin /> : <Pin />}
+                {webPin ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {pinnableNote && (
+            <>
+              <DropdownMenuItem onClick={() => toggleNotePin(noteProject, tab.target!, note, noteEmoji)}>
+                {notePin ? <Unpin /> : <Pin />}
+                {notePin ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
