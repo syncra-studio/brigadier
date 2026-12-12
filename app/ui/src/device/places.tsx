@@ -34,6 +34,7 @@ import {
   useViewsFromRust,
   windowHeard,
 } from "./views";
+import { PinMenuItem } from "../sidebar/pin-menu";
 
 /*
  * Where device views live besides a main-area tab (simulator.md "Several device views at once"): the Devices panel's
@@ -152,7 +153,7 @@ function DeviceTab({ id, index, front }: { id: string; index: number; front: boo
     close: cx(CLOSE_UNPLACED, "end-1 size-4 *:size-3"),
   };
   // No icon but the sidebar's spinner while the holder's agent works, or the agent's cursor while one holds it (D104).
-  return <TabFace id={id} name={title ?? name} icon={<DeviceTabIcon owner="" device={id} idle={null} />} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => askClose(id, name)} />;
+  return <TabFace id={id} name={title ?? name} icon={<DeviceTabIcon owner="" device={id} idle={null} />} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => askClose(id, name)} menu={<PinMenuItem place={{ kind: "device", device: id, label: name }} />} />;
 }
 
 const PIP_MIN = 140;

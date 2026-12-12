@@ -10,11 +10,11 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { baseName } from "../files/tree";
 import { useDaemon } from "../daemon";
-import { Pin, Unpin, X } from "../icons";
+import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { useMockup } from "../mockup/live";
-import { findNotePin, findWebPin, toggleNotePin, toggleWebPin, usePins } from "../sidebar/pins";
-import { PIN_WORDS } from "../../../shared/pins";
+import { PinMenuItem } from "../sidebar/pin-menu";
+import type { Place } from "../../../shared/pins";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
 import { useNoteEmoji, useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
@@ -22,11 +22,12 @@ import { HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KIND
 
 /** A file tab is named by its file, a PR tab by its number; a Review or Agents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
-const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/")[1] ?? TAB_KINDS.attachment.name) : pathName(tab));
+/** A tab's name without its live title: its file, PR, attachment or kind's name. */
+export const tabName = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/")[1] ?? TAB_KINDS.attachment.name) : pathName(tab));
 
 function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
-  if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={nameOf(tab)} />;
+  if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={tabName(tab)} />;
   const Icon = TAB_KINDS[tab.kind].icon;
   return <Icon className="size-icon-md shrink-0" />;
 }
@@ -99,20 +100,28 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
   const noteEmoji = useNoteEmoji(tab.kind === "note" ? (tab.target ?? "") : "");
-  const pins = usePins();
   const { rows } = useDaemon();
   const tabsProject = useTabsProject();
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
   // A mockup by its title, its kind's name till it's read.
   const mockup = useMockup(owner, tab.kind === "mockup" ? (tab.target ?? "") : "");
-  const name = tab.kind === "note" ? note : tab.kind === "mockup" ? (mockup?.title ? `${TAB_KINDS.mockup.name} · ${mockup.title}` : TAB_KINDS.mockup.name) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
+  const name = tab.kind === "note" ? note : tab.kind === "mockup" ? (mockup?.title ? `${TAB_KINDS.mockup.name} · ${mockup.title}` : TAB_KINDS.mockup.name) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
-  const pinnableWeb = /^https?:\/\//i.test(browserUrl);
-  const webPin = pinnableWeb ? findWebPin(pins, browserUrl) : undefined;
   const noteProject = owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
-  const pinnableNote = tab.kind === "note" && Boolean(tab.target);
-  const notePin = pinnableNote ? findNotePin(pins, noteProject, tab.target!) : undefined;
+  // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab and a page not on the web, none.
+  const place: Place | null =
+    tab.kind === "browser"
+      ? /^https?:\/\//i.test(browserUrl)
+        ? { kind: "web", url: browserUrl, label: page?.title || shownAddress(browserUrl, false), icon: page?.favicon ?? null }
+        : null
+      : tab.kind === "note"
+        ? tab.target
+          ? { kind: "note", project: noteProject, note: tab.target, label: note, emoji: noteEmoji ?? null }
+          : null
+        : tab.kind === "new"
+          ? null
+          : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: name };
   return (
     <TabFace
       id={tab.id}
@@ -148,21 +157,9 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
               <DropdownMenuSeparator />
             </>
           )}
-          {pinnableWeb && (
+          {place && (
             <>
-              <DropdownMenuItem onClick={() => toggleWebPin(browserUrl, page?.title || shownAddress(browserUrl, false), page?.favicon)}>
-                {webPin ? <Unpin /> : <Pin />}
-                {webPin ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-            </>
-          )}
-          {pinnableNote && (
-            <>
-              <DropdownMenuItem onClick={() => toggleNotePin(noteProject, tab.target!, note, noteEmoji)}>
-                {notePin ? <Unpin /> : <Pin />}
-                {notePin ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
-              </DropdownMenuItem>
+              <PinMenuItem place={place} />
               <DropdownMenuSeparator />
             </>
           )}

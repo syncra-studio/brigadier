@@ -1,11 +1,22 @@
-// Pinned places in the sidebar: app pages, web pages and single notes, kept by Rust across every project.
+// Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
+// session's tabs, projects, Settings and Extensions pages, devices and pull requests.
 
 export type AppPagePinId = "home" | "pulls" | "notes" | "extensions" | "usage";
 
 export type PagePin = { id: string; kind: "page"; page: AppPagePinId };
 export type WebPin = { id: string; kind: "web"; url: string; label: string; icon?: string | null };
 export type NotePin = { id: string; kind: "note"; project: string; note: string; label: string; emoji?: string | null };
-export type Pin = PagePin | WebPin | NotePin;
+export type SessionPin = { id: string; kind: "session"; session: string; label: string };
+/** A session's tab (`owner`), or Home's in `project` (`owner` empty): `tab` fronts that very tab while it's open, else its kind opens on `target`. */
+export type TabPin = { id: string; kind: "tab"; owner: string; project: string; tab: string; tabKind: string; target?: string; label: string };
+export type ProjectPin = { id: string; kind: "project"; project: string; label: string };
+/** A Settings route; `plugins/<detail>` is an extension's page in the Extensions sheet. */
+export type SettingsPin = { id: string; kind: "settings"; route: string; label: string };
+export type DevicePin = { id: string; kind: "device"; device: string; label: string };
+export type PrPin = { id: string; kind: "pr"; ref: string; label: string };
+export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | ProjectPin | SettingsPin | DevicePin | PrPin;
+/** A place not pinned yet: a pin with no id. */
+export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"> : never) : never;
 
 /** App pages that can be pinned to the sidebar, in menu order, with their routes and short tile labels. */
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
@@ -32,14 +43,23 @@ export function appPageInfo(page: AppPagePinId) {
   return APP_PAGES.find((each) => each.page === page)!;
 }
 
-/** Whether two pins point to the same place. */
-export function samePlace(a: Pin, b: Pin): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === "page" && b.kind === "page") return a.page === b.page;
-  if (a.kind === "web" && b.kind === "web") return a.url === b.url;
-  if (a.kind === "note" && b.kind === "note") return a.project === b.project && a.note === b.note;
-  return false;
+/** What a pin points to beside its kind, as Rust's `place`: two of one kind with the same are one place. */
+export function placeOf(pin: Place): string {
+  if (pin.kind === "page") return pin.page;
+  if (pin.kind === "web") return pin.url;
+  if (pin.kind === "note") return `${pin.project}/${pin.note}`;
+  if (pin.kind === "session") return pin.session;
+  if (pin.kind === "tab") return `${pin.owner}/${pin.project}/${pin.tabKind}/${pin.target ?? pin.tab}`;
+  if (pin.kind === "project") return pin.project;
+  if (pin.kind === "settings") return pin.route;
+  if (pin.kind === "device") return pin.device;
+  return pin.ref.toLowerCase();
 }
+
+/** Whether two pins point to the same place. */
+export const samePlace = (a: Place, b: Place): boolean => a.kind === b.kind && placeOf(a) === placeOf(b);
+
+export const findPin = (pins: readonly Pin[], place: Place): Pin | undefined => pins.find((pin) => samePlace(pin, place));
 
 export const findPagePin = (pins: readonly Pin[], page: AppPagePinId): PagePin | undefined =>
   pins.find((pin): pin is PagePin => pin.kind === "page" && pin.page === page);
@@ -57,7 +77,8 @@ export const PIN_WORDS = {
   addTooltip: "Pin a place to the sidebar",
   openNow: "Open now",
   pages: "Pages",
-  nothingToPin: "Open a web page or note to pin it",
+  nothingToPin: "Open something to pin it",
+  pinCommand: (label: string) => `Pin “${label}” to sidebar`,
   listLabel: "Pinned places",
   failed: (error: string) => `Couldn't update pins: ${error}`,
 } as const;

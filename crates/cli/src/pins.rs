@@ -1,4 +1,5 @@
-//! `pins [add <json> | remove <id> | order <id>...]`: the sidebar's pinned places, kept in
+//! `pins [add <json> | remove <id> | order <id>...]`: the sidebar's pinned places (app pages, web
+//! pages, notes, sessions, tabs, projects, Settings and Extensions pages, devices and PRs), kept in
 //! `pins.json` in the data folder across every project. Every change answers the whole list with a
 //! `rev` that only grows so the app reconciles by id.
 
@@ -17,6 +18,20 @@ const ICON_PREFIX: &str = "data:image/png;base64,iVBORw0KGgo";
 const LABEL_MAX: usize = 120;
 const EMOJI_MAX: usize = 32;
 const MAX_PINS: usize = 64;
+const PLACE_MAX: usize = 512;
+// The session tab kinds a pin opens again; a browser tab and a note have pins of their own.
+const TAB_KINDS: [&str; 10] = [
+    "terminal",
+    "file",
+    "pr",
+    "review",
+    "attachment",
+    "background",
+    "actions",
+    "mockup",
+    "workers",
+    "subagents",
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -40,33 +55,105 @@ pub enum Pin {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         emoji: Option<String>,
     },
+    Session {
+        id: String,
+        session: String,
+        label: String,
+    },
+    /// A tab of a session (`owner`), or of Home's draft in `project` (`owner` empty), by its kind
+    /// and target; `tab` fronts that very tab while it's open, as a terminal has no target.
+    Tab {
+        id: String,
+        owner: String,
+        project: String,
+        tab: String,
+        #[serde(rename = "tabKind")]
+        tab_kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        label: String,
+    },
+    Project {
+        id: String,
+        project: String,
+        label: String,
+    },
+    /// A Settings route, `plugins/<detail>` for an extension's page in the Extensions sheet.
+    Settings {
+        id: String,
+        route: String,
+        label: String,
+    },
+    Device {
+        id: String,
+        device: String,
+        label: String,
+    },
+    Pr {
+        id: String,
+        #[serde(rename = "ref")]
+        pr: String,
+        label: String,
+    },
 }
 
 impl Pin {
     fn id(&self) -> &str {
         match self {
-            Pin::Page { id, .. } | Pin::Web { id, .. } | Pin::Note { id, .. } => id,
+            Pin::Page { id, .. }
+            | Pin::Web { id, .. }
+            | Pin::Note { id, .. }
+            | Pin::Session { id, .. }
+            | Pin::Tab { id, .. }
+            | Pin::Project { id, .. }
+            | Pin::Settings { id, .. }
+            | Pin::Device { id, .. }
+            | Pin::Pr { id, .. } => id,
+        }
+    }
+
+    fn label_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Pin::Page { .. } => None,
+            Pin::Web { label, .. }
+            | Pin::Note { label, .. }
+            | Pin::Session { label, .. }
+            | Pin::Tab { label, .. }
+            | Pin::Project { label, .. }
+            | Pin::Settings { label, .. }
+            | Pin::Device { label, .. }
+            | Pin::Pr { label, .. } => Some(label),
+        }
+    }
+
+    /// What a pin points to beside its kind: two of one kind with the same are one place.
+    fn place(&self) -> String {
+        match self {
+            Pin::Page { page, .. } => page.clone(),
+            Pin::Web { url, .. } => url.clone(),
+            Pin::Note { project, note, .. } => format!("{project}/{note}"),
+            Pin::Session { session, .. } => session.clone(),
+            Pin::Tab {
+                owner,
+                project,
+                tab,
+                tab_kind,
+                target,
+                ..
+            } => format!(
+                "{owner}/{project}/{tab_kind}/{}",
+                target.as_deref().unwrap_or(tab)
+            ),
+            Pin::Project { project, .. } => project.clone(),
+            Pin::Settings { route, .. } => route.clone(),
+            Pin::Device { device, .. } => device.clone(),
+            Pin::Pr { pr, .. } => pr.to_lowercase(),
         }
     }
 
     fn same_place(&self, other: &Pin) -> bool {
-        match (self, other) {
-            (Pin::Page { page: a, .. }, Pin::Page { page: b, .. }) => a == b,
-            (Pin::Web { url: a, .. }, Pin::Web { url: b, .. }) => a == b,
-            (
-                Pin::Note {
-                    project: pa,
-                    note: na,
-                    ..
-                },
-                Pin::Note {
-                    project: pb,
-                    note: nb,
-                    ..
-                },
-            ) => pa == pb && na == nb,
-            _ => false,
-        }
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+            && self.place() == other.place()
     }
 }
 
@@ -123,6 +210,23 @@ fn clean_emoji(emoji: Option<String>) -> Option<String> {
             && !trimmed.chars().any(char::is_control))
         .then(|| trimmed.to_string())
     })
+}
+
+/// A place's own words: plain, short, and in one line.
+fn check_place(what: &str, raw: &str) -> io::Result<()> {
+    if raw.is_empty() || raw.len() > PLACE_MAX || raw.chars().any(char::is_control) {
+        return Err(io::Error::other(format!("invalid {what} {raw:?}")));
+    }
+    Ok(())
+}
+
+fn label_or(label: &str, fallback: &str) -> String {
+    let label = clean_text(label, LABEL_MAX);
+    if label.is_empty() {
+        fallback.into()
+    } else {
+        label
+    }
 }
 
 fn web_fallback_label(url: &str) -> String {
@@ -197,6 +301,42 @@ fn validate(pin: Pin) -> io::Result<Pin> {
                 emoji: clean_emoji(emoji),
             })
         }
+        mut pin => {
+            let fallback = match &pin {
+                Pin::Session { session, .. } => core::check_id(session).map(|()| "Session")?,
+                Pin::Tab {
+                    owner,
+                    project,
+                    tab,
+                    tab_kind,
+                    target,
+                    ..
+                } => {
+                    for each in [owner, project].into_iter().filter(|each| !each.is_empty()) {
+                        core::check_id(each)?;
+                    }
+                    check_pin_id(tab)?;
+                    if !TAB_KINDS.contains(&tab_kind.as_str()) {
+                        return Err(io::Error::other(format!("unknown tab kind {tab_kind:?}")));
+                    }
+                    if let Some(target) = target {
+                        check_place("tab target", target)?;
+                    }
+                    "Tab"
+                }
+                Pin::Project { project, .. } => core::check_id(project).map(|()| "Project")?,
+                Pin::Settings { route, .. } => {
+                    check_place("Settings page", route).map(|()| "Settings")?
+                }
+                Pin::Device { device, .. } => check_place("device", device).map(|()| "Device")?,
+                Pin::Pr { pr, .. } => check_place("pull request", pr).map(|()| "Pull request")?,
+                Pin::Page { .. } | Pin::Web { .. } | Pin::Note { .. } => unreachable!(),
+            };
+            if let Some(label) = pin.label_mut() {
+                *label = label_or(label, fallback);
+            }
+            Ok(pin)
+        }
     }
 }
 
@@ -227,12 +367,43 @@ fn reply(saved: &Saved) -> Value {
 }
 
 pub(crate) fn drop_note(data: &Path, note: &str) -> io::Result<()> {
+    drop_where(
+        data,
+        |each| matches!(each, Pin::Note { note: id, .. } if id == note),
+    )
+}
+
+/// A deleted session's pins go with it: its own and its tabs'.
+pub(crate) fn drop_session(data: &Path, session: &str) -> io::Result<()> {
+    drop_where(data, |each| match each {
+        Pin::Session { session: id, .. } | Pin::Tab { owner: id, .. } => id == session,
+        _ => false,
+    })
+}
+
+/// A removed project's pins go with it: its own, its notes' and its Home tabs'.
+pub(crate) fn drop_project(data: &Path, project: &str) -> io::Result<()> {
+    drop_where(data, |each| match each {
+        Pin::Project { project: id, .. } | Pin::Note { project: id, .. } => id == project,
+        Pin::Tab {
+            owner, project: id, ..
+        } => owner.is_empty() && id == project,
+        _ => false,
+    })
+}
+
+pub(crate) fn drop_device(data: &Path, device: &str) -> io::Result<()> {
+    drop_where(
+        data,
+        |each| matches!(each, Pin::Device { device: id, .. } if id == device),
+    )
+}
+
+fn drop_where(data: &Path, gone: impl Fn(&Pin) -> bool) -> io::Result<()> {
     let _lock = projects::lock(data, "pins.lock")?;
     let mut saved = read(data)?;
     let before = saved.pins.len();
-    saved
-        .pins
-        .retain(|each| !matches!(each, Pin::Note { note: id, .. } if id == note));
+    saved.pins.retain(|each| !gone(each));
     if saved.pins.len() != before {
         saved.rev += 1;
         save(data, &saved)?;
@@ -281,7 +452,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         *label = next_label;
                         *emoji = next_emoji;
                     }
-                    _ => {}
+                    (existing, mut pin) => {
+                        if let (Some(label), Some(next)) = (existing.label_mut(), pin.label_mut()) {
+                            *label = std::mem::take(next);
+                        }
+                    }
                 }
             } else {
                 if saved.pins.len() >= MAX_PINS {
@@ -305,9 +480,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .sort_by_key(|each| at(each.id()).unwrap_or(ids.len()));
         }
         other => {
-            return Err(io::Error::other(format!(
-                "unknown pins command {other:?}"
-            )));
+            return Err(io::Error::other(format!("unknown pins command {other:?}")));
         }
     }
     saved.rev += 1;

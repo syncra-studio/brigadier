@@ -1,139 +1,54 @@
 import { type ComponentProps, type ComponentType, type DragEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { APP_PAGES, type AppPagePinId, DEFAULT_PINS, PIN_WORDS, type Pin, appPageInfo, findNotePin, findPagePin, findWebPin, newPinId, pagePinId, samePlace } from "../../../shared/pins";
+import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { shownAddress } from "../browser/address";
 import { originOf, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
+import { bootOnShow } from "../device/live";
+import { toPanel, useDeviceName, useViews } from "../device/views";
+import { FileIcon } from "../icons/file-types";
+import { Chat } from "../icons/thread";
+import { Phone } from "../icons/settings";
+import { showProject } from "../projects/store";
+import { prName, prPageHash, prPageOf } from "../pull-requests/route";
+import { settingsPage } from "../settings/pages";
+import { tabName } from "../shell/other-tab";
+import { ProjectBadge } from "./row";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ask, useDaemon } from "../daemon";
-import { newChat, useHomeDraft } from "../home/start";
+import { useDaemon } from "../daemon";
+import { newChat, newSession, useHomeDraft } from "../home/start";
 import { BarChart, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
 import { BarChartFilled, GlobeFilled, HouseFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
 import { House, StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
-import { CHAT, HOME, openTab, selectTab, useTabs } from "../shell/tab-store";
+import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsOf, useTabs } from "../shell/tab-store";
 import { sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { SPRINGS, spring } from "./motion";
+import { orderPins, pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
 import type { SessionRow } from "./words";
 
-/*
- * The sidebar's pinned places: app pages, web pages and single notes, the same in every project. Rust owns the list
- * (crates/cli/src/pins.rs); this shows each add, remove and reorder at once and reconciles by id as Rust answers.
- */
+export * from "./pin-store";
 
-type Action = { args: string[]; change: (now: Pin[]) => Pin[]; out?: boolean };
-type Offer = { key: string; label: string; icon: ReactNode; onPick: () => void };
+// The sidebar's pinned places, the same in every project, as tiles; the list is pin-store.ts's, kept by Rust.
 
-let rev: number | null = null;
-let rust: Pin[] = [...DEFAULT_PINS];
-const pending: Action[] = [];
-let shown: Pin[] = rust;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+type Offer = { key: string; place: Place; label: string; icon: ReactNode };
+const offerOf = (place: Place, label: string, icon: ReactNode): Offer => ({ key: `${place.kind}:${placeOf(place)}`, place, label, icon });
 
-function draw(): void {
-  shown = pending.reduce((now, action) => action.change(now), rust);
-  for (const listener of listeners) listener();
-}
-
-function land(reply: Record<string, any>): void {
-  if (rev === null || (typeof reply.rev === "number" && reply.rev >= rev)) {
-    rev = typeof reply.rev === "number" ? reply.rev : (rev ?? 0);
-    if (Array.isArray(reply.pins)) rust = reply.pins as Pin[];
-  }
-  draw();
-}
-
-const read = () => ask({ op: "run", args: ["pins"] }, (reply) => reply.ok && land(reply));
-
-function pump(): void {
-  const action = pending[0];
-  if (!action || action.out) return;
-  action.out = true;
-  ask({ op: "run", args: ["pins", ...action.args] }, (reply) => {
-    if (pending[0] !== action) return;
-    if (reply.error === "disconnected") return void (action.out = false);
-    pending.shift();
-    if (reply.ok) land(reply);
-    else (draw(), showToast(PIN_WORDS.failed(String(reply.error ?? "it failed")), { tone: "error" }), read());
-    pump();
-  });
-}
-
-function act(action: Action): void {
-  pending.push(action);
-  draw();
-  pump();
-}
-
-export const usePins = (): Pin[] => useSyncExternalStore(subscribe, () => shown);
-export { findNotePin, findPagePin, findWebPin };
-
-function usePinsFromRust(): void {
-  const { daemon } = useDaemon();
-  useEffect(() => {
-    if (!daemon) return;
-    read();
-    pump();
-    const onFocus = () => pending.length === 0 && read();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [daemon]);
-}
-
-function addPin(pin: Pin): void {
-  act({
-    args: ["add", JSON.stringify(pin)],
-    change: (now) => {
-      const at = now.findIndex((each) => each.id === pin.id || samePlace(each, pin));
-      return at >= 0 ? now.with(at, { ...now[at]!, ...pin, id: now[at]!.id } as Pin) : [...now, pin];
-    },
-  });
-}
-
-export const pinPage = (page: AppPagePinId) => addPin({ id: pagePinId(page), kind: "page", page });
-
-export function pinWeb(url: string, label?: string, icon?: string | null): void {
-  if (!/^https?:\/\//i.test(url)) return;
-  addPin({ id: newPinId(), kind: "web", url, label: label?.trim() || shownAddress(url, false), ...(icon ? { icon } : {}) });
-}
-
-export function pinNote(project: string, note: string, label: string, emoji?: string | null): void {
-  if (!note) return;
-  addPin({ id: newPinId(), kind: "note", project, note, label: label.trim() || UNTITLED_NOTE, ...(emoji ? { emoji } : {}) });
-}
-
-export const unpin = (id: string) => act({ args: ["remove", id], change: (now) => now.filter((each) => each.id !== id) });
-
-export function orderPins(ids: string[]): void {
-  const rank = (id: string) => {
-    const at = ids.indexOf(id);
-    return at < 0 ? ids.length : at;
-  };
-  act({ args: ["order", ...ids], change: (now) => now.toSorted((a, b) => rank(a.id) - rank(b.id)) });
-}
-
-export function toggleWebPin(url: string, label?: string, icon?: string | null): void {
-  const existing = findWebPin(shown, url);
-  if (existing) unpin(existing.id);
-  else pinWeb(url, label, icon);
-}
-
-export function toggleNotePin(project: string, note: string, label: string, emoji?: string | null): void {
-  const existing = findNotePin(shown, project, note);
-  if (existing) unpin(existing.id);
-  else pinNote(project, note, label, emoji);
-}
-
-export function dropNotePin(note: string): void {
-  for (const pin of shown) if (pin.kind === "note" && pin.note === note) unpin(pin.id);
+/** The places in front, offered as the + tile's Open now and as ⌘K's pin commands (pinCommands), as frontBranch feeds its PR commands. */
+const offered: { current: Offer[] } = { current: [] };
+export const pinCommands = (): { id: string; title: string }[] => offered.current.map((each) => ({ id: `pin:${each.key}`, title: PIN_WORDS.pinCommand(each.label) }));
+/** Runs one of pinCommands'; false for any other command. */
+export function runPinCommand(id: string): boolean {
+  if (!id.startsWith("pin:")) return false;
+  const offer = offered.current.find((each) => `pin:${each.key}` === id);
+  if (offer) pinPlace(offer.place);
+  return true;
 }
 
 // The Pull requests tile's count: the open PRs waiting on your review, the page's own read.
@@ -221,6 +136,11 @@ const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: s
   usage: { icon: BarChartFilled, tone: "bg-group-orange!" },
 };
 
+// A Settings page's tone made to win over the tile's own fill, each written out: Tailwind makes only the classes it sees.
+const SETTINGS_TONES: Record<string, string> = Object.fromEntries(
+  ["bg-group-blue!", "bg-group-brown!", "bg-group-cyan!", "bg-group-green!", "bg-group-grey!", "bg-group-indigo!", "bg-group-pink!", "bg-group-purple!", "bg-group-red!", "bg-group-teal!"].map((each) => [each.slice(0, -1), each]),
+);
+
 /** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
 export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_TILES[page].icon} tone={PAGE_TILES[page].tone} />;
 
@@ -269,6 +189,8 @@ function PinTile({
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
+  const liveDevice = useDeviceName(pin.kind === "device" ? pin.device : undefined);
+  const { rows, projects } = useDaemon();
   const [broken, setBroken] = useState<string | null>(null);
   let fullLabel: string;
   let icon: ReactNode;
@@ -289,6 +211,33 @@ function PinTile({
     // No favicon, or one that fails to load: the grey globe, on grey.
     icon = <WebFavicon src={src} fallback={<GlobeFilled aria-hidden />} onFail={setBroken} />;
     if (!src || src === broken) tone = "bg-group-grey!";
+  } else if (pin.kind === "session") {
+    const row = rows?.find((each) => each.id === pin.session);
+    const project = projects?.find((each) => each.id === row?.project);
+    fullLabel = row?.title || pin.label;
+    icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden />;
+  } else if (pin.kind === "tab") {
+    fullLabel = pin.label;
+    const Icon = TAB_KINDS[pin.tabKind as TabKind]?.icon ?? Globe;
+    icon = pin.tabKind === "file" ? <FileIcon name={pin.label} /> : <Icon aria-hidden />;
+  } else if (pin.kind === "project") {
+    const project = projects?.find((each) => each.id === pin.project);
+    fullLabel = project?.name || pin.label;
+    icon = <ProjectBadge id={pin.project} name={fullLabel} icon={project?.icon} colour={project?.colour} size="size-icon-lg text-badge" />;
+  } else if (pin.kind === "settings") {
+    fullLabel = pin.label;
+    if (pin.route.startsWith("plugins/")) icon = <Plugin aria-hidden />;
+    else {
+      const { icon: Icon, tone: pageTone } = settingsPage(pin.route);
+      icon = <Icon aria-hidden />;
+      tone = SETTINGS_TONES[pageTone];
+    }
+  } else if (pin.kind === "device") {
+    fullLabel = liveDevice || pin.label;
+    icon = <Phone aria-hidden />;
+  } else if (pin.kind === "pr") {
+    fullLabel = pin.label;
+    icon = <PullRequestOpen aria-hidden />;
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
@@ -321,12 +270,25 @@ function PinTile({
 /** The sidebar's pinned places: rows of at most 4 that fill the width, ending with a dashed Pin tile. */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
-  const pins = usePins();
+  const every = useDaemon();
+  // A pin to a session or project that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
+  const pins = usePins().filter((pin) =>
+    pin.kind === "session" || (pin.kind === "tab" && pin.owner)
+      ? !every.rows || every.rows.some((row) => row.id === (pin.kind === "session" ? pin.session : pin.owner))
+      : pin.kind === "project"
+        ? !every.projects || every.projects.some((project) => project.id === pin.project)
+        : true,
+  );
   const hash = useHash();
+  const devices = useViews();
+  const deviceName = useDeviceName(devices.views.active ?? undefined);
   const reviews = useSections(REVIEW).read?.found[REVIEW[0]!]?.prs.length ?? 0;
   const browserPages = useBrowserPages();
   const homeProject = useHomeDraft().project ?? "";
-  const extensionsOpen = sheet.use().open;
+  const extensions = sheet.use();
+  const extensionsOpen = extensions.open;
+  const extensionRoute = extensionsOpen && extensions.detail ? `plugins/${encodeURIComponent(extensions.detail)}` : null;
+  const frontPr = prPageOf(hash) || null;
 
   const inTabsView = hash === "" || hash.startsWith("#thread/");
   const tabs = useTabs(inTabsView ? (active ?? HOME) : "");
@@ -354,10 +316,16 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           ? "notes"
           : null;
 
+  const owner = active ?? "";
   const isLit = (pin: Pin): boolean => {
     if (pin.kind === "page") return currentAppPage === pin.page;
     if (pin.kind === "web") return Boolean(frontWebUrl) && frontWebUrl === pin.url;
-    return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
+    if (pin.kind === "note") return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
+    if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
+    if (pin.kind === "tab") return frontTab !== undefined && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
+    if (pin.kind === "settings") return extensionRoute === pin.route;
+    if (pin.kind === "pr") return frontPr?.toLowerCase() === pin.ref.toLowerCase();
+    return false;
   };
 
   const openPin = (pin: Pin): void => {
@@ -365,9 +333,19 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     else if (pin.kind === "web") {
       if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
       else (openTab(HOME, "browser", pin.url), (window.location.hash = ""));
-    } else {
-      openNote({ project: pin.project, note: pin.note });
-    }
+    } else if (pin.kind === "note") openNote({ project: pin.project, note: pin.note });
+    else if (pin.kind === "session") (selectTab(pin.session, CHAT), (window.location.hash = `#thread/${encodeURIComponent(pin.session)}`));
+    else if (pin.kind === "tab") {
+      if (pin.owner) window.location.hash = `#thread/${encodeURIComponent(pin.owner)}`;
+      else newSession(pin.project || null);
+      const at = pin.owner || HOME;
+      if (tabsOf(at).tabs.some((tab) => tab.id === pin.tab)) selectTab(at, pin.tab);
+      else if (pin.tabKind === "file" && pin.target) openFile(at, pin.target, { preview: false });
+      else openTab(at, pin.tabKind as TabKind, pin.target);
+    } else if (pin.kind === "project") (newSession(pin.project), showProject(pin.project, false));
+    else if (pin.kind === "settings") openSettingsRoute(pin.route);
+    else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
+    else window.location.hash = prPageHash(pin.ref);
   };
 
   const liveIconOf = (url: string): string | null => {
@@ -415,25 +393,38 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     setLift(null);
   };
 
-  let openNowOffer: Offer | null = null;
-  if (frontWebUrl && /^https?:\/\//i.test(frontWebUrl) && !findWebPin(pins, frontWebUrl)) {
+  // What's in front, each offered once till it's pinned: the front tab's page, note or tab, the PR, extension or
+  // device shown, the session and its project, then the app page.
+  const offers: Offer[] = [];
+  if (frontWebUrl && /^https?:\/\//i.test(frontWebUrl)) {
     const label = frontBrowser?.title?.trim() || shownAddress(frontWebUrl, false);
     const favicon = frontBrowser?.favicon ?? liveIconOf(frontWebUrl);
-    openNowOffer = { key: `web:${frontWebUrl}`, label, icon: <WebFavicon src={favicon} className="size-icon-md shrink-0 rounded-xs object-contain" />, onPick: () => pinWeb(frontWebUrl, label, favicon) };
-  } else if (activeNote && !findNotePin(pins, activeNote.project, activeNote.note)) {
+    offers.push(offerOf({ kind: "web", url: frontWebUrl, label, ...(favicon ? { icon: favicon } : {}) }, label, <WebFavicon src={favicon} className="size-icon-md shrink-0 rounded-xs object-contain" />));
+  } else if (activeNote) {
     const label = activeNoteTitle || UNTITLED_NOTE;
-    openNowOffer = {
-      key: `note:${activeNote.project}/${activeNote.note}`,
-      label,
-      icon: activeNoteEmoji ? <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">{activeNoteEmoji}</span> : <StickyNote />,
-      onPick: () => pinNote(activeNote.project, activeNote.note, label, activeNoteEmoji),
-    };
-  } else if (currentAppPage && !findPagePin(pins, currentAppPage)) {
-    const info = appPageInfo(currentAppPage);
-    openNowOffer = { key: `page:${currentAppPage}`, label: info.label, icon: pageIcon(currentAppPage), onPick: () => pinPage(currentAppPage) };
+    const icon = activeNoteEmoji ? <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">{activeNoteEmoji}</span> : <StickyNote />;
+    offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label, icon));
+  } else if (frontTab && frontTab.kind !== "new") {
+    const label = tabName(frontTab);
+    const Icon = TAB_KINDS[frontTab.kind].icon;
+    const icon = frontTab.kind === "file" ? <FileIcon name={label} /> : <Icon />;
+    offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label, icon));
   }
+  if (frontPr) offers.push(offerOf({ kind: "pr", ref: frontPr, label: prName(frontPr) }, prName(frontPr), <PullRequestOpen />));
+  if (extensionRoute) {
+    const label = extensions.detail!.replace(/^[^:]*:/, "").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
+    offers.push(offerOf({ kind: "settings", route: extensionRoute, label }, label, <Plugin />));
+  }
+  if (inTabsView && devices.views.active && deviceName) offers.push(offerOf({ kind: "device", device: devices.views.active, label: deviceName }, deviceName, <Phone />));
+  const frontRow = active ? rows?.find((row) => row.id === active) : undefined;
+  if (inTabsView && frontRow) offers.push(offerOf({ kind: "session", session: frontRow.id, label: frontRow.title }, frontRow.title, <Chat />));
+  const project = inTabsView ? every.projects?.find((each) => each.id === frontProject) : undefined;
+  if (project) offers.push(offerOf({ kind: "project", project: project.id, label: project.name }, project.name, <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />));
+  if (currentAppPage) offers.push(offerOf({ kind: "page", page: currentAppPage }, appPageInfo(currentAppPage).label, pageIcon(currentAppPage)));
+  const openNow = offers.filter((each) => !findPin(pins, each.place));
+  offered.current = openNow;
 
-  const unpinnedPages = APP_PAGES.filter((each) => !findPagePin(pins, each.page) && openNowOffer?.key !== `page:${each.page}`);
+  const unpinnedPages = APP_PAGES.filter((each) => !findPagePin(pins, each.page) && !openNow.some((offer) => offer.key === `page:${each.page}`));
 
   return (
     <nav
@@ -470,16 +461,18 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<AddTileButton />} />
           <DropdownMenuContent align="start">
-            {openNowOffer && (
+            {openNow.length > 0 && (
               <>
                 <DropdownMenuLabel>{PIN_WORDS.openNow}</DropdownMenuLabel>
-                <DropdownMenuItem onClick={openNowOffer.onPick}>
-                  {openNowOffer.icon}
-                  <span className="min-w-0 flex-1 truncate">{openNowOffer.label}</span>
-                </DropdownMenuItem>
+                {openNow.map((offer) => (
+                  <DropdownMenuItem key={offer.key} onClick={() => pinPlace(offer.place)}>
+                    {offer.icon}
+                    <span className="min-w-0 flex-1 truncate">{offer.label}</span>
+                  </DropdownMenuItem>
+                ))}
               </>
             )}
-            {openNowOffer && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
+            {openNow.length > 0 && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
             {unpinnedPages.length > 0 && (
               <>
                 <DropdownMenuLabel>{PIN_WORDS.pages}</DropdownMenuLabel>
@@ -491,7 +484,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
                 ))}
               </>
             )}
-            {!openNowOffer && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
+            {openNow.length === 0 && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
