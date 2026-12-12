@@ -85,7 +85,7 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
       <DropdownMenuTrigger render={<TooltipIconButton tooltip="Attach a device" size="icon-md" className="shrink-0" />}>
         <Plus />
       </DropdownMenuTrigger>
-      <DropdownMenuContent native={false} align="end" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
+      <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
         {(open.length > 0 || otherWindows.length > 0) && <DropdownMenuLabel>Open devices</DropdownMenuLabel>}
         {open.map((id) => {
           const place = whereIs(views, id);

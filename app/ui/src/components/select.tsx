@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { Check, ChevronDown } from "../icons";
 import { cx } from "./cx";
-import { DropdownMenuRadioItem, menuSurface, useSystemMenu } from "./menu";
+import { DropdownMenuRadioItem, menuSurface } from "./menu";
 import { spacingPx } from "./tooltip";
 
 /**
@@ -84,7 +84,6 @@ export function Select<T extends string>({
   open,
   container,
   collisionAvoidance,
-  native,
 }: {
   label: string;
   value: T;
@@ -103,11 +102,8 @@ export function Select<T extends string>({
   container?: Menu.Portal.Props["container"];
   /** How the menu keeps in view; it flips and shifts by default. */
   collisionAvoidance?: Menu.Positioner.Props["collisionAvoidance"];
-  /** `false`: drawn in the page, not by the system, to match the glass menu it opens from. */
-  native?: boolean;
 }) {
   const chosen = options.find((option) => option.value === value);
-  const system = useSystemMenu(native);
   return (
     <Menu.Root modal={false} open={open}>
       <Menu.Trigger
@@ -119,8 +115,8 @@ export function Select<T extends string>({
         }
       />
       <Menu.Portal container={container}>
-        <Menu.Positioner className={cx("z-popup outline-none", system.unseen && "invisible")} align={align} sideOffset={spacingPx} collisionAvoidance={collisionAvoidance}>
-          <Menu.Popup ref={system.ref} data-slot="select-content" className={cx(menuSurface, "max-h-select max-w-select min-w-anchor overflow-y-auto")}>
+        <Menu.Positioner className="z-popup outline-none" align={align} sideOffset={spacingPx} collisionAvoidance={collisionAvoidance}>
+          <Menu.Popup data-slot="select-content" className={cx(menuSurface, "max-h-select max-w-select min-w-anchor overflow-y-auto")}>
             <Menu.RadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
               {options.map((option) => (
                 <DropdownMenuRadioItem
