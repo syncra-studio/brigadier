@@ -13,6 +13,7 @@ import { errorText, run, store } from "../onboarding/api";
 import { LostLine } from "../sessions/archive";
 import type { Lost } from "../../../shared/session/actions";
 import { shortPath } from "../onboarding/sources";
+import { plural } from "../../../shared/words";
 import { type Project, setLeaving, useProjects } from "./projects";
 
 /*
@@ -119,7 +120,6 @@ export function RemoveProjectHost() {
   );
 }
 
-export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const MB = 1024 * 1024;
 /** A preview's worktrees' size, "over" it when its count was cut short. */
 const sizeOf = (preview: Preview) => `${preview.over ? "Over " : ""}${formatBytes(preview.bytes)}`;

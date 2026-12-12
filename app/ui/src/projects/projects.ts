@@ -21,7 +21,7 @@ export function holdProject(id: string, project?: Shown): void {
   overlay.set(next);
 }
 
-const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 // This window's Removes in flight, by id: their projects leave at once [D30].
 const leaving = store<ReadonlySet<string>>(new Set());

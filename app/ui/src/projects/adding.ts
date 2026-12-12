@@ -5,10 +5,9 @@ import { connected, useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
-import { baseName } from "../onboarding/sources";
 import { tintOf } from "../sidebar/row";
 import { ADD_WORDS, cloneUrl, folderFromUrl, folderProblem, SHORTHAND } from "../../../shared/projects";
-import { addProject, holdProject, keepInSidebar, newProjectId, type Project, setProject, type Shown, useProjects } from "./projects";
+import { addProject, baseName, holdProject, keepInSidebar, newProjectId, type Project, setProject, type Shown, useProjects } from "./projects";
 import { daemonSource, type GitHub, type GitIdentity, openAddProject, showProject } from "./store";
 
 /*

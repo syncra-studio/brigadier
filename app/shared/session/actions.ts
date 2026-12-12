@@ -4,7 +4,7 @@ import type { Frame } from "../client";
 import type { Row } from "../rows";
 import { store } from "../store";
 import { failure, type Runner } from "./run";
-import { named as listed } from "../words";
+import { named as listed, plural } from "../words";
 
 /** What a change touches on its row: the desktop's rows carry labels too. */
 type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed"> & { labels?: string[] };
@@ -142,7 +142,6 @@ export const archivedOf = <T extends Pick<Row, "archived" | "lifecycle">>(rows: 
 export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "delete" && !row.lifecycle.left;
 
 const titleOf = (row: { title: string }) => `“${row.title || "New session"}”`;
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** Names in a line: five, then how many more. */
 /** Names in a line, the first five and "and N more". */

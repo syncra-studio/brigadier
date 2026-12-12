@@ -2,12 +2,9 @@
 
 import { ago } from "../../../shared/rows";
 import { plural } from "../../../shared/words";
+import { baseName } from "../../../shared/files";
 
-export { ago, plural };
-
-export function baseName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
+export { ago, baseName, plural };
 
 export type Tone = "quiet" | "good" | "warn" | "bad";
 

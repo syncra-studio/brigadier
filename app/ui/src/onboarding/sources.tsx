@@ -9,7 +9,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Branch, ChevronRight, Desktop, Folder, FolderOpen, FolderPlus, MagnifyingGlassSearch, Spinner } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { BOX, BOX_INPUT, cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
-import { newProjectId, useProjects } from "../projects/projects";
+import { baseName, newProjectId, useProjects } from "../projects/projects";
 import type { FolderCheck, GitHub, GitHubRepo, GitIdentity, Source } from "../projects/store";
 import { BrandMark } from "../settings/plugins-marks";
 import { errorText } from "./api";
@@ -21,7 +21,6 @@ import { HERE, MAC } from "./parts";
  * sources, each source counts its own, and the caller's one button adds them all [D636, D668, D672].
  */
 
-export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 /** A home-relative path for display (`~/Development/app`), as the old app showed it. */
 export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
 /** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
