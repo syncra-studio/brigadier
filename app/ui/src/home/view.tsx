@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
-import { type RingAccounts, UsageRing } from "../accounts/usage-ring";
+import type { PickerUsage } from "../accounts/usage-menu";
 import { Button } from "../components/button";
 import { SharedComposer } from "../components/composer/composer";
 import { type Draft, isEmpty, plainText } from "../components/composer/draft";
@@ -63,8 +63,8 @@ export type HomeProps = {
   onSetUp?: (provider: string) => void;
   /** Why the models can't be listed. */
   modelError?: string | null;
-  usageAccounts?: RingAccounts;
-  usageAccount?: string;
+  /** Each agent's account and usage, for the model picker's account row. */
+  usageFor?: (provider: string) => PickerUsage;
   pickerProvider?: string;
   accountBlocked?: string;
   accountWarning?: string;
@@ -188,8 +188,7 @@ export function HomeView(props: HomeProps) {
   const night = props.level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
-      <UsageRing provider={pickerModel.provider} model={pickerModel.model} account={props.usageAccount} accounts={props.usageAccounts} />
-      <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} />
+      <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
     </span>
   );
   const composer = (

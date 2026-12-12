@@ -5,7 +5,7 @@ import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { useAccounts } from "../accounts/api";
 import { accountChoices, nowOn } from "../../../shared/accounts";
-import type { RingAccounts } from "../accounts/usage-ring";
+import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
 import { SetupRow, launching } from "../components/thread/setup";
@@ -183,19 +183,30 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
     }
     return group;
   }) ?? null;
-  // The ring's account list: Automatic starts on Rust's prediction for the model picked here, which a limit of its own can
-  // send elsewhere [D182]; a login picked here reloads its agent's models.
-  const inherited = projectAccount ?? nowOn(providerAccounts, model?.model) ?? (override === undefined ? agent?.account : undefined);
-  const usageAccounts: RingAccounts | undefined = showAccount && provider ? {
-    value: override,
-    automatic: choices.find((choice) => choice.value === inherited)?.label ?? "Account unavailable",
-    onPick: (value) => {
-      const picks = { ...draft.accounts };
-      if (value === undefined) delete picks[provider];
-      else picks[provider] = value;
-      setHomeDraft({ accounts: picks });
-    },
-  } : undefined;
+  // The picker's account row for each agent browsed: Automatic starts on Rust's prediction for the model picked here,
+  // which a limit of its own can send elsewhere [D182]; a login picked here reloads its agent's models.
+  const usageFor = (each: string): PickerUsage => {
+    const own = accounts?.find((item) => item.name === each && item.accounts);
+    const picked = draft.accounts?.[each];
+    const fromProject = accountFor(each);
+    const options = own ? accountChoices(own) : [];
+    const inherited = fromProject ?? nowOn(own, each === model?.provider ? model.model : undefined) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
+    const list = options.length > 1 || picked !== undefined || fromProject !== undefined;
+    return {
+      account: picked ?? fromProject,
+      accounts: list ? {
+        value: picked,
+        automatic: options.find((choice) => choice.value === inherited)?.label ?? "Account unavailable",
+        onPick: (value) => {
+          const picks = { ...draft.accounts };
+          if (value === undefined) delete picks[each];
+          else picks[each] = value;
+          // Held as a pick, so the model shown stays while the new login's models load and the picker stays open.
+          setHomeDraft({ accounts: picks, ...(candidate || !model ? {} : { model, modelPicked: true }) });
+        },
+      } : undefined,
+    };
+  };
   const verify = showAccount || projectDefault != null;
   const accountBlocked = verify && !freshOf(provider) ? listError ?? "Checking the selected agent and account…"
     : verify && (!agent || agent.unavailable || !listedModel)
@@ -231,8 +242,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
         groups={fresh || model ? pickerGroups : null}
         model={model}
         onModel={(choice) => setHomeDraft({ model: choice, modelPicked: true })}
-        usageAccounts={usageAccounts}
-        usageAccount={override ?? projectAccount}
+        usageFor={usageFor}
         pickerProvider={provider}
         accountBlocked={accountBlocked}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
