@@ -5,21 +5,22 @@ import { ask, useDaemon } from "../daemon";
 import { own } from "../shell/tab-store";
 
 /*
- * What the right panel remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed and its view (Files or
- * Device, D1287); a chat never opened starts closed. Its width is one for the whole app. Rust keeps it
+ * What the side remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed and its view (the summary,
+ * files or the device, D1287); a chat never toggled starts as the summary was last left, open until hidden [D134]. Its width is
+ * one for the whole app. Rust keeps it
  * (crates/cli/src/panel.rs), every chat's read on connect so a chat shows its own from the first frame; this shows each
  * change at once and takes Rust's answer when it's newer, as the tabs do [D30, D71]. A change the link took is sent
  * again on reconnect: each is safe twice.
  */
 
-export type PanelView = "files" | "device";
+export type PanelView = "summary" | "files" | "device";
 type Chat = { open: boolean; view: PanelView };
 // `known`: Rust's word read since launch.
 type Memory = Chat & { width: number | null; known: boolean };
 // `owner` "" for the width, the whole app's.
 type Change = { owner: string; args: string[]; change: (now: Memory) => Memory; out?: boolean };
 
-const CLOSED: Chat = { open: false, view: "files" };
+const untouched = (): Chat => ({ open: localStorage.getItem("summary-pinned") !== "false", view: "summary" });
 const rust = new Map<string, { rev: number; chat: Chat }>();
 let width = { rev: -1, px: null as number | null };
 let pending: Change[] = [];
@@ -30,7 +31,7 @@ const listeners = new Set<() => void>();
 function memoryOf(key: string): Memory {
   let now = shown.get(key);
   if (!now) {
-    const base = { ...(rust.get(key)?.chat ?? CLOSED), width: width.px, known };
+    const base = { ...(rust.get(key)?.chat ?? untouched()), width: width.px, known };
     now = pending.reduce((was, each) => (each.owner === key || each.owner === "" ? each.change(was) : was), base);
     shown.set(key, now);
   }
@@ -44,7 +45,7 @@ function draw() {
 
 /** Rust's word on one chat, or the width, only when newer than the last. */
 function take(owner: string, reply: Record<string, any>) {
-  if (typeof reply.rev === "number" && reply.rev > (rust.get(owner)?.rev ?? -1)) rust.set(owner, { rev: reply.rev, chat: { open: Boolean(reply.open), view: reply.view === "device" ? "device" : "files" } });
+  if (typeof reply.rev === "number" && reply.rev > (rust.get(owner)?.rev ?? -1)) rust.set(owner, { rev: reply.rev, chat: { open: Boolean(reply.open), view: reply.view === "device" || reply.view === "files" ? reply.view : "summary" } });
   if (typeof reply.wrev === "number" && reply.wrev > width.rev) width = { rev: reply.wrev, px: reply.width ?? null };
 }
 
@@ -80,6 +81,9 @@ function subscribe(listener: () => void) {
 export function usePanelMemory(owner: string): Memory {
   return useSyncExternalStore(subscribe, () => memoryOf(own(owner)));
 }
+
+/** `owner`'s panel now, outside React. */
+export const panelNow = (owner: string): Memory => memoryOf(own(owner));
 
 /** Reads every chat's on every connect, and sends again what the link took. */
 export function usePanelFromRust(): void {

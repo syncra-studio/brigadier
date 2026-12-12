@@ -411,8 +411,6 @@
   --container-reading: 46rem;
   /* A scrollbar's width, held on both sides of the thread (scroll-gutter-both) and so beside the composer too [D208]. */
   --spacing-scrollbar: calc(var(--spacing) * 2.5);
-  /* How far the reading column moves aside for the pinned summary card, keeping its width [D135]. */
-  --spacing-summary-room: calc(var(--spacing) * 38.5);
   /* A Settings page's column (the old app's). */
   --container-settings: 60rem;
   /* Find in the conversation: its bar (24rem, at most 70% of the window, a row 2.75rem tall), over the thread's top
@@ -593,8 +591,6 @@
   /* Menus' and popovers' edge and shadow: a hairline ring and a large shadow [D73]. */
   --shadow-overlay: 0 0 0 0.5px var(--color-popover-edge), 0 8px 16px -4px rgb(0 0 0 / 12%);
   --shadow-tooltip: 0 8px 18px oklch(0 0 0 / 25%);
-  /* The right panel's soft edge over the chat [D41]. */
-  --shadow-panel-edge: -8px 0 16px -8px rgb(0 0 0 / 18%);
   --shadow-find: 0 0 0 0.5px oklch(1 0 0 / 8.2%), 0 8px 16px -4px oklch(0 0 0 / 12%);
   --shadow-thumb: 0 1px 2px oklch(0 0 0 / 20%);
   /* A mockup's floating note box and a pin's white ring (the old app's). */
@@ -841,6 +837,10 @@
   }
 }
 
+/* xterm's black under its see-through ground, which keeps the page's tint (terminal.tsx). */
+.xterm .xterm-viewport {
+  background-color: transparent;
+}
 /* The old terminal's thumb color in every state, overriding xterm's injected defaults. */
 .xterm .xterm-scrollable-element > .scrollbar > .slider {
   background: var(--color-border) !important;
@@ -1109,12 +1109,6 @@
 /* A part placed in another: a key hint on a button or in a tooltip. */
 @custom-variant in-button (:where([data-slot="button"]) &);
 @custom-variant in-tooltip (:where([data-slot="tooltip"]) &);
-/* The chat's reading column inside an element: its rows and the composer (the old app's thread-column). */
-@custom-variant reading-column (& .max-w-reading);
-/* The thread's pane as its own width lays the summary card out, set the moment it's measured (summary-card.tsx, the
-   old app's data-summary): the card pinned with the column moved aside for it, or the card in a pane that floats it. */
-@custom-variant summary-shift (&[data-pinned][data-summary="shift"]);
-@custom-variant summary-floats (:where([data-summary="float"]) &);
 @custom-variant has-kbd (&:has([data-slot="kbd"]));
 /* The toolbar pill's button while it is the only one there. */
 @custom-variant lone-toggle (& > :only-child > button);
@@ -2433,11 +2427,10 @@
 @utility usage-ring-track {
   stroke: var(--color-fill-active);
 }
-/* Files' width: where it was dragged (data-width on it) or the default, kept in its range and leaving the chat its least
-   room beside the left sidebar, as the old workspace-pane-width. */
+/* The side's width: where it was dragged (data-width on it) or the default, kept in its range and leaving the main
+   card its least room beside the left sidebar, as the old workspace-pane-width. */
 @utility right-panel-width-source {
   --right-panel-width: attr(data-width px, var(--spacing-sidebar));
-  /* Its width as shown, for the tab bar beside it to end at (session-tab-bar). */
   --right-panel-shown: clamp(
     var(--spacing-sidebar-min),
     var(--right-panel-width, var(--spacing-sidebar)),
@@ -2450,40 +2443,25 @@
 @utility right-panel-width {
   width: var(--right-panel-shown);
 }
-/* The right panel's head (mockup A); expanded over the whole area, it keeps clear of the titlebar's buttons at its start. */
-@utility right-panel-head {
-  padding-inline-end: calc(var(--spacing) * 2);
-  /* Windows and Linux: it reaches the window's end, so it clears the whole caption and 4px more, as the tab bar's end-2 does. */
-  :where([data-platform="win32"], [data-platform="linux"]) & {
-    padding-inline-end: calc(var(--spacing-caption) + var(--spacing) * 2);
-  }
-  &[data-expanded] {
-    padding-inline-start: max(calc(var(--spacing) * 2), calc(var(--tabs-start) - var(--sidebar-shown)));
-  }
-}
-/* The right panel's start edge: a hairline and soft shadow over the chat [D41], fading with its slide. */
-@utility start-hairline {
-  &::before {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    width: 0.5px;
-    background: var(--color-divider);
-    box-shadow: var(--shadow-panel-edge);
-    pointer-events: none;
-    z-index: 1;
-  }
+/* The tab bar's capsule at the row's end (toolbar.tsx): the tab strip's track, its buttons its tabs' fill. */
+@utility side-capsule {
+  height: calc(var(--spacing) * 8);
+  padding: 1.5px;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-tab-strip);
 }
 
 /* The content card [oRRjI]: below the titlebar row, beside the sidebar, 10 in from the window's end and foot, rounded.
-   What climbs into the titlebar row from it (the right panel's head) still shows: it's clipped at its sides and foot only. */
+   Holding a session's tabs, it's their room only: the main card and the side's cards are each their own. */
 @utility content-card {
   position: relative;
   margin: var(--spacing-tab-bar) calc(var(--spacing) * 2.5) calc(var(--spacing) * 2.5) 0;
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
+  &:has([data-slot="tabbed-main"]) {
+    background-color: transparent;
+  }
 }
 
 /* Full screen takes the traffic lights away, and the toggle moves to the titlebar's start. */
@@ -2624,23 +2602,9 @@
 
 /* The tab bar [D360], the row across the window's top [D43 D44]. */
 @utility session-tab-bar {
-  /* The open right panel's head takes the row's end (mockup A): the row ends at its edge, as it slides and is dragged;
-     expanded over the whole area, the row gives way to it. */
-  /* titlebar-clear's slide too, which this outweighs. */
+  /* titlebar-clear's slide, which this outweighs. */
   &[data-slot] {
-    transition:
-      padding-inline-start var(--duration-fold) var(--ease-sidebar),
-      inset-inline-end var(--duration-fold) var(--ease-sidebar);
-  }
-  &[data-panel="open"] {
-    inset-inline-end: calc(var(--right-panel-shown) + var(--spacing) * 2.5);
-    padding-inline-end: calc(var(--spacing) * 2);
-  }
-  &[data-panel="expanded"] {
-    visibility: hidden;
-  }
-  [data-slot="sidebar-wrapper"]:has([data-slot="right-panel"] [data-resizing]) &[data-slot] {
-    transition: none;
+    transition: padding-inline-start var(--duration-fold) var(--ease-sidebar);
   }
   @media (prefers-reduced-motion: reduce) {
     &[data-slot] {
@@ -2654,12 +2618,16 @@
 }
 
 /* The tabs' widths, as Safari's: the track takes the row up to "+", 32 tall with its tabs 1.5 in, every tab, Chat
-   too, an even share of it; the front one never under 197, the others never under 33, then the strip scrolls and Chat
-   stays put [D44 D835]. Alone, Chat is its plain title with "+" right after it [D196]. */
+   too, an even share of it (data-count tabs); once that share is down to their icons the front one never under 197,
+   the others never under 33, then the strip scrolls and Chat stays put [D44 D835]. Alone, Chat is its plain title
+   with "+" right after it [D196]. */
 @utility session-tab-list {
   position: relative;
   --chat-least: var(--spacing-session-tab-min);
+  --all: attr(data-count type(<number>), 1);
   &:not([data-bare]) {
+    /* Its width is each tab's share (session-tab's front). */
+    container: tab-list / inline-size;
     flex: 1 1 0;
     padding: 1.5px;
     border-radius: var(--radius-capsule);
@@ -2718,8 +2686,10 @@
     flex-basis var(--duration-session-tab) var(--ease-session-tab),
     min-width var(--duration-session-tab) var(--ease-session-tab),
     opacity var(--duration-session-tab) var(--ease-session-tab);
+  /* The front one wider only once the even share would leave the tabs their icons alone (under 100, as below): until
+     then every tab keeps its share and place, and only the highlight moves. */
   &[data-active] {
-    min-width: var(--spacing-session-tab-front);
+    min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all)) * 1000, var(--spacing-session-tab-front)));
   }
   /* Each held at its width after a close with the pointer, until it leaves the row (tab-bar.tsx). */
   &[data-frozen] {
@@ -3019,53 +2989,6 @@
   transition-property: width;
   transition-timing-function: var(--default-transition-timing-function);
   transition-duration: var(--duration-bar);
-}
-
-/* The summary card sliding in from the right and fading, a 0.3s spring [D137]: visible until it has gone. */
-@utility summary-card-motion {
-  transition-property: opacity, translate, visibility;
-  transition-duration: var(--duration-fold);
-  transition-timing-function: var(--ease-sidebar);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-}
-
-/* The card's room in the thread's pane, which the reading column leaves free (summary-column): the room itself eases,
-   not the column's move and width, so a fold that narrows the pane as it switches the card's layout moves both the
-   column's edges one way, never out and back [D68]. */
-@property --summary-room {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@utility summary-room {
-  --summary-room: var(--spacing-summary-room);
-}
-/* The reading column moved aside by the card's room, keeping its width where the pane has it [D135];
-   with no room, as it was. */
-@utility summary-column {
-  translate: calc(var(--summary-room) * -1) 0;
-  max-width: min(var(--container-reading), 100% - var(--summary-room) * 2);
-}
-
-/* Settings' Full width thread: the reading column, and the composer with it, fills the pane [D914, D915]. Its width
-   then counts its padding, so the card's room (summary-column) keeps the text 16 inside the space it leaves, as with no card. */
-@utility reading-full {
-  --container-reading: 100%;
-  & .max-w-reading {
-    box-sizing: border-box;
-  }
-}
-
-/* The card's room easing in and out: with the card, and with a fold when a panel's width is what makes it [D45, D49]. */
-@utility summary-shift-motion {
-  transition-property: --summary-room;
-  transition-duration: var(--duration-fold);
-  transition-timing-function: var(--ease-sidebar);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 }
 
 /* A side column easing between its widths; still while it is dragged. */

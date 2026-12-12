@@ -1,52 +1,60 @@
 import { useState } from "react";
 
 import { cx } from "../components/cx";
-import { TooltipIconButton } from "../components/icon-button";
+import { Kbd } from "../components/kbd";
 import { TitlebarTips, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { useViews } from "../device/views";
 import { justStarted } from "../home/start";
-import { Tasks } from "../icons";
-import { RightPanelToggle, useHasPanel } from "./right-panel";
-import { useCardToggle } from "./summary-card";
-import { CHAT, HOME, useTabs } from "./tab-store";
+import { Folder, Phone, Tasks } from "../icons";
+import type { PanelView } from "../panel/memory";
+import { keysOf } from "../shortcuts";
+import { toggleSide, useSide } from "./right-panel";
+
+const NAMES: Record<PanelView, string> = { device: "Device", files: "Files", summary: "Summary" };
+const ICONS = { device: Phone, files: Folder, summary: Tasks };
 
 /**
- * Toggle pinned summary: shows and hides the summary card where the chat has one [D39 D132]; elsewhere, and
- * while another tab is in front, it's disabled in its place. A disabled button hears no pointer, so its tip hangs on what holds it.
- */
-function ContextButton({ owner, className }: { owner: string; className: string }) {
-  const { shown, toggle } = useCardToggle(owner);
-  const onChat = useTabs(owner).active === CHAT;
-  const has = useHasPanel(owner);
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className={cx("app-no-drag flex", className)} />}>
-        <TooltipIconButton look="bar" tip={false} tooltip="Toggle pinned summary" data-summary-toggle pressed={has ? shown : undefined} disabled={!has || !onChat} onClick={toggle}>
-          <Tasks />
-        </TooltipIconButton>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">Toggle pinned summary</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * The row's end [D38 D39 D40 D360]: Context, then the side panel's toggle while it's shut; the chat's "…" is
- * on its tab (chat-tab.tsx) [D200].
- * Context waits for the first message [D420], and Home's new chat, in no project, has no right panel [D421]. What the
- * first message brings fades in; opening a session that has them shows them at once.
+ * The row's end (direction A): one round capsule in the tab bar's own look, its views in order, the phone where
+ * Simulators is installed and the chat is in a project (a dot while a device is open), the files in a project, then
+ * the summary. A click shows that view at the side; on the lit one, hides it. Nothing here when there's nothing to show; the chat's "…" is on its
+ * tab (chat-tab.tsx) [D200]. What the first message brings fades in; a session that has them shows them at once.
  */
 export function Toolbar({ owner }: { owner: string }) {
-  const home = owner === HOME;
   const [fresh] = useState(() => justStarted(owner));
-  const enter = fresh ? "motion-safe:animate-fade-in" : "";
-  const panel = useHasPanel(owner);
-  if (home && !panel) return null;
+  const { views, view } = useSide(owner);
+  const devices = useViews().views;
+  const running = devices.tabs.length + devices.pips.length + devices.windows.length > 0;
+  if (views.length === 0) return null;
   // On every platform, on Windows just before the caption buttons [D60].
   return (
-    <div className="app-no-drag flex shrink-0 items-center gap-2">
+    <div data-summary-toggle className={cx("side-capsule app-no-drag flex shrink-0 items-center", fresh && "motion-safe:animate-fade-in")}>
       <TitlebarTips>
-        {!home && <ContextButton owner={owner} className={enter} />}
-        {panel && <RightPanelToggle owner={owner} className={enter} />}
+        {views.map((each) => {
+          const Icon = ICONS[each];
+          return (
+            <Tooltip key={each}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={NAMES[each]}
+                    aria-pressed={view === each}
+                    aria-controls="right-panel-content"
+                    onClick={() => toggleSide(owner, each, view)}
+                    className="relative flex h-full min-w-8.5 cursor-pointer items-center justify-center rounded-capsule text-chat-title hover:bg-fill focus-visible:focus-ring aria-pressed:bg-fill-active svg:size-icon-md"
+                  >
+                    <Icon />
+                    {each === "device" && running && <span aria-hidden className="absolute end-2 top-1.25 size-1.5 rounded-capsule bg-toggle-on" />}
+                  </button>
+                }
+              />
+              <TooltipContent side="bottom">
+                {view === each ? `Hide ${NAMES[each].toLowerCase()}` : `Show ${NAMES[each].toLowerCase()}`}
+                {each === view && <Kbd>{keysOf("right-panel")[0]}</Kbd>}
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
       </TitlebarTips>
     </div>
   );

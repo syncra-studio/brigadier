@@ -1,5 +1,5 @@
-//! The right panel's memory [D1014, D1033], per chat: open or closed and its view (Files or
-//! Device, D1287), in the session's folder and gone with it [D35]; Home's drafts (`@home`,
+//! The side's memory [D1014, D1033], per chat: open or closed and its view (the summary, files or
+//! the device, D1287), in the session's folder and gone with it [D35]; Home's drafts (`@home`,
 //! `@home:<key>`) beside its width, one for the whole app, in `panel.json`. Every change is safe
 //! to send twice and answers a `rev` that only grows, each chat's its own and the width's `wrev`,
 //! so the app tells Rust's newer word from an older one [D30, D71].
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 struct Chat {
     rev: u64,
     open: bool,
-    /// `files` (also when empty) or `device`.
+    /// `summary` (also when empty), `files` or `device`.
     view: String,
 }
 
@@ -54,10 +54,9 @@ fn chat_file(data: &Path, id: &str) -> PathBuf {
 }
 
 fn state(chat: &Chat) -> Value {
-    let view = if chat.view.is_empty() {
-        "files"
-    } else {
-        &chat.view
+    let view = match chat.view.as_str() {
+        v @ ("files" | "device") => v,
+        _ => "summary",
     };
     json!({"rev": chat.rev, "open": chat.open, "view": view})
 }
@@ -79,7 +78,7 @@ fn all(data: &Path) -> Value {
     json!({"ok": true, "wrev": app.rev, "width": app.width, "owners": owners})
 }
 
-/// `panel` (every chat's) | `panel width <px>` | `panel <owner> [open on|off | view files|device]`
+/// `panel` (every chat's) | `panel width <px>` | `panel <owner> [open on|off | view summary|files|device]`
 /// (a view opens it too), `owner` a session or a Home draft.
 pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let Some(owner) = args.get(1).map(String::as_str) else {
@@ -123,7 +122,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         Some("view") => {
             chat.view = match arg(args, 3)? {
-                v @ ("files" | "device") => v.into(),
+                v @ ("summary" | "files" | "device") => v.into(),
                 _ => return Err(io::Error::other(USAGE)),
             };
             chat.open = true;
