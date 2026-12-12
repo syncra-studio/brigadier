@@ -4,6 +4,8 @@ import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
+import { NavRow } from "../components/nav";
+import { RowAction, RowActionsSlot } from "../components/row-action";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { newSession } from "../home/start";
@@ -67,7 +69,7 @@ export function TopPill({ active }: { active: string | null }) {
 /** A space's row in the switcher, and its foot icon: All, or a project. */
 export type Space = { id: string; project?: Project; rows: SessionRow[] };
 
-/** The space's name and badge over its list: a click opens the switcher (NSMMq); "…" its project's menu. */
+/** The space's name and badge over its list, a row like the sessions under it: pointed at, it fills and shows its arrows and "…"; a click opens the switcher (NSMMq), "…" its project's menu. */
 export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewProject?: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -78,7 +80,7 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
   };
   const ctrl = keysOf("show-space")[0]!;
   return (
-    <div data-space-header className="flex h-6 shrink-0 items-center gap-1 ps-1 pe-0.5">
+    <div data-space-header className="group/row relative shrink-0">
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -86,10 +88,10 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
           if (!next) setQuery("");
         }}
       >
-        <PopoverTrigger render={<button type="button" className="flex h-6 min-w-0 cursor-pointer items-center gap-1.75 rounded-control px-1 hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill" />}>
+        <PopoverTrigger render={<NavRow className={cx("aria-expanded:bg-fill", current.project && "pe-8")} />}>
           <SpaceBadge space={current} />
           <span className="min-w-0 truncate text-xs font-semibold">{current.project?.name ?? INBOX}</span>
-          <ChevronUpDown className="size-icon-xs shrink-0 text-faint-foreground" />
+          <ChevronUpDown className="size-icon-xs! text-faint-foreground opacity-0 transition-opacity group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 group-has-aria-expanded/row:opacity-100" />
         </PopoverTrigger>
         <PopoverContent side="bottom" align="start" padded={false} className="flex w-67 flex-col p-1.5">
           <input
@@ -137,16 +139,17 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
           </button>
         </PopoverContent>
       </Popover>
-      <span className="flex-1" />
       {current.project && (
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger render={<TooltipIconButton tooltip={`${current.project.name} actions`} />}>
-            <DotsHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <ProjectMenuItems project={current.project} chats={current.rows} />
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <RowActionsSlot thread className="end-1">
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger render={<RowAction thread aria-label={`${current.project.name} actions`} />}>
+              <DotsHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <ProjectMenuItems project={current.project} chats={current.rows} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </RowActionsSlot>
       )}
     </div>
   );
