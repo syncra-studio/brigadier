@@ -1250,6 +1250,10 @@
   background-color: var(--color-material);
   backdrop-filter: blur(var(--blur-material)) saturate(170%);
   box-shadow: var(--shadow-material);
+  /* The composer's card lies on the page, it doesn't float over it: its own quiet edge and no lift. */
+  &:where([data-slot="composer-card"]) {
+    box-shadow: var(--shadow-composer);
+  }
 }
 
 /* A dialog's card corners; a confirm's are rounder. A plain confirm (no more lines) is small and centred, its
