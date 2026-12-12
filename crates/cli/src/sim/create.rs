@@ -76,6 +76,7 @@ pub fn delete(data: &Path, req: &Value) -> Value {
             records::unbooted(data, id);
             holder::clear_device(id);
             views::remove_device(data, id);
+            let _ = crate::pins::drop_device(data, id);
             verbs::forget();
             json!({"ok": true})
         }

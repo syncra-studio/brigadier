@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readAccounts, useFreshAccounts } from "../accounts/api";
 import { openProfile } from "../browser/imports";
 import { reloadProfileTabs } from "../browser/profiles";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { showToast } from "../components/toast";
@@ -15,6 +16,8 @@ import { startTour } from "../onboarding/tour";
 import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
 import { matches } from "../shortcuts";
+import { PinMenuItem } from "../sidebar/pin-menu";
+import { usePinsFromRust } from "../sidebar/pin-store";
 import { loadSettings } from "./api";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
@@ -130,6 +133,7 @@ const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id
 
 /** The sidebar while Settings is open: its title, the search, then the pages; typing lists the rows found. */
 export function SettingsNav({ current }: { current: string }) {
+  usePinsFromRust();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -216,12 +220,18 @@ export function SettingsNav({ current }: { current: string }) {
             <NavSection key={group} title={group === "top" ? undefined : group}>
               <NavList>
                 {SETTINGS_PAGES.filter((page) => page.group === group).map((page) => (
-                    <li key={page.id}>
-                      <NavRow aria-current={page.id === settingsPage(current).id ? "page" : undefined} onClick={() => openSettings(page.id)}>
-                        <NavBadge icon={page.icon} tone={page.tone} />
-                        <span className="truncate">{page.label}</span>
-                      </NavRow>
-                    </li>
+                    <ContextMenu key={page.id}>
+                      <ContextMenuTrigger render={<li />}>
+                        <NavRow aria-current={page.id === settingsPage(current).id ? "page" : undefined} onClick={() => openSettings(page.id)}>
+                          <NavBadge icon={page.icon} tone={page.tone} />
+                          <span className="truncate">{page.label}</span>
+                        </NavRow>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent>
+                        {/* Usage is an app page's pin already. */}
+                        <PinMenuItem place={page.id === "usage" ? { kind: "page", page: "usage" } : { kind: "settings", route: page.id, label: page.label }} />
+                      </ContextMenuContent>
+                    </ContextMenu>
                 ))}
               </NavList>
             </NavSection>

@@ -22,6 +22,7 @@ import { ask, useFolderChat } from "../daemon";
 import { showToast } from "../components/toast";
 import { keysOf } from "../shortcuts";
 import { pin } from "./actions";
+import { PinMenuItem } from "./pin-menu";
 import { LabelMenu } from "./labels";
 import { useBranchPreview } from "./rename-branch";
 import type { Project, SessionRow } from "./words";
@@ -44,6 +45,8 @@ export function RowMenuItems({ row, project, canPin = true, onRename, onFork }: 
           <DropdownMenuShortcut>{keysOf("pin")[0]}</DropdownMenuShortcut>
         </DropdownMenuItem>
       )}
+      {/* "Pin" keeps the row at the top of its list; this makes it a tile in the sidebar's pinned places. */}
+      <PinMenuItem place={{ kind: "session", session: row.id, label: row.title }} />
       <LabelMenu row={row} />
       <DropdownMenuItem onClick={onRename}>
         <Pencil />

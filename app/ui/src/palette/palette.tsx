@@ -9,7 +9,7 @@ import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
 import { NavBadge } from "../components/nav";
 import { ask, useDaemon } from "../daemon";
-import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
+import { Folder, MagnifyingGlassSmSearch, Pin, PlayTriangle, Terminal } from "../icons";
 import { HomeDraft } from "../home/home";
 import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
@@ -23,7 +23,7 @@ import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
 import { settingsPage } from "../settings/pages";
 import { openSettings } from "../settings/shell";
-import { openAppPage, PageChip } from "../sidebar/pins";
+import { openAppPage, PageChip, pinCommands, runPinCommand } from "../sidebar/pins";
 import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
 import { RowMark } from "../sidebar/row";
@@ -105,7 +105,7 @@ const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(
 function results(rows: PaletteRow[], projects: Project[], query: string, hits: Hit[] | undefined): Group[] {
   const commands: Group = {
     value: "Commands",
-    items: [...COMMANDS, ...prCommands()].flatMap((command) => {
+    items: [...COMMANDS, ...prCommands(), ...pinCommands()].flatMap((command) => {
       const at = query.trim() ? wordStarts(command.title, query) : [];
       return at ? [{ kind: "command" as const, ...command, at }] : [];
     }),
@@ -192,7 +192,7 @@ const end = (detail: ReactNode, verb = "Open") => (
 function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") {
-    const icon = result.page ? <PageChip page={result.page} /> : result.id === "settings" ? <SettingsChip /> : <PlayTriangle />;
+    const icon = result.page ? <PageChip page={result.page} /> : result.id === "settings" ? <SettingsChip /> : result.id.startsWith("pin:") ? <Pin /> : <PlayTriangle />;
     return <MenuRow icon={icon} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
   }
   if (result.kind === "project") {
@@ -429,7 +429,7 @@ export function GlobalSearch() {
         showProject(id, false);
       }}
       onCommand={(id) =>
-        runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
+        runPrCommand(id) || runPinCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
       }
       onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />

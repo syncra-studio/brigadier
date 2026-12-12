@@ -285,6 +285,8 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     let reply = session::delete(&spec, &f.fold, drop);
     if reply["ok"] == true {
         crate::workers::prune_reviews(data);
+        // Gone already: a pins file that can't be written only leaves a tile the app hides.
+        let _ = crate::pins::drop_session(data, id);
         // Standalone CLI delete (daemon not running): clean sim-records synchronously too.
         if !core::os::is_daemon_mode() {
             crate::sim::removed(data, id);

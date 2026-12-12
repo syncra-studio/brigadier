@@ -14,6 +14,7 @@ import { openProject } from "../projects/store";
 import { useMark } from "../session/turn";
 import { rename } from "../sidebar/actions";
 import { RenameDialog, RowMenuItems } from "../sidebar/menu";
+import { PinMenuItem } from "../sidebar/pin-menu";
 import { ProjectBadge, SidebarMark } from "../sidebar/row";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
 import { CHAT, closeOthers, closeRight, HOME, selectTab } from "./tab-store";
@@ -190,6 +191,7 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
           <Pencil />
           Rename
         </DropdownMenuItem>
+        {owner !== HOME && <PinMenuItem place={{ kind: "session", session: row.id, label: title }} />}
         <DropdownMenuSeparator />
         <TabMenuItems owner={owner} id={CHAT} order={order} onClose={() => leave(row)} />
       </ContextMenuContent>
