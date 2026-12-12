@@ -138,7 +138,7 @@
   --color-syntax-tag: #7ee787;
   /* The terminal, from the old app: the page and its text, a wash of the text for its selection,
      and its 16 colours (the status colours for red, green, yellow and blue, a brighter step each). */
-  --color-terminal-background: var(--color-background);
+  --color-terminal-background: transparent;
   --color-terminal-foreground: var(--color-foreground);
   --color-scrim: color-mix(in oklab, var(--color-foreground) 20%, transparent);
   --color-ansi-black: oklch(0.315 0.004 106);

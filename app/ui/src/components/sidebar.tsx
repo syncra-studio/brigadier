@@ -107,9 +107,8 @@ export function SidebarProvider({
     const from = Number(getComputedStyle(el).getPropertyValue(name));
     const motion = spring(how);
     // What eases beside it meanwhile (the side, right-panel.tsx) takes its curve and time.
-    el.style.setProperty("--glide-easing", motion.easing);
-    el.style.setProperty("--glide-duration", `${motion.duration}ms`);
-    hold(name, [{ [name]: from }, { [name]: to }], motion);
+    const along = { "--glide-easing": motion.easing, "--glide-duration": `${motion.duration}ms` };
+    hold(name, [{ [name]: from, ...along }, { [name]: to, ...along }], motion);
   };
   const pageAt = useCallback(() => {
     const el = ground.current;

@@ -24,8 +24,8 @@ function theme(): ITheme {
       [`bright${name[0].toUpperCase()}${name.slice(1)}`, token(`ansi-bright-${name}`)],
     ]),
   );
-  const [background, foreground, scrim] = ["terminal-background", "terminal-foreground", "scrim"].map(token);
-  return { ...colors, background: "#00000000", foreground, cursor: foreground, cursorAccent: background, selectionBackground: scrim };
+  const [background, ground, foreground, scrim] = ["terminal-background", "background", "terminal-foreground", "scrim"].map(token);
+  return { ...colors, background, foreground, cursor: foreground, cursorAccent: ground, selectionBackground: scrim };
 }
 
 /**
