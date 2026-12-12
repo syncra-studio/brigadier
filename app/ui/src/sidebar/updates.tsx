@@ -170,7 +170,7 @@ function rowLabel(items: readonly UpdateItem[]) {
   const updating = items.filter((item) => item.progress.type === "updating");
   if (updating.length) return `Updating ${join(updating)}`;
   if (items.every((item) => item.progress.type === "updated")) return `${names} updated`;
-  if (items.every((item) => item.action.type === "restart")) return items.some((item) => item.action.type === "restart" && item.action.waiting) ? "Restart to update once computer use ends" : "Restart to update";
+  if (items.some((item) => item.action.type === "restart")) return items.some((item) => item.action.type === "restart" && item.action.waiting) ? "Restart to update once computer use ends" : "Restart to update";
   return `${names} ${items.length > 1 ? "updates" : "update"} available`;
 }
 
