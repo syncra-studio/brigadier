@@ -9,7 +9,7 @@ import { SelectTrigger } from "../components/select";
 import { Branch, Check, Folder } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { FIELD_ICON, PickerSearch, RAIL_PILL, type WorkIn } from "./pills";
-import { baseBranches, type RepoInfo } from "../../../shared/rows";
+import { aheadBehind, baseBranches, type RepoInfo } from "../../../shared/rows";
 import { HOME_WORDS } from "../../../shared/words";
 
 export type { RepoInfo };
@@ -85,7 +85,7 @@ export function BranchPicker({
     ? []
     : existing
       ? info.worktrees.map(({ path, branch }) => ({ key: path, label: folderName(path), detail: branch ?? "No branch" })).toSorted((a, b) => a.label.localeCompare(b.label))
-      : baseBranches(info).map((each) => ({ key: each, label: each, detail: undefined }));
+      : baseBranches(info, query).map((each) => ({ key: each, label: each, detail: aheadBehind(info, each) }));
   const needle = query.trim().toLowerCase();
   const matches = rows.filter((row) => `${row.label} ${row.detail ?? ""}`.toLowerCase().includes(needle));
   const highlighted = Math.min(at, matches.length - 1);
@@ -159,7 +159,7 @@ export function BranchPicker({
               setAt(0);
             }}
           />
-          <p className="px-2 py-1 text-sm text-muted-foreground">{existing ? "Worktrees" : "Local branches"}</p>
+          <p className="px-2 py-1 text-sm text-muted-foreground">{existing ? "Worktrees" : "Branches"}</p>
           <div id={list} role="listbox" aria-label={existing ? "Worktrees" : "Branches"} className="h-command-list overflow-y-auto">
             {error && <ErrorLine error={`${existing ? "Worktrees" : "Branches"} unavailable: ${error}`} className="px-2 py-1 text-xs" />}
             {!info && !error && <p className="px-2 py-1 text-sm text-muted-foreground">Reading the repository…</p>}

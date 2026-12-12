@@ -14,7 +14,7 @@ import { KeyboardStickyView, useReanimatedKeyboardAnimation } from "react-native
 import Reanimated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useLift } from "../thread/Thread";
 import { type Chip, type Draft, EMPTY_DRAFT, plainText } from "../../../app/shared/draft";
-import { baseBranches, type RepoInfo } from "../../../app/shared/rows";
+import { aheadBehind, baseBranches, carries, type RepoInfo } from "../../../app/shared/rows";
 import { latestOf, type ModelRow } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
 import { UNCONFIRMED } from "../../../app/shared/session/uncertain";
@@ -46,7 +46,7 @@ import { color, fontWeight, opacity, space, spacing, text, touch, tracking } fro
 import { useStartAgent } from "./agent";
 import { again, begin, discard, starts, textOf } from "./starting";
 import { ModelSheet } from "../compose/ModelSheet";
-import { TopFade } from "../kit";
+import { Switch, TopFade } from "../kit";
 
 type Files = { chips: Extract<Chip, { attachmentId: string }>[]; ids: string[] };
 const NO_FILES: Files = { chips: [], ids: [] };
@@ -155,7 +155,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   useEffect(() => {
     if (connected && project) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
   }, [connected]);
+  // Sessions' own branches only on a search; the upstreams a branch went apart from too, never to switch to.
   const listed = repo ? baseBranches(repo) : [];
+  const more = repo ? baseBranches(repo, " ").filter((each) => !listed.includes(each)) : [];
+  const local = listed.filter((each) => repo?.branches.includes(each));
+  // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
+  const [carry, setCarry] = useState(false);
   // Work in, as the desktop's pill: a new worktree off a base, the project's checkout, or one of its worktrees.
   // The project's saved one first (an existing worktree that's gone: a new one); a pick here is saved as its own.
   const [picked, setPicked] = useState<{ workIn: WorkIn; worktree: string | null } | null>(null);
@@ -210,8 +215,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       else if (at === byName.length && (project || folder)) onProject(null);
     });
   const switchBranch = () =>
-    picker({ title: "Branch", options: listed, selected: listed.indexOf(switching ?? repo?.current ?? ""), Icon: Branch, note: "Your project's checkout switches to the one you pick." }).then((at) => {
-      const next = at === null ? undefined : listed[at];
+    picker({ title: "Branch", options: local, selected: local.indexOf(switching ?? repo?.current ?? ""), Icon: Branch, note: "Your project's checkout switches to the one you pick." }).then((at) => {
+      const next = at === null ? undefined : local[at];
       if (!next || !project || next === repo?.current) return;
       setSwitching(next);
       setError(null);
@@ -220,8 +225,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         void run(["projects", "branches", project]).then((fresh) => (fresh.ok && setRepo(fresh.repo), setSwitching(null)));
       });
     });
-  const pickBase = () =>
-    picker({ title: "Base branch", options: listed, selected: listed.indexOf(base ?? repo?.current ?? ""), Icon: Branch, note: "New work branches off the one you pick." }).then((at) => at !== null && listed[at] && setBase(listed[at]));
+  const pickBase = () => {
+    const all = [...listed, ...more];
+    const lines = all.map((each) => (repo ? aheadBehind(repo, each) : undefined));
+    void picker({ title: "Base branch", options: listed, more, lines, selected: all.indexOf(base ?? repo?.current ?? ""), Icon: Branch, note: "New work branches off the one you pick." }).then((at) => at !== null && all[at] && setBase(all[at]));
+  };
+  const carryShown = !!project && workIn === "worktree" && carries(repo, base);
 
   const start = () => {
     const message = words$.current.trim();
@@ -235,7 +244,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
-    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : base ? ["--base", base] : []), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
+    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     // With no connection it waits, kept, and goes in turn once the computer is back [D98].
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
@@ -326,6 +335,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
                 <Text style={st.pillText} numberOfLines={1}>{branch}</Text>
               </Pill>
             </View>
+            {carryShown ? (
+              <View style={st.carry}>
+                <Switch label={HOME_WORDS.carry} on={carry} onChange={setCarry} />
+                <Text style={st.effort} numberOfLines={1} onPress={() => setCarry(!carry)} accessible={false}>{HOME_WORDS.carry}</Text>
+              </View>
+            ) : null}
           </ScrollView>
         </Glass>
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
@@ -394,4 +409,5 @@ const st = StyleSheet.create({
   // A rail pill's bright words (RAIL_PILL), and the model pill's as compose/Model.tsx draws them.
   pillText: { ...text.sm, color: color.foreground, flexShrink: 1 },
   effort: { ...text.sm, color: color.mutedForeground, flexShrink: 0 },
+  carry: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(1) },
 });

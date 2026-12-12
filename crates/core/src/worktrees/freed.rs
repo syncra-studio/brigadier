@@ -1,4 +1,4 @@
-//! An archived session's branch goes once its base holds all of it. A ref of ours keeps its commit,
+//! An archived session's branch is tucked away, merged or not. A ref of ours keeps its commit,
 //! whatever becomes of the base, so restore makes the same branch again; delete takes the ref.
 
 use super::{
@@ -162,9 +162,10 @@ fn open_pr(dir: &Path, branch: &str) -> bool {
     })
 }
 
-/// Drops a freed worktree's branch when its base holds all of it; one with work not merged, a PR's
-/// or another session's stays, or one another works from [D181, D703]. Recorded before it goes, so one cut short runs again.
-/// The caller holds `lock`.
+/// Tucks a freed worktree's branch away under `REFS`, merged or not, so `git branch` shows only the
+/// user's: a PR's or another session's stays, or one another works from [D181, D703]. Restore makes
+/// it again; delete asks about work its base doesn't hold. Recorded before it goes, so one cut short
+/// runs again. The caller holds `lock`.
 pub fn shed(dir: &Path) -> io::Result<()> {
     let Some(mut owned) = read(dir)? else {
         return Ok(());
@@ -179,7 +180,6 @@ pub fn shed(dir: &Path) -> io::Result<()> {
         if kept::keeps(dir, &owned, &branch).is_some()
             || open_pr(dir, &branch)
             || based(dir, &owned, &branch)
-            || !landing::in_base(&repo, &owned.base, &name, owned.landing.as_ref())
         {
             return Ok(());
         }
@@ -193,18 +193,26 @@ pub fn shed(dir: &Path) -> io::Result<()> {
             commit,
             upstream,
         };
-        // Require empty old-oid when first creating the ref so another session's freed ref can't
-        // be overwritten; a crash retry of the same session (`owned.freed.is_some()`) overwrites its own.
-        if owned.freed.is_none() {
-            super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit, ""])?;
-        } else {
-            super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit])?;
-        }
+        // A ref there already is kept: one at this commit is ours to reuse; another's (a session's
+        // that isn't this one) leaves the branch as it is. A crash retry of ours overwrites its own.
+        let there = git(&repo, &["rev-parse", "--verify", "--quiet", &freed.name()]).ok();
+        let made = match there {
+            Some(c) if c == freed.commit => false,
+            Some(_) if owned.freed.is_none() => return Ok(()),
+            _ => {
+                // An empty old-oid: one made meanwhile is never overwritten.
+                let ref_name = freed.name();
+                let mut args = vec!["update-ref", &ref_name, &freed.commit];
+                args.extend(owned.freed.is_none().then_some(""));
+                super::prune::git_ref(&repo, &args)?;
+                true
+            }
+        };
         owned.freed = Some(freed.clone());
         write(dir, &owned)?;
         // Not one checked out anywhere, which git refuses.
         if let Err(e) = super::prune::git_ref(&repo, &["branch", "-D", &freed.branch]) {
-            if freed.forget(&repo).is_ok() {
+            if made && freed.forget(&repo).is_ok() {
                 owned.freed = None;
                 write(dir, &owned)?;
             }

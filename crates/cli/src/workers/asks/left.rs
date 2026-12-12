@@ -212,7 +212,7 @@ pub(crate) fn worktree(
     spec: &core::Spec,
     project: &core::projects::Project,
 ) -> io::Result<()> {
-    let fresh = || core::folder::ensure(spec, project, r.base.as_deref(), &r.title);
+    let fresh = || core::folder::ensure(spec, project, r.base.as_deref(), &r.title, false);
     if !r.review["of"].is_null() || project.kind == core::folder::KIND {
         return fresh();
     }

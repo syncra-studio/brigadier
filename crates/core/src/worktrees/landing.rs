@@ -150,15 +150,15 @@ fn own_merged(dir: &Path) -> io::Result<bool> {
         return Ok(true);
     };
     let repo = Path::new(&owned.repo);
-    let branch = owned.branch.filter(|b| has_branch(repo, b));
-    Ok(branch.is_none_or(|b| {
-        in_base(
-            repo,
-            &owned.base,
-            &format!("refs/heads/{b}"),
-            owned.landing.as_ref(),
-        )
-    }))
+    let Some(b) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
+        // One an archive tucked away, merged or not.
+        return Ok(owned
+            .freed
+            .as_ref()
+            .is_none_or(|f| f.unmerged(&owned).is_none()));
+    };
+    let at = format!("refs/heads/{b}");
+    Ok(in_base(repo, &owned.base, &at, owned.landing.as_ref()))
 }
 
 fn oid(s: &str) -> bool {
@@ -177,17 +177,23 @@ fn base_ref(repo: &Path, base: &str) -> Option<String> {
         .or_else(|| oid(base).then(|| base.into()))
 }
 
-/// The ref `at` (a branch's, or a freed one's) is in `base`, by ancestry, a landing that still
-/// holds, or the base holding all its changes.
+/// The ref `at` (a branch's, or a freed one's) is in `base`, or in the upstream its branch follows
+/// (a PR merged there while the local branch is behind), by ancestry, a landing that still holds,
+/// or the base holding all its changes.
 pub(super) fn in_base(repo: &Path, base: &str, at: &str, landing: Option<&Landing>) -> bool {
-    let Some(base) = base_ref(repo, base) else {
-        return false;
-    };
-    git(repo, &["merge-base", "--is-ancestor", at, &base]).is_ok()
+    let local = format!("refs/heads/{base}");
+    let up = git(repo, &["for-each-ref", "--format=%(upstream)", &local]).ok();
+    (base_ref(repo, base).into_iter())
+        .chain(up.filter(|u| !u.is_empty()))
+        .any(|base| in_ref(repo, &base, at, landing))
+}
+
+fn in_ref(repo: &Path, base: &str, at: &str, landing: Option<&Landing>) -> bool {
+    git(repo, &["merge-base", "--is-ancestor", at, base]).is_ok()
         || landing.is_some_and(|l| {
-            git(repo, &["rev-parse", at]).is_ok_and(|tip| landed(repo, &base, &tip, l))
+            git(repo, &["rev-parse", at]).is_ok_and(|tip| landed(repo, base, &tip, l))
         })
-        || holds(repo, &base, at)
+        || holds(repo, base, at)
 }
 
 /// Whether `base` already holds all of `at`'s changes, however they got there (a squash, rebase or

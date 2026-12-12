@@ -2,7 +2,7 @@
 //! upstream, then its branch rebases onto it while no agent works in its folder and nothing there is
 //! uncommitted. A rebase that stops on a conflict is undone; the agent can be asked to do it.
 
-use super::{err, git, live, read};
+use super::{err, git, has_branch, live, read};
 use crate::git::{Target, branch::sharing, checkout};
 use crate::{load, share};
 use std::io;
@@ -33,7 +33,7 @@ pub fn update(
         data,
         busy,
         Path::new(&owned.repo),
-        Path::new(&spec.cwd),
+        Some(Path::new(&spec.cwd)),
         &owned.base,
         &base,
     )?;
@@ -79,7 +79,7 @@ fn fast_forward(
     data: &Path,
     busy: &dyn Fn(&str) -> bool,
     repo: &Path,
-    here_cwd: &Path,
+    here_cwd: Option<&Path>,
     name: &str,
     base: &str,
 ) -> io::Result<()> {
@@ -119,7 +119,7 @@ fn fast_forward(
     let at_path = Path::new(at);
     // Serialize against turns and git operations in `at`; use non-blocking `turn_fence` to avoid
     // AB/BA deadlock with another `update()` holding `at` while targeting `here_cwd`.
-    let _there_fence = if !crate::os::same_path(at_path, here_cwd) {
+    let _there_fence = if !here_cwd.is_some_and(|h| crate::os::same_path(at_path, h)) {
         let Some(fence) = super::names::turn_fence(data, at_path)? else {
             return err(format!(
                 "A source action is running in {at}, so {name} stays as it is."
@@ -152,4 +152,48 @@ fn fast_forward(
         ],
     )
     .map(drop)
+}
+
+/// How far a branch is ahead of and behind its upstream, from `%(upstream:track)`
+/// (`[ahead 2, behind 5]`); none read as nothing.
+pub(super) fn track(track: &str) -> (u64, u64) {
+    let count = |word: &str| {
+        (track.split([',', '[', ']']))
+            .find_map(|p| p.trim().strip_prefix(word)?.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    (count("ahead"), count("behind"))
+}
+
+/// The base a new session's worktree starts from, fresh: a local branch only behind its upstream
+/// is fast-forwarded first, as Update does, and when that can't run (an agent at work or changes
+/// in its checkout) the worktree starts from the upstream itself, the branch left as it is. One
+/// with commits of its own, one whose uncommitted work comes along (`carry`), a remote's or a
+/// commit starts as named. None: start from the checkout as it is.
+pub fn fresh(
+    data: &Path,
+    busy: &dyn Fn(&str) -> bool,
+    repo: &Path,
+    base: Option<&str>,
+    carry: bool,
+) -> Option<String> {
+    let given = base.map(String::from);
+    let name = given.clone().or_else(|| super::branch::at(repo).ok())?;
+    let local = format!("refs/heads/{name}");
+    let format = "--format=%(upstream:short)%00%(upstream:track)";
+    let line = has_branch(repo, &name)
+        .then(|| git(repo, &["for-each-ref", format, &local]).ok())
+        .flatten()
+        .unwrap_or_default();
+    let (up, (ahead, behind)) = match line.split_once('\0') {
+        Some((up, t)) if !up.is_empty() && !carry => (up.to_string(), track(t)),
+        _ => return given,
+    };
+    if ahead > 0 || behind == 0 {
+        return given;
+    }
+    match fast_forward(data, busy, repo, None, &name, &local) {
+        Ok(()) => Some(name),
+        Err(_) => Some(up),
+    }
 }

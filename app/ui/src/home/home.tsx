@@ -14,6 +14,7 @@ import { threadSource, useDaemon } from "../daemon";
 import { errorText, run, useAgents, useProfile } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
 import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { carries } from "../../../shared/rows";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { daemonRun } from "../session/composer";
@@ -83,7 +84,10 @@ export function HomeDraft() {
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
   // A pick the repository no longer has falls back; until it's read, the pick stands.
-  const base = known(spot?.base, repo.info?.branches, (each) => each === spot?.base);
+  const base = known(spot?.base, repo.info && [...repo.info.branches, ...(repo.info.upstreams ?? [])], (each) => each === spot?.base);
+  // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
+  const [carry, setCarry] = useState(false);
+  const carryShown = workIn === "worktree" && !draft.review && carries(repo.info, base);
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
   const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
   /** A place picked here is the project's own from now on, shown at once [D30]. */
@@ -244,6 +248,8 @@ export function HomeDraft() {
         repo={repo}
         base={base}
         onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch }, once: undefined })}
+        carry={carry}
+        onCarry={carryShown ? setCarry : undefined}
         worktree={worktree}
         worktreeName={once?.name}
         onWorktree={(path) => saveWorkIn("existing", path)}
@@ -279,7 +285,7 @@ export function HomeDraft() {
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}
         fresh={(rows?.filter((row) => !row.archived).length ?? 0) < 3}
-        onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
+        onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
       />
       <SetUpAgentDialog
         name={setUp}
