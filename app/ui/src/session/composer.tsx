@@ -8,6 +8,8 @@ import { ComposerField, type ComposerFieldHandle } from "../components/composer/
 import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip, useWorkers } from "../workers/live";
+import { PlanStrip } from "../panel/plan";
+import { isWorking } from "../panel/git";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
 import { ask, showStop, threadSource, useDaemon } from "../daemon";
@@ -395,6 +397,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       rail={
         <>
           <SessionWorkersStrip id={id} />
+          <PlanStrip key={id} owner={id} plan={row?.plan} working={isWorking(row)} />
           {!worker && <OvernightStrip id={id} now={night} />}
           {!worker && <NightReady id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} />
