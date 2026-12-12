@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExt
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
-import { accountChoices, maskEmails } from "../../../shared/accounts";
+import { accountChoices, accountId, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
 import { ModelPill } from "../components/composer/model-pill";
@@ -215,8 +215,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     told.dispatchEvent(new Event("change"));
   });
 
-  const login = pending?.account ?? loginOf(row);
-  const loginName = (account: string) => `${logins.find((each) => each.value === account)?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
+  const login = pending?.account !== undefined ? accountId(own, pending.account) : loginOf(row, own);
+  const currentLogin = accountId(own, row?.account ?? "");
+  const loginName = (account: string) => `${logins.find((each) => each.value === accountId(own, account))?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
   /** A model, or `account`, another login of the chat's agent; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
     // Any newer pick outdates a look still on its way.
@@ -241,7 +242,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const pickLogin = (account: string) => {
     if (!real) return;
     const mine = ++looked.current;
-    if (account === (row?.account ?? "")) return change(real, account);
+    if (account === currentLogin) return change(real, account);
     setChecking(true);
     run(setArgs(id, real, newId(), account, true)).then((reply) => {
       if (mine !== looked.current) return;

@@ -72,6 +72,13 @@ export function accountSource(account: Account, home?: string | null): string {
 /** Whether an account uses subscription quota windows rather than pay-as-you-go API keys. */
 export const usesQuota = (account: Account): boolean => account.check.how !== "API key";
 
+/** The row in `agent`'s list representing `id` (mapping "" to its merged `own_login` row, if any). */
+export const accountRow = (agent: SwitchAgent | undefined, id: string): Account | undefined =>
+  agent?.accounts?.list.find((each) => each.id === id || (!id && each.own_login === true));
+
+/** The choice id representing `id` in `accountChoices(agent)`: maps "" to its merged `own_login` row, if any. */
+export const accountId = (agent: SwitchAgent | undefined, id: string): string => accountRow(agent, id)?.id ?? id;
+
 export function accountChoices(agent: SwitchAgent) {
   return (agent.accounts?.list ?? [])
     .filter((account) => account.id !== "" || account.check.signed_in === true)
