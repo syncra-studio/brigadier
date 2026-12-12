@@ -31,6 +31,7 @@ export function IconPicker({
   resetLabel = "Use folder's",
   disabled = false,
   triggerClassName,
+  big = false,
   onChange,
   onPreviewUrl,
   onOpenChange,
@@ -48,6 +49,8 @@ export function IconPicker({
   resetLabel?: string;
   disabled?: boolean;
   triggerClassName?: string;
+  /** A tile at the head of its project's settings, not a row's small badge. */
+  big?: boolean;
   onChange: (icon: string) => void;
   onPreviewUrl?: (url: string | null) => void;
   onOpenChange?: (open: boolean) => void;
@@ -69,11 +72,11 @@ export function IconPicker({
   const triggerIcon = icon || (colour !== undefined ? fallbackTag : icon);
   return (
     <Popover open={open} onOpenChange={(next) => !disabled && setPopover(next)}>
-      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size="icon-md" disabled={disabled} className={cx("aria-expanded:bg-fill", triggerClassName)} />}>
+      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size={big ? "icon-code" : "icon-md"} disabled={disabled} className={cx("aria-expanded:bg-fill", triggerClassName)} />}>
         {previewUrl && icon?.startsWith("image:") ? (
           <img aria-hidden alt="" src={previewUrl} className="size-5 shrink-0 rounded-badge object-cover" />
         ) : (
-          <ProjectBadge id={id || undefined} name={name || "N"} icon={triggerIcon} size="size-5 text-badge" />
+          <ProjectBadge id={id || undefined} name={name || "N"} icon={triggerIcon} size={big ? "size-8 text-xs" : "size-5 text-badge"} />
         )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">

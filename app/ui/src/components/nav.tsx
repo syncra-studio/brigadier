@@ -1,6 +1,6 @@
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type ComponentType, type ReactNode, useId } from "react";
 
-import { ChevronDown } from "../icons";
+import { ChevronDown, type IconProps } from "../icons";
 import { cx } from "./cx";
 
 /*
@@ -28,6 +28,15 @@ export function NavRow({ className, ...props }: ComponentProps<"button">) {
       )}
       {...props}
     />
+  );
+}
+
+/** A nav row's mark: its glyph on a small square of its own colour, as Settings' pages. */
+export function NavBadge({ icon: Icon, tone, className }: { icon: ComponentType<IconProps>; tone: string; className?: string }) {
+  return (
+    <span aria-hidden className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", tone, className)}>
+      <Icon className="size-3.5" />
+    </span>
   );
 }
 
