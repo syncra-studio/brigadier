@@ -80,7 +80,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const logins = (provider: string) => agentOptions.filter((each) => each.provider === provider).map((each) => ({ value: each.account ?? "", label: each.label.split(" · ").slice(1).join(" · ") || each.label, hint: each.hint }));
   const login = (provider: string, account: string) => {
     setPicked(null);
-    setOverride({ provider, account: account || null });
+    setOverride({ provider, account: agentOptions.find((each) => each.provider === provider && (each.account ?? "") === account)?.account ?? null });
   };
   const on = (provider: string) => (provider === agent?.provider ? actual ?? "" : undefined);
 

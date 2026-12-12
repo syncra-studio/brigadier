@@ -59,7 +59,9 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
   // New chat's message, its thread open before its session is: Starting… under it, or why it didn't and what next.
   const start = useSyncExternalStore(starts.subscribe, () => starts.get().get(id));
-  const first = start && !start.back && !heldIn(start, session) ? <View key={start.entry.cid} style={{ paddingTop: space(8) }}><Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} actions={<Starting start={start} />} /></View> : null;
+  const held = start && heldIn(start, session);
+  // In its thread already but its agent didn't confirm it (`logged`): why, Try again and Discard stay under it.
+  const first = !start || start.back ? null : !held ? <View key={start.entry.cid} style={{ paddingTop: space(8) }}><Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} actions={<Starting start={start} />} /></View> : start.error ? <View key={start.entry.cid} style={{ paddingTop: space(2) }}><Starting start={start} /></View> : null;
   return [first, ...shown.map((each) => {
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };

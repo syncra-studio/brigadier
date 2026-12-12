@@ -76,7 +76,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const session = open?.session ?? null;
   // New chat's start, its session not on the Mac yet: opening till it is, its message shown; given back, New chat again.
   const start = useStarting(id, session, (where) => navigation.replace("start", where));
-  const status = (start && open?.status === "missing" ? null : open?.status) ?? "loading";
+  const status = (start && !session && open?.status !== "ready" ? null : open?.status) ?? "loading";
   // A lost link says so in the strip over the composer, Reconnecting and then, if it doesn't come back, Try again [D32].
   useDown(id, pk, paired, onConnect);
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
