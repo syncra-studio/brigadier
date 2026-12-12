@@ -12,9 +12,10 @@ import { NoticeRow, RailItem } from "../components/composer/rail";
 import { SendButton } from "../components/composer/send-button";
 import { showToast } from "../components/toast";
 import { openThread } from "../daemon";
+import { store } from "../onboarding/api";
 import { BrigadierMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
-import { draftOf, type Given, givenRefused, HOME_DRAFT, onDraft, onGiven } from "../session/draft";
+import { draftOf, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
 import { usePutBack } from "../session/side";
 import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
@@ -46,6 +47,7 @@ function useGreeting(on: boolean): string {
 
 /** Inside ⌘K's bar (New session): the composer alone, `lead` and `end` either side of its field, the project's pills in its footer. */
 export const InBar = createContext<{ lead: ReactNode; end: ReactNode } | null>(null);
+const barOpen = store(false);
 
 export type HomeProps = {
   /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
@@ -171,13 +173,15 @@ export function HomeView(props: HomeProps) {
   };
   // In the bar, a frame on: the dialog puts focus back on itself as the search field leaves.
   useEffect(() => void (bar ? requestAnimationFrame(() => field.current?.focus()) : field.current?.focus()), [props.focus]);
-  // The bar's composer types into this same draft over Home: shown here as it's typed.
-  useEffect(() => bar || props.draft === undefined ? undefined : onDraft(() => {
+  // The bar's composer types into the draft Home may show behind it: Home takes it as the bar closes, as setting a field focuses it.
+  const covered = barOpen.use();
+  useEffect(() => (bar ? (barOpen.set(true), () => barOpen.set(false)) : undefined), []);
+  useEffect(() => (bar || !covered || props.draft === undefined ? undefined : () => {
     const now = draftOf(props.draft!);
     if (!now || JSON.stringify(now.parts) === JSON.stringify(typed.current)) return;
     field.current?.set(now.parts);
     setEmpty(isEmpty(now));
-  }), [props.draft]);
+  }), [covered]);
   // After a restart the draft is Rust's alone: it comes back unless something was typed first.
   useEffect(() => {
     if (props.initial?.attachmentIds.length) files.restore(props.initial.attachmentIds);
