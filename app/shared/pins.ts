@@ -1,6 +1,6 @@
 // Pinned places in the sidebar: app pages, web pages and single notes, kept by Rust across every project.
 
-export type AppPagePinId = "home" | "pulls" | "extensions" | "usage";
+export type AppPagePinId = "home" | "pulls" | "notes" | "extensions" | "usage";
 
 export type PagePin = { id: string; kind: "page"; page: AppPagePinId };
 export type WebPin = { id: string; kind: "web"; url: string; label: string; icon?: string | null };
@@ -11,6 +11,7 @@ export type Pin = PagePin | WebPin | NotePin;
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
   { page: "home", label: "Home", hash: "" },
   { page: "pulls", label: "Pull requests", hash: "#pull-requests" },
+  { page: "notes", label: "Notes", hash: "#notes" },
   { page: "extensions", label: "Extensions", hash: "#settings/plugins" },
   { page: "usage", label: "Usage", hash: "#settings/usage" },
 ];

@@ -205,6 +205,7 @@ const useHash = (): string => useSyncExternalStore(onHash, () => window.location
 function pageIcon(page: AppPagePinId): ReactNode {
   if (page === "home") return <House />;
   if (page === "pulls") return <PullRequestOpen />;
+  if (page === "notes") return <StickyNote />;
   if (page === "extensions") return <Plugin />;
   return <BarChart />;
 }
@@ -221,6 +222,7 @@ function Chip({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: stri
 const PAGE_CHIPS: Record<AppPagePinId, ReactNode> = {
   home: <Chip icon={HouseFilled} tone="bg-group-blue" />,
   pulls: <Chip icon={PullRequestFilled} tone="bg-group-green" />,
+  notes: <Chip icon={StickyNoteFilled} tone="bg-group-yellow" />,
   extensions: <Chip icon={PluginFilled} tone="bg-group-purple" />,
   usage: <Chip icon={BarChartFilled} tone="bg-group-orange" />,
 };
@@ -332,7 +334,9 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       ? "home"
       : hash.startsWith("#pull-requests")
         ? "pulls"
-        : null;
+        : openNoteOnPage !== null
+          ? "notes"
+          : null;
 
   const isLit = (pin: Pin): boolean => {
     if (pin.kind === "page") return currentAppPage === pin.page;
