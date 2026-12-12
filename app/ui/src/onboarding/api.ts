@@ -133,6 +133,8 @@ declare global {
       introFinish(fadeMs: number): Promise<void>;
       introRelease(): Promise<void>;
       onIntroEnded(listener: () => void): () => void;
+      /** A new window in place of this one, playing the first launch as the profile now says (main.ts). */
+      replayIntro(): void;
       /** A menu drawn by the system (main's pageMenu.ts) at a point of the page: the picked row's id, or null. */
       popupMenu?(rows: import("../components/native-menu").NativeRow[], x: number, y: number): Promise<number | null>;
       /** Shuts that menu, when the page shut its own first. */
@@ -158,6 +160,12 @@ export const intro = {
   release: () => window.brigadier?.introRelease(),
   onEnded: (listener: () => void) => window.brigadier?.onIntroEnded(listener) ?? (() => {}),
 };
+
+/** Settings › Replay the intro: Rust unsees the intro and setup, then a new window plays them; nothing else changes. */
+export async function replayIntro(): Promise<void> {
+  await run(["profile", "--replay"]);
+  window.brigadier?.replayIntro();
+}
 
 export const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 

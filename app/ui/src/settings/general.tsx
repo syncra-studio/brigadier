@@ -10,7 +10,7 @@ import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { openFeedback } from "../feedback/dialog";
 import { setDiscoverPref, useDiscoverPref } from "../home/discover";
-import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
+import { type UpdateStatus, errorText, replayIntro, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { GENERAL_WORDS, KEEP_AWAKE } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
@@ -28,6 +28,7 @@ export const GENERAL_ROWS = {
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
+  replay: { label: "Replay the intro", description: "The first launch again, from the start. Nothing is erased", section: "Help" },
   discover: { label: "Show starters on Home", description: "Shortcuts for mockups, parallel workers and extensions under the Home question", section: "Help" },
   feedback: GENERAL_WORDS.feedback,
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
@@ -100,6 +101,7 @@ export function GeneralPage() {
               Start
             </Button>
           </SettingsRow>
+          <ReplayRow />
           <SettingsRow label={GENERAL_ROWS.discover.label} description={GENERAL_ROWS.discover.description}>
             <Switch aria-label={GENERAL_ROWS.discover.label} checked={discoverShown} onCheckedChange={setDiscoverPref} />
           </SettingsRow>
@@ -128,6 +130,17 @@ export function GeneralPage() {
 }
 
 /** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
+function ReplayRow() {
+  const save = useSave();
+  return (
+    <SettingsRow label={GENERAL_ROWS.replay.label} description={GENERAL_ROWS.replay.description} error={save.error}>
+      <Button variant="soft" size="sm" onClick={() => save.run(replayIntro)}>
+        Replay
+      </Button>
+    </SettingsRow>
+  );
+}
+
 function ThreadSection({ settings }: { settings: Settings }) {
   const save = useSave();
   const widgets = useSave();

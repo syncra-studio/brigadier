@@ -240,6 +240,13 @@ function openWindow(route = ""): void {
 
 
 app.on("window-all-closed", () => app.quit());
+// Settings' replay, once Rust has reset the profile: the intro's staging needs a window transparent from birth, so a new
+// one opens held and the old one goes. Not a relaunch: a quit stops the sessions' agents (daemon.ts).
+ipcMain.on("replay-intro", (event) => {
+  const old = BrowserWindow.fromWebContents(event.sender);
+  openWindow();
+  old?.destroy();
+});
 // A folder the user picks, or null; what it is for is checked in Rust.
 ipcMain.handle("pick-folder", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
