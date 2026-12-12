@@ -161,10 +161,9 @@ function PlusPanel({
   }, []);
   // The highlighted row in sight; the first with its heading.
   useLayoutEffect(() => {
-    const row = document.getElementById(`${id}-${at}`);
-    if (at === 0) row?.parentElement?.scrollTo({ top: 0 });
-    else row?.scrollIntoView({ block: "nearest" });
-  }, [at]);
+    if (at === 0) document.getElementById(id)?.scrollTo({ top: 0 });
+    else document.getElementById(`${id}-${at}`)?.scrollIntoView({ block: "nearest" });
+  }, [at, query]);
 
   const option = (index: number, row: ReactNode, disabled?: boolean) => (
     <ComposerMenuOption
