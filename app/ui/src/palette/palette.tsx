@@ -296,7 +296,10 @@ export function PaletteBody({ rows, projects, offline, search, onOpenSession, on
 export const PALETTE_FRAME = "max-w-palette gap-0 p-0";
 export const PALETTE_TOP = "top-1/5";
 
-/** The palette as a glass bar a fifth of the way down the window; choosing a result closes it. */
+/**
+ * The palette as a glass bar a fifth of the way down the window; choosing a result closes it. It is there at once: a
+ * glass fading in shows the sharp page through it until the fade ends.
+ */
 export function SearchPalette({ open, onOpenChange, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const close = <T,>(then: (id: T) => void) => (id: T) => {
     onOpenChange(false);
@@ -304,7 +307,7 @@ export function SearchPalette({ open, onOpenChange, ...props }: PaletteProps & {
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP}>
+      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!">
         <DialogTitle className="sr-only">Search</DialogTitle>
         <DialogDescription className="sr-only">Find projects and sessions by title or by what was said in them.</DialogDescription>
         {open && <PaletteBody {...props} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />}
