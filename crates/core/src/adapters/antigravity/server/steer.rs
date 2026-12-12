@@ -80,7 +80,8 @@ pub(super) fn step_end(st: &mut State) {
 
 fn read(st: &mut State) {
     // The calls the last step asked for run first; background ones outlive it.
-    let calls = (st.running.iter()).any(|id| !st.open_bg.contains(id) && !st.schedules.contains(id));
+    let calls =
+        (st.running.iter()).any(|id| !st.open_bg.contains(id) && !st.schedules.contains(id));
     if calls {
         return;
     }
@@ -93,13 +94,21 @@ fn read(st: &mut State) {
 
 /// Stop: none unread goes on to a later prompt; each is answered, so none hangs.
 pub(super) fn cancel(st: &mut State) {
+    refuse(st, "Stopped before Antigravity read it.");
+}
+
+fn refuse(st: &mut State, why: &str) {
     for s in st.steers.drain(..) {
-        reply(&s.cid, Some("Stopped before Antigravity read it.".into()), None);
+        reply(&s.cid, Some(why.into()), None);
     }
 }
 
-/// The turn ended cleanly with steers unread: they go on now, as a turn's prompt.
-pub(super) fn carry(st: &mut State) {
+/// The turn ended with steers unread: cleanly, they go on now as a turn's prompt; failed, they're
+/// refused back to the queue.
+pub(super) fn carry(st: &mut State, clean: bool) {
+    if !clean {
+        refuse(st, "The turn ended before Antigravity read it.");
+    }
     if st.stopped || st.steers.is_empty() {
         return;
     }
@@ -107,7 +116,10 @@ pub(super) fn carry(st: &mut State) {
     st.seen_tools.clear();
     emit("brigadier.turn_start", json!({}));
     let steers = std::mem::take(&mut st.steers);
-    let blocks = steers.iter().flat_map(|s| s.blocks.iter().cloned()).collect();
+    let blocks = steers
+        .iter()
+        .flat_map(|s| s.blocks.iter().cloned())
+        .collect();
     let sent = question::send(st, blocks, String::new(), false);
     let err = (!sent).then(|| "Antigravity stopped taking requests".to_string());
     for s in steers {

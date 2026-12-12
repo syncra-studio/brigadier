@@ -84,7 +84,7 @@ fn prompt(
         // Cancelled by Stop: an end, not an error.
         (None, None) => {
             let ok = result.as_ref().is_ok_and(|r| ok_stop(s(r, &["stopReason"])));
-            json!({"ok": ok || steer_refused})
+            json!({"ok": ok || (steer_refused && !st.stopped)})
         }
     };
     if let Ok(r) = &result {
@@ -170,10 +170,11 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     st.step_open = false;
     st.running.retain(|id| st.open_bg.contains(id));
     st.schedules.retain(|id| st.open_bg.contains(id));
+    let clean = end["ok"] != false;
     emit("brigadier.turn_end", end);
     if !st.open_bg.is_empty() {
         let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
         emit("brigadier.pending", json!(ids));
     }
-    super::steer::carry(st);
+    super::steer::carry(st, clean);
 }
