@@ -381,6 +381,8 @@ export function standing(agent: Agent, accounts: SwitchAgent | undefined, page =
   if (agent.enabled === false) return { tone: "off", line: page ? OFF_NOTE : ["Off", count, versionText(agent)].filter(Boolean).join(" · ") };
   if (state === "checking") return { tone: "off", line: "Checking…" };
   if (state === "running") return { tone: "off", line: { install: "Installing…", update: "Updating…", "sign-in": "Signing in…" }[agent.setup!.action] };
+  // Its page and the menu offer Try again; it stays until tried again or closed, as runFailure's.
+  if (agent.setup?.action === "update" && agent.setup.code !== 0) return { tone: "needs", line: "Update failed" };
   if (state === "error") return { tone: "needs", line: agent.error ?? "Couldn't be checked" };
   if (state === "install") return { tone: "needs", line: "Not installed" };
   if (state === "signIn" && usableAccounts.length === 0) return { tone: "needs", line: "Not signed in" };

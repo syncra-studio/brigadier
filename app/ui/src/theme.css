@@ -836,9 +836,10 @@
   }
 }
 
-/* xterm's black under its see-through ground, which keeps the page's tint (terminal.tsx). */
-.xterm .xterm-viewport {
-  background-color: transparent;
+/* xterm's black under its see-through ground, which keeps the page's tint (terminal.tsx); xterm 6 paints its scroller, inline. */
+.xterm .xterm-viewport,
+.xterm .xterm-scrollable-element {
+  background-color: transparent !important;
 }
 /* The old terminal's thumb color in every state, overriding xterm's injected defaults. */
 .xterm .xterm-scrollable-element > .scrollbar > .slider {

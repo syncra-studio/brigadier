@@ -10,7 +10,7 @@ import { showToast } from "../components/toast";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { ChevronRight, Spinner } from "../icons";
-import { stateOf, type useAgentSetup } from "../onboarding/agents";
+import { runFailure, stateOf, type useAgentSetup } from "../onboarding/agents";
 import { type Agent, changeAgentPath, setEnabled, setModelOn } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AccountRows } from "./account-rows";
@@ -152,8 +152,10 @@ function Installation({
         ? "up to date"
         : null;
   const version = state === "checking" ? "Checking…" : missing ? "Not installed" : [versionText(agent) ?? "Version unknown", agent.version && news].filter(Boolean).join(" · ");
+  // A failed update's line under it offers Try again and Close, so Update steps aside.
+  const updateFailed = agent.setup?.action === "update" && runFailure(agent.setup, agent.label) !== null;
   const action =
-    state === "checking" ? null : missing ? (
+    state === "checking" || updateFailed ? null : missing ? (
       <Button variant="default" size="sm" disabled={busy || !agent.install} onClick={() => void setup.begin(agent, "install")}>
         Install
       </Button>

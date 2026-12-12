@@ -156,9 +156,9 @@ function BarItem({ show, axis = "x", children }: { show: boolean; axis?: "x" | "
   );
 }
 
-/** `pixels`: the size its class draws it at, for Brigadier's small cut under 2x. */
+/** `pixels`: the size its class draws it at, for Brigadier's small cut: the master blurs to a blob this small. */
 const Glyph = ({ item, className, pixels }: { item: UpdateItem; className: string; pixels: number }) =>
-  item.target === "app" ? <BrigadierMark aria-hidden under2x={pixels} className={className} /> : <ProviderMark mark={item.mark} className={className} />;
+  item.target === "app" ? <BrigadierMark aria-hidden pixels={pixels} className={className} /> : <ProviderMark mark={item.mark} className={className} />;
 
 /** "Codex update available", "Brigadier and Codex updates available", "Updating Codex". */
 function rowLabel(items: readonly UpdateItem[]) {
@@ -170,7 +170,7 @@ function rowLabel(items: readonly UpdateItem[]) {
   const updating = items.filter((item) => item.progress.type === "updating");
   if (updating.length) return `Updating ${join(updating)}`;
   if (items.every((item) => item.progress.type === "updated")) return `${names} updated`;
-  if (items.every((item) => item.action.type === "restart")) return items.some((item) => item.action.type === "restart" && item.action.waiting) ? "Restart to update once computer use ends" : "Restart to update";
+  if (items.some((item) => item.action.type === "restart")) return items.some((item) => item.action.type === "restart" && item.action.waiting) ? "Restart to update once computer use ends" : "Restart to update";
   return `${names} ${items.length > 1 ? "updates" : "update"} available`;
 }
 
@@ -187,10 +187,10 @@ function Marks({ items, column }: { items: readonly UpdateItem[]; column: boolea
   );
 }
 
-const MB = 1_000_000;
+export const MB = 1_000_000;
 
 /** At the bar's end: "41% · 61 / 148 MB · 6.8 MB/s". */
-const transfer = (done: number, total: number, speed = 0) => `${percentOf(done, total)}% · ${Math.round(done / MB)} / ${Math.round(total / MB)} MB · ${(speed / MB).toFixed(1)} MB/s`;
+export const transfer = (done: number, total: number, speed = 0) => `${percentOf(done, total)}% · ${Math.round(done / MB)} / ${Math.round(total / MB)} MB · ${(speed / MB).toFixed(1)} MB/s`;
 
 /** Whole percent done, never 100 while bytes still move. */
 const percentOf = (done: number, total: number) => Math.min(99, Math.floor((done / total) * 100));
@@ -233,22 +233,29 @@ function UpdatePane({ item, onUpdate, onCancel, onSkip }: { item: UpdateItem; on
         {progress.type === "updated" ? (
           <Check aria-label="Updated" className="size-icon-sm shrink-0 text-muted-foreground" />
         ) : (
-          item.changelog && (
+          // With notes, their Read in full opens the same page.
+          item.changelog &&
+          item.notes.length === 0 && (
             <a href={item.changelog} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-medium text-link hover:underline">
               What's new
             </a>
           )
         )}
       </div>
-      {/* Long notes scroll, so the menu stays within the window and its buttons stay in view. */}
+      {/* Three lines of the notes, then the release notes page for the rest. */}
       {item.notes.length > 0 && progress.type !== "updated" && (
-        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
+        <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">What's new in {item.latest}</span>
-          <ul className="flex list-disc flex-col gap-0.5 ps-4 text-xs text-foreground">
+          <ul className="line-clamp-3 list-disc ps-4 text-xs text-foreground">
             {item.notes.map((line, i) => (
               <li key={`${i}:${line}`}>{line}</li>
             ))}
           </ul>
+          {item.changelog && (
+            <a href={item.changelog} target="_blank" rel="noreferrer" className="self-start text-xs font-medium text-link hover:underline">
+              Read in full
+            </a>
+          )}
         </div>
       )}
       {counted ? (
@@ -282,17 +289,27 @@ function UpdatePane({ item, onUpdate, onCancel, onSkip }: { item: UpdateItem; on
       )}
       {pressable && (
         <div className="flex items-center justify-end gap-1.5">
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onSkip}>
-            Skip this version
-          </Button>
-          <Button size="sm" variant={action.type === "restart" ? "default" : "outline"} disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
+          {/* Once downloaded, there is nothing left to skip. */}
+          {action.type !== "restart" && (
+            <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onSkip}>
+              Skip this version
+            </Button>
+          )}
+          <Button size="sm" variant="default" disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
             {progress.type === "failed" ? "Try again" : action.type === "restart" ? "Restart to update" : action.type === "download" ? "Download" : "Update"}
-            {action.type === "download" && progress.type === "available" && item.size !== undefined && <span className="text-muted-foreground tabular-nums">{Math.round(item.size / MB)} MB</span>}
+            {action.type === "download" && progress.type === "available" && item.size !== undefined && <span className="font-normal opacity-70 tabular-nums">{Math.round(item.size / MB)} MB</span>}
           </Button>
         </div>
       )}
     </div>
   );
+}
+
+/** Something has an update not skipped: the Library button's dot, with the Library closed. */
+export function useUpdatesWaiting() {
+  const skipped = skippedVersions.use();
+  const { list } = useAgents();
+  return appItem(appUpdate.use(), skipped) !== null || (list ?? []).some((agent) => agent.outdated && !skipped.includes(`${agent.name}@${agent.latest}`));
 }
 
 // Ref-counted singleton timer so dual-mounted expanded/rail `UpdatesRow` instances never double-poll.
@@ -400,7 +417,8 @@ export function UpdatesRow() {
   // The download's percent, beside the spinner while its bytes move.
   const percent = shown.map(counting).find((each) => each !== null) ?? null;
   const finished = shown.length > 0 && shown.every((item) => item.progress.type === "updated");
-  const restart = shown.length > 0 && shown.every((item) => item.action.type === "restart");
+  // Brigadier ready to restart shows at once, whatever the agents' updates wait on.
+  const restart = shown.some((item) => item.action.type === "restart");
   const empty = items.length === 0;
   // The list closes once its last row has shrunk away.
   useEffect(() => {
@@ -411,6 +429,8 @@ export function UpdatesRow() {
   // The menu's open tab: the one picked, else the first; only one still there, so a skipped one's buttons are gone at once.
   const [chosen, setChosen] = useState<string | null>(null);
   const current = items.find((item) => item.target === chosen) ?? items[0];
+  // Each one not started yet, through its own button's action: Brigadier's download, an agent's own updater.
+  const waiting = items.filter((item) => item.progress.type === "available" && item.action.type !== "restart");
   return (
     <BarItem show={!empty || open} axis="y">
       <Popover open={open} onOpenChange={setOpen}>
@@ -424,14 +444,15 @@ export function UpdatesRow() {
         {/* One update at a time, a tab each along the top wearing its state [D1]. */}
         <PopoverContent {...placement} padded={false} className="flex max-h-available w-96 max-w-available flex-col">
           <Tabs.Root value={current?.target ?? null} onValueChange={(value) => setChosen(String(value))} className="flex min-h-0 flex-col">
-            <Tabs.List activateOnFocus aria-label="Updates" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-divider p-1.5">
+            <div className="flex shrink-0 items-center gap-1 border-b border-divider p-1.5">
+            <Tabs.List activateOnFocus aria-label="Updates" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {shown.map((item) => {
                 const dot = tabDot(item);
                 return (
                   <BarItem key={item.target} show={items.includes(item)}>
                     <Tabs.Tab
                       value={item.target}
-                      className="relative flex h-control-sm min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-xs text-muted-foreground outline-none not-data-active:hover:bg-fill-subtle focus-visible:focus-ring data-active:bg-fill data-active:text-foreground"
+                      className="relative flex h-control-sm min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-xs text-muted-foreground outline-none not-data-active:hover:bg-fill-subtle data-active:bg-fill data-active:text-foreground"
                     >
                       <Glyph item={item} pixels={14} className="size-icon-sm shrink-0" />
                       <span className="truncate">{item.name}</span>
@@ -441,6 +462,12 @@ export function UpdatesRow() {
                 );
               })}
             </Tabs.List>
+            {waiting.length > 1 && (
+              <Button size="sm" variant="ghost" className="shrink-0 rounded-capsule text-xs text-muted-foreground" onClick={() => waiting.forEach((item) => void update(item))}>
+                Update all
+              </Button>
+            )}
+            </div>
             {current && (
               <Tabs.Panel value={current.target} className="flex min-h-0 flex-col outline-none">
                 <UpdatePane key={current.target} item={current} onUpdate={() => void update(current)} onCancel={() => cancel(current)} onSkip={() => skip(current)} />
