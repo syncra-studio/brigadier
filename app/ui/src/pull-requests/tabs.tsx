@@ -46,7 +46,7 @@ export function PrTabs({ current }: { current: string }) {
           <span className={TITLE}>{name}</span>
         </button>
         {ref && (
-          <button type="button" aria-label={`Close ${name}`} onClick={() => closePrTab(ref, current)} className={CLOSE}>
+          <button type="button" data-slot="tab-close" aria-label={`Close ${name}`} onClick={() => closePrTab(ref, current)} className={CLOSE}>
             <X className="size-icon-sm" />
           </button>
         )}

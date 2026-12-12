@@ -2605,12 +2605,18 @@
    before Chat gives up its share; past that it scrolls, under 40 fades at the edges it hides tabs under [D44]. */
 @utility tab-scroll {
   --edge-size-x: var(--spacing-session-tab-fade);
-  --tabs: attr(data-count type(<number>), 1);
-  --least: calc(var(--tabs) * var(--spacing-session-tab-min));
-  flex: var(--tabs) 1 0;
-  min-width: min(var(--least), calc(100% - var(--chat-least)));
-  &:has(> .session-tab[data-active]) {
+  .session-tab-list > & {
+    --tabs: attr(data-count type(<number>), 1);
+    --least: calc(var(--tabs) * var(--spacing-session-tab-min));
+    flex: var(--tabs) 1 0;
+    min-width: min(var(--least), calc(100% - var(--chat-least)));
+  }
+  .session-tab-list > &:has(> .session-tab[data-active]) {
     --least: calc((var(--tabs) - 1) * var(--spacing-session-tab-min) + var(--spacing-session-tab-front));
+  }
+  /* Only folded groups: no share, just their chips' width. */
+  .session-tab-list > &[data-count="0"] {
+    flex: 0 1 auto;
   }
 }
 
@@ -2765,8 +2771,11 @@
     }
   }
   /* Chat's mark too, in its icon's place. */
-  .session-tab:is(:hover:has(> [data-slot="tab-close"]), :has(> [data-slot="tab-mark"])) > [role="tab"] > :first-child {
-    visibility: hidden;
+  .session-tab:is(:hover:has(> [data-slot="tab-close"]), :has(> [data-slot="tab-mark"])) {
+    & > [role="tab"] > :first-child,
+    & > .tab-project-settings {
+      visibility: hidden;
+    }
   }
   .session-tab > :is([data-slot="tab-close"], [data-slot="tab-mark"]) {
     inset-inline: 0;
