@@ -1253,17 +1253,19 @@
 }
 
 /* A dialog's card corners; a confirm's are rounder. A plain confirm (no more lines) is small and centred, its
-   two buttons sharing the width, as the Mac's alerts. */
+   two buttons sharing the width, as the Mac's alerts; one given its own frame (dialog.tsx) keeps that frame. */
 @utility dialog-card {
   border-radius: var(--radius-overlay);
   &:has([data-confirm]) {
     border-radius: var(--radius-alert);
   }
   &:has([data-confirm="small"]) {
+    text-align: center;
+  }
+  &:not([data-frame]):has([data-confirm="small"]) {
     max-width: calc(var(--spacing) * 75);
     gap: calc(var(--spacing) * 2);
     padding: calc(var(--spacing) * 5.5) calc(var(--spacing) * 4.5) calc(var(--spacing) * 4.5);
-    text-align: center;
   }
   & [data-confirm="small"] {
     margin-top: calc(var(--spacing) * 3);
@@ -1744,7 +1746,7 @@
   }
 }
 @utility fade-bottom {
-  --fade-fill: var(--color-background);
+  --fade-fill: var(--tint-ground, var(--color-background));
   height: var(--spacing-fade-bottom);
   background-image: linear-gradient(
     to top,
@@ -2965,18 +2967,28 @@
     transition: none;
   }
 }
-/* Home alone takes a little of the space's colour (frame-ground's tint), as Arc's empty page; threads and pages stay neutral. */
-@utility home-tint {
+/* Home and a thread take a little of the space's colour (frame-ground's tint), as Arc's page; other pages stay neutral.
+   The foot's flat colour is the ground what sits on it fills with (the bottom fade, the jump button), so none shows as a band. */
+@utility space-tint {
+  --tint-ground: color-mix(in srgb, var(--tint) 5%, var(--color-background));
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--tint) 13%, transparent) 0%, color-mix(in srgb, var(--tint) 5%, transparent) 70%);
 }
-/* Home's composer is the page's one bar: the glass ⌘K has, its strips too; a short, narrow one whose one row is as tall as its corners are round. */
+/* The ground under it, tinted where it is (space-tint). */
+@utility ground-fill {
+  background-color: var(--tint-ground, var(--color-background));
+}
+/* A strip of the composer's rail, in the composer's glass and one sheet with the others: no shadow of its own, which
+   would darken the next through it (the card's is the sheet's), and the last stops at the card's edge, so its tuck
+   doesn't show through the card as a second layer of glass. */
+@utility composer-strip {
+  box-shadow: none !important;
+  &:last-child:not([data-variant="decision"]) {
+    clip-path: inset(0 0 var(--spacing-rail-tuck) 0);
+  }
+}
+/* Home's composer is the page's one bar: a short, narrow one whose one row is as tall as its corners are round. */
 @utility home-composer {
   --container-reading: var(--container-card-one-row);
-  & :is([data-slot="composer-card"], [data-slot="composer-rail-item"]) {
-    background-color: var(--color-material);
-    backdrop-filter: blur(var(--blur-material)) saturate(170%);
-    box-shadow: var(--shadow-material);
-  }
   /* The field's words and its placeholder (in Lexical's own hidden box): a line as tall as the buttons beside it. */
   & [data-slot="composer-field"] :is([contenteditable], [aria-hidden] > div) {
     min-height: 0;
@@ -2994,6 +3006,7 @@
   }
   & [data-slot="composer-card"] {
     background-color: transparent;
+    backdrop-filter: none;
     box-shadow: none;
   }
   & [data-slot="composer-field"] {

@@ -62,6 +62,9 @@ export function ConfirmForm({
   );
 }
 
+/** The frame of a confirm whose line is a paragraph: a dialog's width, so it reads easily. */
+export const LONG_CONFIRM = "max-w-dialog gap-4 p-5";
+
 /**
  * Asks before an action: a title, one line, Cancel and the action (red when it can't be undone). With no
  * `title` the box is empty, as while it closes after what it asked about went.

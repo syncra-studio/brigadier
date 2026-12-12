@@ -86,8 +86,8 @@ export function RailItem({
         !shown ? "motion-safe:animate-rail-close" : opens && "motion-safe:animate-rail-open",
         // The tuck under the card is padding, so the last item's content never hides behind it.
         variant !== "decision" && "last:pb-rail-tuck",
-        // Every strip has the composer's own fill, the glass where the composer is glass (Home's) [D480].
-        "bg-composer border-x border-t border-border",
+        // Every strip has the composer's glass [D480], the rail one sheet of it (composer-strip).
+        "glass composer-strip border-x border-t border-border",
         variant === "decision" && "last:mb-rail-clear last:rounded-b-overlay last:border-b",
         className,
       )}
