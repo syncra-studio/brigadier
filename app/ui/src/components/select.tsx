@@ -84,6 +84,7 @@ export function Select<T extends string>({
   open,
   container,
   collisionAvoidance,
+  native,
 }: {
   label: string;
   value: T;
@@ -102,9 +103,11 @@ export function Select<T extends string>({
   container?: Menu.Portal.Props["container"];
   /** How the menu keeps in view; it flips and shifts by default. */
   collisionAvoidance?: Menu.Positioner.Props["collisionAvoidance"];
+  /** `false`: drawn in the page, not by the system, to match the glass menu it opens from. */
+  native?: boolean;
 }) {
   const chosen = options.find((option) => option.value === value);
-  const system = useSystemMenu();
+  const system = useSystemMenu(native);
   return (
     <Menu.Root modal={false} open={open}>
       <Menu.Trigger

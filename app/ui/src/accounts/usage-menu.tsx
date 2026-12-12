@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { AT_LIMIT, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, inUseOf, type Limit, nowOn, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
-import { ConfirmDialog } from "../components/confirm-dialog";
+import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { itemBase } from "../components/menu";
@@ -174,6 +174,8 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
         <PopoverContent
           side="right"
           align="end"
+          // By the picker's own edge, its foot level with the picker's, as a submenu.
+          anchor={() => container.current?.querySelector("[data-slot=model-popover]") ?? null}
           padded={false}
           container={container}
           finalFocus={false}
@@ -231,7 +233,9 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
                 value={mode}
                 options={AT_LIMIT_OPTIONS}
                 align="start"
-                container={panel}
+                // Out of this menu's glass, by it, so the list blurs the page as both menus do.
+                container={container}
+                native={false}
                 className="w-full"
                 onChange={(to) => (to === "switch" ? setAsking(true) : void choose(to))}
               />
@@ -258,6 +262,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
         busy={busy}
         title={asking ? SWITCH_ASKS.agentsTitle : null}
         description={SWITCH_ASKS.agents(targets)}
+        frame={LONG_CONFIRM}
         confirm="Turn on"
         onConfirm={() => {
           setBusy(true);

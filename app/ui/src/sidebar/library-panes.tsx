@@ -8,7 +8,7 @@ import { readAccounts, refreshProviders, setAtLimit, useAccounts, useNow } from 
 import { resetsWords, tone } from "../accounts/usage";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
-import { ConfirmDialog } from "../components/confirm-dialog";
+import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { Select } from "../components/select";
@@ -457,6 +457,7 @@ export function UsagePane() {
         busy={busy}
         title={asking ? SWITCH_ASKS.agentsTitle : null}
         description={SWITCH_ASKS.agents(targets)}
+        frame={LONG_CONFIRM}
         confirm="Turn on"
         onConfirm={() => {
           setBusy(true);

@@ -72,7 +72,7 @@ type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
 };
 
 /** A centred glass card over the page, dimmed a little. */
-export function DialogContent({ className, children, showCloseButton = true, container, frame = "max-w-dialog gap-4 p-5", top, ...props }: DialogContentProps) {
+export function DialogContent({ className, children, showCloseButton = true, container, frame, top, ...props }: DialogContentProps) {
   const pin = usePinnedTop(container);
   const ref = useCallback(
     (card: HTMLDivElement | null) => {
@@ -94,9 +94,11 @@ export function DialogContent({ className, children, showCloseButton = true, con
       <BaseDialog.Popup
         ref={ref}
         data-slot="dialog-content"
+        // A caller's own frame beats a plain confirm's small one (theme.css).
+        data-frame={frame ? "" : undefined}
         className={cx(
           "fixed start-1/2 z-popup grid w-full grid-cols-1 -translate-x-1/2 text-sm text-foreground glass dialog-card",
-          frame,
+          frame ?? "max-w-dialog gap-4 p-5",
           top ?? "dialog-top",
           "outline-none dialog-motion rtl:translate-x-1/2",
           className,
