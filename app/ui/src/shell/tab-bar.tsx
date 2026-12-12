@@ -330,10 +330,10 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} className="session-tab-list app-no-drag flex h-7.5 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
-            <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
+            <div ref={strip} data-count={shownOrder.length - 1} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex items-center self-stretch overflow-x-auto empty:hidden">
               {/* Held inside the strip, which is a tab high: it moves along the row only. */}
               <DragDropProvider
                 sensors={SENSORS}
@@ -384,7 +384,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
                   const selected = tab.id === active;
                   const closing = presence.closing.has(tab.id);
                   const next = presence.tabs.slice(at + 1).find(shown);
-                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
+                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && Boolean(next) && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
                 })}
               </DragDropProvider>
             </div>

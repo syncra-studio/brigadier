@@ -4,7 +4,7 @@ import { cx } from "../components/cx";
 import { useSidebar } from "../components/sidebar";
 import { PullRequestOpen, X } from "../icons";
 import { StateIcon } from "../landing/pr-parts";
-import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TITLE, TITLE_CLOSABLE } from "../shell/chat-tab";
+import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TITLE } from "../shell/chat-tab";
 import { BAR } from "../shell/tab-bar";
 import { blocked } from "../shell/titlebar";
 import { closePrTab, prName, prPageHash, prTabOf, prTabs } from "./route";
@@ -43,7 +43,7 @@ export function PrTabs({ current }: { current: string }) {
           className={BUTTON}
         >
           {!ref || !row?.state ? <PullRequestOpen className="size-icon-md shrink-0" /> : <StateIcon state={row.state === "open" && row.draft ? "draft" : row.state} />}
-          <span className={cx(TITLE, ref && TITLE_CLOSABLE)}>{name}</span>
+          <span className={TITLE}>{name}</span>
         </button>
         {ref && (
           <button type="button" aria-label={`Close ${name}`} onClick={() => closePrTab(ref, current)} className={CLOSE}>

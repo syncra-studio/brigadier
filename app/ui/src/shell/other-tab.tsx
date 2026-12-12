@@ -16,7 +16,7 @@ import { FileIcon } from "../icons/file-types";
 import { useMockup } from "../mockup/live";
 import { findNotePin, findWebPin, toggleNotePin, toggleWebPin, usePins } from "../sidebar/pins";
 import { PIN_WORDS } from "../../../shared/pins";
-import { BUTTON, BUTTON_CLOSABLE, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
+import { BUTTON, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
 import { useNoteEmoji, useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
 import { HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
@@ -70,7 +70,7 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
         onClick={onSelect}
         onDoubleClick={onDoubleClick}
         onKeyDown={onKeyDown}
-        className={classes?.button ?? cx(BUTTON, !keycap && BUTTON_CLOSABLE)}
+        className={classes?.button ?? BUTTON}
       >
         {icon}
         <span className={classes?.title ?? cx(TITLE, italic && "italic")}>{name}</span>
@@ -78,7 +78,7 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
         <Keycap keycap={keycap} />
       </button>
       {!keycap && (
-        <button type="button" aria-label={`Close ${name} tab`} onClick={onClose} className={classes?.close ?? CLOSE}>
+        <button type="button" data-slot="tab-close" aria-label={`Close ${name} tab`} onClick={onClose} className={classes?.close ?? CLOSE}>
           <X className="size-icon-sm" />
         </button>
       )}

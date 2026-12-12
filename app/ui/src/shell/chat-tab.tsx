@@ -21,22 +21,21 @@ import { CHAT_TAB_WORDS } from "../../../shared/words";
 
 /* The tabs that aren't a session's own: its Chat tab and the draft's (tab-bar.tsx) [D848]. */
 // A tab [D44]: 32 tall on the row's middle line, its fill (session-tab's ::after) in front and on hover only.
-export const TAB = "session-tab app-no-drag group/tab flex min-w-0 items-center select-none";
+export const TAB = "session-tab app-no-drag group/tab flex items-center select-none";
 export const LOOK = (active: boolean) => (active ? "text-chat-title" : "text-toolbar-foreground");
-// Its 16 icon and title from the start, 10 in, 7 from the end; a title too long fades out [D44].
-export const BUTTON = "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-capsule ps-2.5 pe-1.75 focus-visible:focus-ring";
-export const TITLE = "tab-title min-w-0 flex-1 text-start";
-// Room for × where it shows: in front always, in back on hover [D44].
-export const TITLE_CLOSABLE = "group-hover/tab:me-5 group-data-active/tab:me-5";
-// The same room at the button's end, for a face with something after its title, so that keeps clear of × too.
-export const BUTTON_CLOSABLE = "group-hover/tab:pe-6.75 group-data-active/tab:pe-6.75";
-// ×: a 20 square 7 from the end, its 14 glyph, its own hover square; on the front tab always, others on hover [D44].
-const CLOSE_LOOK = "pointer-events-none absolute inset-y-0 my-auto flex cursor-pointer items-center justify-center rounded-sm opacity-0 hover:bg-fill hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
-const CLOSE_SHOWS = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-data-active/tab:pointer-events-auto group-data-active/tab:opacity-100";
-const CLOSE_AT_REST = cx(CLOSE_LOOK, "end-1.75 size-5");
+// Its 16 icon and title centred in it, 28 kept clear at its start for × and 11 at its end (session-tab); a title too
+// long ends in "…", as Safari's.
+export const BUTTON = "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-capsule focus-visible:focus-ring";
+export const TITLE = "tab-title min-w-0 text-start";
+// ×: as Safari's, a 16 circle 6 in from the tab's start, its 14 glyph, on any tab only while it's hovered [D44].
+const CLOSE_LOOK = "pointer-events-none absolute inset-y-0 my-auto flex cursor-pointer items-center justify-center opacity-0 hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
+const CLOSE_SHOWS = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100";
+const CLOSE_AT_REST = cx(CLOSE_LOOK, "start-1.5 size-4 rounded-full hover:bg-fill-hover");
 export const CLOSE = cx(CLOSE_AT_REST, CLOSE_SHOWS);
 // The same × with no place or size, for another bar to set its own (the Devices panel's, D118).
-export const CLOSE_UNPLACED = cx(CLOSE_LOOK, CLOSE_SHOWS);
+export const CLOSE_UNPLACED = cx(CLOSE_LOOK, "rounded-sm hover:bg-fill", CLOSE_SHOWS);
+// Chat's "…" where × would be on the other side: at its end, 6 in.
+const DOTS_AT_REST = cx(CLOSE_LOOK, "end-1.5 size-4 rounded-full hover:bg-fill-hover");
 // Working or unread, the chat's spinner or dot and its "…" share the ×'s slot: the "…" on hover, keyboard focus or while its menu is open, else the spinner [D287].
 const SWAP_IN = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-has-focus-visible/tab:pointer-events-auto group-has-focus-visible/tab:opacity-100 data-popup-open:pointer-events-auto data-popup-open:opacity-100";
 const SWAP_OUT = "group-hover/tab:invisible group-has-data-popup-open/tab:invisible group-has-focus-visible/tab:invisible";
@@ -103,11 +102,11 @@ function ProjectIcon({ project }: { project: string | null | undefined }) {
   return named ? <ProjectBadge id={named.id} name={named.name} icon={named.icon} /> : <Chat aria-hidden className="size-icon-md shrink-0" />;
 }
 
-/** A project's icon opens its settings: a 24 square on the icon's spot, hovered as the tab's "…" is; the tab's own button
- *  starts after it, so the title keeps its place. None for a chat with no project. */
+/** A project's icon opens its settings: a 24 square over the icon's spot in the tab's button (theme.css anchors it there),
+ *  hovered as the tab's "…" is. None for a chat with no project. */
 function ProjectSettingsButton({ named }: { named: { id: string; name: string; icon?: string | null | undefined } }) {
   return (
-    <TooltipIconButton look="bar" tooltip="Project settings" onMouseDown={noAutoscroll} onClick={() => openProject(named.id)} className="ms-1.5 size-6 shrink-0 cursor-pointer">
+    <TooltipIconButton look="bar" tooltip="Project settings" onMouseDown={noAutoscroll} onClick={() => openProject(named.id)} className="tab-project-settings size-6 cursor-pointer">
       <ProjectBadge id={named.id} name={named.name} icon={named.icon} />
     </TooltipIconButton>
   );
@@ -153,7 +152,6 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} className={cx(TAB, LOOK(active))} />}>
-        {settingsButton}
         <button
           type="button"
           role="tab"
@@ -165,16 +163,18 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
           onClick={() => selectTab(owner, CHAT)}
           onDoubleClick={startRename}
           // Plain, it's a title, not a button [D230].
-          className={cx(BUTTON, plain && "cursor-default!", settingsButton && "ps-1")}
+          className={cx(BUTTON, plain && "cursor-default!")}
         >
-          {!settingsButton && icon}
-          <span className={cx(TITLE, !plain && !archived && !keycap && (shown ? "me-5" : TITLE_CLOSABLE))}>{title}</span>
+          {settingsButton ? <span className="tab-icon-spot size-icon-md shrink-0" /> : icon}
+          <span className={TITLE}>{title}</span>
           <Keycap keycap={keycap} />
         </button>
+        {/* After the button it sits on, so its spot is laid out first. */}
+        {settingsButton}
         {/* Never at the row's end [D200]: its own toggle right after the plain title [D222], or in the tab where another's × is. */}
         {!archived && !keycap && (
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" aria-label={CHAT_TAB_WORDS.actions} className={shown ? cx(CLOSE_AT_REST, SWAP_IN) : CLOSE} />}>
+            <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" data-slot="tab-close" aria-label={CHAT_TAB_WORDS.actions} className={cx(DOTS_AT_REST, shown ? SWAP_IN : CLOSE_SHOWS)} />}>
               <DotsHorizontal className={plain ? undefined : "size-icon-sm"} />
             </DropdownMenuTrigger>
             {actions}
@@ -182,7 +182,7 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
         )}
         {/* Over the "…"'s own square, so the title's width holds as they swap. */}
         {shown && !keycap && (
-          <span className={cx("pointer-events-none absolute inset-y-0 flex items-center justify-center", plain ? "end-0 w-7" : "end-1.75 w-5", SWAP_OUT)}>
+          <span data-slot="tab-mark" className={cx("pointer-events-none absolute inset-y-0 flex items-center justify-center", plain ? "end-0 w-7" : "end-1.5 w-4", SWAP_OUT)}>
             <SidebarMark mark={shown} label={words ?? ""} />
           </span>
         )}

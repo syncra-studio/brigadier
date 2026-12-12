@@ -394,15 +394,13 @@
   /* Windows [new-design]: the caption buttons' inset from the window's end, past the page's 4px edge (the titlebar
      overlay's env values; with none, as under the dev flag, the board's 138px). */
   --spacing-caption: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 8.625rem)) - var(--spacing));
-  /* The tabs [D44]: an even share of the row from 90 to 240 each, then the strip scrolls under 40 fades at its
-     edges. Each tab's box takes the 2 between fills, a 1×12 rule in it. */
-  --spacing-session-tab-min: 5.625rem;
-  --spacing-session-tab-max: 15rem;
+  /* The tabs, as Safari's (measured on screen): an even share of the row each, the front one never under 197, the
+     others down to 33, a favicon alone, then the strip scrolls under 40 fades at its edges. A 1×16 rule between two. */
+  --spacing-session-tab-min: 2.0625rem;
+  --spacing-session-tab-front: 12.3125rem;
   --spacing-session-tab-fade: 2.5rem;
   --spacing-session-tab-rule: 1px;
-  --spacing-session-tab-rule-height: 0.875rem;
-  /* A title fades out over its end. */
-  --spacing-tab-title-fade: 1.5rem;
+  --spacing-session-tab-rule-height: 1rem;
   --container-new-tab: 28rem;
   /* The Pull requests tab's bar below this folds its chips into menus [D609]. */
   --container-pr-bar: 64rem;
@@ -2582,26 +2580,20 @@
   }
 }
 
-/* The tabs' widths [D44]: Chat always 240, never shrinking; every other tab an even share of the tab area (its
-   container) less Chat and "+", from 90 up to 240, then the strip scrolls; Chat stays put. The row is as wide as its
-   tabs, so "+" follows the last [D835 D310]. */
+/* The tabs' widths, as Safari's: the track takes the row up to "+", 32 tall with its tabs 1.5 in, every tab, Chat
+   too, an even share of it; the front one never under 197, the others never under 33, then the strip scrolls and Chat
+   stays put [D44 D835]. Alone, Chat is its plain title with "+" right after it [D196]. */
 @utility session-tab-list {
   position: relative;
-  /* With tabs open, they sit in one dark pill, 2 in, each tab a pill of its own (uB9LC); the chat alone has none. */
+  --chat-least: var(--spacing-session-tab-min);
   &:not([data-bare]) {
-    padding: 2px;
-    gap: 2px;
+    flex: 1 1 0;
+    padding: 1.5px;
     border-radius: var(--radius-capsule);
     background-color: var(--color-tab-strip);
   }
-  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max));
-  /* data-count has Chat in it. */
-  --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
-  --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
-  /* A session's tabs, among its agents' groups, 240 each however many are open, so each stays readable and easy to
-     hit: past the tab area the strip scrolls, and a group folds to its chip. */
-  [data-slot="session-tabs"] & {
-    --session-tab-width: var(--spacing-session-tab-max);
+  &:has(> .session-tab[data-active]) {
+    --chat-least: var(--spacing-session-tab-front);
   }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
@@ -2609,76 +2601,103 @@
   }
 }
 
-/* The strip scrolled: 40 fades at the edges it hides tabs under [D44]. */
+/* The tabs after Chat: a share of the track for each one it shows (data-count), and room for them all at their least
+   before Chat gives up its share; past that it scrolls, under 40 fades at the edges it hides tabs under [D44]. */
 @utility tab-scroll {
   --edge-size-x: var(--spacing-session-tab-fade);
+  --tabs: attr(data-count type(<number>), 1);
+  --least: calc(var(--tabs) * var(--spacing-session-tab-min));
+  flex: var(--tabs) 1 0;
+  min-width: min(var(--least), calc(100% - var(--chat-least)));
+  &:has(> .session-tab[data-active]) {
+    --least: calc((var(--tabs) - 1) * var(--spacing-session-tab-min) + var(--spacing-session-tab-front));
+  }
 }
 
-/* A title too long for its tab fades out at its end, no "…" [D44]. */
+/* A title too long for its tab ends in "…", as Safari's. */
 @utility tab-title {
   overflow: hidden;
   white-space: nowrap;
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--spacing-tab-title-fade)), transparent);
+  text-overflow: ellipsis;
 }
 
-/* A tab [D44]: 32 tall, its rounded fill in front and while hovered (::after), 2 between two fills where a
-   1×12 rule stands between two tabs in back (::before). */
+/* A tab, as Safari's: its capsule fill in front and while hovered (::after), a 1×16 rule on its end edge between two
+   in back (::before); its icon and title centred, 28 kept clear at its start for × and 11 at its end. Narrow, it's its
+   icon alone, and × takes the icon's place on hover. */
 @utility session-tab {
   position: relative;
   height: 100%;
+  flex: 1 1 0;
+  min-width: var(--spacing-session-tab-min);
+  container: session-tab / inline-size;
+  anchor-scope: --tab-icon;
   font-size: var(--text-label);
   line-height: var(--text-label--line-height);
-  font-weight: 430;
-  flex: 0 0 var(--session-tab-width);
   /* A new tab grows in, a closed one shrinks out faster, while the others make room [D49]. */
   transition:
+    flex-grow var(--duration-session-tab) var(--ease-session-tab),
     flex-basis var(--duration-session-tab) var(--ease-session-tab),
-    max-width var(--duration-session-tab) var(--ease-session-tab),
+    min-width var(--duration-session-tab) var(--ease-session-tab),
     opacity var(--duration-session-tab) var(--ease-session-tab);
-  &[data-tab-id="chat"][data-closing] {
-    max-width: 0;
-  }
-  &[data-tab-id="chat"]:not([data-plain], [data-closing]) {
-    flex-basis: var(--spacing-session-tab-max);
+  &[data-active] {
+    min-width: var(--spacing-session-tab-front);
   }
   /* Each held at its width after a close with the pointer, until it leaves the row (tab-bar.tsx). */
   &[data-frozen] {
-    flex-basis: attr(data-frozen px);
+    flex: 0 0 attr(data-frozen px);
+    min-width: 0;
+  }
+  &[data-frozen]:not([data-closing]) {
+    /* At once: its share and its width would ease apart and swell it on the way. */
+    transition: none;
+  }
+  /* Its icon and title centred between two springs, the start one 28 at least with the 6 gap, the end one 11. */
+  & > [role="tab"]::before,
+  & > [role="tab"]::after {
+    content: "";
+    flex: 1 1 0;
+  }
+  & > [role="tab"]::before {
+    min-width: 22px;
+  }
+  & > [role="tab"]::after {
+    min-width: 5px;
+  }
+  /* Chat has no ×, and its "…" at its end instead. */
+  &[data-tab-id="chat"] > [role="tab"] {
+    &::before {
+      min-width: 5px;
+    }
+    &::after {
+      min-width: 22px;
+    }
   }
   /* The only tab: no chip, its title plain and white, its icon 16 in and its title 48,
      growing from its title's width into tab 1 as a tab opens [D196]. */
   interpolate-size: allow-keywords;
   & > [role="tab"] {
-    transition:
-      padding-inline-start var(--duration-session-tab) var(--ease-session-tab),
-      gap var(--duration-session-tab) var(--ease-session-tab);
+    transition: gap var(--duration-session-tab) var(--ease-session-tab);
   }
   &[data-plain] {
     flex: 0 1 max-content;
+    min-width: 0;
+    container-type: normal;
     color: var(--color-chat-title);
     &::before,
-    &::after {
+    &::after,
+    & > [role="tab"]::before,
+    & > [role="tab"]::after {
       content: none;
     }
     & > [role="tab"] {
       padding-inline-start: calc(var(--spacing) * 2);
       gap: calc(var(--spacing) * 4);
     }
-    /* Cut with "…", its own "…" button 7 past it (the tab's end padding) [D200]. */
-    & .tab-title {
-      mask-image: none;
-      text-overflow: ellipsis;
-    }
-  }
-  /* As a tab, its title's fade past its words, so one that fits shows whole as it grows from its title's width. */
-  &[data-tab-id="chat"]:not([data-plain]) .tab-title {
-    padding-inline-end: var(--spacing-tab-title-fade);
   }
   &::after {
     content: "";
     position: absolute;
-    inset-block: 0;
-    inset-inline: 0;
+    inset: 0;
     z-index: -1;
     border-radius: var(--radius-capsule);
     background-color: var(--color-fill);
@@ -2693,18 +2712,20 @@
   }
   &[data-fresh] {
     @starting-style {
-      flex-basis: 0;
+      flex-grow: 0;
+      min-width: 0;
       opacity: 0;
     }
   }
   &[data-closing] {
-    flex-basis: 0;
+    flex: 0 0 0;
+    min-width: 0;
     opacity: 0;
     overflow: hidden;
     transition-duration: var(--duration-session-tab-close);
   }
-  /* The rule between two tabs in back, on their shared edge, and between the last one in back and "+"; none beside the
-     front tab (no data-separator) or a hovered one, either side [D437 D840 D215]. */
+  /* The rule between two tabs in back, on their shared edge; none beside the front tab (no data-separator) or a
+     hovered one, either side, nor after the last [D437 D840 D215]. */
   &::before {
     content: "";
     position: absolute;
@@ -2731,6 +2752,37 @@
       transition: none;
     }
   }
+}
+/* Too narrow for its title, as Safari's: its icon alone, centred, and on hover its × in the icon's place. */
+@container session-tab (width < 100px) {
+  .session-tab > [role="tab"] {
+    &::before,
+    &::after {
+      min-width: 0;
+    }
+    & > :is(.tab-title, [data-slot="browser-your-turn"]) {
+      display: none;
+    }
+  }
+  /* Chat's mark too, in its icon's place. */
+  .session-tab:is(:hover:has(> [data-slot="tab-close"]), :has(> [data-slot="tab-mark"])) > [role="tab"] > :first-child {
+    visibility: hidden;
+  }
+  .session-tab > :is([data-slot="tab-close"], [data-slot="tab-mark"]) {
+    inset-inline: 0;
+    margin-inline: auto;
+  }
+}
+/* The project's settings button on Chat's icon spot, wherever centring puts it (chat-tab.tsx). */
+.tab-icon-spot {
+  anchor-name: --tab-icon;
+}
+.tab-project-settings {
+  position: absolute;
+  position-anchor: --tab-icon;
+  left: anchor(center);
+  top: anchor(center);
+  translate: -50% -50%;
 }
 
 /* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
@@ -2817,11 +2869,14 @@
   background: var(--group);
 }
 .session-tab[data-folded] {
-  flex-basis: 0;
+  flex: 0 0 0;
+  min-width: 0;
   overflow: hidden;
   visibility: hidden;
   transition:
+    flex-grow var(--duration-session-tab) var(--ease-session-tab),
     flex-basis var(--duration-session-tab) var(--ease-session-tab),
+    min-width var(--duration-session-tab) var(--ease-session-tab),
     visibility 0s linear var(--duration-session-tab);
   &::before {
     opacity: 0;
