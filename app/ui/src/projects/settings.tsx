@@ -16,7 +16,7 @@ import { showToast } from "../components/toast";
 import { ProfileDisc } from "../browser/profile-mark";
 import { useDefaultProfile, useProfiles } from "../browser/profiles";
 import { useDaemon } from "../daemon";
-import { ChatCompose, Copy, Folder, FolderOpen, Plus, Terminal, Trash } from "../icons";
+import { Copy, Folder, FolderOpen, Plus, Terminal, Trash } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
@@ -170,13 +170,21 @@ function WorkInRow({ project, error, onSave }: { project: Project; error?: strin
   );
 }
 
-type Group = "project" | "sessions" | "setup" | "remove";
+type Group = "project" | "setup" | "remove";
 const GROUPS = [
   { id: "project", label: "Project", line: "Where it is and the GitHub account it uses", icon: Folder, tone: "bg-group-blue" },
-  { id: "sessions", label: "New sessions", line: "How each new session here starts", icon: ChatCompose, tone: "bg-group-purple" },
   { id: "setup", label: "Setup", line: "Secret files and scripts for each new worktree", icon: Terminal, tone: "bg-group-orange" },
   { id: "remove", label: "Remove", line: "Take it out of Brigadier", icon: Trash, tone: "bg-group-red" },
 ] as const;
+/** Project's second section: how each new session here starts. */
+const NEW_SESSIONS = { label: "New sessions", line: "How each new session here starts" };
+
+const Heading = ({ label, line, className }: { label: string; line: string; className?: string }) => (
+  <div className={cx("flex flex-col gap-0.5 px-2", className)}>
+    <h2 className="text-sm font-medium">{label}</h2>
+    <p className="text-xs text-muted-foreground">{line}</p>
+  </div>
+);
 
 function ProjectSettings({ project, source }: { project: Project; source: SettingsSource }) {
   // With none of its own, a project's branches start with Settings › Git's prefix.
@@ -316,10 +324,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
           </NavList>
         </nav>
         <div className="scroll-gutter flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto ps-6 pe-3.5 pt-4 pb-6">
-          <div className="flex flex-col gap-0.5 px-2">
-            <h2 className="text-sm font-medium">{picked.label}</h2>
-            <p className="text-xs text-muted-foreground">{picked.line}</p>
-          </div>
+          <Heading {...picked} />
           {group === "remove" ? (
             <section className="rounded-control border border-destructive-border p-1">
               <ul aria-label="Remove project">
@@ -359,31 +364,6 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
                   </Row>
                   )}
                   {githubRow}
-                </>
-              )}
-              {group === "sessions" && (
-                <>
-                  <Row label={PROJECT_WORDS.defaultModel.label} line={PROJECT_WORDS.defaultModel.line} error={errors.default_agent}>
-                    <DefaultModel project={project} onSave={(change, args) => save("default_agent", change, args)} />
-                  </Row>
-                  {!folderKind && <WorkInRow project={project} error={errors.work_in} onSave={({ change, arg }) => save("work_in", change, ["--work-in", arg])} />}
-                  <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
-                    <Select
-                      label={PROJECT_WORDS.browserProfile.label}
-                      // One that's gone is the default, as Rust resolves it [D769].
-                      value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback.id}
-                      align="end"
-                      className="w-full"
-                      onChange={(id) => save("browser_profile", { browser_profile: id }, ["--browser-profile", id])}
-                      options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))}
-                    />
-                  </Row>
-                  <Row label={PROJECT_WORDS.trust.label} line={PROJECT_WORDS.trust.line} error={errors.trusted}>
-                    <Switch aria-label={PROJECT_WORDS.trust.label} checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
-                  </Row>
-                  <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
-                    <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? inherited} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
-                  </Row>
                 </>
               )}
               {group === "setup" && (
@@ -439,6 +419,34 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
                 </>
               )}
             </ul>
+          )}
+          {group === "project" && (
+            <>
+              <Heading {...NEW_SESSIONS} className="mt-4" />
+              <ul aria-label={NEW_SESSIONS.label}>
+                <Row label={PROJECT_WORDS.defaultModel.label} line={PROJECT_WORDS.defaultModel.line} error={errors.default_agent}>
+                  <DefaultModel project={project} onSave={(change, args) => save("default_agent", change, args)} />
+                </Row>
+                {!folderKind && <WorkInRow project={project} error={errors.work_in} onSave={({ change, arg }) => save("work_in", change, ["--work-in", arg])} />}
+                <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
+                  <Select
+                    label={PROJECT_WORDS.browserProfile.label}
+                    // One that's gone is the default, as Rust resolves it [D769].
+                    value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback.id}
+                    align="end"
+                    className="w-full"
+                    onChange={(id) => save("browser_profile", { browser_profile: id }, ["--browser-profile", id])}
+                    options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))}
+                  />
+                </Row>
+                <Row label={PROJECT_WORDS.trust.label} line={PROJECT_WORDS.trust.line} error={errors.trusted}>
+                  <Switch aria-label={PROJECT_WORDS.trust.label} checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
+                </Row>
+                <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
+                  <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? inherited} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
+                </Row>
+              </ul>
+            </>
           )}
         </div>
       </div>
