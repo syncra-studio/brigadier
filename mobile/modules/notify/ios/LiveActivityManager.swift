@@ -1,4 +1,6 @@
 import Foundation
+import UIKit
+import WebKit
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -55,6 +57,8 @@ final class LiveActivityManager {
                     "session": activity.attributes.session,
                     "project": activity.attributes.project,
                     "title": activity.attributes.title,
+                    "projectIcon": activity.attributes.projectIcon,
+                    "hasProjectIcon": activity.attributes.projectIconData != nil,
                     "state": activity.content.state.state,
                     "detail": activity.content.state.detail,
                     "startedAt": activity.content.state.startedAt,
@@ -75,6 +79,8 @@ final class LiveActivityManager {
             let session = (attrs["session"] as? String) ?? ""
             let project = (attrs["project"] as? String) ?? ""
             let title = (attrs["title"] as? String) ?? ""
+            let projectIcon = (attrs["projectIcon"] as? String) ?? ""
+            let projectIconData = await ProjectIconThumb.make(uri: (attrs["projectIconUri"] as? String) ?? "", kind: (attrs["projectIconKind"] as? String) ?? "")
             guard !session.isEmpty else {
                 throw NSError(domain: "BrigadierLiveActivity", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing session id"])
             }
@@ -87,7 +93,11 @@ final class LiveActivityManager {
             }
             let placeholder: (String) -> Bool = { t in t.isEmpty || t == "New chat" || t == "Untitled" }
             if let existing = active.first {
-                let replace = !title.isEmpty && existing.attributes.title != title && placeholder(existing.attributes.title)
+                // A placeholder's real title, or its project or the project's icon changed (an icon kept just after start).
+                let replace = (!title.isEmpty && existing.attributes.title != title && placeholder(existing.attributes.title))
+                    || existing.attributes.project != project
+                    || existing.attributes.projectIcon != projectIcon
+                    || existing.attributes.projectIconData != projectIconData
                 if !replace {
                     for extra in active.dropFirst() {
                         cancelObservers(for: extra.id)
@@ -102,7 +112,7 @@ final class LiveActivityManager {
                     await old.end(nil, dismissalPolicy: .immediate)
                 }
             }
-            let attributes = BrigadierSessionAttributes(mac: mac, session: session, project: project, title: title)
+            let attributes = BrigadierSessionAttributes(mac: mac, session: session, project: project, title: title, projectIcon: projectIcon, projectIconData: projectIconData)
             let activity: Activity<BrigadierSessionAttributes>
             do {
                 activity = try Activity.request(attributes: attributes, content: content, pushType: .token)
@@ -246,4 +256,97 @@ final class LiveActivityManager {
         pair?.1.cancel()
     }
     #endif
+}
+
+/// A project's logo as the Live Activity carries it: the image kept on the device (lists/logos.ts) drawn 40×40, filled
+/// and cropped, then a PNG (with transparency) or a JPEG of at most 1800 bytes, or none, so ActivityKit's 4 KB
+/// attributes never refuse the activity. An SVG is drawn by WebKit first, as the desktop's <img> draws it.
+enum ProjectIconThumb {
+    static let side: CGFloat = 40
+    static let maxBytes = 1800
+
+    static func make(uri: String, kind: String) async -> Data? {
+        guard !uri.isEmpty, let url = URL(string: uri), let data = try? Data(contentsOf: url) else { return nil }
+        let image: UIImage?
+        if kind == "svg" {
+            image = await svgImage(String(decoding: data, as: UTF8.self))
+        } else {
+            image = UIImage(data: data)
+        }
+        return image.flatMap(compress)
+    }
+
+    private static func compress(_ image: UIImage) -> Data? {
+        let alpha = image.cgImage.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? true
+        for size in [side, 32, 24] {
+            if alpha, let png = draw(image, size, opaque: false).pngData(), png.count <= maxBytes { return png }
+            let flat = draw(image, size, opaque: true)
+            for quality in [0.8, 0.6, 0.4, 0.25] as [CGFloat] {
+                if let jpeg = flat.jpegData(compressionQuality: quality), jpeg.count <= maxBytes { return jpeg }
+            }
+        }
+        return nil
+    }
+
+    private static func draw(_ image: UIImage, _ size: CGFloat, opaque: Bool) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = opaque
+        return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image { _ in
+            let fill = max(size / max(image.size.width, 1), size / max(image.size.height, 1))
+            let w = image.size.width * fill, h = image.size.height * fill
+            image.draw(in: CGRect(x: (size - w) / 2, y: (size - h) / 2, width: w, height: h))
+        }
+    }
+
+    /// The badge's dark scheme wins, the app being dark (rows.tsx's asImage); 2 seconds at most, so start never hangs.
+    @MainActor
+    private static func svgImage(_ svg: String) async -> UIImage? {
+        let xml = svg.replacingOccurrences(of: #"@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}"#, with: "$1", options: [.regularExpression, .caseInsensitive])
+        let px = Int(side)
+        let html = "<html><body style='margin:0;background:transparent'><img width=\(px) height=\(px) style='display:block;object-fit:cover' src='data:image/svg+xml;base64,\(Data(xml.utf8).base64EncodedString())'></body></html>"
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: side, height: side))
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        // Behind the app's own views: WebKit draws only a view in a window.
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        window?.insertSubview(web, at: 0)
+        defer { web.removeFromSuperview() }
+        let loaded = Loaded()
+        web.navigationDelegate = loaded
+        web.loadHTMLString(html, baseURL: nil)
+        guard await loaded.wait(seconds: 2) else { return nil }
+        let config = WKSnapshotConfiguration()
+        config.rect = web.bounds
+        config.snapshotWidth = NSNumber(value: Double(side))
+        return try? await web.takeSnapshot(configuration: config)
+    }
+
+    @MainActor
+    private final class Loaded: NSObject, WKNavigationDelegate {
+        private var waiting: CheckedContinuation<Bool, Never>?
+        private var result: Bool?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(false) }
+
+        func wait(seconds: Double) async -> Bool {
+            if let result { return result }
+            return await withCheckedContinuation { continuation in
+                waiting = continuation
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    self?.finish(false)
+                }
+            }
+        }
+
+        private func finish(_ ok: Bool) {
+            if result == nil { result = ok }
+            waiting?.resume(returning: result!)
+            waiting = nil
+        }
+    }
 }

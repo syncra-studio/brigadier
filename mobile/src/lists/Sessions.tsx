@@ -1,5 +1,5 @@
 // The Mac's sessions as the desktop's sidebar lists them by projects (sidebar/sidebar.tsx, project-row.tsx, row.tsx,
-// components/nav.tsx): Pinned projects, Projects by name, each folding its chats under it, then Chats, the sessions in
+// components/nav.tsx): Pinned sessions and projects, Projects by name, each folding its chats under it, then Chats, the sessions in
 // no project; rows by the user's last send, newest first, each with its one trailing mark [D30 D31 D63 D173]; and
 // Archived docked below the list (sessions/archived.tsx) [D198].
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
@@ -218,7 +218,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const projectOf = new Map(every.projects.map((project) => [`${project.mac}:${project.id}`, project]));
   const inProject = (row: Listed) => Boolean(row.project && projectOf.has(`${row.mac}:${row.project}`));
   const seen = (row: Listed) => (inProject(row) ? !hidden.has(`${row.mac}:${row.project}`) : !v.hideChats);
-  const sorted = (list: Listed[]) => list.filter(shown).filter(seen).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (v.sort === "updated" ? byActivity(a, b) : byLastSend(a, b)));
+  const sorted = (list: Listed[]) => list.filter(shown).filter(seen).sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0) || (v.sort === "updated" ? byActivity(a, b) : byLastSend(a, b)));
   const live = sorted(rows);
   const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
   // What needs you sits on top, out of its project or Recents; by sessions, what works sits dimmed at the foot, as the
@@ -227,7 +227,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const working = v.grouping === "sessions" ? live.filter((row) => row.mark === "working" && connectedSet.has(row.mac)) : [];
   const rest = live.filter((row) => !needsYou(row) && !working.includes(row));
   const chatsIn = (project: ListedProject, from = live) => from.filter((row) => row.project === project.id && row.mac === project.mac);
-  const homeless = rest.filter((row) => !inProject(row));
+  // By projects, a pinned session sits in Pinned, out of its project and Chats; its project still counts it.
+  const pinnedRows = v.grouping === "projects" ? rest.filter((row) => row.pinned) : [];
+  const unpinnedRest = rest.filter((row) => !pinnedRows.includes(row));
+  const homeless = unpinnedRest.filter((row) => !inProject(row));
   const everyProject = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
   const byName = everyProject.filter((p) => !hidden.has(`${p.mac}:${p.id}`));
   // All computers: a project of the same name on another computer says which computer each is on.
@@ -235,7 +238,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const projectLines = (list: ListedProject[]) =>
     list.flatMap((project): Line[] => {
       const key = `project:${project.mac}:${project.id}`;
-      const chats = chatsIn(project, rest);
+      const chats = chatsIn(project, unpinnedRest);
       const head: Line = { kind: "project", project, open: isOpen(key), dot: !isOpen(key) && attentionOf(chatsIn(project), null) };
       if (!isOpen(key)) return [head];
       return [head, ...(chats.length || chatsIn(project).length ? chats.map((row): Line => ({ kind: "row", row, indent: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChats, indent: true, of: key } as const])];
@@ -297,7 +300,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
                 ...(working.length ? [section("working", `${SIDEBAR_WORDS.working} · ${working.length}`, working.map((row): Line => ({ kind: "row", row, indent: false, badged: true, dim: true })))] : []),
               ]
             : [
-                ...(pinned.length ? [section("pinned", SIDEBAR_WORDS.pinned, projectLines(pinned))] : []),
+                ...(pinned.length || pinnedRows.length ? [section("pinned", SIDEBAR_WORDS.pinned, [...pinnedRows.map((row): Line => ({ kind: "row", row, indent: false, badged: true })), ...projectLines(pinned)])] : []),
                 // Always there, for its +: with no project yet, says so.
                 section("projects", SIDEBAR_WORDS.projects, byName.length ? projectLines(unpinned) : [{ kind: "empty", words: "No projects yet", indent: false, of: "projects" }]),
                 ...(v.hideChats ? [] : [section("none", SIDEBAR_WORDS.chats, homeless.length ? homeless.map((row): Line => ({ kind: "row", row, indent: false })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "none" }])]),

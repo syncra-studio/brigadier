@@ -1,5 +1,6 @@
 import ActivityKit
 import SwiftUI
+import UIKit
 import WidgetKit
 
 func liveActivityURL(mac: String, session: String) -> URL? {
@@ -102,12 +103,35 @@ struct BrigadierMarkView: View {
     }
 }
 
+/// A project's badge, the app's ProjectBadge: its logo, else its emoji, else its initials on its tag's or its name's hue;
+/// no project, the chat bubble.
 struct ProjectBadgeView: View {
     let project: String
     var size: CGFloat = 20
+    var icon: String = ""
+    var iconData: Data? = nil
 
     var body: some View {
-        if project.isEmpty {
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        if let data = iconData, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(shape)
+        } else if icon.hasPrefix("emoji:") {
+            ZStack {
+                shape.fill(LiveActivityTheme.fill)
+                Text(String(icon.dropFirst(6)))
+                    .font(.system(size: size * 0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .frame(width: size, height: size)
+        } else if icon.hasPrefix("tag:"), !project.isEmpty {
+            let tiles = LiveActivityTheme.tiles
+            initials(on: tiles[min(max(Int(icon.dropFirst(4)) ?? 0, 0), tiles.count - 1)])
+        } else if project.isEmpty {
             ZStack {
                 RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                     .fill(LiveActivityTheme.fill)
@@ -117,17 +141,20 @@ struct ProjectBadgeView: View {
             }
             .frame(width: size, height: size)
         } else {
-            let hue = LiveActivityTheme.tiles[hueOf(project, count: LiveActivityTheme.tiles.count)]
-            ZStack {
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .fill(hue)
-                Text(projectInitials(project))
-                    .font(.system(size: max(9, size * 0.45), weight: .bold))
-                    .foregroundStyle(LiveActivityTheme.tileInk)
-                    .lineLimit(1)
-            }
-            .frame(width: size, height: size)
+            initials(on: LiveActivityTheme.tiles[hueOf(project, count: LiveActivityTheme.tiles.count)])
         }
+    }
+
+    private func initials(on hue: Color) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(hue)
+            Text(projectInitials(project))
+                .font(.system(size: max(9, size * 0.45), weight: .bold))
+                .foregroundStyle(LiveActivityTheme.tileInk)
+                .lineLimit(1)
+        }
+        .frame(width: size, height: size)
     }
 
     private func hueOf(_ name: String, count: Int) -> Int {
@@ -219,7 +246,7 @@ struct LockScreenLiveActivityView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                ProjectBadgeView(project: context.attributes.project, size: 20)
+                ProjectBadgeView(project: context.attributes.project, size: 20, icon: context.attributes.projectIcon, iconData: context.attributes.projectIconData)
                 Text(context.attributes.project.isEmpty ? "Brigadier" : context.attributes.project)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(LiveActivityTheme.mutedForeground)
@@ -250,12 +277,27 @@ struct LockScreenLiveActivityView: View {
     }
 }
 
+/// The island's small mark: the project's own logo or emoji where it has one, else Brigadier's.
+struct IslandMarkView: View {
+    let attributes: BrigadierSessionAttributes
+    let size: CGFloat
+    let mark: CGFloat
+
+    var body: some View {
+        if attributes.projectIconData != nil || attributes.projectIcon.hasPrefix("emoji:") {
+            ProjectBadgeView(project: attributes.project, size: size, icon: attributes.projectIcon, iconData: attributes.projectIconData)
+        } else {
+            BrigadierMarkView(size: mark, color: LiveActivityTheme.foreground)
+        }
+    }
+}
+
 struct CompactLeadingView: View {
     let context: ActivityViewContext<BrigadierSessionAttributes>
 
     var body: some View {
         HStack(spacing: 4) {
-            BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
+            IslandMarkView(attributes: context.attributes, size: 16, mark: 14)
             Circle()
                 .fill(statusColor(for: context.state.state))
                 .frame(width: 6, height: 6)
@@ -302,7 +344,7 @@ struct MinimalView: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
+            IslandMarkView(attributes: context.attributes, size: 14, mark: 14)
             Circle()
                 .fill(statusColor(for: context.state.state))
                 .frame(width: 5, height: 5)
@@ -316,7 +358,7 @@ struct ExpandedLeadingView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ProjectBadgeView(project: context.attributes.project, size: 18)
+            ProjectBadgeView(project: context.attributes.project, size: 18, icon: context.attributes.projectIcon, iconData: context.attributes.projectIconData)
             Text(context.attributes.project.isEmpty ? "Brigadier" : context.attributes.project)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(LiveActivityTheme.mutedForeground)

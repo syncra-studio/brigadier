@@ -54,8 +54,12 @@ export function keep(pk: string, key: string, value: unknown, delay = 500) {
   timer = setTimeout(() => void flush(false), delay);
 }
 
+/** What else keeps a computer's things on the device (lists/logos.ts), told when it is forgotten. */
+export const onForget = new Set<(pk: string) => void>();
+
 /** Computer `pk` forgotten or refusing this phone: nothing of it stays on the device. */
 export function forgetCache(pk: string) {
+  for (const forget of onForget) forget(pk);
   for (const id of [...memory.keys()]) if (id.startsWith(idOf(pk, ""))) (memory.delete(id), dirty.delete(id));
   try {
     if (dirOf(pk).exists) dirOf(pk).delete();
