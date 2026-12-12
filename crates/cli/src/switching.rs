@@ -105,6 +105,7 @@ pub fn switch_session(
         Ok(v) if v["ok"] == true => None,
         _ if retry && retryable(&r) => None,
         Ok(v) if matches!(v["error"].as_str(), Some("off" | "not_limited" | "held")) => None,
+        Ok(v) if v["error"] == "review" => None, // a reviewer's limit is its end [D3026]
         // Set to wait: the limit's row says when it carries on [D182].
         Ok(v) if v["error"] == "no_target" && v["wait"] == true => None,
         Ok(v) => Some((v["message"].as_str().or(v["error"].as_str()).unwrap_or("")).to_string()),
@@ -443,7 +444,9 @@ fn pick_account(
             // One last seen on the current login is asked first: it may be on another by now.
             (same(id) || room(a, id, model)) && {
                 let c = check(a, data, id, cwd);
-                usable(&c) && !same(id) && room(a, id, model)
+                let l = c["models"].as_array().filter(|_| !model.is_empty()); // it lists the model
+                let fits = l.is_none_or(|l| l.is_empty() || l.iter().any(|x| x == model));
+                usable(&c) && !same(id) && room(a, id, model) && fits
             }
         })
 }
