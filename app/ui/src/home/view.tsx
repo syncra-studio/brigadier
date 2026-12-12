@@ -13,8 +13,6 @@ import { SendButton } from "../components/composer/send-button";
 import { showToast } from "../components/toast";
 import { openThread } from "../daemon";
 import { store } from "../onboarding/api";
-import { INTRO_DROP } from "../onboarding/intro-canvas";
-import { IntroMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
 import { draftOf, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
 import { usePutBack } from "../session/side";
@@ -107,11 +105,6 @@ export function HomeView(props: HomeProps) {
   const holder = project ? props.localHolder : undefined;
   const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
   const field = useRef<ComposerFieldHandle>(null);
-  // The intro's mark (onboarding/mark.tsx) from its drop as Home shows: its wave and colours, on for as long as it's shown.
-  const [markClock] = useState(() => {
-    const start = performance.now();
-    return () => INTRO_DROP + (performance.now() - start) / 1000;
-  });
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);
   const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
@@ -315,11 +308,11 @@ export function HomeView(props: HomeProps) {
   if (props.review || bar) return composer;
   return (
     <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero, the composer under it as the page's one glass bar, together in the page's upper part: a third of the room above them, the rest below. */}
+      {/* The hero, the composer under it as the page's one glass bar, together in the page's upper part: a quarter of the room above them, the rest below. */}
       <div className="flex min-h-fit flex-1 flex-col items-center gap-6 px-4 py-8">
         <span aria-hidden className="-mb-6 flex-1" />
-        <div className="flex flex-col items-center gap-5 select-none">
-          <IntroMark clock={markClock} settled={false} alive still={matchMedia("(prefers-reduced-motion: reduce)").matches} className="size-14 overflow-visible text-foreground" />
+        <div className="flex flex-col items-center gap-1 select-none">
+          <p className="text-base text-muted-foreground">{HOME_WORDS.greeting(new Date().getHours())}</p>
           <h1 className="text-center font-display text-hero font-normal tracking-hero">
             {project && projects ? (
               <>
@@ -332,7 +325,7 @@ export function HomeView(props: HomeProps) {
           </h1>
         </div>
         <div className="home-composer -mb-3 w-full">{composer}</div>
-        <span aria-hidden className="-mt-6 flex-2" />
+        <span aria-hidden className="-mt-6 flex-3" />
       </div>
     </div>
   );

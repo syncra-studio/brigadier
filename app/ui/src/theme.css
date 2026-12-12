@@ -2943,16 +2943,18 @@
 @utility home-tint {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--tint) 13%, transparent) 0%, color-mix(in srgb, var(--tint) 5%, transparent) 70%);
 }
-/* Home's composer is the page's one bar: the glass ⌘K has, its strips too, its words ⌘K's size. */
+/* Home's composer is the page's one bar: the glass ⌘K has, its strips too; a short, narrow one whose one row is as tall as its corners are round. */
 @utility home-composer {
+  --container-reading: var(--container-card-one-row);
   & :is([data-slot="composer-card"], [data-slot="composer-rail-item"]) {
     background-color: var(--color-material);
     backdrop-filter: blur(var(--blur-material)) saturate(170%);
     box-shadow: var(--shadow-material);
   }
-  & [data-slot="composer-field"] {
-    font-size: var(--text-lg);
-    line-height: var(--text-lg--line-height);
+  /* The field's words and its placeholder (in Lexical's own hidden box): a line as tall as the buttons beside it. */
+  & [data-slot="composer-field"] :is([contenteditable], [aria-hidden] > div) {
+    min-height: 0;
+    padding-block: calc(var(--spacing) * 0.5);
   }
 }
 /* ⌘K's New session: Home's composer in the bar's glass, one sheet, its card's own ground cleared; the field the search's size. */

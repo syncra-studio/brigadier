@@ -214,20 +214,17 @@ const CORE_ENTRIES = CORE_BARS.flatMap((height, column) => (height > 0 ? [{ colu
 /**
  * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
  * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
- * on each beat, then draining back to white as the mark glides up. `alive`: never draining, it waves
- * and beats in its colours for as long as it's drawn (Home's).
+ * on each beat, then draining back to white as the mark glides up.
  */
 export function IntroMark({
   clock,
   settled,
   still,
-  alive,
   className,
 }: {
   clock: (() => number) | null;
   settled: boolean;
   still: boolean;
-  alive?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -255,14 +252,14 @@ export function IntroMark({
       raf = 0;
       if (document.hidden || done) return;
       const t = clock();
-      if (!alive && t >= INTRO_T.markUp[1]) {
+      if (t >= INTRO_T.markUp[1]) {
         done = true;
         rest();
         return;
       }
       if (t >= INTRO_T.markIn[0]) {
         const mi = easeOut(seg(t, INTRO_T.markIn));
-        const mu = alive ? 0 : easeInOut(seg(t, INTRO_T.markUp));
+        const mu = easeInOut(seg(t, INTRO_T.markUp));
         const amount = mi * (1 - mu);
 
         STRIPES.forEach((height, i) => {
@@ -301,7 +298,7 @@ export function IntroMark({
       document.removeEventListener("visibilitychange", onVis);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [clock, settled, still, alive]);
+  }, [clock, settled, still]);
 
   return (
     <svg viewBox="0 0 256 256" aria-hidden className={className}>
