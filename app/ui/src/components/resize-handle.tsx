@@ -12,12 +12,10 @@ export const px = (name: string) => {
  * The grab area straddling a column's edge (the old SidebarResizeHandle): Files' start edge, or with `end` the left
  * sidebar's: 8 wide just past its edge, top to bottom over the titlebar row too, with no line [D21 D188]. The
  * width goes on `holder`'s data-width while dragged. Dragged under `hideBelow` it closes; with `onOpen` the drag goes on,
- * and coming back over it opens again, a tap on the trackpad each way (no closer than half a second apart). Slowed near
- * `rest`, it holds there with a tap [Arc's numbers].
+ * and coming back over it opens again, a tap on the trackpad each way (no closer than half a second apart). Near `rest`
+ * it holds there with a tap, at any speed, so the default is felt in passing [Arc's distance; the owner's ask].
  */
 
-/** Under this speed (px a ms) a drag near the default holds there. */
-const SNAP_SPEED = 0.05;
 /** The least time (ms) between two taps as the drag closes and opens it. */
 const TAP_REST = 500;
 export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, onOpen, onReset, hideBelow, rest, end = false, min = "--spacing-sidebar-min", max = "--spacing-sidebar-max", holder = (handle) => handle.parentElement }: {
@@ -39,7 +37,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
   onWidth: (width: number) => void;
   onClose: () => void;
 }) {
-  const start = useRef<{ x: number; width: number; closed: boolean; at: number; time: number; snapped: boolean; tapped: number } | null>(null);
+  const start = useRef<{ x: number; width: number; closed: boolean; snapped: boolean; tapped: number } | null>(null);
   const latest = useRef<number | null>(null);
 
   const stop = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -62,7 +60,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         if (!panel) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        start.current = { x: event.clientX, width: panel.getBoundingClientRect().width, closed: false, at: event.clientX, time: event.timeStamp, snapped: false, tapped: -Infinity };
+        start.current = { x: event.clientX, width: panel.getBoundingClientRect().width, closed: false, snapped: false, tapped: -Infinity };
         latest.current = null;
         setResizing(true);
       }}
@@ -74,9 +72,6 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         const wanted = start.current.width + (event.clientX - start.current.x) * (rtl !== end ? 1 : -1);
         const least = px(min);
         const drag = start.current;
-        const speed = Math.abs(event.clientX - drag.at) / Math.max(event.timeStamp - drag.time, 1);
-        drag.at = event.clientX;
-        drag.time = event.timeStamp;
         const tap = () => {
           if (event.timeStamp - drag.tapped < TAP_REST) return;
           drag.tapped = event.timeStamp;
@@ -98,8 +93,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
           tap();
           onOpen?.();
         }
-        const near = Boolean(rest) && Math.abs(wanted - px(rest!)) <= px("--spacing-left-sidebar-snap");
-        const snapped = near && (drag.snapped || speed < SNAP_SPEED);
+        const snapped = Boolean(rest) && Math.abs(wanted - px(rest!)) <= px("--spacing-left-sidebar-snap");
         if (snapped && !drag.snapped) window.brigadier?.haptic("generic");
         drag.snapped = snapped;
         const held = snapped ? px(rest!) : wanted;
