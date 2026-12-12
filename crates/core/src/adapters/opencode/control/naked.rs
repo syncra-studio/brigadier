@@ -9,10 +9,16 @@ use crate::Spec;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// The launch's folder and switches, the user's providers, and its plugins: theirs first.
-pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, String)>) {
-    let dir = spec.dir.join("oc-config");
-    let _ = std::fs::create_dir_all(&dir);
+const PROVIDERS: &[&str] = &[
+    "provider",
+    "providers",
+    "enabled_providers",
+    "disabled_providers",
+];
+
+/// Isolates OpenCode from the user's global, project, and Claude Code config folders.
+fn isolate(dir: &Path, env: &mut Vec<(String, String)>) {
+    let _ = std::fs::create_dir_all(dir);
     env.push(("OPENCODE_CONFIG_DIR".into(), dir.display().to_string()));
     for key in [
         "OPENCODE_DISABLE_CLAUDE_CODE",
@@ -20,36 +26,64 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
     ] {
         env.push((key.into(), "1".into()));
     }
+}
+
+/// Reads the user's `opencode.json` and `opencode.jsonc`, resolving `{file:./…}` against `user`.
+fn saved_configs(user: &Path) -> Vec<Value> {
+    let base = user.display().to_string().replace('\\', "/");
+    ["opencode.json", "opencode.jsonc"]
+        .into_iter()
+        .map(|name| {
+            // A `{file:./…}` there reads beside that file, not in the session's folder; forward
+            // slashes, which need no escape in its JSON.
+            let text = std::fs::read_to_string(user.join(name)).unwrap_or_default();
+            let text = ["./", "../"].iter().fold(text, |t, r| {
+                t.replace(&format!("{{file:{r}"), &format!("{{file:{base}/{r}"))
+            });
+            serde_json::from_str(&super::super::commands::jsonc(&text)).unwrap_or_default()
+        })
+        .collect()
+}
+
+/// Copies `keys` from `saved` into `config`, merging objects in order and skipping nulls.
+fn copy_keys(config: &mut Value, saved: &Value, keys: &[&str]) {
+    for key in keys {
+        // `get_mut`, as indexing would leave a null the user never set, which OpenCode refuses.
+        let had = config.get_mut(*key).and_then(Value::as_object_mut);
+        match (had, saved[*key].as_object()) {
+            (Some(had), Some(more)) => had.extend(more.clone()),
+            _ if !saved[*key].is_null() => config[*key] = saved[*key].clone(),
+            _ => {}
+        }
+    }
+}
+
+/// Environment for a short-lived OpenCode probe or model catalogue: providers and default model
+/// from the user's config, with no MCP servers, user plugins, project config or skills.
+pub(super) fn probe_env(exe: &Path, keys: &[String]) -> Vec<(String, String)> {
+    let mut env = super::super::super::base_env(&Spec::default(), exe, keys);
+    isolate(&crate::data_dir().join("agents/opencode-check"), &mut env);
+    let mut config = json!({"plugins": ["-opencode.config.compatibility"]});
+    let keep: Vec<&str> = PROVIDERS.iter().copied().chain(["model"]).collect();
+    for saved in saved_configs(&home_path(".config/opencode")) {
+        copy_keys(&mut config, &saved, &keep);
+    }
+    env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
+    env
+}
+
+/// The launch's folder and switches, the user's providers, and its plugins: theirs first.
+pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, String)>) {
+    let dir = spec.dir.join("oc-config");
+    isolate(&dir, env);
     let user = home_path(".config/opencode");
     let on = crate::adapters::user_hooks();
     // `~/.agents/skills` has no switch of its own: its loader goes (research/opencode §6).
     let mut plugins = vec![json!("-opencode.config.compatibility")];
-    for name in ["opencode.json", "opencode.jsonc"] {
-        // A `{file:./…}` there reads beside that file, not in the session's folder; forward
-        // slashes, which need no escape in its JSON.
-        let text = std::fs::read_to_string(user.join(name)).unwrap_or_default();
-        let base = user.display().to_string().replace('\\', "/");
-        let text = ["./", "../"].iter().fold(text, |t, r| {
-            t.replace(&format!("{{file:{r}"), &format!("{{file:{base}/{r}"))
-        });
-        let saved: Value =
-            serde_json::from_str(&super::super::commands::jsonc(&text)).unwrap_or_default();
+    for saved in saved_configs(&user) {
         // How the user reaches their models stays: their providers, and which are on [D45]; a
         // provider in the later file over the same one in the earlier, as OpenCode merges them.
-        for key in [
-            "provider",
-            "providers",
-            "enabled_providers",
-            "disabled_providers",
-        ] {
-            // `get_mut`, as indexing would leave a null the user never set, which OpenCode refuses.
-            let had = config.get_mut(key).and_then(Value::as_object_mut);
-            match (had, saved[key].as_object()) {
-                (Some(had), Some(more)) => had.extend(more.clone()),
-                _ if !saved[key].is_null() => config[key] = saved[key].clone(),
-                _ => {}
-            }
-        }
+        copy_keys(config, &saved, PROVIDERS);
         if on {
             plugins.extend(entries(&saved, &user));
             // Their own commands written in the config, as their folder's below [D41].

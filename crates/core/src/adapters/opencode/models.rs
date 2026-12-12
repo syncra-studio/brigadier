@@ -1,7 +1,7 @@
 //! Its models and what they need, as a server of its own lists them [D2098]: the server fills its
 //! catalogue after it starts, so it's asked until it holds what `models`, which waits, lists.
 
-use super::super::{ModelInfo, mark_superseded, probe, uuid};
+use super::super::{ModelInfo, mark_superseded, uuid};
 use super::{control, http, image};
 use brigadier_frames::base64;
 use serde_json::Value;
@@ -62,7 +62,7 @@ pub(super) fn list(
     keys: &[String],
     local: &impl Fn(&str) -> bool,
 ) -> Result<Vec<ModelInfo>, String> {
-    let out = probe(exe, cwd, keys, &["models", "--standalone"], 30)?;
+    let out = control::probe(exe, cwd, keys, &["models", "--standalone"], 30)?;
     if !out.status.success() {
         let said = [out.stdout, out.stderr].concat();
         return Err(String::from_utf8_lossy(&said).into_owned());
@@ -107,7 +107,7 @@ fn catalogue(exe: &Path, cwd: &Path, keys: &[String], ids: &[String]) -> Result<
     let mut command = Command::new(exe);
     command
         .env_clear()
-        .envs(super::base_env(&crate::Spec::default(), exe, keys))
+        .envs(control::probe_env(exe, keys))
         .current_dir(cwd)
         .stderr(Stdio::null());
     let password = uuid();
