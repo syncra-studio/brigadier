@@ -1902,6 +1902,25 @@
     }
   }
 }
+/* The Settings window on the Mac: the window's own glass (main's vibrancy) under the sheets' tint, so it reads as
+   Notes' and Pull requests' sheet, its nav, cards and fades as theirs. Off the Mac it stays the page's fill. */
+:root[data-platform="darwin"] body:has(> * > [data-slot="settings-window"]) {
+  background-color: transparent;
+}
+@utility settings-glass {
+  :root[data-platform="darwin"] & {
+    background-color: var(--color-material);
+    & > nav {
+      background: none;
+    }
+    & [data-slot="settings-card"] {
+      background-color: var(--color-fill-subtle);
+    }
+    & [data-slot="scroll-fade"] {
+      display: none;
+    }
+  }
+}
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {

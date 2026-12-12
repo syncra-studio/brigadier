@@ -16,6 +16,8 @@ type Kit = {
   behind: boolean;
   origin: string;
   background: string;
+  /** The clear fill a glass window starts from. */
+  clear: string;
   foreground: string;
   platform: string;
   /** The traffic lights' place, and the overlay's height off the Mac: the tab bar's line, as the main window's. */
@@ -52,6 +54,8 @@ export function openSettingsWindow(kit: Kit, open: Open): void {
     backgroundColor: kit.background,
     titleBarStyle: "hidden",
     ...(process.platform === "darwin" ? { trafficLightPosition: kit.lights, acceptFirstMouse: true } : {}),
+    // On the Mac its ground is the window's own glass, tinted by the page as a sheet's (theme's settings-glass).
+    ...(kit.platform === "darwin" ? { vibrancy: "under-window" as const, visualEffectState: "active" as const, backgroundColor: kit.clear } : {}),
     ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: kit.bar, color: kit.background, symbolColor: kit.foreground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${kit.platform}`],

@@ -275,7 +275,7 @@ export function SettingsWindow() {
   }, [daemon]);
   useFreshAccounts(usage);
   return (
-    <div className="fixed inset-0 flex bg-background">
+    <div data-slot="settings-window" className="settings-glass fixed inset-0 flex bg-background">
       <nav aria-label="Settings" className="frame-ground flex w-54 shrink-0 flex-col border-e border-divider">
         <div className="app-drag h-tab-bar shrink-0" />
         <SettingsNav current={page} />

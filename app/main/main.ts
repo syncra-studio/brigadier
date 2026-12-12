@@ -315,6 +315,7 @@ const settingsKit = {
   behind,
   origin: ORIGIN,
   background: themeBackground,
+  clear: introColours.clear,
   foreground: themeForeground,
   platform,
   lights: { x: 16, y: LIGHTS_Y },
