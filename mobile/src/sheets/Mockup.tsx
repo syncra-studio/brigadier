@@ -1,9 +1,11 @@
 // Lightweight mockup sheet on iPhone: switch between A / B / C options, view live sandboxed HTML
-// (via SiteView) or static stills (via ThreadImage), and Build or Comment straight into chat.
+// (via SiteView) or static stills and local previews' captured pictures (via ThreadImage), and Build or Comment
+// straight into chat.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import {
   buildOptionMessage,
+  MOCKUP_VIEWPORTS,
   type Mockup as MockupRecord,
   type MockupOption,
   optionPicture,
@@ -149,9 +151,16 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
               ) : (
                 <ScrollView contentContainerStyle={st.imageWrap}>
                   {shotAtt ? (
-                    <ThreadImage owner={sourceSession || undefined} attachment={shotAtt} label={`${option.key} · ${option.name}`} style={st.image} />
+                    <ThreadImage
+                      owner={sourceSession || undefined}
+                      attachment={shotAtt}
+                      label={`${option.key} · ${option.name}`}
+                      style={[st.image, option.kind === "url" && { aspectRatio: MOCKUP_VIEWPORTS[mockup.viewport].width / MOCKUP_VIEWPORTS[mockup.viewport].height }]}
+                    />
                   ) : (
-                    <Text style={[text.sm, { color: color.mutedForeground }]}>Image unavailable.</Text>
+                    <Text style={[text.sm, { color: color.mutedForeground }]}>
+                      {option.kind === "url" ? "Preview wasn’t captured." : "Image unavailable."}
+                    </Text>
                   )}
                 </ScrollView>
               )}

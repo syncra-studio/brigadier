@@ -1,4 +1,5 @@
-//! `brigadier mockup`: lightweight visual mockups (1–6 self-contained HTML pages or static images)
+//! `brigadier mockup`: lightweight visual mockups (1–6 self-contained HTML pages, static images or
+//! local preview URLs)
 //! stored inside the session folder (`sessions/<owner>/mockups/<mid>/`) and rendered inline in the
 //! chat thread + a clean Preview/Compare tab.
 
@@ -20,18 +21,22 @@ const KEYS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
 const TITLE_MAX: usize = 60;
 
 /// Agent help text for `brigadier help mockup`.
-pub const HELP: &str = "brigadier mockup --title \"<short name>\" --option \"<name>|<why>|<file>\"… [--viewport desktop|mobile] [--recommended A] [--json]
+pub const HELP: &str = "brigadier mockup --title \"<short name>\" --option \"<name>|<why>|<file or localhost URL>\"… [--viewport desktop|mobile] [--recommended A] [--json]
 brigadier mockup --title \"<short name>\" --file <file> [--name \"<name>\"] [--why \"<line>\"] [--viewport desktop|mobile] [--json]
 brigadier mockup list [--json]
 
-Shows 1 to 6 visual mockup options inline in the chat and in a Preview/Compare tab, from self-contained HTML files (inline CSS/JS, no external network) or static image files (.png, .jpg, .webp, .svg).
+Shows 1 to 6 visual mockup options inline in the chat and in a Preview/Compare tab, from self-contained HTML files (inline CSS/JS, no external network), static image files (.png, .jpg, .webp, .svg), or local preview URLs (http://localhost:<port>/…, 127.0.0.1 or [::1]; other web addresses are refused). A URL option is captured as a picture when posted, so it still shows after the server stops.
 
 When to use:
 - When the user asks for mockups/options (or uses /mockup): build 2-3 contrasting options right away.
 - On a big greenfield screen or major redesign: ask first with your normal question tool (\"Sketch 2-3 quick options first\" vs \"Just build it\").
 - Never for small fixes or routine features in an existing design system: build those directly and preview with `brigadier show <url>`.
 
-Read the project's existing tokens/copy first so options feel real. Each --option takes \"<name>|<why>|<path>\" (or \"<name>|<path>\" or \"<path>\"). The user annotates with numbered pins or replies in chat; then either post a revised mockup or build the chosen option into the real app using its saved file path as reference.";
+Each --option takes \"<name>|<why>|<path or URL>\" (or \"<name>|<path>\" or \"<path>\"). Read the project's existing tokens/copy first so options feel real. When the project has a dev server and its own component kit, prefer real kit routes: run it with `brigadier preview`, build each option as a page there, and pass its localhost URL.
+
+Post each mockup set as soon as it is ready. Don't hold finished sets back to show several at once.
+
+The user annotates with numbered pins or replies in chat; then either post a revised mockup or build the chosen option into the real app using its saved file path or URL as reference.";
 
 /// The session that owns the mockup: for a worker, its lead's session so the card shows in the
 /// user's thread and survives after the worker ends.
@@ -52,6 +57,32 @@ fn new_id(dir: &Path) -> String {
         at = next(at);
     }
     format!("m-{at}")
+}
+
+/// Whether `raw` is an http(s) address on this computer: localhost, 127.0.0.1 or [::1], any port.
+fn loopback(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    let Some(rest) = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    if raw.contains(['\\', ' ', '\t', '\n']) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let end = if authority.starts_with('[') {
+        authority.find(']').map_or(0, |i| i + 1)
+    } else {
+        authority.find(':').unwrap_or(authority.len())
+    };
+    let (host, port) = authority.split_at(end);
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+        && (port.is_empty()
+            || port
+                .strip_prefix(':')
+                .is_some_and(|p| p.parse::<u16>().is_ok_and(|n| n > 0)))
 }
 
 /// Detects whether a file is an HTML mockup or a static image still, returning `(Kind, ext)`.
@@ -215,7 +246,7 @@ pub(super) fn run(
                                 "  {} · {} ({})",
                                 o.key,
                                 o.name,
-                                o.path.as_deref().unwrap_or(&o.file)
+                                o.path.as_deref().unwrap_or(&o.url)
                             )
                         })
                         .collect();
@@ -265,7 +296,7 @@ pub(super) fn run(
     }
     if parsed.is_empty() {
         return refuse(
-            "Pass at least one option with `--option \"<name>|<why>|<file>\"` or `--file <path>`.",
+            "Pass at least one option with `--option \"<name>|<why>|<file or localhost URL>\"` or `--file <path>`.",
         );
     }
     if parsed.len() > KEYS.len() {
@@ -315,6 +346,39 @@ pub(super) fn run(
         let mut items = Vec::with_capacity(parsed.len());
         for (idx, opt) in parsed.into_iter().enumerate() {
             let key = KEYS[idx].to_string();
+            let is_rec = recommended
+                .as_deref()
+                .is_some_and(|r| r == key || r == (idx + 1).to_string());
+            if loopback(&opt.file) {
+                let (saved, warnings) =
+                    capture_html_shot(&owner_dir, &owner, &mid, &key, &opt.file, viewport, at);
+                if !warnings.is_empty() {
+                    summary_warnings.push(format!("{key}: {}", warnings.join("; ")));
+                }
+                let shot = saved.map(|(att_id, att_url)| {
+                    created_atts.push(att_id);
+                    att_url
+                });
+                items.push(OptionItem {
+                    key,
+                    name: opt.name,
+                    why: opt.why,
+                    kind: Kind::Url,
+                    file: String::new(),
+                    path: None,
+                    url: opt.file,
+                    shot,
+                    recommended: is_rec,
+                    warnings,
+                });
+                continue;
+            }
+            if opt.file.contains("://") {
+                return Err(format!(
+                    "{} is not a local preview. Only http://localhost, 127.0.0.1 or [::1] addresses can be mockups.",
+                    opt.file
+                ));
+            }
             let src = resolve_file(&cwd, &opt.file)?;
             let (kind, ext) = detect_kind(&src)?;
             let bytes =
@@ -337,7 +401,7 @@ pub(super) fn run(
                     });
                     (url, shot, warnings)
                 }
-                Kind::Image => {
+                Kind::Image | Kind::Url => {
                     let (att_id, att) =
                         save_attachment(&owner_dir, &owner, &mid, &key, ext, &bytes, at)
                             .map_err(|e| format!("Could not save image attachment: {e}"))?;
@@ -345,9 +409,6 @@ pub(super) fn run(
                     (att.clone(), Some(att), Vec::new())
                 }
             };
-            let is_rec = recommended
-                .as_deref()
-                .is_some_and(|r| r == key || r == (idx + 1).to_string());
             items.push(OptionItem {
                 key,
                 name: opt.name,
@@ -405,7 +466,7 @@ pub(super) fn run(
             "- {} · {}: {}",
             item.key,
             item.name,
-            item.path.as_deref().unwrap_or(&item.file)
+            item.path.as_deref().unwrap_or(&item.url)
         ));
     }
     if !summary_warnings.is_empty() {
