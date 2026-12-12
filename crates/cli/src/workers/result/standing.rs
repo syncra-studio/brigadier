@@ -46,8 +46,12 @@ pub(crate) fn of(
         core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turn.is_none())
     };
     let reviewed = |wid: &str| {
-        link(data, wid)
-            .is_some_and(|l| matches!(l.review["state"].as_str(), Some("running" | "glancing")))
+        link(data, wid).is_some_and(|l| {
+            matches!(
+                l.review["state"].as_str(),
+                Some("running" | "glancing" | "sending" | "sent")
+            )
+        })
     };
     let words = |wid: &str, s: Standing| match s {
         // A Pause holds its turn's result till Resume: the record still says started.
@@ -63,6 +67,8 @@ pub(crate) fn of(
         Standing::Working if !owes(wid) && idle(wid) && stopped(wid) => "stopped".into(),
         Standing::Working => waits(wid).unwrap_or("running").into(),
         Standing::Reviewing(of) => format!("reviewing {of}"),
+        Standing::Reviewed(_) if !reviewed(wid) && idle(wid) && stopped(wid) => "stopped".into(),
+        Standing::Reviewed(_) if !reviewed(wid) => waits(wid).unwrap_or("running").into(),
         Standing::Reviewed(by) => format!("in review by {by}, not delivered"),
         Standing::Back => {
             // Its newest result, not words to or from it while it ran (as `workers` reads it).

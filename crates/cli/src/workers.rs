@@ -31,6 +31,7 @@ pub use result::{
 };
 pub(crate) use result::{hop as result_hop, settled, standing, take_shell, told_shell, unrun};
 pub(crate) use review::record as review_record;
+pub(crate) use review::stop as stop_review;
 pub(crate) use review::{at, fix_ended, last_of_turn, moves, prune_reviews};
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, skill::still};
@@ -292,8 +293,9 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
     let all = procs::all();
     // Marked ended before its stop, so nothing sent to it meanwhile goes in [D96]; a finished
     // one keeps how it finished. Its stopped turn's result, if it has one, says more.
-    if let Some(mut l) =
-        link(data, wid).filter(|l| l.paused || l.last.is_null() || at_work(data, wid, &all))
+    if let Ok(_lock) = queue::hold(&core::session_dir(data, wid))
+        && let Some(mut l) =
+            link(data, wid).filter(|l| l.paused || l.last.is_null() || at_work(data, wid, &all))
     {
         l.paused = false;
         // Who ended it (`who`: whose `brigadier stop`), for its result: one the user's goes quietly [D330].
@@ -462,6 +464,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
         crate::agent::new::resume(data, id);
         if !row["worker"].is_null() {
             result::written(data, id, row);
+            if matches!(row["archived"], Value::Null | Value::Bool(false)) {
+                review::stale::pass(data, rows, id, row);
+            }
             if !result::writing(id) {
                 crate::sessions::freed::pass(data, id, row);
             }

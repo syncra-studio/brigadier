@@ -1,0 +1,292 @@
+//! Keeps reviews from holding a worker's result forever: atomic link/report updates, recovery
+//! from interrupted sends or finished/dropped fix turns, release on Stop, and flagging to the lead
+//! when a review stays in the same state with nothing running.
+
+use super::{Link, link, lock, off, result, write_json};
+use crate::workers::read_json;
+use crate::{peers, queue};
+use brigadier_core::{self as core, fold::Fold};
+use brigadier_frames::log;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+/// How long a review may stay in the same state with nothing running before the lead is warned.
+const STUCK_MS: u64 = 5 * 60_000;
+
+/// Saves `l.review` under the worker's queue lock without clobbering concurrent `report`/`last`
+/// updates from peer sends or stops, stamping `state_at` whenever `state` changes.
+pub(super) fn save_review(
+    data: &Path,
+    id: &str,
+    l: &Link,
+    drop_turn: Option<&str>,
+    add_turn: Option<&str>,
+) -> io::Result<()> {
+    let dir = core::session_dir(data, id);
+    let _lock = queue::hold(&dir)?;
+    let mut cur = link(data, id).unwrap_or_else(|| l.clone());
+    let mut review = l.review.clone();
+    if review["state"] != cur.review["state"] && review["state"].is_string() {
+        review["state_at"] = log::now_ms().into();
+    } else if review["state_at"].is_null() && cur.review["state_at"].is_number() {
+        review["state_at"] = cur.review["state_at"].clone();
+    }
+    cur.review = review;
+    if let Some(t) = drop_turn.filter(|t| !t.is_empty()) {
+        cur.report.retain(|r| r != t);
+    }
+    if let Some(t) = add_turn.filter(|t| !t.is_empty())
+        && !cur.report.iter().any(|r| r == t)
+    {
+        cur.report.push(t.into());
+    }
+    write_json(&dir.join("worker.json"), &cur)
+}
+
+/// Follows a turn id across carried-on turns (rebirth or limit switch), as `result::reported` does.
+fn carried<'a>(f: &'a Fold, mut id: &'a str) -> String {
+    while let Some(next) = f.carried.get(id) {
+        id = next;
+    }
+    id.to_string()
+}
+
+/// True when `mid` is not in the worker's log, not queued to run, and not waiting as a held peer
+/// message — so its fix turn will never start.
+fn lost_fix(data: &Path, wid: &str, mid: &str, f: &Fold) -> bool {
+    if mid.is_empty() {
+        return true;
+    }
+    let dir = core::session_dir(data, wid);
+    let turn = carried(f, mid);
+    if f.cids.contains_key(&turn) || f.cids.contains_key(mid) || queue::pending(&dir, mid) {
+        return false;
+    }
+    let rec = dir.join("peers/in").join(format!("{mid}.json"));
+    !read_json::<Value>(&rec)
+        .is_some_and(|r| matches!(r["state"].as_str(), Some("adding" | "held" | "steering")))
+}
+
+/// Recovers a review left in `"sending"` (e.g. after a restart mid-send): preserves any concurrent
+/// lead asks in `l.report`, and if the fix turn already finished, closes it immediately instead of
+/// returning `None` and stalling on `SEEN`.
+pub(super) fn recover_sending(
+    data: &Path,
+    l: &mut Link,
+    wid: &str,
+    turn: &str,
+    how: &'static str,
+    f: &Fold,
+) -> Option<&'static str> {
+    let by = l.review["by"].as_str().unwrap_or("");
+    let out = core::session_dir(data, by).join("peers/out");
+    let mid = (fs::read_dir(out).into_iter().flatten().flatten())
+        .filter_map(|e| read_json::<Value>(&e.path()))
+        .filter(|o| o["to"] == wid && o["state"] != "stopped")
+        .max_by_key(|o| o["at"].as_u64().unwrap_or(0))
+        .and_then(|o| o["mid"].as_str().map(String::from));
+    let Some(mid) = mid else {
+        off(data, l, wid, "its findings couldn't be sent");
+        let _ = save_review(data, wid, l, None, None);
+        return Some(how);
+    };
+    let held = l.review["turn"].as_str().map(String::from);
+    l.review["fix"] = mid.clone().into();
+    l.review["state"] = "sent".into();
+    let _ = save_review(data, wid, l, held.as_deref(), Some(&mid));
+    if let Some(fresh) = link(data, wid) {
+        *l = fresh;
+    }
+    let fix_turn = carried(f, &mid);
+    if f.cids.contains_key(&fix_turn) && !f.turns().any(|t| t.id == fix_turn) {
+        return super::close_sent(data, l, wid, &fix_turn, how, f);
+    }
+    if lost_fix(data, wid, &mid, f) {
+        off(data, l, wid, "its fix turn didn't run");
+        let _ = save_review(data, wid, l, Some(&mid), held.as_deref());
+        if let Some(fresh) = link(data, wid) {
+            *l = fresh;
+        }
+        return Some(how);
+    }
+    result::recheck(wid);
+    let _ = turn;
+    None
+}
+
+/// Releases any active review state (`running`, `glancing`, `sending`, or `sent`) when a worker is
+/// stopped, stops its owned reviewer if one is running, and ensures a result can be written even
+/// if a sent fix turn never ran.
+pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
+    let (by, was_running) = {
+        let Ok(_one) = lock(data) else { return };
+        let active = |a: &Link| {
+            matches!(
+                a.review["state"].as_str(),
+                Some("running" | "glancing" | "sending" | "sent")
+            )
+        };
+        let Some(mut a) = link(data, wid).filter(active) else {
+            return;
+        };
+        let was = a.review["state"].as_str().unwrap_or("").to_string();
+        let held = a.review["turn"].as_str().map(String::from);
+        let fix = a.review["fix"].as_str().unwrap_or("").to_string();
+        let by = a.review["by"].as_str().unwrap_or("").to_string();
+        off(data, &mut a, wid, "it was stopped");
+        let fold = core::fold(&core::session_dir(data, wid), true).ok();
+        let fix_ran = matches!(was.as_str(), "sending" | "sent")
+            && !fix.is_empty()
+            && fold.as_ref().is_some_and(|f| {
+                let t = carried(&f.fold, &fix);
+                f.fold.cids.contains_key(&t) || f.fold.cids.contains_key(&fix)
+            });
+        // Ensure a turn that actually entered the log is in `report` so `write_ended` writes the
+        // stopped result: `fix` if it ran, else the held `turn`.
+        let ensure = if matches!(was.as_str(), "sending" | "sent") {
+            if fix_ran {
+                Some(fix.as_str())
+            } else {
+                held.as_deref()
+            }
+        } else {
+            None
+        };
+        let _ = save_review(data, wid, &a, None, ensure);
+        (by, was == "running")
+    };
+    if was_running {
+        let own = link(data, &by).filter(|f| f.review["of"] == wid && f.review["switch"] == true);
+        if own.is_some() {
+            let _ = super::super::end(data, top, &by, ended);
+        }
+    }
+    result::recheck(wid);
+    let _ = result::write_ended(data, wid, false);
+}
+
+/// Daemon pass for a non-archived worker whose review is still active while the worker is idle:
+/// finishes or releases reviews with nothing running, and flags stuck ones to the lead so nothing
+/// ever waits in silence.
+pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: &Value) {
+    if row["running"] == true || result::writing(wid) {
+        return;
+    }
+    let Some(l) = link(data, wid) else { return };
+    let state = l.review["state"].as_str().unwrap_or("");
+    if !matches!(state, "running" | "glancing" | "sending" | "sent") {
+        return;
+    }
+    let by = l.review["by"].as_str().unwrap_or("");
+    let by_row = rows.get(by);
+    let by_active =
+        by_row.is_some_and(|r| r["running"] == true || r["worker"]["kind"] == "working");
+    match state {
+        "running" => {
+            if by_active {
+                return;
+            }
+            let by_blocked = by_row.is_some_and(|r| {
+                matches!(
+                    r["state"].as_str(),
+                    Some("waiting_answer" | "sign_in" | "asking" | "limited" | "out_of_credits")
+                )
+            });
+            if !by_blocked {
+                let by_done = !by.is_empty()
+                    && result::all(data, &l.parent)
+                        .iter()
+                        .any(|(_, r)| r.wid == by);
+                if !by_done
+                    && let Some(br) = by_row.filter(|_| !by.is_empty() && !result::writing(by))
+                {
+                    result::recheck(by);
+                    result::written(data, by, br);
+                } else {
+                    result::recheck(wid);
+                    result::written(data, wid, row);
+                }
+            }
+        }
+        "sending" => {
+            result::recheck(wid);
+            result::written(data, wid, row);
+        }
+        "sent" => {
+            let dir = core::session_dir(data, wid);
+            let Ok(folded) = core::fold(&dir, true) else {
+                return;
+            };
+            let f = &folded.fold;
+            if f.turn.is_some() {
+                return;
+            }
+            let fix = l.review["fix"].as_str().unwrap_or("");
+            let fix_turn = carried(f, fix);
+            if !fix.is_empty() && f.cids.contains_key(&fix_turn) {
+                // Fix turn already ended: ensure it is reported and re-drive result writing off-loop.
+                if !l.report.iter().any(|r| r == fix || r == &fix_turn) {
+                    let _ = save_review(data, wid, &l, None, Some(fix));
+                }
+                result::recheck(wid);
+                result::written(data, wid, row);
+            } else if lost_fix(data, wid, fix, f) {
+                // Fix turn never started and isn't queued: release the held turn and deliver.
+                let released = (|| {
+                    let Ok(_one) = lock(data) else { return false };
+                    let Some(mut cur) = link(data, wid).filter(|c| c.review["state"] == "sent")
+                    else {
+                        return false;
+                    };
+                    let held = cur.review["turn"].as_str().map(String::from);
+                    off(data, &mut cur, wid, "its fix turn didn't run");
+                    let _ = save_review(data, wid, &cur, Some(fix), held.as_deref());
+                    true
+                })();
+                if released {
+                    result::recheck(wid);
+                    result::written(data, wid, row);
+                }
+            } else if !queue::pending(&dir, fix) {
+                peers::pass(data, rows);
+            }
+        }
+        "glancing" => {
+            result::recheck(wid);
+            result::written(data, wid, row);
+        }
+        _ => {}
+    }
+    // Re-check after recovery: if still in an active review state with nothing running for STUCK_MS,
+    // warn the lead once so it never waits in silence.
+    let Some(cur) = link(data, wid) else { return };
+    let cur_state = cur.review["state"].as_str().unwrap_or("");
+    if !matches!(cur_state, "running" | "glancing" | "sending" | "sent") {
+        return;
+    }
+    let cur_by = cur.review["by"].as_str().unwrap_or("");
+    if rows.get(cur_by).is_some_and(|r| r["running"] == true) {
+        return;
+    }
+    let since = cur.review["state_at"]
+        .as_u64()
+        .or_else(|| worker_mtime_ms(data, wid))
+        .unwrap_or(0);
+    let stuck_ms = log::now_ms().saturating_sub(since);
+    if since > 0 && stuck_ms >= STUCK_MS {
+        let mins = (stuck_ms / 60_000).max(1);
+        let key = format!("review_stuck_{cur_state}_{cur_by}");
+        let _ = crate::workers::asks::told_review_stuck(data, wid, &key, cur_state, cur_by, mins);
+    }
+}
+
+fn worker_mtime_ms(data: &Path, wid: &str) -> Option<u64> {
+    let path = core::session_dir(data, wid).join("worker.json");
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    let ms = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+    Some(ms)
+}

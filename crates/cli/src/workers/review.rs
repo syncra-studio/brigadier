@@ -28,6 +28,7 @@ mod job;
 mod line;
 mod next;
 mod plan;
+pub(crate) mod stale;
 mod task;
 use deliver::{act, already, reviewed_at, spent};
 pub(crate) use deliver::{batch, ours};
@@ -110,7 +111,7 @@ pub(crate) fn hold(
 }
 
 fn save(data: &Path, id: &str, l: &Link) -> io::Result<()> {
-    write_json(&core::session_dir(data, id).join("worker.json"), l)
+    stale::save_review(data, id, l, None, None)
 }
 
 /// Held while a review moves on, across the daemon's pass and a parent's `wait`; a review's
@@ -245,97 +246,11 @@ pub(super) fn holds(
         }
         Some("glancing") => glance::held(data, l, wid, how),
         // A restart cut its findings' send: the reviewer's own record says whether it went.
-        Some("sending") => {
-            let out = core::session_dir(data, r["by"].as_str().unwrap_or("")).join("peers/out");
-            let mid = (fs::read_dir(out).into_iter().flatten().flatten())
-                .filter_map(|e| super::read_json::<Value>(&e.path()))
-                .find(|o| o["to"] == wid && o["state"] != "stopped")
-                .and_then(|o| o["mid"].as_str().map(String::from));
-            let Some(mid) = mid else {
-                off(data, l, wid, "its findings couldn't be sent");
-                let _ = save(data, wid, l);
-                return Some(how);
-            };
-            l.review["fix"] = mid.clone().into();
-            (l.report, l.review["state"]) = (vec![mid], "sent".into());
-            let _ = save(data, wid, l);
-            None
-        }
+        Some("sending") => stale::recover_sending(data, l, wid, turn, how, f),
         // Its fix turn ended: its answer to each finding, from all it said since the findings, is
         // kept with the review, its rejected ones remembered for the next review, and its one
         // status line goes.
-        Some("sent") => {
-            let fix = r["fix"].as_str().unwrap_or(turn);
-            let mut said = line::said_in(data, wid, fix).unwrap_or_default();
-            // A retry that carried it on is a turn of its own: its words last, so they win.
-            if fix != turn || said.is_empty() {
-                said = format!(
-                    "{said}\n{}",
-                    last_of_turn(data, wid, turn).unwrap_or_default()
-                );
-            }
-            let mut job =
-                link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));
-            let list = (job.as_ref())
-                .and_then(|j| j["findings"].as_array().cloned())
-                .unwrap_or_default();
-            let answered = findings::outcomes(&said, &list);
-            let n = |how: &str| {
-                let n = answered.iter().filter(|f| f["outcome"] == how).count() as u64;
-                answered
-                    .iter()
-                    .any(|f| f["outcome"].is_string())
-                    .then_some(n)
-            };
-            let fixed = count(&said, "fixed:").or(n("fixed"));
-            let rejected = count(&said, "rejected:").or(n("rejected"));
-            let accepted = count(&said, "accepted:").or(n("accepted"));
-            l.review["accepted"] = accepted.into();
-            let mut line = status(&l.review, fixed, rejected);
-            if how != "finished" {
-                line += &format!("; the fix turn {}", word(how));
-            }
-            (l.review["state"], l.review["line"]) = ("done".into(), line.into());
-            (l.review["fixed"], l.review["rejected_n"], l.review["said"]) = (
-                fixed.into(),
-                rejected.into(),
-                cut(said.clone(), 8 << 10).into(),
-            );
-            reviewed_at(data, l, wid);
-            let mut kept = l.review["rejected"].as_array().cloned().unwrap_or_default();
-            // A rejected or an accepted one isn't raised again about unchanged code [D13].
-            for f in (answered.iter())
-                .filter(|f| f["outcome"] == "rejected" || f["outcome"] == "accepted")
-            {
-                let mut f = f.clone();
-                if f["head"].is_null() {
-                    f["head"] = l.review["head"][f["repo"].as_str().unwrap_or("")].clone();
-                }
-                kept.push(f);
-            }
-            l.review["rejected"] = kept.into();
-            if let Some(j) = job.as_mut() {
-                (j["findings"], j["fixed"], j["rejected"]) =
-                    (answered.into(), fixed.into(), rejected.into());
-                j["accepted"] = accepted.into();
-                j["answer"] = cut(said, 8 << 10).into();
-                job::store(data, j);
-            }
-            note(
-                data,
-                wid,
-                &r,
-                [r["findings"].as_u64(), fixed, rejected, accepted],
-                None,
-            );
-            let _ = save(data, wid, l);
-            // Asked before its job ended: what came after the snapshot it reviewed is decided
-            // now, as at any job's end [D48].
-            if r["early"] == true && how == "finished" {
-                return ask::follow(data, l, wid, turn, how, f);
-            }
-            Some(how)
-        }
+        Some("sent") => close_sent(data, l, wid, turn, how, f),
         _ if l.last["how"] == "stopped" => Some("stopped"),
         _ => Some(how),
     }
@@ -393,6 +308,7 @@ pub(super) fn after(
         act(data, &l, wid, turn, how)
     };
     for of in next {
+        result::recheck(&of);
         let _ = result::write_ended(data, &of, false);
     }
     // One an agent asked for that failed may be carried on with `send`: it stays as it is.
@@ -445,26 +361,86 @@ pub(super) fn ran(data: &Path, l: &Link, wid: &str, turn: &str, end: u64) {
     }
 }
 
+/// Closes a review whose fix turn ended, recording triage outcomes and releasing the result.
+pub(super) fn close_sent(
+    data: &Path,
+    l: &mut Link,
+    wid: &str,
+    turn: &str,
+    how: &'static str,
+    f: &Fold,
+) -> Option<&'static str> {
+    let r = l.review.clone();
+    let fix = r["fix"].as_str().unwrap_or(turn);
+    let mut said = line::said_in(data, wid, fix).unwrap_or_default();
+    if fix != turn || said.is_empty() {
+        said = format!(
+            "{said}\n{}",
+            last_of_turn(data, wid, turn).unwrap_or_default()
+        );
+    }
+    let mut job = link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));
+    let list = (job.as_ref())
+        .and_then(|j| j["findings"].as_array().cloned())
+        .unwrap_or_default();
+    let answered = findings::outcomes(&said, &list);
+    let n = |how: &str| {
+        let n = answered.iter().filter(|f| f["outcome"] == how).count() as u64;
+        answered
+            .iter()
+            .any(|f| f["outcome"].is_string())
+            .then_some(n)
+    };
+    let fixed = count(&said, "fixed:").or(n("fixed"));
+    let rejected = count(&said, "rejected:").or(n("rejected"));
+    let accepted = count(&said, "accepted:").or(n("accepted"));
+    l.review["accepted"] = accepted.into();
+    let mut line = status(&l.review, fixed, rejected);
+    if how != "finished" {
+        line += &format!("; the fix turn {}", word(how));
+    }
+    (l.review["state"], l.review["line"]) = ("done".into(), line.into());
+    (l.review["fixed"], l.review["rejected_n"], l.review["said"]) = (
+        fixed.into(),
+        rejected.into(),
+        cut(said.clone(), 8 << 10).into(),
+    );
+    reviewed_at(data, l, wid);
+    let mut kept = l.review["rejected"].as_array().cloned().unwrap_or_default();
+    for f in (answered.iter()).filter(|f| f["outcome"] == "rejected" || f["outcome"] == "accepted")
+    {
+        let mut f = f.clone();
+        if f["head"].is_null() {
+            f["head"] = l.review["head"][f["repo"].as_str().unwrap_or("")].clone();
+        }
+        kept.push(f);
+    }
+    l.review["rejected"] = kept.into();
+    if let Some(j) = job.as_mut() {
+        (j["findings"], j["fixed"], j["rejected"]) =
+            (answered.into(), fixed.into(), rejected.into());
+        j["accepted"] = accepted.into();
+        j["answer"] = cut(said, 8 << 10).into();
+        job::store(data, j);
+    }
+    note(
+        data,
+        wid,
+        &r,
+        [r["findings"].as_u64(), fixed, rejected, accepted],
+        None,
+    );
+    let _ = save(data, wid, l);
+    if r["early"] == true && how == "finished" {
+        return ask::follow(data, l, wid, turn, how, f);
+    }
+    Some(how)
+}
+
 /// A stop of a worker waiting on its review stops its reviewer too, and its own result goes on,
 /// quietly as any stop's [D330].
-pub(super) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
-    let by = {
-        let Ok(_one) = lock(data) else { return };
-        let waits = |a: &Link| matches!(a.review["state"].as_str(), Some("running" | "glancing"));
-        let Some(mut a) = link(data, wid).filter(waits) else {
-            return;
-        };
-        off(data, &mut a, wid, "it was stopped");
-        let _ = save(data, wid, &a);
-        a.review["by"].as_str().unwrap_or("").to_string()
-    };
-    // Its reviewer ends as it did, by the same hand [C76]; a quick look has none. Not a review it
-    // joined, which others asked for too.
-    let own = link(data, &by).filter(|f| f.review["of"] == wid && f.review["switch"] == true);
-    if own.is_some() {
-        let _ = super::end(data, top, &by, ended);
-    }
-    let _ = result::write_ended(data, wid, false);
+pub(crate) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
+    stale::release_stop(data, top, wid, ended);
 }
 
 /// What a reviewed worker's result says of its review, onto `text`: its one status line, the full

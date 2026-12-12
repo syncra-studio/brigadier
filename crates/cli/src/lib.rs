@@ -320,8 +320,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(Value::Null)
         }
         "quit" => Ok(sessions::quit(data)),
-        "stop" => queue::stop(data, arg(args, 1)?, "user", None)
-            .inspect(|_| workers::still(data, &args[1])),
+        "stop" => queue::stop(data, arg(args, 1)?, "user", None).inspect(|_| {
+            workers::still(data, &args[1]);
+            if let Some(l) = workers::link(data, &args[1]) {
+                workers::stop_review(data, &l.parent, &args[1], "user");
+            }
+        }),
         "workers" => workers::run(data, args),
         "peers" => peers::run(data, args),
         "rewind" => rewind::run(data, args),

@@ -60,9 +60,9 @@ impl Thread {
     fn agent_picked(&mut self, note: &Value) {
         let (to, model) = (s(note, &["to_label"]), s(note, &["name"]));
         let (agent, login) = named(s(note, &["backend"]), to);
-        // Live till the new agent or login writes its first row [D241, D98, D229;
-        // session-design-research D98].
-        let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": "switching",
+        // Waiting for the next turn; only becomes "switching" once that turn actually launches
+        // [D241, D98, D229; session-design-research D98, D99].
+        let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": "next",
             "from": note["from_label"], "to": to, "model": model, "handoff": true,
             "automatic": false, "text": format!("Switched to {to} · {model}"), "op": note["op"],
             "agent": agent, "login": login, "toBackend": note["backend"], "effort": note["effort"]}));
@@ -73,10 +73,10 @@ impl Thread {
     /// new model carries on under it [D124]; between turns in none, so the last one's answer keeps
     /// its actions above it.
     fn pick_line(&mut self, row: Value) -> usize {
-        // A pick still live that another replaces: an agent's is done, its turn carries on on the new
-        // one; a model's never ran [session-design-research D103].
+        // A pick replaced before any turn ran on it never took effect: hide it; one already
+        // switching settles to switched [session-design-research D103].
         if let Some(at) = self.pick_row.take() {
-            match self.items[at]["kind"] == "line" {
+            match self.items[at]["kind"] == "line" || self.items[at]["state"] == "next" {
                 true => self.items[at]["hidden"] = true.into(),
                 false => self.switched(at),
             }
