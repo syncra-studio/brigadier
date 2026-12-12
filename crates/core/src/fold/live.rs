@@ -263,7 +263,7 @@ fn left_running(
         left.push(Job {
             pid: p.pid,
             start_us: p.start_us,
-            label: (task.as_ref().and_then(|t| fold.typed.get(t).cloned()))
+            label: (task.as_ref().and_then(|t| fold.typed.get(t)).filter(|s| !s.trim().is_empty()).cloned())
                 .unwrap_or_else(|| label(all, p.pid)),
             under,
             task,
@@ -391,6 +391,14 @@ fn console(p: &procs::Proc) -> bool {
     (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe")) || git()
 }
 
+/// A readable one-line label from a call in `fold.calls` when `fold.typed` has none.
+pub(super) fn call_label(call: &serde_json::Value) -> Option<String> {
+    ["description", "command", "prompt", "input", "name"]
+        .into_iter()
+        .find_map(|k| call[k].as_str()?.lines().map(str::trim).find(|l| !l.is_empty()))
+        .map(|s| s.chars().take(200).collect())
+}
+
 /// `dir`: the session's own folder.
 pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live {
     let child = fold
@@ -421,11 +429,15 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     let has = |id: &String| left.iter().any(|j| j.task.as_ref() == Some(id));
     let watches = (fold.pending.ids.iter())
         .filter(|id| child.is_some() && !has(id))
-        .filter_map(|id| {
-            let call = || fold.calls.iter().find(|c| c["id"] == id.as_str());
+        .map(|id| {
+            let call = fold.calls.iter().find(|c| c["id"] == id.as_str());
             let said = (fold.tasks.iter().find(|(_, t)| t == id).map(|t| t.0))
-                .or_else(|| call().and_then(|c| c["at"].as_u64()));
-            Some((id.clone(), fold.typed.get(id)?.clone(), said))
+                .or_else(|| call.and_then(|c| c["at"].as_u64()));
+            let label = (fold.typed.get(id).map(|s| s.trim()).filter(|s| !s.is_empty()))
+                .map(String::from)
+                .or_else(|| call.and_then(call_label))
+                .unwrap_or_else(|| "Background task".into());
+            (id.clone(), label, said)
         })
         .collect();
     Live {
