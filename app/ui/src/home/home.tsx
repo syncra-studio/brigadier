@@ -5,7 +5,7 @@ import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { Select } from "../components/select";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, INHERIT_ACCOUNT, nowOn } from "../../../shared/accounts";
+import { accountChoices, accountId, INHERIT_ACCOUNT, nowOn } from "../../../shared/accounts";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
 import { SetupRow, launching } from "../components/thread/setup";
@@ -206,7 +206,7 @@ export function HomeDraft() {
     if (options.length < 2 && picked === undefined && preferred === undefined) return null;
     // Rust's prediction for the model picked here, which a limit of its own can send elsewhere [D182].
     const inherited = preferred ?? nowOn(settings, model?.provider === name ? model.model : undefined) ?? (picked === undefined ? group.account : undefined);
-    const label = options.find((choice) => choice.value === inherited)?.label ?? "Account unavailable";
+    const label = options.find((choice) => choice.value === (inherited != null ? accountId(settings, inherited) : undefined))?.label ?? "Account unavailable";
     return (
       <Select
         label={`${group.label} account`}

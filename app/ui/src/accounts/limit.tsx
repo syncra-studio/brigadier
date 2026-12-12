@@ -9,6 +9,7 @@ import { listOf } from "../session/model";
 import type { Reset } from "../sidebar/words";
 import type { Item } from "../thread/item";
 import type { Connections } from "../../../shared/words";
+import { accountId } from "../../../shared/accounts";
 import { lookSwitch, switchSession, useAccounts } from "./api";
 import { maskEmails } from "./parts";
 import { agentHref } from "./providers";
@@ -44,7 +45,7 @@ export function SwitchRow({ item }: { item: Switch }) {
   // Named as Rust names a side once switched: the account and its agent, or the agent alone with one login.
   const named = (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label);
   // Never the login it's on: the computer's login is the row Providers merged it into (`own_login`).
-  const on = (a: (typeof list)[number]) => a.id === (item.account ?? "") || (!item.account && a.own_login === true);
+  const on = (a: (typeof list)[number]) => a.id === accountId(agent, item.account ?? "");
   const others = list.filter((a) => !on(a) && a.check.signed_in === true && a.check.kept_apart !== false);
   // Only the newest choice's look counts; an older one's late reply is dropped.
   const looked = useRef(0);

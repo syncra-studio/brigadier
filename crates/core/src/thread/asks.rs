@@ -446,8 +446,9 @@ impl Thread {
     pub(super) fn withdraw_all(&mut self, cut: bool) {
         let ids: Vec<(usize, String)> = (self.pending.iter())
             // A mockup offer outlives its turn: a later pick comes as a message [D2055]. So does
-            // Brigadier's own approval card, a later answer too [D518, D31].
-            .filter(|&&at| self.items[at]["offer"] != true)
+            // Brigadier's own approval card, a later answer too [D518, D31], and a worker's
+            // routing hold card [D2028].
+            .filter(|&&at| self.items[at]["offer"] != true && self.items[at]["held"] != true)
             .filter(|&&at| !crate::fold::outlives(&self.items[at]["request"]))
             .filter_map(|&at| Some((at, self.items[at]["request"]["id"].as_str()?.to_string())))
             .collect();

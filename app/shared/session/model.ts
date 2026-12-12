@@ -1,3 +1,4 @@
+import { accountId, type SwitchAgent } from "../accounts";
 import type { Row } from "../rows";
 import { store } from "../store";
 import type { Runner } from "./run";
@@ -144,8 +145,9 @@ export function setArgs(id: string, choice: ModelChoice, op: string, account?: s
   return args;
 }
 
-/** The login a chat's next message goes on, by id ("" the computer's): one picked, else its own [D226]. */
-export const loginOf = (row: ModelRow | undefined): string => (row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : (row?.account ?? ""));
+/** The login a chat's next message goes on, by id ("" the computer's, or its merged `own_login` row in `agent`): one picked, else its own [D226]. */
+export const loginOf = (row: ModelRow | undefined, agent?: SwitchAgent): string =>
+  accountId(agent, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : (row?.account ?? ""));
 
 /** A pick's pending line, named as the picker names them: another agent, or this one picked back, as a switch; none when nothing changes [D76]. */
 export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined, choice: ModelChoice, op: string): { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null } | null {

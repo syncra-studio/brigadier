@@ -131,7 +131,8 @@ impl Rollup {
                 continue;
             }
             let entry = flags.entry(root.as_str()).or_default();
-            entry.0 |= matches!(w["state"].as_str(), Some("waiting_answer" | "sign_in"));
+            entry.0 |= matches!(w["state"].as_str(), Some("waiting_answer" | "sign_in"))
+                || w["worker"]["kind"] == "needsYou";
             entry.1 |= w["worker"]["kind"] == "working";
             entry.2 |= w["background"].as_array().is_some_and(|a| !a.is_empty())
                 || w["watches"].as_array().is_some_and(|a| !a.is_empty());
