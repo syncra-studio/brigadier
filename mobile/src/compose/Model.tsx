@@ -17,7 +17,7 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
 import { afterTurn, effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
-import { accountChoices, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountChoices, accountId, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
@@ -137,7 +137,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const own = accounts?.find((each) => each.name === row?.backend && each.accounts);
   // While no other agent is picked; one login, it's only named [D127, D133].
   const logins = own && !(picked && picked.backend !== row?.backend) ? accountChoices(own) : [];
-  const loginName = (account: string) => `${logins.find((each) => each.value === account)?.label ?? login ?? ""} (${groups?.find((each) => each.provider === row?.backend)?.label ?? row?.backend})`;
+  const loginName = (account: string) => `${logins.find((each) => each.value === accountId(own, account))?.label ?? login ?? ""} (${groups?.find((each) => each.provider === row?.backend)?.label ?? row?.backend})`;
   const modelName = model?.name ?? value.model;
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
@@ -165,7 +165,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           value={value}
           accounts={accounts}
           logins={(provider) => (provider === row?.backend && logins.length > 1 ? logins : [])}
-          on={(provider) => (provider === row?.backend ? pending?.account ?? loginOf(row) : undefined)}
+          on={(provider) => (provider === row?.backend ? (pending?.account !== undefined ? accountId(own, pending.account) : loginOf(row, own)) : undefined)}
           onLogin={(_, account) => pickLogin(account)}
           onPick={change}
           onClose={() => setOpen(false)}

@@ -178,7 +178,9 @@ impl Fold {
         (self.limit, self.resets) = (None, None);
         self.sign_in = None;
         self.refused = None;
-        self.hold = None;
+        if !matches!(item["origin"].as_str(), Some("compact" | "summary")) {
+            self.hold = None;
+        }
         // A switch takes effect with the input that continues it, in the same frame [D51].
         let switch = &item["switch"];
         // The turn it carries on, by that turn's stable id where it's the one just ended; so does

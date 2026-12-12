@@ -300,7 +300,11 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         .filter(|p| p.backend == b)
         .and_then(|p| p.account.as_deref());
     let asked = flag(args, "--account");
-    let login = asked.or(kept).filter(|a| b == current && *a != own);
+    let u = crate::usage::load(data);
+    let same_own = |a: &str| {
+        a == own || (!core::gone(data, a) && crate::usage::same_login(data, &u, b, a, own))
+    };
+    let login = asked.or(kept).filter(|a| b == current && !same_own(a));
     let v = crate::accounts::load(data);
     if login.is_some_and(|a| {
         core::gone(data, a)
@@ -342,7 +346,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         crate::routing::picks(data, &mut gs);
         let allowed = gs[0]["models"].as_array().cloned().unwrap_or_default();
         let back = f.models.get(b).cloned().or(spec.model.clone());
-        let back = back.filter(|_| asked == Some(own) && login.is_none());
+        let back = back.filter(|_| asked.is_some_and(same_own) && login.is_none());
         (back.and_then(|n| allowed.iter().find(|x| x["id"] == n.as_str()).cloned()))
             .or_else(|| allowed.first().cloned())
     };
@@ -379,7 +383,8 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     // `--same`: a phone's unsigned pick, only of the agent and login the session is on now (remote `set`).
     if active_agent(&spec, &latest) != current
         || latest.accounts.get(current) != account
-        || (b != current || asked.is_some_and(|a| a != own)) && args.iter().any(|a| a == "--same")
+        || (b != current || asked.is_some_and(|a| !same_own(a)))
+            && args.iter().any(|a| a == "--same")
     {
         return refuse(
             "changed",

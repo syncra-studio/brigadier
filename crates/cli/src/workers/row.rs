@@ -30,6 +30,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                 None => "Limit".into(),
             },
         ),
+        _ if !f.kept.is_empty() => ("needsYou", "Needs you".to_string()),
         _ if l.paused => ("paused", "Paused".into()),
         "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "stalled"
         | "asking" => ("working", "Working".into()),

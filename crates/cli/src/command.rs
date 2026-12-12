@@ -21,12 +21,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 pub fn now(data: &Path, id: &str, name: &str) -> io::Result<Value> {
     let msg = json!({"kind": "command", "name": name});
     let req = json!({"cid": new_cid(), "control": msg});
-    let reply = deliver(data, id, req, false, |f| match listed(f, name) {
-        true => Ok(msg.clone()),
-        false => Err(refused(
-            "unsupported",
-            "This agent has no command by that name".into(),
-        )),
+    let reply = deliver(data, id, req, false, |f| {
+        if !listed(f, name) {
+            return Err(refused(
+                "unsupported",
+                "This agent has no command by that name".into(),
+            ));
+        }
+        if brigadier_core::fold::open_card(f) {
+            return Err(refused("unsupported", "Answer the open card first.".into()));
+        }
+        if f.turn.is_some() {
+            return Err(refused("busy", Value::Null));
+        }
+        Ok(msg.clone())
     })?;
     if reply["ok"] == true {
         return Ok(json!({"ok": true}));

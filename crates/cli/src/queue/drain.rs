@@ -120,6 +120,8 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
             || !row["rebirth"].is_null() && row["rebirth"] != "renew"
             // A compaction under way: it goes in after its boundary [D31].
             || row["compacting"] == true
+            // A queued command (/compact) waits while an outliving card still waits on the user.
+            || first.is_some_and(|(_, i)| i.command.is_some()) && row["mark"] == "needs"
         {
             continue;
         }
@@ -194,6 +196,9 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         }
         // A command picked mid-turn, now that it ended [D60].
         if let Some(name) = item.command {
+            if brigadier_core::fold::open_card(&f) {
+                return Ok(false);
+            }
             let reply = crate::command::now(data, id, &name)?;
             // shortcut: one refused at the turn's end (its agent gone meanwhile) just leaves, as
             // `command` checked it was listed; show its refusal if that ever happens.
