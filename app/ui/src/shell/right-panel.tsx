@@ -46,7 +46,7 @@ function useSimulators(project: string | null | undefined): boolean {
 
 /** The views `owner` can show, in the capsule's order: the device where Simulators is installed and the chat is in a
  *  project, the summary once there's a session (none for New chat before its first message, nor an archived one), the
- *  plan where it has one, the files for a session in a project. */
+ *  plan where it has one, the files in a project, Home's its own folder. */
 export function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
   const projects = useProjects();
@@ -56,7 +56,7 @@ export function useSideViews(owner: string): PanelView[] {
   const device = useSimulators(project);
   const session = owner !== HOME && !row?.archived;
   const plan = session && Boolean(row?.plan?.length);
-  return [...(device ? (["device"] as const) : []), ...(session ? (["summary"] as const) : []), ...(plan ? (["plan"] as const) : []), ...(session && project ? (["files"] as const) : [])];
+  return [...(device ? (["device"] as const) : []), ...(session ? (["summary"] as const) : []), ...(plan ? (["plan"] as const) : []), ...(project ? (["files"] as const) : [])];
 }
 
 /** The window too narrow for the side beside the main card: it floats over it, shown only once asked in that layout. */
