@@ -17,8 +17,8 @@ import { TooltipProvider } from "./tooltip";
  * It holds nothing: open and the width come in, and changes go out (the app remembers them).
  */
 
-/** `how`: its spring; `quiet`: the caller tapped the trackpad itself. */
-type Motion = { how?: Spring; quiet?: boolean };
+/** `how`: its spring. */
+type Motion = { how?: Spring };
 
 type SidebarContextProps = {
   open: boolean;
@@ -118,10 +118,10 @@ export function SidebarProvider({
     (held.effect as KeyframeEffect).setKeyframes([{ "--sidebar-page": at }, { "--sidebar-page": at }]);
   }, []);
   const setOpen = useCallback(
-    (next: boolean, { how = SPRINGS.fold, quiet = false }: Motion = {}) => {
+    // No tap here: a click gets none, a drag taps itself as it folds, fingers still down.
+    (next: boolean, { how = SPRINGS.fold }: Motion = {}) => {
       glide("--sidebar-fold", next ? 0 : 1, how);
       if (next === open) return;
-      if (!quiet) window.brigadier?.haptic("generic");
       if (narrow) setNarrowOpen(next);
       else onOpenChange(next);
     },
@@ -211,8 +211,8 @@ export function SidebarPanel({ rail, className, children, ...props }: ComponentP
           resizing={resizing}
           setResizing={setResizing}
           onWidth={onWidthChange}
-          onClose={() => setOpen(false, { quiet: true })}
-          onOpen={() => setOpen(true, { quiet: true })}
+          onClose={() => setOpen(false)}
+          onOpen={() => setOpen(true)}
         />
       )}
     </div>

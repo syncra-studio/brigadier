@@ -428,10 +428,7 @@ export function ColourSwatches({
             onMouseLeave={() => onHover(null)}
             onFocus={() => onHover(index)}
             onBlur={() => onHover(null)}
-            onClick={() => {
-              onPick(index);
-              window.brigadier?.haptic("alignment");
-            }}
+            onClick={() => onPick(index)}
             className={cx("new-project-swatch size-4 shrink-0 cursor-pointer rounded-capsule outline-none focus-visible:focus-ring disabled:cursor-not-allowed", TAGS[index])}
           />
         ))}

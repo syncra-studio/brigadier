@@ -308,7 +308,7 @@ export function useSpaceSwipe(
         const flickOpen = vel >= SWIPE.vel;
         const flickClose = vel <= -SWIPE.vel;
         const openLib = flickOpen || (!flickClose && gesture.page > SWIPE.page);
-        cur.setLibrary(openLib, { how: openLib && !flickOpen ? SPRINGS.librarySlow : SPRINGS.library, quiet: true });
+        cur.setLibrary(openLib, { how: openLib && !flickOpen ? SPRINGS.librarySlow : SPRINGS.library });
         springTrack(gesture.p, 0, SPRINGS.swipe);
         settleTint(gesture, 0, SPRINGS.swipe);
         if (cur.at !== 0) {
@@ -317,7 +317,7 @@ export function useSpaceSwipe(
         }
         return;
       }
-      if (gesture.paged) cur.setLibrary(false, { quiet: true });
+      if (gesture.paged) cur.setLibrary(false);
       if (!cur.newStep.open && gesture.damped > 0) {
         const openNew = gesture.armed;
         releaseBand(openNew);
@@ -356,7 +356,7 @@ export function useSpaceSwipe(
       gestureRef.current = null;
       const cur = latest.current;
       releaseBand(false);
-      if (gesture.paged) cur.setLibrary(false, { how: SPRINGS.library, quiet: true });
+      if (gesture.paged) cur.setLibrary(false, { how: SPRINGS.library });
       springTrack(gesture.p, cur.at, SPRINGS.swipe);
       settleTint(gesture, cur.at, SPRINGS.swipe);
     },
@@ -379,7 +379,7 @@ export function useSpaceSwipe(
     gestureRef.current = null;
     abortWheel();
     releaseBand(false);
-    if (gesture.paged) latest.current.setLibrary(false, { quiet: true });
+    if (gesture.paged) latest.current.setLibrary(false);
     return gesture;
   };
 
@@ -463,12 +463,12 @@ export function useLibrarySwipe(area: RefObject<HTMLElement | null>) {
       const flickClose = vel <= -SWIPE.vel;
       const flickOpen = vel >= SWIPE.vel;
       const close = flickClose || (!flickOpen && page < 1 - SWIPE.page);
-      latest.current.setLibrary(!close, { how: SPRINGS.library, quiet: true });
+      latest.current.setLibrary(!close, { how: SPRINGS.library });
     },
     cancel: () => {
       if (!active.current) return;
       active.current = null;
-      latest.current.setLibrary(latest.current.library, { how: SPRINGS.library, quiet: true });
+      latest.current.setLibrary(latest.current.library, { how: SPRINGS.library });
     },
   });
 }
