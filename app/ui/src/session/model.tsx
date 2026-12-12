@@ -6,7 +6,7 @@ import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { accountChoices, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
-import { type RingAccounts, UsageRing } from "../accounts/usage-ring";
+import type { PickerUsage } from "../accounts/usage-menu";
 import { ModelPill } from "../components/composer/model-pill";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
@@ -263,7 +263,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133]. Not with no
   // model named: "Choose model" is only shown, never sent as a model, so a model is picked first.
   const switchable = real !== null && logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
-  const usageAccounts: RingAccounts | undefined = switchable ? { value: login, onPick: (account) => account !== undefined && pickLogin(account), disabled } : undefined;
+  // The picker's account row: the chat's agent on its login, the list where it can switch; another agent, the one it starts on.
+  const usageFor = (provider: string): PickerUsage =>
+    provider === row?.backend ? { account: login, accounts: switchable ? { value: login, onPick: (account) => account !== undefined && pickLogin(account), disabled } : undefined } : {};
 
   useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
@@ -271,8 +273,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
-      <UsageRing provider={value.provider} model={value.model} account={value.provider === row?.backend ? login : undefined} accounts={value.provider === row?.backend ? usageAccounts : undefined} />
-      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
+      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} usageFor={usageFor} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
       <SwitchAgentDialog
         to={asking && loginName(asking.account)}
         connections={asking?.connections}

@@ -1,9 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
-import { AT_LIMIT, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, activeLimits, atLimit, inUseOf, type Limit, nowOn, tightest, visibleAccounts } from "../../../shared/accounts";
+import { AT_LIMIT, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, inUseOf, type Limit, nowOn, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
+import { itemBase } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Select } from "../components/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -19,10 +20,20 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const AT_LIMIT_OPTIONS = (Object.keys(AT_LIMIT.options) as AtLimit[]).map((value): { value: AtLimit; label: string; hint: string } => ({ value, ...AT_LIMIT.options[value] }));
 
 /**
- * The ring's account list, where its agent has logins to pick from: `value` the picked one. `automatic` (Home) adds the
+ * The account list, where an agent has logins to pick from: `value` the picked one. `automatic` (Home) adds the
  * Automatic row, `value` undefined, naming the account it starts on now; a session runs on one login and has none.
  */
 export type RingAccounts = { value?: string; automatic?: string; onPick: (account: string | undefined) => void; disabled?: boolean };
+/** What the model picker's foot shows for an agent: the account picked, else the one it starts on, and the list to pick from. */
+export type PickerUsage = { account?: string; accounts?: RingAccounts };
+
+/** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them. */
+export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number) {
+  const agent = agents?.find((each) => each.name === provider);
+  const picked = agent?.accounts ? (agent.accounts.list.find((each) => each.id === (account ?? nowOn(agent, model))) ?? inUseOf(agent, model)) : undefined;
+  const limits = activeLimits(agent?.accounts ? picked?.check.usage : agent?.usage, now);
+  return { agent, picked, limits, top: tightest(limits, now) };
+}
 
 /** A used share as a ring, toned by it; an empty track for none. */
 function Ring({ used, className }: { used: number | null; className?: string }) {
@@ -43,6 +54,7 @@ function AccountRow({ checked, name, line, end, tip, disabled, onPick }: { check
       aria-disabled={disabled || undefined}
       aria-checked={checked}
       role="menuitemradio"
+      data-stop=""
       onClick={() => !disabled && onPick()}
       className="flex min-h-menu-item w-full shrink-0 cursor-pointer items-center gap-2 rounded-menu-item px-2 py-1 text-start text-label hover:bg-fill focus-visible:focus-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-disabled aria-disabled:hover:bg-transparent"
     >
@@ -64,15 +76,32 @@ function AccountRow({ checked, name, line, end, tip, disabled, onPick }: { check
 }
 
 /**
- * Small ring beside the model name in the composer: shows the highest used share of the picked account's active limits.
- * Its popover is the one place to switch account, where there are accounts to pick from, each with its own usage; else
- * the meters. Then the at-a-limit choice and a link to Settings › Usage.
+ * The model picker's foot row for the agent browsed: its account (Automatic on Home, with the one it starts on), its
+ * tightest limit as a ring and share, and a chevron. It opens the account menu beside the picker: each account with its
+ * own usage to pick from, else the meters; then the at-a-limit choice and a link to Settings › Usage. A pick closes
+ * only this menu. ← or Esc go back to the row, as `back` takes the focus again.
  */
-export function UsageRing({ provider, model, account, accounts: list }: { provider?: string; model?: string | null; account?: string; accounts?: RingAccounts }) {
+export function UsageFoot({ id, provider, model, usage, login, container, back, highlighted, onHover }: {
+  id: string;
+  provider: string;
+  model?: string | null;
+  usage: PickerUsage;
+  /** The login's name as the chat's CLI reports it, while no account list names it. */
+  login?: string;
+  container: RefObject<HTMLElement | null>;
+  back: RefObject<HTMLElement | null>;
+  highlighted: boolean;
+  onHover: () => void;
+}) {
   const accounts = useAccounts();
   const agents = useAgents().list;
   const now = useNow();
-  const [open, setOpen] = useState(false);
+  const [open, setShown] = useState(false);
+  // Closed, the keys go back to the picker's search; its own focus return lands on the picker's glass instead.
+  const setOpen = (next: boolean) => {
+    setShown(next);
+    if (!next) requestAnimationFrame(() => back.current?.focus());
+  };
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,16 +110,13 @@ export function UsageRing({ provider, model, account, accounts: list }: { provid
     if (open) void readAgents();
   }, [open]);
 
-  const switchAgent = provider ? accounts.agents?.find((each) => each.name === provider) : undefined;
-  const picked = switchAgent?.accounts
-    ? (switchAgent.accounts.list.find((each) => each.id === (account !== undefined ? account : nowOn(switchAgent, model))) ?? inUseOf(switchAgent, model))
-    : undefined;
-  const raw = switchAgent?.accounts ? picked?.check.usage : switchAgent?.usage;
-  const limits = activeLimits(raw, now);
-  const top = tightest(limits, now);
+  const list = usage.accounts;
+  const { agent, picked, limits, top } = usageOf(accounts.agents, provider, model, usage.account, now);
   // With accounts to pick it shows with no usage too, an empty track, else an API-key login couldn't be switched.
-  const choices = list && switchAgent?.accounts ? accountChoices(switchAgent) : null;
-  if (!top && !choices) return null;
+  const choices = list && agent?.accounts ? accountChoices(agent) : null;
+  const automatic = list?.automatic !== undefined && list.value === undefined;
+  const name = automatic ? USAGE_WORDS.automatic : picked ? accountName(picked) : (login ?? (limits.length ? agent?.label : undefined));
+  if (!name && !top && !choices) return null;
 
   const tip = top ? USAGE_WORDS.ringTip(top.used, top.name) : USAGE_WORDS.ringAccounts;
   const pick = (id: string | undefined) => {
@@ -106,6 +132,15 @@ export function UsageRing({ provider, model, account, accounts: list }: { provid
   const targets = (agents ?? [])
     .filter((each) => each.path && each.enabled !== false && (each.signed_in === true || visibleAccounts(accounts.agents?.find((item) => item.name === each.name)).some((row) => row.check.signed_in === true && row.check.kept_apart !== false)))
     .map((each) => each.label);
+  /** ↑ ↓ between the accounts and the link; ← back to the row. */
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft") setOpen(false);
+    else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && event.target instanceof HTMLElement && event.target.matches("[data-stop]")) {
+      const stops = [...(panel.current?.querySelectorAll<HTMLElement>("[data-stop]:not([aria-disabled])") ?? [])];
+      stops[Math.min(stops.length - 1, Math.max(0, stops.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
+    } else return;
+    event.preventDefault();
+  };
 
   return (
     <>
@@ -116,37 +151,44 @@ export function UsageRing({ provider, model, account, accounts: list }: { provid
           setOpen(next);
         }}
       >
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <PopoverTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={tip}
-                    data-slot="composer-usage-ring"
-                    className={cx(
-                      "inline-flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-capsule transition-colors",
-                      "hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
-                    )}
-                  />
-                }
-              >
-                <Ring used={top?.used ?? null} className="size-3.5" />
-              </PopoverTrigger>
-            }
-          />
-          <TooltipContent side="top">{tip}</TooltipContent>
-        </Tooltip>
-        <PopoverContent side="top" align="end" padded={false} className={cx(choices ? "w-75" : "w-68", "p-1.5")}>
-          <div ref={panel} className="flex flex-col">
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              id={id}
+              data-part="foot"
+              data-highlighted={highlighted || undefined}
+              aria-label={`${name ?? USAGE_WORDS.accounts}: ${tip}`}
+              onMouseMove={() => !highlighted && onHover()}
+              className={cx(itemBase, "mt-1 w-full shrink-0 gap-2 pe-2 text-start text-muted-foreground aria-expanded:bg-fill")}
+            />
+          }
+        >
+          <span className="min-w-0 truncate text-foreground">{name ?? USAGE_WORDS.accounts}</span>
+          {automatic && <span className="min-w-0 truncate text-xs">{list?.automatic}</span>}
+          <span className="flex-1" />
+          <Ring used={top?.used ?? null} className="size-3.5" />
+          {top && <span className={cx("shrink-0 text-xs tabular-nums", top.used >= 80 ? tone(top.used).text : "")}>{top.used}%</span>}
+          <ChevronRight aria-hidden className="size-icon-sm" />
+        </PopoverTrigger>
+        <PopoverContent
+          side="right"
+          align="end"
+          padded={false}
+          container={container}
+          finalFocus={false}
+          initialFocus={() => panel.current?.querySelector<HTMLElement>("[data-stop][aria-checked=true], [data-stop]:not([aria-disabled])") ?? true}
+          className={cx(choices ? "w-75" : "w-68", "p-1.5")}
+        >
+          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- arrows between its own buttons */}
+          <div ref={panel} onKeyDown={keys} className="flex flex-col">
             {choices ? (
               <div role="menu" aria-label={USAGE_WORDS.accounts} className="flex flex-col">
                 {list?.automatic !== undefined && (
                   <AccountRow checked={list.value === undefined} name={USAGE_WORDS.automatic} line={USAGE_WORDS.automaticLine(list.automatic)} disabled={list.disabled} onPick={() => pick(undefined)} />
                 )}
                 {choices.map((choice) => {
-                  const each = switchAgent?.accounts?.list.find((item) => item.id === choice.value);
+                  const each = agent?.accounts?.list.find((item) => item.id === choice.value);
                   const own = activeLimits(each?.check.usage, now);
                   const until = each?.limited_until != null && each.limited_until > now ? each.limited_until : null;
                   return (
@@ -197,6 +239,7 @@ export function UsageRing({ provider, model, account, accounts: list }: { provid
             </div>
             <button
               type="button"
+              data-stop=""
               onClick={() => {
                 setOpen(false);
                 openSettings("usage");

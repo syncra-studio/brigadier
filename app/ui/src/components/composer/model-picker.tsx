@@ -3,6 +3,7 @@ import { type ComponentProps, type HTMLAttributes, type ReactElement, type React
 import { Bolt, Terminal } from "../../icons";
 import { cx } from "../cx";
 import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import type { PickerUsage } from "../../accounts/usage-menu";
 import { ModelColumns } from "./model-columns";
 import { named, useClosesOnTyping } from "./model-keys";
 
@@ -49,6 +50,8 @@ export type PickerProps = {
   apart?: boolean;
   providerNames?: boolean;
   accountPicker?: (group: ModelGroup, container: RefObject<HTMLDivElement | null>) => ReactNode;
+  /** An agent's account and usage, for the foot row that switches it; without it, `accountPicker`'s row, if any. */
+  usageFor?: (provider: string) => PickerUsage | undefined;
   /** The account a chat runs on, as its CLI reports it, named in the header over its agent's models, never on the pill [D127, D129]. */
   login?: { provider: string; name: string };
 };
