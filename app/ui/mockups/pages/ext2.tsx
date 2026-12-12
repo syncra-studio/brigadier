@@ -12,7 +12,7 @@ import { Detail, type ExtView, SECTIONS } from "./ext";
 
 const no = () => {};
 // The real marks (ModMark, Tile) at a sidebar row's icon size.
-const SMALL = "flex [&>*]:size-5! [&>*]:rounded-sm! [&_svg]:size-3.5!";
+const SMALL = "flex mock-small";
 
 /** Search, then Built in / Yours / Add more as plain one-line rows, a quiet word or a warning dot at their end. */
 function Rows({ picked }: { picked: string }) {
@@ -73,7 +73,7 @@ function Crumb({ parts }: { parts: string[] }) {
 /** The one main card's page: the picked item, its way back over it. */
 export function ExtCard({ view, crumb }: { view: ExtView; crumb?: string[] }) {
   return (
-    <div className="@container flex min-h-0 flex-1 flex-col [&_[data-slot=settings-page]>.app-drag]:hidden">
+    <div className="@container flex min-h-0 flex-1 flex-col mock-nodrag">
       {crumb ? <Crumb parts={crumb} /> : <div className="h-4 shrink-0" />}
       <Detail view={view} />
     </div>
@@ -124,7 +124,7 @@ export function ExtSheet({ view }: { view: ExtView }) {
             <h2 className="px-2 pb-1 text-nav-title font-semibold">Extensions</h2>
             <Rows picked={view === "linear" ? "mcp" : view} />
           </nav>
-          <div className="@container flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=settings-page]>.app-drag]:hidden">
+          <div className="@container flex min-h-0 min-w-0 flex-1 flex-col mock-nodrag">
             <div className="h-3 shrink-0" />
             <Detail view={view} />
           </div>

@@ -18,3 +18,9 @@
 [data-way-in] [data-space-header] > div { opacity: 1; }
 /* The real side is not answered by the fake daemon; a drawing that wants a side card draws its own. */
 [data-ground] [data-slot="side"] { display: none; }
+/* Small extension marks; the big project tile; settings pages drawn without their drag strip. */
+.mock-small > * { width: calc(var(--spacing) * 5) !important; height: calc(var(--spacing) * 5) !important; border-radius: var(--radius-sm) !important; }
+.mock-small svg { width: calc(var(--spacing) * 3.5) !important; height: calc(var(--spacing) * 3.5) !important; }
+.mock-bigtile { width: calc(var(--spacing) * 14) !important; height: calc(var(--spacing) * 14) !important; }
+.mock-bigtile > span { width: calc(var(--spacing) * 12) !important; height: calc(var(--spacing) * 12) !important; font-size: var(--text-lg) !important; }
+.mock-nodrag [data-slot="settings-page"] > .app-drag { display: none; }

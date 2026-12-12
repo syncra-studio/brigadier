@@ -25,7 +25,7 @@ function LiveTile({ project }: { project: Project }) {
   useEffect(() => setTintOverride(tint), [tint, setTintOverride]);
   return (
     <div className="flex min-w-0 items-center gap-3.5">
-      <IconPicker id={project.id} name={project.name} icon={`tag:${tint}`} onChange={no} triggerClassName="size-14! shrink-0 [&>span]:size-12! [&>span]:text-lg!" />
+      <IconPicker id={project.id} name={project.name} icon={`tag:${tint}`} onChange={no} triggerClassName="mock-bigtile shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
         <input aria-label="Name" defaultValue={project.name} className="-mx-1.5 w-full min-w-0 rounded-control bg-transparent px-1.5 text-lg font-semibold outline-none hover:bg-fill focus-visible:bg-fill" />
         <ColourDots value={tint} onHover={(each) => setTintOverride(each ?? tint)} onPick={setTint} />
@@ -68,7 +68,7 @@ export function ProjectNav({ project, group }: { project: Project; group: Group 
 export function ProjectCard({ project, group }: { project: Project; group: Group }) {
   const picked = groupOf(group);
   return (
-    <div className="@container flex min-h-0 flex-1 flex-col [&_[data-slot=settings-page]>.app-drag]:hidden">
+    <div className="@container flex min-h-0 flex-1 flex-col mock-nodrag">
       <div className="h-4 shrink-0" />
       <SettingsPage title={picked.label} description={picked.line(project.kind === "folder")}>
         {group === "project" && (
