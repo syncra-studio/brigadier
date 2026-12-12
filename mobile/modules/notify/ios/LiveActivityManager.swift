@@ -304,7 +304,7 @@ enum ProjectIconThumb {
     private static func svgImage(_ svg: String) async -> UIImage? {
         let xml = svg.replacingOccurrences(of: #"@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}"#, with: "$1", options: [.regularExpression, .caseInsensitive])
         let px = Int(side)
-        let html = "<html><body style='margin:0;background:transparent'><img width=\(px) height=\(px) style='display:block;object-fit:cover' src='data:image/svg+xml;base64,\(Data(xml.utf8).base64EncodedString())'></body></html>"
+        let html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='margin:0;background:transparent'><img width=\(px) height=\(px) style='display:block;object-fit:cover' src='data:image/svg+xml;base64,\(Data(xml.utf8).base64EncodedString())'></body></html>"
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: side, height: side))
         web.isOpaque = false
         web.backgroundColor = .clear
