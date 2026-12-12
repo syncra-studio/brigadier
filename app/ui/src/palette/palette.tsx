@@ -17,7 +17,9 @@ import { startTour } from "../onboarding/tour";
 import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
 import { showProject } from "../projects/store";
+import { openNote } from "../notes/route";
 import { prCommands, runPrCommand } from "../panel/create-pr";
+import { prPageHash } from "../pull-requests/route";
 import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
 import { openSettings } from "../settings/shell";
@@ -87,6 +89,8 @@ const COMMANDS = [
   { id: "tour", title: "Take the tour" },
   { id: "summary", title: "Toggle summary" },
   { id: "settings", title: "Settings" },
+  { id: "pulls", title: "Pull requests" },
+  { id: "notes", title: "Notes" },
 ];
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
@@ -420,7 +424,7 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : startTour())}
+      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id === "pulls" ? (window.location.hash = prPageHash()) : id === "notes" ? openNote() : startTour())}
       onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />
   );
