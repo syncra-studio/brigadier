@@ -7,7 +7,7 @@
 <p align="center"><strong>Command a brigade of coding agents—Claude Code, Codex, OpenCode and Google Antigravity—working in parallel under your own logins.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/syncra-studio/brigadier/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.3-black" alt="Release v0.2.3"></a>
+  <a href="https://github.com/syncra-studio/brigadier/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.4-black" alt="Release v0.2.4"></a>
   <a href="https://github.com/syncra-studio/brigadier/actions/workflows/ci.yml"><img src="https://github.com/syncra-studio/brigadier/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
@@ -16,7 +16,7 @@
   <a href="https://brigadier.sh">Website</a> ·
   <a href="https://brigadier.sh/docs">Docs</a> ·
   <a href="FEATURES.md">Every Feature</a> ·
-  <a href="#install">Download 0.2.3</a> ·
+  <a href="#install">Download 0.2.4</a> ·
   <a href="https://apps.apple.com/app/id6840001253">iPhone App</a> ·
   <a href="#verify-a-download">Verify</a> ·
   <a href="SECURITY.md">Security</a>
@@ -87,7 +87,7 @@ Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with liv
 
 ## Install
 
-Download **0.2.3** from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
+Download **0.2.4** from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
 
 - **Mac** (macOS 13 Ventura or later, signed and notarized):
   [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) ·
