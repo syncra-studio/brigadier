@@ -18,7 +18,7 @@ import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } fro
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
-import { answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
+import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
 import { SessionLevel } from "./level";
 import { takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
@@ -38,9 +38,8 @@ import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
-import type { Runner } from "../../../shared/session/run";
+import { failure, type Runner } from "../../../shared/session/run";
 export type { Runner } from "../../../shared/session/run";
-import { failure } from "../../../shared/session/run";
 import { COMPOSER_WORDS, forgetQueued, messageTo, NIGHT_WORDS, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
 import { VoiceInput } from "./voice";
 export { failure };
@@ -352,6 +351,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
     const message = withChips(plainText(parts), chips);
+    if (!editing.current && chips.length === 0 && answerWith(run, id, { parts, attachmentIds: tiles }, (error) => givenRef.current({ parts, attachmentIds: tiles, error }))) return void (files.sent(parts), take()); // into a card with answers given, keeping them; refused, it comes back
     const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(turning || commands, other, canSteer && turning && !picksCommand(parts)); // Held till Resume [D3041]; a block only held open takes it now [D521].
     if (mode === "now" && paused && items.length > 0) {
       askingChips.current = chips;
