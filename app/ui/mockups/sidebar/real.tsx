@@ -6,6 +6,7 @@
 // `&dots=a|b|c` on project or inbox: three ways to tell the rows' marks apart (dots.tsx)
 //   folder       a folder of several repositories: its space and a session working in two repos; `&view=home` its
 //                Home picker, `&view=settings` its Project settings
+// `&pill=single|a|b|c` the rebuilt top pill; a|b|c on folder: three ways to show several repos (pill.tsx)
 import "./shim";
 import "./mockup.css";
 
@@ -167,3 +168,4 @@ if (STATE === "folder" && VIEW === "home") {
 }
 if (STATE === "folder" && VIEW === "settings") (await import("../../src/projects/store")).openProject("platform");
 if (query.get("dots")) (await import("./dots")).showDots(query.get("dots")!);
+if (query.get("pill")) (await import("./pill")).showPill(query.get("pill")!);
