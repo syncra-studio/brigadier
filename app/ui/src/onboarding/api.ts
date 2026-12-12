@@ -56,8 +56,6 @@ declare global {
       onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
       /** Whether this load is the reload after the page died (main/crashes.ts), told once. */
       recovered?(): Promise<boolean>;
-      /** A scroll's news, for swiping [D3110]: it is a mouse's, its fingers lifted (momentum may follow), or it ended. */
-      onScroll(listener: (news: "mouse" | "lift" | "end") => void): () => void;
       /** Native macOS NSEventMaskScrollWheel stream (crates/panel): phase, momentumPhase, deltas, timestamp and viewport coordinates. */
       onScrollWheel?(
         listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,

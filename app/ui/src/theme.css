@@ -628,8 +628,6 @@
 
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ease-popup: ease;
-  /* A spring settling from a push: a short overshoot past rest, then still (a short swipe's arrow going back). */
-  --ease-spring-back: linear(0, 0.18, 0.5, 0.8, 0.98, 1.06, 1.08, 1.06, 1.03, 1.01, 1, 0.995, 1);
   /* The sidebar and the right panels opening and closing, and what moves with them (the thread's column, the summary
      card): one smooth ease out, the old spring without its bounce [D49]. */
   --ease-sidebar: linear(0, 0.07, 0.218, 0.383, 0.537, 0.666, 0.768, 0.844, 0.899, 0.937, 0.962, 0.979, 0.989, 0.995, 0.999, 1 75%, 1);
@@ -2388,108 +2386,48 @@
     }
   }
 }
-/* A two-finger swipe's round arrow at the window's edge [D3110]. --swipe is the fingers' travel, 0 to the arm point at 1 and on past it (the rubber band is
-   in the number); one variable, set from a ref in a frame, moves it: translate, scale and opacity only. */
+/* Swiping Back and Forward's half disc, Chromium's as Arc ships it (history_overlay_controller.mm) [D3110]: a black disc
+   140 across at the chat's edge, halfway down, in by up to half its width as --swipe goes 0 to 1, its black 25% to 65%
+   with it; armed, 75% and 10 taller. Clipped at the chat's edge; no shadow, no easing while the fingers lead; let go,
+   gone or not, it fades in 0.4 s where it is. */
 @utility swipe-round {
   --swipe: attr(data-swipe type(<number>), 0);
-  --size: calc(var(--spacing) * 10);
-  /* Eased in: it shows early in the travel and slows to its place at the arm point, from just past the edge to 4
-     spacings in; past the arm point a rubber band (the travel's own number gives less there, see a.tsx). */
-  --eased: calc(1 - (1 - min(var(--swipe), 1)) * (1 - min(var(--swipe), 1)));
-  --in: calc(
-    var(--size) * -0.9 + (var(--size) * 0.9 + var(--spacing) * 4) * var(--eased) +
-      var(--spacing) * 10 * max(var(--swipe) - 1, 0)
-  );
+  --disc: 140px;
   position: fixed;
   z-index: 50;
-  top: 50%;
-  left: 0;
+  top: attr(data-y type(<length>), 50%);
+  left: attr(data-x type(<length>), 0px);
   display: grid;
   place-items: center;
-  width: var(--size);
-  height: var(--size);
-  border-radius: 9999px;
-  background: var(--color-popover);
-  box-shadow:
-    0 0 0 1px var(--color-popover-edge),
-    0 8px 20px -6px rgb(0 0 0 / 0.45);
-  color: var(--color-muted-foreground);
+  width: var(--disc);
+  height: var(--disc);
+  padding-inline-start: calc(var(--disc) / 2);
+  border-radius: 50%;
+  background: rgb(0 0 0 / clamp(0.25, var(--swipe), 0.65));
+  color: #fff;
   pointer-events: none;
-  opacity: clamp(0, var(--swipe) * 4, 1);
-  translate: var(--in) -50%;
-  scale: calc(0.7 + 0.3 * min(var(--swipe), 1));
-  /* Its fill turns as it arms: colour only, quick; position never eases while the fingers lead. */
-  transition:
-    background-color var(--duration-popup-fast) var(--ease-out),
-    color var(--duration-popup-fast) var(--ease-out),
-    box-shadow var(--duration-popup-fast) var(--ease-out);
-  & svg {
-    width: var(--spacing-icon-lg);
-    height: var(--spacing-icon-lg);
-    transition: translate var(--duration-session-tab) var(--ease-rail);
-  }
-  /* One element for both sides: only its side's arrow shows. */
+  translate: calc(var(--disc) * (var(--swipe) / 2 - 1)) -50%;
+  clip-path: inset(0 0 0 calc(var(--disc) * (1 - var(--swipe) / 2)));
   &[data-side="back"] .swipe-forward,
   &[data-side="forward"] .swipe-back {
     display: none;
   }
   &[data-side="forward"] {
-    left: auto;
-    right: 0;
-    translate: calc(var(--in) * -1) -50%;
+    padding-inline: 0 calc(var(--disc) / 2);
+    translate: calc(var(--disc) * var(--swipe) / -2) -50%;
+    clip-path: inset(0 calc(var(--disc) * (1 - var(--swipe) / 2)) 0 0);
   }
-  /* Armed: blue, white arrow, a pop to a size and a little more, and the arrow leans the way it goes. */
   &[data-armed] {
-    background: var(--color-ring);
-    color: #fff;
-    box-shadow: 0 8px 22px -6px color-mix(in oklab, var(--color-ring) 70%, transparent);
-    scale: 1.12;
-    transition:
-      background-color var(--duration-popup-fast) var(--ease-out),
-      color var(--duration-popup-fast) var(--ease-out),
-      box-shadow var(--duration-popup-fast) var(--ease-out),
-      scale var(--duration-session-tab) var(--ease-rail);
+    height: calc(var(--disc) + 10px);
+    background: rgb(0 0 0 / 0.75);
   }
-  &[data-armed][data-side="back"] svg {
-    translate: calc(var(--spacing) * -0.5) 0;
+  & svg {
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
   }
-  &[data-armed][data-side="forward"] svg {
-    translate: calc(var(--spacing) * 0.5) 0;
-  }
-  /* Let go armed: it swells and fades as the page goes. */
-  &[data-gone="went"] {
+  &[data-gone] {
     opacity: 0;
-    scale: 1.5;
-    transition:
-      opacity 220ms var(--ease-out),
-      scale 220ms var(--ease-out);
-  }
-  /* Let go short: a spring back out past the edge, a touch of overshoot. */
-  &[data-gone="short"] {
-    --swipe: 0;
-    transition:
-      translate 380ms var(--ease-spring-back),
-      scale 380ms var(--ease-spring-back),
-      opacity 240ms var(--ease-out) 80ms;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    translate: 0 -50%;
-    scale: 1;
-    left: calc(var(--spacing) * 4);
-    &[data-side="forward"] {
-      translate: 0 -50%;
-      left: auto;
-      right: calc(var(--spacing) * 4);
-    }
-    &,
-    &[data-armed],
-    &[data-gone] {
-      scale: 1;
-      transition: opacity var(--duration-popup-fast) linear;
-    }
-    & svg {
-      transition: none;
-    }
+    transition: opacity 400ms ease-in-out;
   }
 }
 

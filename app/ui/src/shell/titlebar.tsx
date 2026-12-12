@@ -86,21 +86,16 @@ let lastPress: { from: "mouse" | "app"; side: -1 | 1; at: number } | null = null
 // An empty listbox is no menu: a note's editor keeps one, Lexical's typeahead anchor, while its / menu is shut [D291].
 export const blocked = () => document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)') !== null;
 
-// A two-finger swipe's travel (wheel deltaX) that arms Back or Forward [D3110].
-const SWIPE_ARM = 120;
-// Past the arm point the arrow follows less and less, to half its run again at most: the rubber band.
-const rubber = (travel: number) => (travel <= 1 ? travel : 1 + (travel - 1) / (1 + (travel - 1) * 2));
-// A release's motion (theme.css swipe-round), after which the arrow rests unseen.
-const SWIPE_GONE_MS = { went: 240, short: 400 };
-// A wheel this long after the last starts a new swipe: one whose scroll never ends (a page took its wheel) is dropped.
-// A swipe under way holds through the fingers resting, until they lift, or this long where that news never comes.
-const SWIPE_STALE_MS = 500;
-const SWIPE_HELD_MS = 10_000;
-// The swipe now, from its first wheel event to the fingers' lift (main's scroll news), or to the scroll's end where
-// the lift isn't known; momentum after a lift and a mouse's scroll are spent, never a swipe. It isn't ours when it
-// starts mostly vertical, over a dialog, an agent's page or the tab bar (its wheel scrolls the strip from anywhere on
-// it), or where something takes or scrolls it.
-let swiping: { dx: number; events: number; at: number; ours: boolean } | null = null;
+// Swiping Back and Forward is Chromium's, as Arc ships it (chrome_render_widget_host_view_mac_history_swiper.mm,
+// history_overlay_controller.mm) [D3110]: this much sideways travel goes, on lift; this much vertical turns it off.
+const HISTORY_SWIPE_PT = 200;
+const isVertical = (dx: number, dy: number) => Math.abs(dy) > Math.abs(dx) * 1.5 && Math.abs(dy) > 30;
+// Its disc fades out this long, gone or not.
+const FADE_MS = 400;
+const PHASE_BEGAN = 1;
+const PHASE_CHANGED = 4;
+const PHASE_ENDED = 8;
+const PHASE_CANCELLED = 16;
 /** Whether something under the pointer scrolls sideways itself towards `dx`'s side: a code block, a table, the tab strip, the board. */
 function scrollsSideways(from: EventTarget | null, dx: number): boolean {
   for (let at = from instanceof Element ? from : null; at; at = at.parentElement) {
@@ -150,11 +145,9 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     lastPress = twin ? null : { from, side, at: performance.now() };
     if (!twin) step(side);
   };
-  // Swiping's round arrow at the window's edge: it follows the fingers in and fills once armed; nowhere to go, none
-  // [D3110]. Driven from here, not React state: one data-swipe on it (its --swipe), set in a frame, so it tracks the
-  // fingers 1:1.
+  // Swiping's half disc at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
-  // The listeners below are added once, so a scroll's lift or end is never missed; they read the latest render here.
+  // The listeners below are added once, so a lift is never missed; they read the latest render here.
   const latest = useRef({ step, press, toggleSidebar, up, forward });
   latest.current = { step, press, toggleSidebar, up, forward };
   useEffect(() => {
@@ -162,48 +155,36 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     const press = (from: "mouse" | "app", side: -1 | 1) => latest.current.press(from, side);
     const el = arrow.current!;
     let shown = false;
-    let next: { side: -1 | 1; travel: number } | null = null;
-    let frame = 0;
     let rest: ReturnType<typeof setTimeout> | undefined;
-    const draw = () => {
-      frame = 0;
-      if (!next) return;
-      delete el.dataset.gone;
-      el.dataset.side = next.side < 0 ? "back" : "forward";
-      el.toggleAttribute("data-armed", next.travel >= 1);
-      el.dataset.swipe = String(next.travel);
-    };
-    const show = (side: -1 | 1, travel: number) => {
-      clearTimeout(rest);
-      shown = true;
-      next = { side, travel };
-      frame ||= requestAnimationFrame(draw);
-    };
     const hide = () => {
-      cancelAnimationFrame(frame);
       clearTimeout(rest);
-      frame = 0;
-      next = null;
       shown = false;
       delete el.dataset.gone;
       el.removeAttribute("data-armed");
       el.dataset.swipe = "0";
     };
-    // Let go: armed it swells and fades as the page goes, short it springs back out.
-    const release = (went: boolean) => {
-      if (!shown) return;
-      // A frame not yet drawn is drawn first, its style read at once, so the release moves from where the fingers left it.
-      if (frame) {
-        cancelAnimationFrame(frame);
-        draw();
-        void getComputedStyle(el).translate;
+    // At the chat's left edge for Back, its right for Forward, halfway down it.
+    const show = (side: -1 | 1, progress: number) => {
+      if (!shown) {
+        const pane = document.querySelector(".content-card")?.getBoundingClientRect();
+        if (!pane) return;
+        clearTimeout(rest);
+        delete el.dataset.gone;
+        el.dataset.side = side < 0 ? "back" : "forward";
+        el.dataset.x = `${side < 0 ? pane.left : pane.right}px`;
+        el.dataset.y = `${pane.top + pane.height / 2}px`;
+        shown = true;
       }
-      next = null;
+      el.toggleAttribute("data-armed", progress >= 1);
+      el.dataset.swipe = String(Math.min(progress, 1));
+    };
+    // Let go, gone or not: it fades where it is.
+    const release = () => {
+      if (!shown) return;
       shown = false;
-      el.toggleAttribute("data-armed", went);
-      el.dataset.gone = went ? "went" : "short";
+      el.dataset.gone = "";
       clearTimeout(rest);
-      rest = setTimeout(hide, SWIPE_GONE_MS[went ? "went" : "short"]);
+      rest = setTimeout(hide, FADE_MS);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const delta = matches(event, "back") ? -1 : matches(event, "forward") ? 1 : 0;
@@ -223,63 +204,71 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       if (command === "browser-backward") press("app", -1);
       if (command === "browser-forward") press("app", 1);
     });
-    // Back with the fingers moving right, Forward moving left, as in browsers: the app's or Settings' own step, as the arrows' [D3110 D926 D927],
-    // or over a tab's page that page's history. The arrow shows only where there's somewhere to go.
+    // Back with the fingers moving right, Forward moving left, as in browsers: the app's own step over the chat, or over a
+    // tab's page that page's history. The disc shows only where there's somewhere to go [D3110 D926 D927].
     type Walk = { can: (side: -1 | 1) => boolean; go: (side: -1 | 1) => void };
     const app: Walk = { can: (side) => (side < 0 ? latest.current.up : latest.current.forward) !== null, go: step };
-    const swiped = (walk: Walk, dx: number, events: number, end: boolean) => {
-      const side = dx < 0 ? -1 : 1;
-      // A mouse's notch is one wheel event, its own scroll, never a swipe.
-      const swipe = events > 1;
-      // A lone wheel after the end (main's end can beat the gesture's last wheel here) leaves a going arrow to finish.
-      if (!end) {
-        if (swipe && walk.can(side)) show(side, rubber(Math.abs(dx) / SWIPE_ARM));
-        else if (!el.dataset.gone) hide();
+    // As Chromium: only a fresh trackpad gesture over the chat, not the sidebar, a mouse or a flick's coasting; mostly
+    // sideways at its first move, where nothing under it scrolls that way, else it's left alone to its end.
+    let swipe: { at: Element; dx: number; dy: number; side: -1 | 1 | 0; off: boolean } | null = null;
+    const progress = (now: NonNullable<typeof swipe>) => (now.side < 0 ? now.dx : -now.dx) / HISTORY_SWIPE_PT;
+    const offWheel = window.brigadier?.onScrollWheel?.(({ phase, momentumPhase, dx, dy, x, y }) => {
+      if (momentumPhase !== 0) return;
+      if (phase & PHASE_BEGAN) {
+        if (swipe?.side) release();
+        const at = document.elementFromPoint(x, y);
+        swipe = at?.closest(".content-card") && !at.closest("webview, .brigadier-agent-frame, .session-tab-list") && !blocked() ? { at, dx: 0, dy: 0, side: 0, off: false } : null;
+      }
+      if (!swipe || swipe.off) return;
+      if (phase & (PHASE_BEGAN | PHASE_CHANGED)) {
+        swipe.dx += dx;
+        swipe.dy += dy;
+        if (!swipe.side) {
+          if (swipe.dx === 0 && swipe.dy === 0) return;
+          const side = swipe.dx > 0 ? -1 : 1;
+          if (Math.abs(swipe.dx) <= Math.abs(swipe.dy) || scrollsSideways(swipe.at, -swipe.dx) || !app.can(side)) return void (swipe.off = true);
+          swipe.side = side;
+        }
+        if (isVertical(swipe.dx, swipe.dy)) {
+          swipe.off = true;
+          return release();
+        }
+        show(swipe.side, Math.max(progress(swipe), 0));
         return;
       }
-      const went = swipe && Math.abs(dx) >= SWIPE_ARM && walk.can(side);
-      if (went) walk.go(side);
-      release(went);
-    };
-    const onWheel = (event: WheelEvent) => {
-      if (swiping && event.timeStamp - swiping.at > (swiping.ours && swiping.events > 0 ? SWIPE_HELD_MS : SWIPE_STALE_MS)) {
-        swiping = null;
-        hide();
+      if (phase & (PHASE_ENDED | PHASE_CANCELLED)) {
+        const ended = swipe;
+        swipe = null;
+        if (!ended.side) return;
+        if (phase & PHASE_ENDED && progress(ended) >= 1 && app.can(ended.side)) app.go(ended.side);
+        release();
       }
-      const target = event.target instanceof Element ? event.target : null;
-      swiping ??= { dx: 0, events: 0, at: 0, ours: Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.defaultPrevented && !blocked() && !target?.closest(".brigadier-agent-frame, .session-tab-list") && !scrollsSideways(target, event.deltaX) };
-      swiping.at = event.timeStamp;
-      if (!swiping.ours) return;
-      swiping.dx += event.deltaX;
-      swiping.events += 1;
-      swiped(app, swiping.dx, swiping.events, false);
-    };
-    const offScroll = window.brigadier?.onScroll((news) => {
-      const ended = swiping;
-      swiping = news === "end" ? null : { dx: 0, events: 0, at: performance.now(), ours: false };
-      if (!ended?.ours) return;
-      if (news === "mouse") hide();
-      else swiped(app, ended.dx, ended.events, true);
     });
+    // While the disc follows the fingers the chat doesn't scroll under them.
+    const onWheel = (event: WheelEvent) => {
+      if (swipe?.side && !swipe.off) event.preventDefault();
+    };
     const offPage = window.brigadierShell?.onPageSwipe(({ from, dx, events, end }) => {
       const page = guestPage(from);
-      if (page) swiped({ can: (side) => (side < 0 ? page.canGoBack() : page.canGoForward()), go: (side) => (side < 0 ? page.goBack() : page.goForward()) }, dx, events, end);
-      // Its page closed mid-swipe, or an agent holds it: the arrow goes, short.
-      else if (end) release(false);
+      const side = dx < 0 ? -1 : 1;
+      // A mouse's notch is one wheel event, its own scroll, never a swipe.
+      const can = page !== undefined && events > 1 && (side < 0 ? page.canGoBack() : page.canGoForward());
+      if (!end) return void (can ? show(side, Math.abs(dx) / HISTORY_SWIPE_PT) : release());
+      if (page && can && Math.abs(dx) >= HISTORY_SWIPE_PT) (side < 0 ? page.goBack() : page.goForward());
+      release();
     });
     addEventListener("keydown", onKeyDown);
     addEventListener("mousedown", onMouse);
     addEventListener("mouseup", onMouse);
-    addEventListener("wheel", onWheel, { passive: true });
+    addEventListener("wheel", onWheel, { passive: false, capture: true });
     return () => {
       offMenu?.();
-      offScroll?.();
+      offWheel?.();
       offPage?.();
-      removeEventListener("wheel", onWheel);
+      removeEventListener("wheel", onWheel, { capture: true });
       removeEventListener("keydown", onKeyDown);
       removeEventListener("mousedown", onMouse);
       removeEventListener("mouseup", onMouse);
-      cancelAnimationFrame(frame);
       clearTimeout(rest);
     };
   }, []);

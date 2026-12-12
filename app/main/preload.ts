@@ -41,11 +41,6 @@ contextBridge.exposeInMainWorld("brigadier", {
     ipcRenderer.on("menu", heard);
     return () => void ipcRenderer.off("menu", heard);
   },
-  onScroll: (listener: (news: "mouse" | "lift" | "end") => void) => {
-    const heard = (_event: unknown, news: "mouse" | "lift" | "end") => listener(news);
-    ipcRenderer.on("scroll", heard);
-    return () => void ipcRenderer.off("scroll", heard);
-  },
   onScrollWheel: (
     listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
   ) => {

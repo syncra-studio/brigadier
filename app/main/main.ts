@@ -20,7 +20,7 @@ import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
-import { forwardScrollWheel, type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
+import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
 
@@ -213,13 +213,8 @@ function openWindow(route = ""): void {
   window.on("enter-full-screen", tellFullScreen);
   window.on("leave-full-screen", tellFullScreen);
   window.webContents.on("did-finish-load", tellFullScreen);
-  // A scroll's news for swiping Back and Forward (shell/titlebar.tsx), and native NSEvent phases for the sidebar [D3110].
+  // Native NSEvent scroll phases for the sidebar's and Back and Forward's swipes [D3110].
   forwardScrollWheel(window);
-  watchScrolls(window.webContents, {
-    begin: (trackpad) => trackpad || window.webContents.send("scroll", "mouse"),
-    lift: () => window.webContents.send("scroll", "lift"),
-    end: () => window.webContents.send("scroll", "end"),
-  });
   // A reload starts with no tab bar until the new page says so.
   window.webContents.on("did-navigate", () => closesTab.delete(window.webContents));
   if (hold) holdForIntro(window, themeBackground, introColours);
