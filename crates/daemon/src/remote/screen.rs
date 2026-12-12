@@ -59,6 +59,12 @@ fn finite(s: &str) -> bool {
     s.parse::<f64>()
         .is_ok_and(|n| n.is_finite() && n.abs() <= 100_000.)
 }
+/// A web address the phone may open in the tab: http or https, one line, no spaces.
+fn web(s: &str) -> bool {
+    (s.starts_with("http://") || s.starts_with("https://"))
+        && s.len() <= 8_192
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+}
 
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
@@ -75,8 +81,9 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         return Ok(fresh::power("site", args));
     }
     match (a(3)?, args.len()) {
-        ("watch" | "stop", 4) => {}
-        ("click" | "scroll", 6) if finite(a(4)?) && finite(a(5)?) => {}
+        ("watch" | "stop" | "back" | "forward" | "reload", 4) => {}
+        ("click" | "rightclick" | "move" | "scroll", 6) if finite(a(4)?) && finite(a(5)?) => {}
+        ("navigate", 5) if web(a(4)?) => {}
         ("type", 5) if a(4)?.len() <= 65_536 => {}
         ("dialog", 6) if matches!(a(4)?, "true" | "false") && a(5)?.len() <= 65_536 => {}
         ("key", 5)
@@ -168,7 +175,9 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             driver,
         };
         s.streams.get_mut(&id).unwrap().screen = Some(grant);
-        thread::spawn(move || pump((id, signed), owner, tab, token, live, from, re));
+        // Sharp frames on a direct link; the relay keeps the small ones.
+        let wide = super::site::shown(s, id)["via"] != "relay";
+        thread::spawn(move || pump((id, signed, wide), owner, tab, token, live, from, re));
         return Ok(());
     }
     let Some(g) = s.streams.get(&id).and_then(|st| st.screen.as_ref()) else {
@@ -187,7 +196,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
     if !is_tabs && !g.held {
         return fail(s, id, &re, "Take over this tab first.");
     }
-    if verb == "click" {
+    if matches!(verb, "click" | "rightclick" | "move") {
         let x = args[4].parse::<f64>().unwrap_or(-1.);
         let y = args[5].parse::<f64>().unwrap_or(-1.);
         if x < 0. || y < 0. || x >= g.width || y >= g.height {
@@ -224,7 +233,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
                     .unwrap_or(0.)
             };
             let kind = &args[3];
-            let op = json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "accept": args[4] == "true", "prompt": args.get(5).map(String::as_str).unwrap_or("")});
+            let op = json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "url": args.get(4), "accept": args.get(4).is_some_and(|a| a == "true"), "prompt": args.get(5).map(String::as_str).unwrap_or("")});
             brigadier::browser::screen(&owner, &op, &here)
         } else {
             result
@@ -298,7 +307,7 @@ pub(super) fn ack(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
 }
 
 fn pump(
-    at: (u32, Instant),
+    at: (u32, Instant, bool),
     owner: String,
     tab: String,
     token: String,
@@ -306,10 +315,10 @@ fn pump(
     from: mpsc::Receiver<(u64, Value)>,
     mut re: Value,
 ) {
-    let (id, signed) = at;
+    let (id, signed, wide) = at;
     let mut awaiting = true;
     let here = || alive.load(Ordering::Relaxed);
-    let mut op = json!({"op": "screen_watch", "tab": tab, "token": token});
+    let mut op = json!({"op": "screen_watch", "tab": tab, "token": token, "maxWidth": if wide { 1280 } else { 780 }});
     while here() {
         let frame = brigadier::browser::screen(&owner, &op, &here);
         let sent = Instant::now();
