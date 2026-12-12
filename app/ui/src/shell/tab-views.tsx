@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useSessionDevices } from "../device/views";
 import { Dock, PullRequestOpen, StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
-import { useHomeProject } from "../home/start";
+import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
 import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
@@ -24,7 +24,7 @@ import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
-import { RightPanelSlot, useDevicesExpanded } from "./right-panel";
+import { Side, useDevicesExpanded } from "./right-panel";
 import { Pips } from "../device/places";
 
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
@@ -32,7 +32,6 @@ const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ defaul
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
-import { SummarySlot } from "./summary-card";
 import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
@@ -150,9 +149,17 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
   return <FileViewer owner={owner} path={path} read={useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
 }
 
+/** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet). */
+function useInProject(owner: string): boolean {
+  const home = useHomeProject();
+  const row = useRow(owner);
+  const start = useStart(owner);
+  return owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
+}
+
 /**
  * The page under the tab bar: the chat, which stays as it was (scrolled, its draft typed) under the open tabs, each
- * keeping its place too, with only the one in front showing. Beside it, the right panel's mount point.
+ * keeping its place too, with only the one in front showing: the main card. Beside it, the side's cards.
  */
 const REVIEW = "@";
 
@@ -162,14 +169,14 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
+  const project = useInProject(owner);
   useSessionDevices(owner);
   return (
-    // Clipped sideways only: the right panel reaches up beside the tab bar, to the window's top.
-    <main className="flex min-h-0 flex-1 overflow-x-clip rounded-t-content-card bg-background">
-      <div className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-t-content-card", expanded && "hidden")}>
+    <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
+      <div className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background", expanded && "hidden")}>
         <Pips owner={owner} active={!expanded} />
-        <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col space-tint">
-          <SummarySlot owner={owner}>{children}</SummarySlot>
+        <div inert={active !== CHAT} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip space-tint">
+          {children}
         </div>
         {tabs.map((tab) => (
           <div
@@ -177,7 +184,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
             role="tabpanel"
             aria-label={TAB_KINDS[tab.kind].name}
             inert={tab.id !== active}
-            className={cx("absolute inset-0 flex flex-col", tab.id === active ? "bg-background" : "undrawn")}
+            className={cx("absolute inset-0 flex flex-col", tab.id === active ? "bg-background space-tint" : "undrawn")}
           >
             {/* On Home a PR named in full (`host/owner/name#n`) is read by the Pull Requests page's own owner, needing no checkout [D159]. */}
             <HostOf.Provider key={host} value={owner === HOME && tab.kind === "pr" && isRef(tab.target) ? REVIEW : host}>
@@ -219,7 +226,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
           </div>
         ))}
       </div>
-      <RightPanelSlot owner={owner} />
+      <Side owner={owner} project={project} />
     </main>
   );
 }

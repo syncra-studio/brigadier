@@ -105,7 +105,10 @@ export function SidebarProvider({
     if (!el) return;
     // Even with nothing left to move, hold the value: the state it rests on may not have landed yet.
     const from = Number(getComputedStyle(el).getPropertyValue(name));
-    hold(name, [{ [name]: from }, { [name]: to }], spring(how));
+    const motion = spring(how);
+    // What eases beside it meanwhile (the side, right-panel.tsx) takes its curve and time.
+    const along = { "--glide-easing": motion.easing, "--glide-duration": `${motion.duration}ms` };
+    hold(name, [{ [name]: from, ...along }, { [name]: to, ...along }], motion);
   };
   const pageAt = useCallback(() => {
     const el = ground.current;

@@ -22,7 +22,7 @@ const STEPS: readonly Step[] = [
   { target: ".titlebar-nav", side: "bottom", title: "Back, Forward and the sidebar", line: "Back and Forward retrace where you've been; the next button, or ⌘B, folds the sidebar to a strip of icons and back, and while it's folded Search sits after it." },
   { target: '[data-slot="session-tabs"]', side: "bottom", title: "Tabs", line: "The open session's title sits up here with its … menu. + opens a web page, a terminal or a note as a tab, and a file, Workers and Subagents open as tabs too; the chat is then the first one." },
   { target: "[data-summary-toggle]", side: "bottom", title: "Summary", line: "Shows or hides the session's card: its changes, plan, pull requests, workers, subagents, background processes and sources." },
-  { target: '[aria-controls="right-panel-content"]', side: "bottom", title: "Files", line: "Files shows the session's copy of the code; a file you pick opens as a tab." },
+  { target: '[aria-controls="right-panel-content"]', side: "bottom", title: "The side", line: "The side shows the summary, the files or a device; a file you pick opens as a tab." },
   { target: '[data-slot="sidebar-foot"]', side: "right", title: "Settings", line: "Usage and Keep awake are in the Library, ⇧⌘L, with Settings at its foot. Settings and ⌘K can start this tour again." },
 ];
 

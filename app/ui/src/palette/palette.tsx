@@ -18,7 +18,7 @@ import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } f
 import { CandidateIcon } from "../projects/next-space";
 import { showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
-import { toggleSummary } from "../shell/summary-card";
+import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
 import { openSettings } from "../settings/shell";
 import { useShown } from "../sidebar/actions";
