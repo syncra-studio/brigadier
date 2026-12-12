@@ -16,7 +16,7 @@ mod server;
 use super::setup::run as bounded;
 use super::{
     Adapter, Can, Check, Cut, Delivery, Event, Failed, Landing, Launch, ModelInfo, Retune, Rewound,
-    Timing, base_env, home_path, probe, s, sha1, uuid, version,
+    Timing, base_env, home_path, s, sha1, uuid, version,
 };
 use crate::Spec;
 use control::{answers, before_2, message, model_ref, rules, stopped};
@@ -168,7 +168,7 @@ impl Adapter for OpenCode {
             ));
         }
         let text = |args: &[&str]| -> Result<String, String> {
-            let out = probe(exe, cwd, &self.keys(), args, 30)?;
+            let out = control::probe(exe, cwd, &self.keys(), args, 30)?;
             let said = String::from_utf8_lossy(&out.stdout).into_owned();
             match out.status.success() {
                 true => Ok(said),
