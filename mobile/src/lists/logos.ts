@@ -126,9 +126,10 @@ export function ensureProjectLogo(pk: string, project: Pick<Project, "id" | "ico
 }
 
 // Each computer signed in: every project's logo asked again; a project's icon changed while in: its new one.
+// Started by App, not on load: mac.ts reaches this file through pair.ts and liveActivity.ts before `computers` exists.
 const live = new Set<string>();
 const picks = new Map<string, string | null>();
-computers.subscribe(() => {
+export const keepLogos = () => computers.subscribe(() => {
   const all = computers.get();
   for (const [pk, list] of Object.entries(all)) {
     if (!list.ready) {
