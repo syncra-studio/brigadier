@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
+import { markSentDrawn } from "../../../shared/lines";
 import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
 import { showToast } from "../components/toast";
@@ -53,6 +54,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
     // In the thread's footer (its pt-3 under rows, pt-8 as the first row), Rust's rows' gaps (rows.tsx) and Thinking 12 under, so a row takes a bubble's place without a shift.
     <div className="flex flex-col gap-6 pt-2 in-data-footer:gap-8 in-data-first:pt-0 in-data-rows:pt-5">
       {shown.map((each) => {
+        markSentDrawn(each.cid);
         const dated = datedAfter(previous, each.at);
         previous = { sentAt: each.at };
         const parts = flagOf(each.op, "--parts");

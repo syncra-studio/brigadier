@@ -9,6 +9,7 @@ import type { Item, SentFile, Session } from "../../../../app/shared/thread";
 import { datedAfter, datedWords, sentAt } from "../../../../app/shared/words";
 import { type Draft, plainText } from "../../../../app/shared/draft";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
+import { markSentDrawn } from "../../../../app/shared/lines";
 import { sends } from "../../../../app/shared/session/sent";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
@@ -61,14 +62,22 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
   const start = useSyncExternalStore(starts.subscribe, () => starts.get().get(id));
   const held = start && heldIn(start, session);
   // In its thread already but its agent didn't confirm it (`logged`): why, Try again and Discard stay under it.
+  if (start && !start.back && !held) markSentDrawn(start.entry.cid);
   const first = !start || start.back ? null : !held ? <View key={start.entry.cid} style={{ paddingTop: space(8) }}><Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} actions={<Starting start={start} />} /></View> : start.error ? <View key={start.entry.cid} style={{ paddingTop: space(2) }}><Starting start={start} /></View> : null;
-  return [first, ...shown.map((each) => {
+  const lastItem = session?.items.at(-1);
+  const afterUser = lastItem?.kind === "message" && lastItem.role === "user";
+  return [first, ...shown.map((each, index) => {
+    markSentDrawn(each.cid);
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };
+    const words = each.op[2] ?? plainText(each.draft.parts);
+    // Match UserBubble's gap and Copy row height so the real row takes its place without shifting.
+    const padTop = !dated && (index > 0 || afterUser) ? space(3) : space(8);
+    const actions = each.stuck || each.offline ? <OnItsWay id={id} entry={each} /> : <CopyButton text={words} copied="Message copied" size="xs" tint={color.mutedForeground} />;
     return (
-      <View key={each.cid} style={{ paddingTop: space(8) }}>
+      <View key={each.cid} style={{ paddingTop: padTop }}>
         {dated && <Text style={[s.row, s.label, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(each.at!)}</Text>}
-        <Bubble keep={each.cid} text={each.op[2] ?? plainText(each.draft.parts)} time={each.at} actions={<OnItsWay id={id} entry={each} />} />
+        <Bubble keep={each.cid} text={words} time={each.at} actions={actions} />
       </View>
     );
   })];
