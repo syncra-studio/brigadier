@@ -381,7 +381,7 @@ export function AppSidebar({
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          <TopPill active={active} />
+          <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
           <Pins active={active} rows={shown} />
           <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
             <div ref={track} className="flex h-full w-full will-change-transform">

@@ -8,7 +8,7 @@ import { RowAction, RowActionsSlot } from "../components/row-action";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { newChat, newSession } from "../home/start";
-import { ArrowDown, Branch, Check, ChevronUpDown, DotsHorizontal, MagnifyingGlassSearch, Plus } from "../icons";
+import { ArrowDown, Branch, Check, ChevronUpDown, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider } from "../icons";
 import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
 import { useGit } from "../panel/git";
@@ -19,6 +19,7 @@ import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { archiveRows } from "../sessions/archive";
 import { keysOf } from "../shortcuts";
+import { RowMenuItems } from "./menu";
 import { ProjectMenuItems } from "./project-row";
 import { ProjectBadge } from "./row";
 import type { Project } from "../projects/projects";
@@ -41,9 +42,9 @@ export const finished = (row: SessionRow) => row.mark === null && !row.running &
 /** The pages a tile opens; the one showing is lit and no session row is (qdM80). */
 export type Page = "home" | "pulls" | "notes" | "extensions";
 
-/** The top pill: the open session's branch, a click on it or its "…" opening the branch's menu, the Changes row's
- *  (useBranchMenu), and Search; else Search (oRRjI, iKtFT). */
-export function TopPill({ active }: { active: string | null }) {
+/** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
+ *  Search, and the session's own menu, its row's; else Search (oRRjI, iKtFT). */
+export function TopPill({ active, row, project, onRename }: { active: string | null; row?: SessionRow | undefined; project?: Project | undefined; onRename: (row: SessionRow) => void }) {
   const { source, target } = useGit();
   const pill = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -66,22 +67,29 @@ export function TopPill({ active }: { active: string | null }) {
     );
   return (
     <div ref={pill} className="sidebar-pill">
-      <button type="button" onClick={() => setOpen(true)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
-        <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
-        <span className="min-w-0 flex-1 truncate">{branch}</span>
-      </button>
-      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1" onClick={openSearch}>
-        <MagnifyingGlassSearch />
-      </TooltipIconButton>
       <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger render={<TooltipIconButton tooltip="Branch actions" className="-me-1.5" />}>
-          <DotsHorizontal />
+        <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
+          <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
+          <span className="min-w-0 flex-1 truncate">{branch}</span>
         </DropdownMenuTrigger>
-        <DropdownMenuContent anchor={pill} align="end">
+        <DropdownMenuContent anchor={pill} align="start">
           {menu.items}
         </DropdownMenuContent>
       </DropdownMenu>
       {menu.pickers}
+      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1" onClick={openSearch}>
+        <MagnifyingGlassSearch />
+      </TooltipIconButton>
+      {row && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger render={<TooltipIconButton tooltip="Session" className="-me-1.5" />}>
+            <SettingsSlider />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent anchor={pill} align="end">
+            <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }
