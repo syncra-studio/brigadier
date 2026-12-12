@@ -157,8 +157,8 @@ function WorkInRow({ project, error, onSave }: { project: Project; error?: strin
   };
   return (
     <Row label={PROJECT_WORDS.workIn.label} line={PROJECT_WORDS.workIn.line} error={error}>
-      <WorkInPicker field value={workIn} onChange={(next) => pick(next)} repo={project.name} />
-      {workIn === "existing" && <BranchPicker field workIn="existing" repo={repo} name={project.name} base={null} worktree={worktree} onBase={() => undefined} onWorktree={(path) => pick("existing", path)} />}
+      <WorkInPicker value={workIn} onChange={(next) => pick(next)} repo={project.name} />
+      {workIn === "existing" && <BranchPicker workIn="existing" repo={repo} name={project.name} base={null} worktree={worktree} onBase={() => undefined} onWorktree={(path) => pick("existing", path)} />}
     </Row>
   );
 }

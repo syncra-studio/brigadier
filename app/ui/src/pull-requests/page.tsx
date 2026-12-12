@@ -115,7 +115,7 @@ function ReviewDock({ target, chat, children }: { target: string; chat: string |
   const expandable = Boolean(chat);
   const fold = expandable && (look === "expanded" ? "cursor-s-resize" : "cursor-n-resize");
   return (
-    <section data-dock={look} aria-label={title} className="review-dock review-dock-place absolute z-20 flex flex-col rounded-dock bg-popover p-1.5 shadow-summary">
+    <section data-dock={look} aria-label={title} className="review-dock review-dock-place absolute z-20 flex flex-col rounded-dock glass p-1.5">
       <header
         onClick={() => expandable && setLook(look === "expanded" ? "compact" : "expanded")}
         className={cx("flex h-tab-bar shrink-0 items-center gap-1.5", look === "expanded" ? "px-3" : "mx-1.5 border-b border-border px-2", fold)}

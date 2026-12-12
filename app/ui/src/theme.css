@@ -2943,9 +2943,9 @@
 @utility home-tint {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--tint) 13%, transparent) 0%, color-mix(in srgb, var(--tint) 5%, transparent) 70%);
 }
-/* Home's composer is the page's one bar: the glass ⌘K has, its words ⌘K's size. */
+/* Home's composer is the page's one bar: the glass ⌘K has, its strips too, its words ⌘K's size. */
 @utility home-composer {
-  & [data-slot="composer-card"] {
+  & :is([data-slot="composer-card"], [data-slot="composer-rail-item"]) {
     background-color: var(--color-material);
     backdrop-filter: blur(var(--blur-material)) saturate(170%);
     box-shadow: var(--shadow-material);
@@ -2957,16 +2957,12 @@
 }
 /* ⌘K's New session: Home's composer in the bar's glass, one sheet, its card's own ground cleared; the field the search's size. */
 @utility commander-composer {
-  /* Its icon and ends where the search row has them, at 20px in. */
+  /* Its + and ends where the search row has its icon, at 20px in. */
   & > * {
     padding-inline: calc(var(--spacing) * 3);
   }
   & [data-slot="composer"] {
     padding-inline: 0;
-  }
-  /* Its row as the drawing has it, on one line: no attach, Overnight or usage ring. */
-  & :is([data-slot="plus-trigger"], [data-slot="overnight-pill"], :has(+ [data-slot="overnight-pill"]), [data-slot="composer-usage-ring"]) {
-    display: none;
   }
   & [data-slot="composer-card"] {
     background-color: transparent;
@@ -2977,15 +2973,6 @@
     line-height: var(--text-lg--line-height);
   }
 }
-/* Home's mark brightening under the pointer. */
-@utility hero-mark {
-  transition-property: opacity;
-  transition-duration: var(--duration-fold);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-}
-
 /* A bar growing to its new width (a progress bar). */
 @utility transition-width {
   transition-property: width;

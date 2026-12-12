@@ -11,7 +11,7 @@ import { UserBubble } from "../components/thread/message";
 import { SetupRow, launching } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
-import { errorText, run, useAgents, useProfile } from "../onboarding/api";
+import { errorText, run, useAgents } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
 import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { showToast } from "../components/toast";
@@ -20,7 +20,6 @@ import { daemonRun } from "../session/composer";
 import type { Draft } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
-import { OvernightPill } from "../sessions/overnight-parts";
 import { asGroups, levelsOf } from "../session/model";
 import { latestOf, startModel } from "../../../shared/session/model";
 import { readRouting } from "../settings/routing";
@@ -44,7 +43,6 @@ type Ran = { project: string | null; sent: number; backend: string; model?: stri
  */
 export function HomeDraft({ review }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string }) {
   const { daemon, rows, projects: savedProjects } = useDaemon();
-  const name = useProfile().value?.name ?? "";
   const projects = useProjects()?.filter((each) => !each.pending);
   const shared = useHomeDraft();
   const draft = review ? { ...shared, review } : shared;
@@ -226,7 +224,6 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
       <HomeView
         // Drawn again on another draft's words: the composer reads `initial` as it mounts.
         key={key}
-        name={name}
         review={draft.review && prName(draft.review)}
         // Its project is looked up first: until then it can't start.
         projects={draft.review && reviewIn === undefined ? undefined : projects}
@@ -254,14 +251,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
         accountBlocked={accountBlocked}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
-        level={
-          agent && (
-            <>
-              <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => setHomeDraft({ level })} />
-              <OvernightPill on={draft.overnight === true} onChange={(overnight) => setHomeDraft({ overnight })} />
-            </>
-          )
-        }
+        level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => setHomeDraft({ level })} />}
         overnight={draft.overnight === true}
         onOvernight={(overnight) => setHomeDraft({ overnight })}
         modelError={listError}
@@ -276,7 +266,6 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
         }}
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}
-        fresh={(rows?.filter((row) => !row.archived).length ?? 0) < 3}
         onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
       />
       <SetUpAgentDialog
