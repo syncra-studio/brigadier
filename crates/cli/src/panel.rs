@@ -1,5 +1,5 @@
-//! The side's memory [D1014, D1033], per chat: open or closed and its view (the summary, files or
-//! the device, D1287), in the session's folder and gone with it [D35]; Home's drafts (`@home`,
+//! The side's memory [D1014, D1033], per chat: open or closed, its cards (the summary, plan and
+//! files, shown together) and whether the device has it to itself, in the session's folder and gone with it [D35]; Home's drafts (`@home`,
 //! `@home:<key>`) beside its width, one for the whole app, in `panel.json`. Every change is safe
 //! to send twice and answers a `rev` that only grows, each chat's its own and the width's `wrev`,
 //! so the app tells Rust's newer word from an older one [D30, D71].
@@ -18,8 +18,24 @@ use std::path::{Path, PathBuf};
 struct Chat {
     rev: u64,
     open: bool,
-    /// `summary` (also when empty), `files` or `device`.
+    /// An older one's one view, `summary` (also when empty), `files` or `device`: read when `cards` is absent.
     view: String,
+    /// `summary`, `plan` and `files`, in that order.
+    cards: Option<Vec<String>>,
+    device: bool,
+}
+
+const CARDS: [&str; 3] = ["summary", "plan", "files"];
+
+impl Chat {
+    fn cards(&self) -> Vec<String> {
+        match &self.cards {
+            Some(cards) => cards.clone(),
+            None if self.view == "files" => vec!["files".into()],
+            None if self.view == "device" => vec![],
+            None => vec!["summary".into()],
+        }
+    }
 }
 
 /// `panel.json`: an older one's app-wide `open` and `view` are dropped, so every chat starts closed.
@@ -54,11 +70,16 @@ fn chat_file(data: &Path, id: &str) -> PathBuf {
 }
 
 fn state(chat: &Chat) -> Value {
-    let view = match chat.view.as_str() {
-        v @ ("files" | "device") => v,
-        _ => "summary",
-    };
-    json!({"rev": chat.rev, "open": chat.open, "view": view})
+    let device = chat.device || (chat.cards.is_none() && chat.view == "device");
+    json!({"rev": chat.rev, "open": chat.open, "cards": chat.cards(), "device": device})
+}
+
+fn on_off(word: &str) -> io::Result<bool> {
+    match word {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(io::Error::other(USAGE)),
+    }
 }
 
 /// Every chat's that has one, and the width: what the app reads on connect, so a chat shows its
@@ -78,8 +99,9 @@ fn all(data: &Path) -> Value {
     json!({"ok": true, "wrev": app.rev, "width": app.width, "owners": owners})
 }
 
-/// `panel` (every chat's) | `panel width <px>` | `panel <owner> [open on|off | view summary|files|device]`
-/// (a view opens it too), `owner` a session or a Home draft.
+/// `panel` (every chat's) | `panel width <px>` | `panel <owner> [open on|off] [cards <a,b>|none]
+/// [device on|off] [view summary|plan|files|device]`, `owner` a session or a Home draft. A view opens
+/// it: the device to itself, a card added to those shown.
 pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let Some(owner) = args.get(1).map(String::as_str) else {
         return Ok(all(data));
@@ -111,24 +133,31 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         true => app.homes.get(owner).cloned().unwrap_or_default(),
         false => read(&chat_file(data, owner)),
     };
-    match args.get(2).map(String::as_str) {
-        None => {}
-        Some("open") => {
-            chat.open = match arg(args, 3)? {
-                "on" => true,
-                "off" => false,
-                _ => return Err(io::Error::other(USAGE)),
-            };
+    let (was_device, mut cards) = (chat.device || (chat.cards.is_none() && chat.view == "device"), chat.cards());
+    chat.device = was_device;
+    for pair in args[2..].chunks(2) {
+        let word = arg(pair, 1)?;
+        match pair[0].as_str() {
+            "open" => chat.open = on_off(word)?,
+            "device" => chat.device = on_off(word)?,
+            "cards" => {
+                cards = match word {
+                    "none" => vec![],
+                    _ => word.split(',').map(String::from).collect(),
+                };
+                if cards.iter().any(|card| !CARDS.contains(&card.as_str())) {
+                    return Err(io::Error::other(USAGE));
+                }
+            }
+            "view" if word == "device" => (chat.device, chat.open) = (true, true),
+            "view" if CARDS.contains(&word) => {
+                cards.push(word.into());
+                (chat.device, chat.open) = (false, true);
+            }
+            _ => return Err(io::Error::other(USAGE)),
         }
-        Some("view") => {
-            chat.view = match arg(args, 3)? {
-                v @ ("summary" | "files" | "device") => v.into(),
-                _ => return Err(io::Error::other(USAGE)),
-            };
-            chat.open = true;
-        }
-        Some(_) => return Err(io::Error::other(USAGE)),
     }
+    chat.cards = Some(CARDS.iter().filter(|card| cards.iter().any(|c| c == *card)).map(|card| card.to_string()).collect());
     if args.len() > 2 {
         chat.rev += 1;
         if home {

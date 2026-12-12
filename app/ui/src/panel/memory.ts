@@ -5,22 +5,26 @@ import { ask, useDaemon } from "../daemon";
 import { own } from "../shell/tab-store";
 
 /*
- * What the side remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed and its view (the summary,
- * files or the device, D1287); a chat never toggled starts as the summary was last left, open until hidden [D134]. Its width is
+ * What the side remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed, its cards (the summary, plan
+ * and files, shown together) and whether the device has it to itself (D1287); a chat never toggled starts as the summary was last left, open until hidden [D134]. Its width is
  * one for the whole app. Rust keeps it
  * (crates/cli/src/panel.rs), every chat's read on connect so a chat shows its own from the first frame; this shows each
  * change at once and takes Rust's answer when it's newer, as the tabs do [D30, D71]. A change the link took is sent
  * again on reconnect: each is safe twice.
  */
 
-export type PanelView = "summary" | "files" | "device";
-type Chat = { open: boolean; view: PanelView };
+export type SideCard = "summary" | "plan" | "files";
+export type PanelView = SideCard | "device";
+/** The cards in the order they stack. */
+export const CARDS: readonly SideCard[] = ["summary", "plan", "files"];
+type Chat = { open: boolean; cards: SideCard[]; device: boolean };
 // `known`: Rust's word read since launch.
 type Memory = Chat & { width: number | null; known: boolean };
 // `owner` "" for the width, the whole app's.
 type Change = { owner: string; args: string[]; change: (now: Memory) => Memory; out?: boolean };
 
-const untouched = (): Chat => ({ open: localStorage.getItem("summary-pinned") !== "false", view: "summary" });
+const untouched = (): Chat => ({ open: localStorage.getItem("summary-pinned") !== "false", cards: ["summary"], device: false });
+const ordered = (cards: readonly string[]): SideCard[] => CARDS.filter((card) => cards.includes(card));
 const rust = new Map<string, { rev: number; chat: Chat }>();
 let width = { rev: -1, px: null as number | null };
 let pending: Change[] = [];
@@ -45,7 +49,11 @@ function draw() {
 
 /** Rust's word on one chat, or the width, only when newer than the last. */
 function take(owner: string, reply: Record<string, any>) {
-  if (typeof reply.rev === "number" && reply.rev > (rust.get(owner)?.rev ?? -1)) rust.set(owner, { rev: reply.rev, chat: { open: Boolean(reply.open), view: reply.view === "device" || reply.view === "files" ? reply.view : "summary" } });
+  if (typeof reply.rev === "number" && reply.rev > (rust.get(owner)?.rev ?? -1)) {
+    // An older Rust's one view: the files, the device or else the summary.
+    const cards = Array.isArray(reply.cards) ? ordered(reply.cards) : reply.view === "files" ? ["files" as const] : reply.view === "device" ? [] : ["summary" as const];
+    rust.set(owner, { rev: reply.rev, chat: { open: Boolean(reply.open), cards, device: Boolean(reply.device) || reply.view === "device" } });
+  }
   if (typeof reply.wrev === "number" && reply.wrev > width.rev) width = { rev: reply.wrev, px: reply.width ?? null };
 }
 
@@ -101,25 +109,38 @@ export function usePanelFromRust(): void {
   }, [daemon]);
 }
 
-export function setPanelOpen(owner: string, open: boolean) {
+/** Sets what's given of `owner`'s side, the rest kept. */
+export function setPanelSide(owner: string, next: Partial<Chat>) {
   const key = own(owner);
-  act(key, [key, "open", open ? "on" : "off"], (now) => ({ ...now, open }));
+  const cards = next.cards && ordered(next.cards);
+  const onOff = (on: boolean) => (on ? "on" : "off");
+  const args = [key, ...(next.open === undefined ? [] : ["open", onOff(next.open)]), ...(cards ? ["cards", cards.join(",") || "none"] : []), ...(next.device === undefined ? [] : ["device", onOff(next.device)])];
+  act(key, args, (now) => ({ ...now, ...next, cards: cards ?? now.cards }));
+}
+
+export function setPanelOpen(owner: string, open: boolean) {
+  setPanelSide(owner, { open });
 }
 
 export function setPanelWidth(width: number) {
   act("", ["width", String(width)], (now) => ({ ...now, width }));
 }
 
-/** Shows `owner`'s panel on this view. */
+/** Opens `owner`'s side on this view: the device to itself, a card beside those shown. */
 export function setPanelView(owner: string, view: PanelView) {
-  const key = own(owner);
-  act(key, [key, "view", view], (now) => ({ ...now, view, open: true }));
+  if (view === "device") setPanelSide(owner, { device: true, open: true });
+  else setPanelSide(owner, { cards: [...memoryOf(own(owner)).cards, view], device: false, open: true });
+}
+
+/** The device takes the side, or gives it back to the cards it had; none, it closes. */
+export function setPanelDevice(owner: string, on: boolean) {
+  setPanelSide(owner, { device: on, open: on || memoryOf(own(owner)).cards.length > 0 });
 }
 
 /** A session made from Home opens as its draft was (`start --carry-tabs`), from its first frame. */
 export function carryPanel(from: string, to: string) {
   const chat = memoryOf(from);
-  if (chat.open && !rust.has(to)) rust.set(to, { rev: 0, chat: { open: true, view: chat.view } });
+  if (chat.open && !rust.has(to)) rust.set(to, { rev: 0, chat: { open: true, cards: chat.cards, device: chat.device } });
   draw();
 }
 

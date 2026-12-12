@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
@@ -11,27 +11,20 @@ import { frontBranch } from "../panel/create-pr";
 import { SourcesCard } from "../panel/card-sources";
 import { isWorking, pickRepo, useRepoPick } from "../panel/git";
 import { daemonRun } from "../session/composer";
-import { Plan, type Step } from "../panel/plan";
+import { Plan } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
 import { openAttachment } from "./tab-store";
 
-/*
- * The summary at the side [D132]: its card, then the plan's own card under it (pen ZaIZ3). Short of room, the
- * summary scrolls and the plan keeps its place.
- */
-
-function Cards({ owner, card, plan, working, children }: { owner: string; card: string; plan?: readonly Step[] | null; working: boolean; children: ReactNode }) {
+/** The plan's own card at the side (pen ZaIZ3), its own toggle; nothing while the session has no plan. */
+export function PlanCard({ owner, card, className }: { owner: string; card: string; className?: string }) {
+  const row = useRow(owner);
+  if (!row?.plan?.length) return null;
   return (
-    <>
-      <div className={cx("flex min-h-0 flex-1 flex-col overflow-y-auto hide-scrollbar rounded-content-card p-3", card)}>{children}</div>
-      {plan && plan.length > 0 && (
-        <section aria-label="Plan" className={cx("flex max-h-1/2 shrink-0 flex-col rounded-content-card p-3", card)}>
-          <Plan owner={owner} plan={plan} working={working} />
-        </section>
-      )}
-    </>
+    <section aria-label="Plan" className={cx("flex min-h-0 shrink-0 flex-col rounded-content-card p-3", card, className)}>
+      <Plan owner={owner} plan={row.plan} working={isWorking(row)} />
+    </section>
   );
 }
 
@@ -63,9 +56,9 @@ export function useCardBranch(owner: string) {
 
 const sentFiles = new Map<string, CardFile[]>();
 
-/** The summary of a session, at the side; `card` its cards' surface. In no project it has no changes nor PRs. Mounted
- *  while hidden too, drawing nothing, so ⌘K's PR commands know the branch [D170]. */
-export function Summary({ owner, card, visible }: { owner: string; card: string; visible: boolean }) {
+/** The summary of a session, at the side [D132]; `card` its cards' surface. In no project it has no changes nor PRs.
+ *  Mounted while hidden too, drawing nothing, so ⌘K's PR commands know the branch [D170]. Short of room, it scrolls. */
+export function Summary({ owner, card, visible, className }: { owner: string; card: string; visible: boolean; className?: string }) {
   const { daemon } = useDaemon();
   const { row, data: shown, ops, projectId, project, folderChat, kept, prs } = useCardBranch(owner);
   const loose = projectId === null;
@@ -120,7 +113,7 @@ export function Summary({ owner, card, visible }: { owner: string; card: string;
   const ready = loose || (folderChat ? touched !== null : summaryReady(shown));
   if (!visible) return null;
   return (
-    <Cards owner={owner} card={card} plan={row?.plan} working={isWorking(row)}>
+    <div className={cx("flex min-h-0 flex-col overflow-y-auto hide-scrollbar rounded-content-card p-3", card, className)}>
       {!ready ? null : loose ? null : folderChat ? (
         <FolderChanges
           repos={touched ?? []}
@@ -144,6 +137,6 @@ export function Summary({ owner, card, visible }: { owner: string; card: string;
       )}
       {/* Drawn only while every card above draws nothing. */}
       {ready && <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="m-auto hidden only:flex" />}
-    </Cards>
+    </div>
   );
 }
