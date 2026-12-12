@@ -49,7 +49,7 @@ const ROW = "flex min-h-control-md items-center gap-2 px-3 text-sm text-muted-fo
 /** The card with a still field, and the session's footer: +, the level and Overnight, then the model, the effort and Send. */
 function Card({ words = "Reply…", running = false }: { words?: string; running?: boolean }) {
   return (
-    <div data-slot="composer-card" className="relative flex w-full cursor-text flex-col gap-1 rounded-composer bg-composer p-2 shadow-composer">
+    <div data-slot="composer-card" className="relative flex w-full cursor-text flex-col gap-1 rounded-composer p-2 glass">
       <div data-slot="composer-field" className="min-h-composer px-2 py-2.5 text-sm text-placeholder">{words}</div>
       <ComposerFooter>
         <ComposerTools>
@@ -70,7 +70,7 @@ function Card({ words = "Reply…", running = false }: { words?: string; running
 function HomeCard() {
   return (
     <>
-      <div data-slot="composer-card" className="relative flex w-full cursor-text flex-col gap-1 rounded-composer bg-composer p-2 shadow-composer">
+      <div data-slot="composer-card" className="relative flex w-full cursor-text flex-col gap-1 rounded-composer p-2 glass">
         <div className="flex items-center gap-1">
           <PlusButton />
           <div data-slot="composer-field" className="min-w-0 flex-1 px-2 text-sm text-placeholder">Do anything</div>
@@ -99,7 +99,7 @@ function Shot({ title, note, home, set, children }: { title: string; note?: stri
         <h2 className="text-sm font-medium">{title}</h2>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
       </div>
-      <div className={cx("rounded-content-card border border-border pt-6", home && "home-tint home-composer")}>{children}</div>
+      <div className={cx("rounded-content-card border border-border pt-6 space-tint", home && "home-composer")}>{children}</div>
     </section>
   );
 }

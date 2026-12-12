@@ -311,7 +311,7 @@ export function HomeView(props: HomeProps) {
   // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
   if (props.review || bar) return composer;
   return (
-    <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a quarter of the room above them, the rest below. */}
       <div className="flex min-h-fit flex-1 flex-col items-center gap-6 px-4 py-8">
         <span aria-hidden className="-mb-6 flex-1" />
