@@ -9,19 +9,18 @@ import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
-import { useDaemon } from "../daemon";
 import { fixBranch, updateBase } from "./git";
 import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
 import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
-import { Branch, CheckCircle, ChevronDown, Dot, DotsHorizontal, Spinner, Warning, X } from "../icons";
+import { Branch, ChevronDown, DotsHorizontal, Spinner, Warning } from "../icons";
 import { Offline } from "./source/branch";
 import { named, useBranchOp } from "./source/branch-ops";
 import type { SourceData, SourceOps } from "./source/data";
 import { branchOps } from "./source/view";
 import { Counts, Line, Rows } from "./source/rows";
 import { useBranchPicker } from "./branch-picker";
-import type { KeptPrs, Pr, SourceState } from "./types";
+import type { Pr, SourceState } from "./types";
 
 /** Sections folded by hand, by key, for every session's card, kept across restarts [D138]. */
 const FOLDS = "summary-folds";

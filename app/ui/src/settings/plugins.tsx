@@ -20,7 +20,7 @@ import type { App } from "./plugins-app";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { type Item, type Kind, PLUGINS_LINE, type Scope } from "../../../shared/plugins";
 
-export type { Item, Kind, Scope,  } from "../../../shared/plugins";
+export type { Item, Kind, Scope } from "../../../shared/plugins";
 /** One of Browse's catalog, shipped with Brigadier [D566, D569]: a service (its server, and the skills that come with it) or a skill from a GitHub repo; `installed` the library's key for it. */
 export type Entry = {
   kind: Kind;
@@ -61,7 +61,7 @@ export type PluginActions = {
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
 
-export { PLUGINS_ROWS, STATUS,  } from "../../../shared/plugins";
+export { PLUGINS_ROWS, STATUS } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 

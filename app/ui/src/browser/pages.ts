@@ -3,7 +3,6 @@ import { useSyncExternalStore } from "react";
 import { newId } from "../session/store";
 import { closeTab, driveTab, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
 import { unseenBy } from "./agent-load";
-import { stepZoom } from "./keys";
 import { closeFind, findState, forgetFind } from "./find";
 import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
 import { agentShields } from "./overlay";
@@ -208,8 +207,6 @@ export function zoomPage(id: string, to: number): void {
 export function syncZoom(id: string): void {
   if (made.has(id)) update(id, { zoom: zoom(id, null) });
 }
-
-const zoomStep = (id: string, by: 1 | -1) => zoomPage(id, stepZoom(pages.get(id)?.zoom ?? 1, by));
 
 /** A load starts now (the page says so too, a moment later). */
 export const loadStarts = (id: string) => update(id, { loading: true });

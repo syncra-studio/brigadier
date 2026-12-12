@@ -1,7 +1,6 @@
 // An approval waiting for the user, in the composer's place (D96).
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { ApprovalAction } from "../../thread/item";
 import { APPROVAL_WORDS, ASKED, askWords, grantTip, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
 import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Sparkle } from "../../icons";
 import { MentionedWorker, openWorker } from "../../workers/live";

@@ -1,21 +1,18 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { LexicalTypeaheadMenuPlugin, MenuOption, type MenuRenderFn, type MenuTextMatch } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { COMMAND_PRIORITY_HIGH } from "lexical";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { MagnifyingGlassSmSearch, Paperclip, Plus } from "../../icons";
+import { Plus } from "../../icons";
 import { openExtensions } from "../../settings/plugins-nav";
 import { cx } from "../cx";
 import { itemClasses, MenuRow } from "../menu";
 import { spacingPx } from "../tooltip";
-import type { ComposerFieldHandle } from "./field";
 import { CommandKindIcon, MentionKindIcon } from "./kind-icons";
 import { $putWithSpace, ChipNode } from "./chip";
-import type { Chip } from "./draft";
-import { PlusButton } from "./composer";
 import { ToolIcon } from "./tools";
-import { commandHeading, COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES } from "../../../../shared/session/composer";
+import { commandHeading, MENU_NOTES } from "../../../../shared/session/composer";
 import { commandMatches, type CommandKind, fuzzyMatch, type Mention, type MentionGroup } from "../../../../shared/menus";
 export { fuzzyMatch };
 export type { Mention };

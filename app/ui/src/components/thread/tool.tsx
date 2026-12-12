@@ -13,7 +13,7 @@ import { actionWords, shellEnding, toolObject, VERBS } from "../../../../shared/
 import { readImage } from "../../../../shared/files";
 import { SessionOfThread } from "../../accounts/limit";
 import { ReplyImage } from "./image";
-export {  VERBS };
+export { VERBS };
 
 
 /** A running step's words: "Reading blocks.ts", "Running pnpm build". */

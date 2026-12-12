@@ -58,15 +58,8 @@ const read = (id: string): Promise<Look> =>
     (reply) => ({ state: "ready", preview: reply as Preview }),
     (cause) => ({ state: "failed", error: errorText(cause) }),
   );
-let early: { id: string; look: Promise<Look> } | null = null;
-/** Starts Rust's preview as the project's menu opens, so it's usually in by the click [D463]. */
-const readRemoval = (id: string) => void (early = { id, look: read(id) });
 /** Opens Remove project… from the project's menu once the preview is read: it opens whole, never growing after [D171, D212, D463]. */
-export const openRemoveProject = (id: string) => {
-  const look = early?.id === id ? early.look : read(id);
-  early = null;
-  return look.then((look) => opened.set({ id, look }));
-};
+export const openRemoveProject = (id: string) => read(id).then((look) => opened.set({ id, look }));
 
 /** Removes `project` in the background: gone from the list at once, its outcome one toast [D30]. */
 function removeProject(project: Project, preview: Preview | null): void {

@@ -6,7 +6,7 @@ import { type LidState, type Settings, lidHint } from "../../../shared/settings"
 
 export { lidHint };
 
-export type {  Settings } from "../../../shared/settings";
+export type { Settings } from "../../../shared/settings";
 
 const settings = store<{ value?: Settings; error?: string }>({});
 export const useSettings = settings.use;
@@ -42,13 +42,6 @@ export const setSetting = <K extends keyof Settings>(key: K, value: Settings[K])
 /** Bubbles or Stacked: the thread's width and its messages in one save, so a failure never leaves them apart [D914, D915]. */
 export const setChatLayout = (mode: Settings["message_layout"]) =>
   saveShown({ thread_width: mode === "bubbles" ? "centered" : "full", message_layout: mode }, ["settings", "chat-layout", mode]);
-
-/** Stars a model in the model picker, or takes its star off: shown at once, saved as `setSetting`. */
-function setStar(provider: string, id: string, on: boolean): Promise<void> {
-  const model = `${provider}/${id}`;
-  const others = (getSettings()?.models_starred ?? []).filter((each) => each !== model);
-  return saveShown({ models_starred: on ? [...others, model] : others }, ["settings", "star", provider, id, on ? "on" : "off"]);
-}
 
 addEventListener("storage", (event) => event.key === "settingsSaved" && void loadSettings());
 
@@ -90,11 +83,6 @@ function loadLid(): void {
 
 /** Whether the lid's rows show: where Rust has a hold for it, which macOS always has, so it shows there before Rust answers. */
 export const lidShown = (state: LidState | undefined): boolean => (state === undefined ? window.brigadier?.platform === "darwin" : state !== "unsupported");
-
-/** The user has seen that a low battery slept the computer: Rust's next list drops it. */
-function seenSlept(at: number): void {
-  run(["awake", "lid-seen", String(at)]).catch((cause: unknown) => console.error(cause));
-}
 
 let inSetup = false;
 

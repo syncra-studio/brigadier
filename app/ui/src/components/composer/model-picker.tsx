@@ -7,7 +7,7 @@ import type { PickerUsage } from "../../accounts/usage-menu";
 import { ModelColumns } from "./model-columns";
 import { named, useClosesOnTyping } from "./model-keys";
 
-import type { Model, ModelChoice, ModelGroup } from "../../../../shared/session/model";
+import type { ModelChoice, ModelGroup } from "../../../../shared/session/model";
 export type { Model, ModelChoice, ModelGroup } from "../../../../shared/session/model";
 
 import { effortLabel, MODEL_WORDS } from "../../../../shared/session/composer";

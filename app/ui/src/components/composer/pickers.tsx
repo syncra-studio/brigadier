@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 
-import { Check, ChevronDown, Dock, Folder, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal, Warning } from "../../icons";
-import { Button } from "../button";
+import { Check, Dock, Folder, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Warning } from "../../icons";
 import { ConfirmForm } from "../confirm-dialog";
 import { cx } from "../cx";
 import { Dialog, DialogContent } from "../dialog";

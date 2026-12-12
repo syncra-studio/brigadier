@@ -126,9 +126,6 @@ export type Account = {
 /** `at`: when it was read; `scoped`: meters a subset of models rather than the whole account. */
 export type Limit = { name: string; used: number; resets: number | null; at?: number; scoped?: boolean };
 
-/** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
-const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
-
 /** Compact age ("14m ago") for a reading older than 10 minutes; null while fresh. */
 export const shortAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `${countdown(now + (now - limit.at), now)} ago` : null);
 

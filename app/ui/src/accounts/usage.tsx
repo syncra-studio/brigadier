@@ -3,18 +3,15 @@ import { cx } from "../components/cx";
 import {
   type Limit,
   activeLimits,
-  countdown,
   primaryLimit,
-  resetsCompact,
   resetsWords,
   secondaryLabel,
   secondaryWindow,
   shortAgo,
   tightest,
-  tightestScoped,
 } from "../../../shared/accounts";
 
-export { activeLimits,  primaryLimit,  resetsWords,    tightest,  };
+export { activeLimits, primaryLimit, resetsWords, tightest };
 
 /** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%; the model picker's too. */
 export function tone(used: number) {
@@ -63,17 +60,6 @@ export function LimitLine({ limit, now }: { limit: { name: string; used: number 
   );
 }
 
-/** The sidebar's Usage row's figure, the old app's Share: a short bar and the share used. */
-function Share({ limit }: { limit: Limit }) {
-  const { text, fill } = tone(limit.used);
-  return (
-    <span className="flex shrink-0 items-center gap-2 tabular-nums">
-      <UsageBar value={limit.used} fill={fill} label={limit.name} className="w-12" />
-      <span className={cx("w-9 shrink-0 text-end text-xs font-medium", text)}>{limit.used}%</span>
-    </span>
-  );
-}
-
 /** The overview row's figure: the in-use account's primary limit over its bar, plus reset time and secondary window summary. */
 export function UsageMeter({
   limit,
@@ -108,10 +94,4 @@ export function UsageMeter({
       )}
     </div>
   );
-}
-
-/** Short label for secondary windows ("Weekly 24%", "Opus 92%", "Flash 12%"). */
-function shortWindow(limit: Limit): string {
-  const tail = limit.name.includes(" · ") ? limit.name.split(" · ").at(-1)! : limit.name;
-  return `${tail} ${limit.used}%`;
 }

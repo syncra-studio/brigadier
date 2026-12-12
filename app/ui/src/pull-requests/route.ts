@@ -64,14 +64,6 @@ export function openPrPage(row: PrRow | string): void {
   window.location.hash = prPageHash(tab.ref);
 }
 
-/** Closes PR `ref`'s tab; the one in front shows its left neighbour, else the list, as the session tab bar does. */
-function closePrTab(ref: string, front: string): void {
-  const now = prTabs.get();
-  const at = now.findIndex((each) => each.ref === ref);
-  prTabs.set(now.filter((each) => each.ref !== ref));
-  if (ref === front) window.location.hash = prPageHash(at > 0 ? now[at - 1]!.ref : "");
-}
-
 export function togglePin(row: PrRow): void {
   const now = pinned.get();
   pinned.set(now.some((each) => each.ref === row.ref) ? now.filter((each) => each.ref !== row.ref) : [...now, row]);

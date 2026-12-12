@@ -15,8 +15,5 @@ export function duration(ms: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
-/** "14:32". */
-const clock = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
 /** A read younger than the watch's quickest pace isn't asked again on open or focus [D207]. */
 export const FRESH_MS = 30_000;

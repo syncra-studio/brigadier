@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from "react";
 
-import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
@@ -40,20 +39,6 @@ export function LabelMenu({ row }: { row: SessionRow }) {
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-/** A row's or card's labels, as neutral badges. */
-function Labels({ row, className }: { row: SessionRow; className?: string }) {
-  if (!row.labels?.length) return null;
-  return (
-    <span className={className}>
-      {row.labels.map((name) => (
-        <Badge key={name} variant="secondary" className="max-w-32 truncate">
-          {name}
-        </Badge>
-      ))}
-    </span>
   );
 }
 

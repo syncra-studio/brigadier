@@ -12,7 +12,7 @@ import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
-export type {  Project, Row } from "../../shared/rows";
+export type { Project, Row } from "../../shared/rows";
 
 type View = {
   /** undefined until the first answer, then the running daemon or null. */
@@ -378,9 +378,6 @@ export const useRowState = (id: string | undefined): string | undefined =>
     },
     () => (id === undefined || !view.rows ? undefined : rows.get(id)?.state),
   );
-
-/** O(1) lookup for a session's row without subscribing to all rows. */
-const rowById = (id: string): Row | undefined => rows.get(id);
 
 /** One session's row by id, so consumers only redraw when that session changes. */
 export const useRow = (id: string | undefined): Row | undefined =>

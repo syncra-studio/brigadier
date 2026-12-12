@@ -3,9 +3,9 @@ import { useEffect } from "react";
 import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
-import { type Chat, type Group, type Holder, type Kind, type Own, type Whole, GROUPS, PER_CHAT, gb } from "../../../shared/storage";
+import { type Chat, type Group, type Holder, type Kind, type Own, type Whole, PER_CHAT, gb } from "../../../shared/storage";
 
-export { type Chat,  type Holder, type Kind,   gb };
+export { type Chat, type Holder, type Kind, gb };
 
 /** What is counted so far: the chats, and each kind as it lands. */
 type Counted = {

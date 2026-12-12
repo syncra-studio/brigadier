@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-import { showToast } from "../../components/toast";
 import { ask } from "../../daemon";
 import { keep, sourceArgs, type Target } from "../git";
-import { gitDone, gitFailed } from "../notice";
+import { gitFailed } from "../notice";
 import type { Branch } from "../types";
 
 /*

@@ -103,7 +103,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
   onSpace: (id: string) => void;
 }) {
   const sidebar = useSidebar();
-  const { setOpen, library, setLibrary } = sidebar;
+  const { library, setLibrary } = sidebar;
   const { pane } = useLibrary();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

@@ -2,8 +2,6 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { ask, useDaemon } from "../daemon";
 import type { LineRange } from "../review/diff-view";
-import type { AgentChip } from "../landing/agent-chip";
-import type { DiffComment } from "../review/types";
 import { onChipsBack } from "../session/draft";
 import { heldChips } from "../session/uncertain";
 import { HOME } from "../shell/tab-store";

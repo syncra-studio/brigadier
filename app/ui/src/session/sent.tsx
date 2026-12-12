@@ -15,7 +15,7 @@ import { drafts } from "./draft";
 import { type ComposerRow, inThread } from "./queued";
 import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 
-export { addArgs,  draftArgs, sendOp } from "../../../shared/session/sent";
+export { addArgs, draftArgs, sendOp } from "../../../shared/session/sent";
 
 /** This Mac's sends (app/shared/session/sent.ts), each on the connection it went on. */
 const sending = sendState(uncertain, drafts, { connection: () => view.daemon, sendFailed: (cid) => (sendFailed(cid), sendDropped(cid)), told: (why) => showToast(why, { tone: "error" }) });
