@@ -103,13 +103,8 @@ export function SidebarProvider({
   const glide = (name: string, to: number, how: Spring) => {
     const el = ground.current;
     if (!el) return;
+    // Even with nothing left to move, hold the value: the state it rests on may not have landed yet.
     const from = Number(getComputedStyle(el).getPropertyValue(name));
-    if (Math.abs(from - to) < 1e-4) {
-      moving.current.get(name)?.cancel();
-      moving.current.delete(name);
-      if (moving.current.size === 0) el.removeAttribute("data-paging");
-      return;
-    }
     hold(name, [{ [name]: from }, { [name]: to }], spring(how));
   };
   const pageAt = useCallback(() => {
