@@ -27,7 +27,7 @@ const projects = PROJECTS.map(({ id, name }) => ({ id, name }));
 const here = PROJECTS[0]!;
 
 /** ModMark's tile for what has no mod: the same classes, its own glyph and tone. Not a real component. */
-function Tile({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: string }) {
+export function Tile({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: string }) {
   return (
     <span className={cx("flex size-9 shrink-0 items-center justify-center rounded-control text-chat-title", tone)}>
       <Icon aria-hidden className="size-4.5" />
@@ -35,25 +35,25 @@ function Tile({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: stri
   );
 }
 
-type Entry = { id: ExtView | string; mark: ReactNode; name: string; line: string; warn?: boolean };
-const SECTIONS: { title: string; rows: Entry[] }[] = [
+type Entry = { id: ExtView | string; mark: ReactNode; name: string; line: string; word: string; warn?: boolean };
+export const SECTIONS: { title: string; rows: Entry[] }[] = [
   {
     title: "Built in",
     rows: [
-      { id: "voice", mark: <ModMark mod={MODS[0]!} />, name: "Voice", line: "On" },
-      { id: "computer-use", mark: <ModMark mod={MODS[1]!} />, name: "Computer Use", line: "Needs Mac access", warn: true },
-      { id: "simulators", mark: <ModMark mod={MODS[2]!} />, name: "Simulators", line: "Not installed" },
-      { id: "connections", mark: <ModMark mod={MODS[3]!} />, name: "Phone Connections", line: "2 iPhones linked" },
+      { id: "voice", mark: <ModMark mod={MODS[0]!} />, name: "Voice", line: "On", word: "On" },
+      { id: "computer-use", mark: <ModMark mod={MODS[1]!} />, name: "Computer Use", line: "Needs Mac access", word: "Needs access", warn: true },
+      { id: "simulators", mark: <ModMark mod={MODS[2]!} />, name: "Simulators", line: "Not installed", word: "Get" },
+      { id: "connections", mark: <ModMark mod={MODS[3]!} />, name: "Phone Connections", line: "2 iPhones linked", word: "2 linked" },
     ],
   },
   {
     title: "Yours",
     rows: [
-      { id: "skills", mark: <Tile icon={ToolsSkills} tone="bg-group-orange" />, name: "Skills", line: "5 skills" },
-      { id: "mcp", mark: <Tile icon={Mcp} tone="bg-group-purple" />, name: "MCP servers", line: "1 can't be reached", warn: true },
+      { id: "skills", mark: <Tile icon={ToolsSkills} tone="bg-group-orange" />, name: "Skills", line: "5 skills", word: "5" },
+      { id: "mcp", mark: <Tile icon={Mcp} tone="bg-group-purple" />, name: "MCP servers", line: "1 can't be reached", word: "6", warn: true },
     ],
   },
-  { title: "Add more", rows: [{ id: "browse", mark: <Tile icon={Globe} tone="bg-group-teal" />, name: "Browse", line: "Services and skills to add" }] },
+  { title: "Add more", rows: [{ id: "browse", mark: <Tile icon={Globe} tone="bg-group-teal" />, name: "Browse", line: "Services and skills to add", word: "" }] },
 ];
 
 /** The list card, as Pull Requests' (pull-requests/list.tsx): its title and Add, the search, then titled sections of two-line rows. */
@@ -188,7 +188,7 @@ function Browse() {
   );
 }
 
-function Detail({ view }: { view: ExtView }) {
+export function Detail({ view }: { view: ExtView }) {
   if (view === "mcp") return <Library kind="server" title={PLUGINS_ROWS.server.label} line="Servers every agent can use, in every project or only some." />;
   if (view === "skills") return <Library kind="skill" title={PLUGINS_ROWS.skill.label} line={`${PLUGINS_ROWS.skill.description}.`} />;
   if (view === "browse") return <Browse />;

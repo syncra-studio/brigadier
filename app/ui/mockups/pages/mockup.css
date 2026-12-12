@@ -1,3 +1,15 @@
 @import "../../src/theme.css";
 /* The mockup pages' own classes, which theme.css doesn't scan for. */
 @source "./";
+/* Round two: on the tint and in the glass a group is the rows' fill, not a neutral card. */
+[data-ground] [data-slot="settings-card"],
+[data-slot="dialog-content"] [data-slot="settings-card"] {
+  background-color: var(--color-fill-subtle);
+}
+/* Its scroll fades fill with the tint, as a thread's do (ground-fill); in the glass there is nothing to fade into. */
+[data-ground] [data-slot="scroll-fade"] {
+  --fade-fill: var(--tint-ground);
+}
+[data-slot="dialog-content"] [data-slot="scroll-fade"] {
+  display: none;
+}
