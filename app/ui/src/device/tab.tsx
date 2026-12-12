@@ -253,7 +253,7 @@ export function DeviceTab({
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
-        <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 flex-col items-center gap-3 p-3 pb-3.5", width ? "overflow-auto" : "justify-center")}>
+        <div data-slot="device-screen" className="relative flex min-h-0 min-w-0 flex-1 flex-col items-center gap-3 p-3 pb-3.5">
           {/* The pen's device pill (brigadier.pen ZPdqd): the picker, the device's buttons, More, and close, floating over the stage. */}
           <div data-slot="device-toolbar" className="glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5">
             {place === "panel" && (
@@ -282,8 +282,7 @@ export function DeviceTab({
                 <Cursor />
               </Icon>
             )}
-            {flags.recording && <Elapsed since={flags.recording} />}
-            <MoreMenu ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} place={place} on={on} run={run} className={cx("rounded-capsule", grey)} />
+            <MoreMenu live={live} ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} place={place} on={on} run={run} className="rounded-capsule" />
             {place === "panel" && (
               <>
                 <Line />
@@ -299,6 +298,15 @@ export function DeviceTab({
               <Button size="xs" onClick={point.stop}>Done</Button>
             </span>
           )}
+          {/* Under the pill, as pointing is, so the pill fits the narrowest panel. */}
+          {flags.recording && (
+            <span className="glass flex h-control-md shrink-0 items-center gap-1 rounded-capsule ps-3 pe-1 text-xs text-muted-foreground">
+              <Elapsed since={flags.recording} />
+              <Button size="xs" onClick={() => run("record")}>{W.stopRecording}</Button>
+            </span>
+          )}
+          {/* Only the device scrolls when zoomed past the card; the pills stay put. */}
+          <div className={cx("flex min-h-0 w-full flex-1 flex-col items-center gap-3", width ? "overflow-auto" : "justify-center")}>
           {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
           <DeviceFrame
             shape={shape}
@@ -312,6 +320,7 @@ export function DeviceTab({
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>
           <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
+          </div>
           <Captures device={device.id} />
           {drop.overlay}
         </div>
@@ -331,7 +340,8 @@ function Icon({ tip, keys, round, pressed, className, onClick, children }: { tip
 }
 
 /** The pill's rule between its groups, as the browser's capsule has. */
-const Line = () => <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
+// Thin margins so the pill fits the narrowest panel (320) with Android's Back and the chat's Point.
+const Line = () => <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />;
 
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner className={cx(className, "motion-safe:animate-spin")} />;
 
