@@ -128,10 +128,10 @@ export function SidebarProvider({
     [narrow, open, onOpenChange],
   );
   const setLibrary = useCallback(
-    (next: boolean, { how = SPRINGS.library, quiet = false }: Motion = {}) => {
+    // No tap here: a click gets none, a swipe taps itself as it crosses halfway, fingers still down.
+    (next: boolean, { how = SPRINGS.library }: Motion = {}) => {
       glide("--sidebar-page", next ? 1 : 0, how);
       if (next === library) return;
-      if (!quiet) window.brigadier?.haptic("alignment");
       showLibrary(next);
     },
     [library],
