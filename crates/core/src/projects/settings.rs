@@ -33,6 +33,7 @@ pub struct Change {
     /// `Some(None)`: the default one.
     pub browser_profile: Option<Option<String>>,
     pub pinned: Option<Option<u64>>,
+    pub out_of_sidebar: Option<bool>,
     /// `""`, `tag:<n>`, `emoji:<it>` or `image:<path>`, whose file is copied in (icon.rs).
     pub icon: Option<String>,
 }
@@ -164,6 +165,9 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         }
         if let Some(pinned) = new.pinned {
             p.pinned = pinned;
+        }
+        if let Some(out) = new.out_of_sidebar {
+            p.out_of_sidebar = out;
         }
         let old = icon.map(|icon| std::mem::replace(&mut p.icon, icon));
         Ok((old, p.clone()))

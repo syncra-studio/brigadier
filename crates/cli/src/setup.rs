@@ -140,6 +140,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let project = projects::set(data, arg(2), change)?;
                     return Ok(json!({"ok": true, "project": project}));
                 }
+                "sidebar" => return set::sidebar(data, arg(2), args),
                 "order" => {
                     // The order dragged: those named first, in that order, the rest after.
                     let at = |id: &String| args.iter().skip(2).position(|a| a == id);

@@ -68,6 +68,10 @@ pub struct Project {
     pub kind: String,
     /// When it was pinned (ms), shown in the sidebar's Pinned by projects [D808]; None: not pinned.
     pub pinned: Option<u64>,
+    /// Taken out of the sidebar: no space of its own, its sessions still in the Library and All
+    /// sessions; false (every project till taken out): one of the sidebar's spaces (proposed).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_sidebar: bool,
     /// Its own icon, picked in its settings (icon.rs); None: the folder's logo, else its initials.
     pub icon: Option<String>,
     /// What a newer build keeps here, written back as it was.

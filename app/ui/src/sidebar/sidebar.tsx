@@ -99,7 +99,7 @@ export function AppSidebar({
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The Library shown while hidden, given the spaces and the rename, which only the sidebar has the rows for. */
+  /** The Library shown while hidden, given every project's space (in the sidebar or not) and the rename, which only the sidebar has the rows for. */
   rail?: (sidebar: { spaces: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
@@ -145,12 +145,13 @@ export function AppSidebar({
       showToast(`Couldn't move the project: ${reply.message ?? reply.error ?? "it failed"}`, { tone: "error" });
     });
   };
-  // Every space, All first then the projects in their order: the foot's icons, the switcher's rows and ⌃1–9.
-  const spaces = useMemo<Space[]>(() => {
+  // Every space, All first then the projects in their order: the Library's. Those in the sidebar are its spaces: the foot's icons, the switcher's rows and ⌃1–9.
+  const everySpace = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
     const live = projects.filter((project) => !leaving.has(project.id)).toSorted((a, b) => (ordered?.indexOf(a.id) ?? 0) - (ordered?.indexOf(b.id) ?? 0));
     return [{ id: ALL, rows: all }, ...live.map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }))];
   }, [shown, projects, leaving, ordered]);
+  const spaces = useMemo(() => everySpace.filter((each) => !each.project?.out_of_sidebar), [everySpace]);
   const spaceAt = Math.max(spaces.findIndex((each) => each.id === space), 0);
   const current = spaces[spaceAt]!;
   const newPage = useNewProjectStep(projects, spaces, space, onSpace);
@@ -356,7 +357,7 @@ export function AppSidebar({
     <SidebarPanel
       rail={
         <div ref={library} className="h-full">
-          {rail?.({ spaces, onRename: setRenaming })}
+          {rail?.({ spaces: everySpace, onRename: setRenaming })}
         </div>
       }
       // A tile or a row's Pin or Archive gives as it's pressed, springing back.

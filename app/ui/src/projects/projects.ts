@@ -98,6 +98,19 @@ export async function setProject(project: Project, change: Partial<Project>, arg
   }
 }
 
+/** Puts a project in the sidebar as one of its spaces, or takes it out, deleting nothing: shown at once, taken back with Rust's reason [D30]. */
+export async function keepInSidebar(project: Project, on: boolean): Promise<void> {
+  const shown = { ...project, out_of_sidebar: !on };
+  hold(project.id, shown);
+  try {
+    await run(["projects", "sidebar", project.id, ...(on ? [] : ["--off"])]);
+  } catch (cause) {
+    showToast(`Couldn't ${on ? "add" : "remove"} ${project.name} ${on ? "to" : "from"} the sidebar: ${errorText(cause)}`, { tone: "error" });
+  } finally {
+    if (overlay.get().get(project.id) === shown) hold(project.id);
+  }
+}
+
 /** Pins a project to the sidebar's Pinned by projects, or unpins it: shown at once, taken back with Rust's reason [D30, D808]. */
 export async function pinProject(project: Project, on: boolean): Promise<void> {
   const shown = { ...project, pinned: on ? Date.now() : null };

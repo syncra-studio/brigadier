@@ -1,7 +1,3 @@
-import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
-import { RestrictToElement } from "@dnd-kit/dom/modifiers";
-import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
@@ -11,10 +7,10 @@ import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ask, useDaemon } from "../daemon";
 import { newSession } from "../home/start";
-import { Archive, ArrowLeft, DotsHorizontal, Pencil, Plugin, Plus, Settings, Unarchive } from "../icons";
-import { DragDots } from "../icons/note";
+import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Plugin, Plus, Settings, Sidebar as SidebarIcon, Unarchive } from "../icons";
 import { Stack, StickyNote } from "../icons/tab";
 import { errorText, run, store } from "../onboarding/api";
+import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { SearchField } from "../settings/archived-toolbar";
 import { openSettings } from "../settings/shell";
@@ -22,9 +18,11 @@ import { keysOf, matches } from "../shortcuts";
 import { ExtensionsPane, NotesPane } from "./library-panes";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
-import type { Space } from "./space";
+import { ALL, type Space } from "./space";
 import { UpdatesRow } from "./updates";
 import type { SessionRow } from "./words";
+import { attentionOf } from "../../../shared/rows";
+import { SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
  * The Library: takes the window's edge with no row above it. Its rail holds four parts (Projects, Notes, Extensions,
@@ -162,9 +160,13 @@ export function Library({ spaces, space, active, offline, settings, onOpen, onRe
 
 const placeOf = (row: SessionRow) => row.placed ?? row.sent;
 const byPinThenSend = (a: SessionRow, b: SessionRow) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || placeOf(b) - placeOf(a);
-const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
+/** When a project was last used: its latest session, else when it was added. */
+const lastUsed = (each: Space) => Math.max(each.project!.added, ...each.rows.map(placeOf));
 
-/** Projects: side-by-side project columns, each with rename, sessions, New session, drag-to-reorder and More; round + after the last. */
+/**
+ * Projects: a search over one list of every project in sections (in the sidebar, then the rest newest first), each row
+ * with its sidebar toggle; beside it the chosen project's sessions and Open, which lands on its space. ↑↓ choose, ↵ opens.
+ */
 function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpace, onClose }: {
   spaces: Space[];
   space: string;
@@ -175,175 +177,137 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
   onSpace: (id: string) => void;
   onClose: () => void;
 }) {
-  const colsRef = useRef<HTMLDivElement>(null);
-  const rawProjects = spaces.filter((each) => each.project);
-  const [ordered, setOrdered] = useState<string[] | null>(null);
-  const rustOrder = rawProjects.map((each) => each.id).join(" ");
-  useEffect(() => setOrdered(null), [rustOrder]);
-  const projects = ordered
-    ? rawProjects.toSorted((a, b) => ordered.indexOf(a.id) - ordered.indexOf(b.id))
-    : rawProjects;
-  const saveOrder = (ids: string[]) => {
-    setOrdered(ids);
-    ask({ op: "run", args: ["projects", "order", ...ids] }, (reply) => {
-      if (reply.ok) return;
-      setOrdered(null);
-      showToast(`Couldn't move the project: ${reply.message ?? reply.error ?? "it failed"}`, { tone: "error" });
-    });
+  const { library } = useSidebar();
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const side = useRef<HTMLDivElement>(null);
+  // The search takes the keys as the Library comes in, not when it's mounted hidden.
+  const wasOpen = useRef(library);
+  useEffect(() => {
+    if (library && !wasOpen.current) side.current?.querySelector("input")?.focus({ preventScroll: true });
+    wasOpen.current = library;
+  }, [library]);
+  const typed = query.trim().toLowerCase();
+  const found = spaces.filter((each) => each.project?.name.toLowerCase().includes(typed));
+  // Sections, so another can join later.
+  const sections: [string, Space[]][] = [
+    [SIDEBAR_WORDS.inSidebar, found.filter((each) => !each.project!.out_of_sidebar)],
+    [SIDEBAR_WORDS.notInSidebar, found.filter((each) => each.project!.out_of_sidebar).toSorted((a, b) => lastUsed(b) - lastUsed(a))],
+  ];
+  const order = sections.flatMap(([, list]) => list);
+  const chosen = order.find((each) => each.id === picked) ?? order[0];
+  useEffect(() => {
+    if (chosen) side.current?.querySelector(`[data-choose="${CSS.escape(chosen.id)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [chosen?.id]);
+  const open = (each: Space) => {
+    if (each.project!.out_of_sidebar) void keepInSidebar(each.project!, true);
+    onSpace(each.id);
+    onClose();
   };
-  const move = (id: string, to: number) => {
-    const ids = projects.map((each) => each.id);
-    const from = ids.indexOf(id);
-    if (from === -1 || from === to || to < 0 || to >= ids.length) return;
-    saveOrder(ids.toSpliced(from, 1).toSpliced(to, 0, id));
+  const toggle = (each: Space) => {
+    const on = Boolean(each.project!.out_of_sidebar);
+    void keepInSidebar(each.project!, on);
+    if (!on && each.id === space) onSpace(ALL);
   };
+  const now = Date.now();
   return (
-    <div ref={colsRef} className="hide-scrollbar flex h-full min-w-0 items-stretch gap-3.5 overflow-x-auto px-4.5 pt-9 pb-6">
-      <DragDropProvider
-        sensors={SENSORS}
-        modifiers={[RestrictToElement.configure({ element: () => colsRef.current })]}
-        onDragEnd={({ operation, canceled }) => {
-          const { source } = operation;
-          if (canceled || !isSortable(source) || source.index === source.initialIndex) return;
-          move(String(source.id), source.index);
+    <div className="app-no-drag flex min-h-0 flex-1 gap-3 px-3 py-2.5">
+      <div
+        ref={side}
+        className="flex w-65.5 shrink-0 flex-col gap-2.5"
+        onKeyDown={(event) => {
+          const target = event.target as HTMLElement;
+          const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+          if (step && chosen) {
+            event.preventDefault();
+            const next = order[Math.min(Math.max(order.indexOf(chosen) + step, 0), order.length - 1)]!;
+            setPicked(next.id);
+            if (target.dataset.choose) side.current?.querySelector<HTMLElement>(`[data-choose="${CSS.escape(next.id)}"]`)?.focus();
+          } else if (event.key === "Enter" && chosen && (target.tagName === "INPUT" || target.dataset.choose)) {
+            event.preventDefault();
+            open(chosen);
+          }
         }}
       >
-        {projects.map((each, index) => (
-          <ProjectColumn
-            key={each.id}
-            item={each}
-            index={index}
-            count={projects.length}
-            open={each.id === space}
-            active={active}
-            offline={offline}
-            onOpen={(id) => {
-              onOpen(id);
-              onClose();
-            }}
-            onRename={onRename}
-            onSpace={onSpace}
-            onNewSession={(projectId) => {
-              newSession(projectId);
-              onClose();
-            }}
-            onMove={(to) => move(each.id, to)}
-          />
-        ))}
-      </DragDropProvider>
-      {projects.length === 0 && (
-        <p className="self-center px-2 text-xs text-faint-foreground">No projects yet.</p>
-      )}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="New project"
-              className="app-no-drag flex size-7 shrink-0 cursor-pointer items-center justify-center self-center rounded-capsule bg-link text-primary-fg hover:opacity-90 focus-visible:focus-ring svg:size-icon-md"
-              onClick={() => openAddProject()}
-            />
-          }
-        >
-          <Plus />
-        </TooltipTrigger>
-        <TooltipContent side="top">New project</TooltipContent>
-      </Tooltip>
+        <div className="flex shrink-0 items-center gap-1">
+          <SearchField label={`Search ${spaces.filter((each) => each.project).length} projects`} value={query} onChange={setQuery} />
+          <CardButton tip="New project" className="size-7 svg:size-icon-md" onClick={() => openAddProject()}>
+            <Plus />
+          </CardButton>
+        </div>
+        <div className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {order.length === 0 ? (
+            <div className="flex flex-col items-start gap-1 px-2 py-2">
+              <p className="text-xs text-faint-foreground">{typed ? `No project matches “${query.trim()}”` : "No projects yet."}</p>
+              <button type="button" className="cursor-pointer rounded-control text-xs text-link hover:underline focus-visible:focus-ring" onClick={() => openAddProject()}>
+                {typed ? "Add it as a new project" : "Add a project"}
+              </button>
+            </div>
+          ) : (
+            sections.map(([title, list]) => list.length > 0 && (
+              <section key={title} className="flex flex-col">
+                <p className="px-2 pt-3 pb-1 text-2xs font-semibold text-faint-foreground">{title}</p>
+                <ul className="flex flex-col gap-px">
+                  {list.map((each) => {
+                    const project = each.project!;
+                    const kept = !project.out_of_sidebar;
+                    const tip = kept ? SIDEBAR_WORDS.removeFromSidebar : SIDEBAR_WORDS.addToSidebar;
+                    return (
+                      <li key={each.id} className={cx("group/row flex h-row items-center rounded-control hover:bg-fill", each === chosen && "bg-fill")}>
+                        <button
+                          type="button"
+                          data-choose={each.id}
+                          aria-current={each === chosen || undefined}
+                          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.25 ps-2 pe-1 text-start text-label focus-visible:focus-ring"
+                          onClick={() => setPicked(each.id)}
+                        >
+                          <ProjectBadge id={project.id} name={project.name} icon={project.icon} size="size-4 text-badge" />
+                          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                          {attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
+                          <span className="shrink-0 text-2xs text-faint-foreground">{kept ? each.rows.length || "" : when(lastUsed(each), now)}</span>
+                        </button>
+                        <CardButton
+                          tip={tip}
+                          aria-pressed={kept}
+                          className={cx("me-1", kept ? "text-link hover:text-link" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100")}
+                          onClick={() => toggle(each)}
+                        >
+                          <SidebarIcon />
+                        </CardButton>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
+          )}
+        </div>
+      </div>
+      {chosen && <ProjectDetail item={chosen} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onClose={onClose} onLand={() => open(chosen)} />}
     </div>
   );
 }
 
-function ProjectColumn({
-  item,
-  index,
-  count,
-  open,
-  active,
-  offline,
-  onOpen,
-  onRename,
-  onSpace,
-  onNewSession,
-  onMove,
-}: {
+/** The chosen project: its name with Rename and More, its sessions and New session, and Open at the foot. */
+function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLand }: {
   item: Space;
-  index: number;
-  count: number;
-  open: boolean;
   active: string | null;
   offline: boolean;
   onOpen: (id: string) => void;
   onRename: (row: SessionRow) => void;
-  onSpace: (id: string) => void;
-  onNewSession: (projectId: string) => void;
-  onMove: (to: number) => void;
+  onClose: () => void;
+  onLand: () => void;
 }) {
   const project = item.project!;
   const rows = item.rows.toSorted(byPinThenSend);
-  const { ref, handleRef, isDragging } = useSortable({ id: project.id, index, disabled: count < 2 });
   return (
-    <div
-      ref={ref}
-      data-open={open || undefined}
-      className={cx("app-no-drag library-col flex shrink-0 flex-col p-2", isDragging && "z-10 opacity-90")}
-    >
-      <header className={cx("flex h-8.5 shrink-0 items-center gap-2 px-2 font-semibold", open ? "text-foreground" : "text-muted-foreground")}>
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control text-start focus-visible:focus-ring"
-          onClick={() => onSpace(project.id)}
-        >
-          <ProjectBadge id={project.id} name={project.name} icon={project.icon} size="size-4 text-badge" />
-          <span className="truncate text-label">{project.name}</span>
-        </button>
+    <div className="library-detail flex min-w-0 flex-1 flex-col p-2">
+      <header className="flex h-9.5 shrink-0 items-center gap-2.25 px-2 text-sm font-semibold">
+        <ProjectBadge id={project.id} name={project.name} icon={project.icon} size="size-5.5 text-badge" />
+        <span className="min-w-0 flex-1 truncate">{project.name}</span>
         <CardButton tip="Rename" onClick={() => askProjectRename(project)}>
           <Pencil />
         </CardButton>
-      </header>
-      <div className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto pt-0.5">
-        {rows.length > 0 ? (
-          <ul className="flex flex-col gap-px">
-            {rows.map((row) => (
-              <SessionRowItem key={row.id} row={row} project={project} active={row.id === active} offline={offline} onOpen={onOpen} onRename={onRename} />
-            ))}
-          </ul>
-        ) : (
-          <p className="px-2.5 py-1.5 text-xs text-faint-foreground">No sessions yet.</p>
-        )}
-        <button
-          type="button"
-          className="flex h-nav-row shrink-0 cursor-pointer items-center gap-2 rounded-control px-2.5 text-start text-label text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
-          onClick={() => onNewSession(project.id)}
-        >
-          <Plus aria-hidden className="size-icon-sm shrink-0" />
-          New session
-        </button>
-      </div>
-      <footer className="mt-auto flex shrink-0 items-center justify-between pt-1 text-faint-foreground">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                ref={handleRef}
-                type="button"
-                aria-label={`Move ${project.name} (${index + 1} of ${count}); drag, or press left and right`}
-                disabled={count < 2}
-                onKeyDown={(event) => {
-                  const to = index + (event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0);
-                  if (isDragging || to === index || to < 0 || to >= count) return;
-                  event.preventDefault();
-                  onMove(to);
-                  const grip = event.currentTarget;
-                  requestAnimationFrame(() => grip.focus());
-                }}
-                className="flex size-6 cursor-grab touch-none items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-disabled"
-              />
-            }
-          >
-            <DragDots className="h-3.5 w-2.5" />
-          </TooltipTrigger>
-          <TooltipContent side="top">Drag to reorder</TooltipContent>
-        </Tooltip>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<CardButton tip="More" />}>
             <DotsHorizontal />
@@ -352,16 +316,57 @@ function ProjectColumn({
             <ProjectMenuItems project={project} chats={item.rows} />
           </DropdownMenuContent>
         </DropdownMenu>
-      </footer>
+      </header>
+      <div className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto pt-0.5">
+        {rows.length > 0 ? (
+          <ul className="flex flex-col gap-px">
+            {rows.map((row) => (
+              <SessionRowItem
+                key={row.id}
+                row={row}
+                project={project}
+                active={row.id === active}
+                offline={offline}
+                onOpen={(id) => {
+                  onOpen(id);
+                  onClose();
+                }}
+                onRename={onRename}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="px-2.5 py-1.5 text-xs text-faint-foreground">No sessions yet.</p>
+        )}
+        <button
+          type="button"
+          className="flex h-nav-row shrink-0 cursor-pointer items-center gap-2 rounded-control px-2.5 text-start text-label text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
+          onClick={() => {
+            newSession(project.id);
+            onClose();
+          }}
+        >
+          <Plus aria-hidden className="size-icon-sm shrink-0" />
+          New session
+        </button>
+      </div>
+      <button
+        type="button"
+        className="flex h-nav-row shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control text-label text-link hover:bg-fill focus-visible:focus-ring svg:size-icon-sm"
+        onClick={onLand}
+      >
+        Open {project.name}
+        <ArrowRight aria-hidden />
+      </button>
     </div>
   );
 }
 
-/** A card's small icon button, its tip above. */
-function CardButton({ tip, ...props }: ComponentProps<"button"> & { tip: string }) {
+/** A small icon button with its tip above. */
+function CardButton({ tip, className, ...props }: ComponentProps<"button"> & { tip: string }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<button type="button" aria-label={tip} className="flex size-6 cursor-pointer items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-icon-sm" {...props} />} />
+      <TooltipTrigger render={<button type="button" aria-label={tip} className={cx("flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-icon-sm", className)} {...props} />} />
       <TooltipContent side="top">{tip}</TooltipContent>
     </Tooltip>
   );

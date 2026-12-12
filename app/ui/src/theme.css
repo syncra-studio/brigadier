@@ -2279,10 +2279,7 @@
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 [data-library="projects"] {
-  --library-pane-width: min(
-    max(21rem, calc(attr(data-projects type(<number>), 1) * 246px + 64px)),
-    max(21rem, calc(100vw - 11rem))
-  );
+  --library-pane-width: min(calc(var(--spacing) * 175), max(21rem, calc(100vw - 11rem)));
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 /* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
@@ -2342,14 +2339,10 @@
     @apply focus-ring;
   }
 }
-/* A project's column in the Library's Projects: side by side, the open project's brighter. */
-@utility library-col {
-  width: calc(var(--spacing) * 58);
+/* The chosen project's sessions beside the Library's Projects list. */
+@utility library-detail {
   border-radius: var(--radius-content-card);
   background-color: var(--color-fill-subtle);
-  &[data-open] {
-    background-color: var(--color-fill-hover);
-  }
 }
 /* A note card in the Library's Notes grid, and the dashed New note card first. */
 @utility library-note-card {

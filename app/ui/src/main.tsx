@@ -208,7 +208,8 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
   const [width, setWidth] = useStored<number | null>("sidebar.width", null);
   // The sidebar's space: All, or one project, whose colour the window takes (aE7YA).
   const [stored, setSpace] = useStored<string>("sidebar.space", ALL);
-  const here = projects?.find((project) => project.id === stored);
+  // A project taken out of the sidebar is no space: All shows instead.
+  const here = projects?.find((project) => project.id === stored && !project.out_of_sidebar);
   const space = here ? here.id : ALL;
   // Search, Add project and Open folder show a project: its space.
   useEffect(() => void setShowProject((id) => setSpace(id)), [setSpace]);
@@ -230,7 +231,6 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null;
   const { pane } = useLibrary();
-  const projectCount = projects?.filter((project) => !project.leaving).length ?? 0;
   return (
     <div
       className="fixed inset-0"
@@ -239,7 +239,7 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : "pane"} data-projects={projectCount}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : "pane"}>
         {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
