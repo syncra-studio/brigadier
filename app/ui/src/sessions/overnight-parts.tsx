@@ -5,12 +5,13 @@ import { ComposerPill, PillDivider } from "../components/composer/composer";
 import { ActionCardActions } from "../components/composer/decision-parts";
 import { RailItem } from "../components/composer/rail";
 import { cx } from "../components/cx";
+import { TooltipIconButton } from "../components/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Moon } from "../icons";
 import { MAC } from "../onboarding/parts";
 import { duration, useSecond } from "../thread/words";
 import { type Overnight, overnight } from "./overnight";
-import { NIGHT_WORDS as N, nightProgress } from "../../../shared/session/composer";
+import { NIGHT_WORDS as N, nightProgress, OVERNIGHT_WORDS } from "../../../shared/session/composer";
 
 /** The composer's look while Overnight is on. */
 export const nightLook = (on: boolean) => (on ? "night-sky" : undefined);
@@ -28,6 +29,23 @@ export function OvernightPill({ on, tip, onChange }: { on: boolean; tip?: string
         <TooltipContent side="bottom">{tip ?? (on ? N.off : N.on)}</TooltipContent>
       </Tooltip>
     </>
+  );
+}
+
+/** Home's field's moon: Overnight on or off, lit while on, its tip naming it and what it does. */
+export function OvernightMoon({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={0} render={<TooltipIconButton tip={false} tooltip={N.pill} look="bar" pressed={on} data-slot="overnight-pill" className={cx(on && "moonlit")} onClick={() => onChange(!on)} />}>
+        <Moon />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        <span className="flex flex-col gap-0.5">
+          <span>{N.pill}</span>
+          <span className="text-xs text-muted-foreground">{OVERNIGHT_WORDS.description}</span>
+        </span>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

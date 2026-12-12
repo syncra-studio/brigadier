@@ -8,7 +8,7 @@ import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
 import { ask, useDaemon } from "../daemon";
-import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Plus, Terminal } from "../icons";
+import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
 import { HomeDraft } from "../home/home";
 import { newChat, newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
@@ -323,7 +323,7 @@ function NewSession({ hint }: { hint: ReactNode }) {
     setReady(true);
     return () => setHomeDraft({ project: was.project, review: was.review });
   }, []);
-  const ends = { lead: <Plus className="size-icon-lg shrink-0 text-muted-foreground" />, end: <>{hint}<Kbd>esc</Kbd></> };
+  const ends = { end: <>{hint}<Kbd>esc</Kbd></> };
   return ready && (
     <InBar.Provider value={ends}>
       <div className="commander-composer">
@@ -355,7 +355,8 @@ export function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab}>
+      {/* New session's field first, not the + before it. */}
+      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab} initialFocus={() => document.querySelector<HTMLElement>(".commander-composer [contenteditable]") ?? true}>
         <DialogTitle className="sr-only">{mode === "new" ? "New session" : "Search"}</DialogTitle>
         <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a session in the project." : "Find projects and sessions by title or by what was said in them."}</DialogDescription>
         {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />)}

@@ -95,7 +95,8 @@ export function PillDivider() {
  * The one composer Home and a session mount [D2108]: the rail over the card, the card's tiles over
  * its field (`children`), and the footer in the old app's order: + and the permission pill side by side, then
  * `status`, the model, the mic and Send [D2106, D2111, D152]. `above` (an approval) takes the card's place
- * while `hidden`; `after` holds its dialogs.
+ * while `hidden`; `after` holds its dialogs. With `line` (Home's), the card is one row, + then the field, `status`, the
+ * mic and Send, and `line` goes under it.
  */
 export function SharedComposer({
   rail,
@@ -111,38 +112,52 @@ export function SharedComposer({
   after,
   shell,
   look,
+  line,
   children,
   ...card
-}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** A class the whole composer wears, but as a shell command. */ look?: string }) {
+}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** A class the whole composer wears, but as a shell command. */ look?: string }) {
   return (
     <Composer className={shell ? undefined : look}>
       <ComposerRail>{rail}</ComposerRail>
       {above}
       <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
         {tiles}
-        {children}
-        <ComposerFooter>
-          <ComposerTools>
-            {shell ? (
-              <span className="flex h-control-sm min-w-0 items-center gap-2 px-2 text-sm">
-                <span className="truncate text-link">{COMPOSER_WORDS.shell}</span>
-                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                  <Kbd>Esc</Kbd> to exit
-                </span>
-              </span>
-            ) : (
-              <>
-                {plus}
-                {level}
-              </>
-            )}
-          </ComposerTools>
-          {status}
-          {!shell && model}
-          {!shell && voice}
-          {send}
-        </ComposerFooter>
+        {line ? (
+          <div className="flex items-center gap-1">
+            {plus}
+            <div className="min-w-0 flex-1">{children}</div>
+            {status}
+            {voice}
+            {send}
+          </div>
+        ) : (
+          <>
+            {children}
+            <ComposerFooter>
+              <ComposerTools>
+                {shell ? (
+                  <span className="flex h-control-sm min-w-0 items-center gap-2 px-2 text-sm">
+                    <span className="truncate text-link">{COMPOSER_WORDS.shell}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                      <Kbd>Esc</Kbd> to exit
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    {plus}
+                    {level}
+                  </>
+                )}
+              </ComposerTools>
+              {status}
+              {!shell && model}
+              {!shell && voice}
+              {send}
+            </ComposerFooter>
+          </>
+        )}
       </ComposerCard>
+      {line}
       {after}
     </Composer>
   );

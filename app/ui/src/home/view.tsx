@@ -13,47 +13,29 @@ import { SendButton } from "../components/composer/send-button";
 import { showToast } from "../components/toast";
 import { openThread } from "../daemon";
 import { store } from "../onboarding/api";
-import { BrigadierMark } from "../onboarding/mark";
+import { INTRO_DROP } from "../onboarding/intro-canvas";
+import { IntroMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
 import { draftOf, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
 import { usePutBack } from "../session/side";
 import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
 import { VoiceInput } from "../session/voice";
-import { BranchPicker, type RepoState } from "./branch";
-import { HomeDiscover } from "./discover";
-import { type DraftProject, ProjectPicker, RepoCount, UtilityBar, type WorkIn, WorkInPicker } from "./pills";
+import { type RepoState } from "./branch";
+import { type DraftProject, ProjectPicker, type WorkIn } from "./pills";
+import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
-import { nightLook } from "../sessions/overnight-parts";
+import { nightLook, OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
 
-/** "Good morning" from five until noon, "Good afternoon" until six, else "Good evening" (the old app's). */
-function greeting(now: number): string {
-  const hour = new Date(now).getHours();
-  return hour < 5 || hour >= 18 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon";
-}
-
-/** The hour's greeting, kept current while it shows. */
-function useGreeting(on: boolean): string {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!on) return;
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, [on]);
-  return greeting(now);
-}
-
-/** Inside ⌘K's bar (New session): the composer alone, `lead` and `end` either side of its field, the project's pills in its footer. */
-export const InBar = createContext<{ lead: ReactNode; end: ReactNode } | null>(null);
+/** Inside ⌘K's bar (New session): the composer alone, `end` after its field. */
+export const InBar = createContext<{ end: ReactNode } | null>(null);
 const barOpen = store(false);
 
 export type HomeProps = {
   /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
   review?: string;
-  /** The name onboarding asked for; no greeting without one. */
-  name: string;
   /** undefined while the projects load. */
   projects: readonly DraftProject[] | undefined;
   project: DraftProject | null;
@@ -106,20 +88,17 @@ export type HomeProps = {
   onSend: (text: string, parts?: string) => void;
   /** Changed to put the cursor back in the field (⌘N on Home). */
   focus?: number;
-  /** True when the user has few sessions yet, so Home shows its dismissible starter cards. */
-  fresh?: boolean;
 };
 
 /**
  * Home: a new session's draft [D161]. The old app's hero ("What should we build in {project}?", the name a
- * picker) over the composer, whose rail holds the project, Work in and branch pills [D160, D388]; the model pill
- * sits in its footer. With no project it starts a chat. Nothing is made until Send. What needs saying goes on the
+ * picker) under the intro's mark, over one slim field and the line under it: where it runs (project, Work in, branch
+ * in one picker), the level, the model. With no project it starts a chat. Nothing is made until Send. What needs saying goes on the
  * rail, never under the card, so the composer doesn't move [D388].
  */
 export function HomeView(props: HomeProps) {
-  const { name, projects, project, offline } = props;
+  const { projects, project, offline } = props;
   const bar = useContext(InBar);
-  const salutation = useGreeting(Boolean(name));
   const [empty, setEmpty] = useState(() => !props.initial || isEmpty(props.initial));
   // Why a new chat from here was refused, once its words are back [C65].
   const [refused, setRefused] = useState<Given | null>(() => (props.draft ? givenRefused(props.draft) : null));
@@ -128,6 +107,11 @@ export function HomeView(props: HomeProps) {
   const holder = project ? props.localHolder : undefined;
   const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
   const field = useRef<ComposerFieldHandle>(null);
+  // The intro's mark (onboarding/mark.tsx) from its drop as Home shows: its wave and colours, on for as long as it's shown.
+  const [markClock] = useState(() => {
+    const start = performance.now();
+    return () => INTRO_DROP + (performance.now() - start) / 1000;
+  });
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);
   const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
@@ -195,17 +179,19 @@ export function HomeView(props: HomeProps) {
   }, []);
   const setUp = props.groups?.find((group) => group.unavailable);
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
-  const utility = (
-    <UtilityBar className={projects ? undefined : "invisible"}>
-      <ProjectPicker projects={projects ?? []} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />
-      {project?.kind === "folder" && project.folder && <RepoCount folder={project.folder} />}
-      {project && project.kind !== "folder" && (
-        <>
-          <WorkInPicker value={props.workIn} onChange={props.onWorkIn} repo={project.name} />
-          <BranchPicker workIn={props.workIn} repo={props.repo} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
-        </>
-      )}
-    </UtilityBar>
+  const where = (
+    <div className={projects ? "min-w-0" : "invisible min-w-0"}>
+      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+    </div>
+  );
+  // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
+  const slim = !props.review;
+  const night = props.level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
+  const modelPill = pickerModel && (
+    <span className="flex min-w-0 items-center">
+      <UsageRing provider={pickerModel.provider} model={pickerModel.model} account={props.usageAccount} />
+      <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} accountPicker={props.accountPicker} />
+    </span>
   );
   const composer = (
     <SharedComposer
@@ -281,31 +267,29 @@ export function HomeView(props: HomeProps) {
               </ul>
             </RailItem>
           )}
-          <RailItem label="Composer utility bar" shown={!props.review && !bar}>
-            {utility}
-          </RailItem>
         </>
       }
       onDragOver={files.onDragOver}
       onDrop={files.onDrop}
       look={nightLook(props.overnight === true)}
       tiles={files.tilesRow}
-      plus={bar ? <>{utility}{extras.plus}</> : extras.plus}
-      level={props.level}
-      model={
-        pickerModel && (
-          <span className="flex min-w-0 items-center">
-            <UsageRing provider={pickerModel.provider} model={pickerModel.model} account={props.usageAccount} />
-            <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} accountPicker={props.accountPicker} />
-          </span>
-        )
-      }
+      plus={extras.plus}
+      level={slim ? undefined : <>{props.level}{night}</>}
+      status={slim ? night : undefined}
+      model={slim ? undefined : modelPill}
+      line={slim && (
+        <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
+          {where}
+          {props.level}
+          <span className="flex-1" />
+          {modelPill}
+        </div>
+      )}
       voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
       send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
-      {/* In the bar, its row: the mode's icon, the field, then the hint and esc. */}
+      {/* In the bar, its row: the field, then the hint and esc. */}
       <div className={bar ? "flex items-center gap-3" : "contents"}>
-        {bar?.lead}
         <ComposerField
           ref={field}
           initial={props.initial}
@@ -331,20 +315,15 @@ export function HomeView(props: HomeProps) {
   if (props.review || bar) return composer;
   return (
     <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero, the composer under it as the page's one glass bar, then the starter pills, centred together. */}
+      {/* The hero, the composer under it as the page's one glass bar, centred together. */}
       <div className="flex min-h-fit flex-1 flex-col items-center justify-center gap-6 px-4 py-8">
         <div className="flex flex-col items-center gap-5 select-none">
-          <BrigadierMark spinOnHover className="hero-mark size-14 text-foreground opacity-60 hover:opacity-100" />
-          {name && (
-            <p className="-mb-3 text-center text-base text-muted-foreground">
-              {salutation}, {name}
-            </p>
-          )}
+          <IntroMark clock={markClock} settled={false} alive still={matchMedia("(prefers-reduced-motion: reduce)").matches} className="size-14 overflow-visible text-foreground" />
           <h1 className="text-center font-display text-hero font-normal tracking-hero">
             {project && projects ? (
               <>
                 {HOME_WORDS.buildIn}{" "}
-                <ProjectPicker heading projects={projects} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />?
+                <ProjectPicker projects={projects} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />?
               </>
             ) : (
               HOME_WORDS.build
@@ -352,14 +331,6 @@ export function HomeView(props: HomeProps) {
           </h1>
         </div>
         <div className="home-composer -mb-3 w-full">{composer}</div>
-        <HomeDiscover
-          fresh={Boolean(props.fresh)}
-          onTry={(prompt) => {
-            field.current?.set([prompt]);
-            setEmpty(false);
-            field.current?.focus();
-          }}
-        />
       </div>
     </div>
   );
