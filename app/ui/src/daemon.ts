@@ -274,11 +274,10 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.sim !== undefined && frame.re === undefined) return simHandlers.forEach((handler) => handler(frame));
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
-  // Try it on a computer-use offer card: Settings at that page, its switch first on it, in a window shown even from
-  // the menu-bar item, as Try it may come from the phone [archived-bench D61].
-  // Only the main window asks, so one Settings window opens.
+  // Try it on a computer-use offer card: its page in the Extensions sheet, its switch first on it, even from the
+  // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
   if (frame.settings !== undefined && frame.re === undefined) {
-    if (!new URLSearchParams(location.search).has("settings")) window.brigadier?.openSettings({ route: frame.settings });
+    if (!new URLSearchParams(location.search).has("settings")) void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
     return;
   }
   if (frame.status === "running") {

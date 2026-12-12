@@ -4,6 +4,7 @@ import { APP_PAGES, type AppPagePinId, DEFAULT_PINS, PIN_WORDS, type Pin, appPag
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { shownAddress } from "../browser/address";
 import { originOf, useBrowserPages } from "../browser/pages";
+import { NavBadge } from "../components/nav";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
@@ -211,27 +212,31 @@ function pageIcon(page: AppPagePinId): ReactNode {
   return <BarChart />;
 }
 
-// A tile's coloured chip: the Settings badge's tile, a filled white picture on a theme group colour.
-function Chip({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: string }) {
-  return (
-    <span aria-hidden className={`flex size-6 shrink-0 items-center justify-center rounded-sm text-chat-title ${tone}`}>
-      <Icon className="size-3.5" />
-    </span>
-  );
-}
-
-const PAGE_CHIPS: Record<AppPagePinId, ReactNode> = {
-  home: <Chip icon={HouseFilled} tone="bg-group-blue" />,
-  pulls: <Chip icon={PullRequestFilled} tone="bg-group-green" />,
-  notes: <Chip icon={StickyNoteFilled} tone="bg-group-yellow" />,
-  extensions: <Chip icon={PluginFilled} tone="bg-group-purple" />,
-  usage: <Chip icon={BarChartFilled} tone="bg-group-orange" />,
+// A tile's colour (a theme group's, over its plain fill) and its filled white picture, 20 across.
+const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: string }> = {
+  home: { icon: HouseFilled, tone: "bg-group-blue!" },
+  pulls: { icon: PullRequestFilled, tone: "bg-group-green!" },
+  notes: { icon: StickyNoteFilled, tone: "bg-group-yellow!" },
+  extensions: { icon: PluginFilled, tone: "bg-group-purple!" },
+  usage: { icon: BarChartFilled, tone: "bg-group-orange!" },
 };
 
-function WebFavicon({ src, className, fallback }: { src: string | null | undefined; className?: string; fallback?: ReactNode }) {
+/** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
+export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_TILES[page].icon} tone={PAGE_TILES[page].tone} />;
+
+/** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */
+export function openAppPage(page: AppPagePinId): void {
+  if (page === "home") return void (newChat(), selectTab(HOME, CHAT));
+  const { hash } = appPageInfo(page);
+  const settings = settingsPageOf(hash);
+  if (settings === null) window.location.hash = hash;
+  else openSettingsRoute(settings);
+}
+
+function WebFavicon({ src, className, fallback, onFail }: { src: string | null | undefined; className?: string; fallback?: ReactNode; onFail?: (src: string) => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || src === failed) return fallback ?? <Globe className={className} />;
-  return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => setFailed(src)} />;
+  return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => (setFailed(src), onFail?.(src))} />;
 }
 
 function AddTileButton(props: ComponentProps<"button">) {
@@ -264,31 +269,39 @@ function PinTile({
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
+  const [broken, setBroken] = useState<string | null>(null);
   let fullLabel: string;
   let icon: ReactNode;
+  let tone: string | undefined;
   let count = 0;
 
   if (pin.kind === "page") {
     const info = appPageInfo(pin.page);
     fullLabel = info.label;
-    icon = PAGE_CHIPS[pin.page];
+    const { icon: Icon, tone: pageTone } = PAGE_TILES[pin.page];
+    icon = <Icon aria-hidden />;
+    tone = pageTone;
     if (pin.page === "pulls") count = reviews;
   } else if (pin.kind === "web") {
     const host = shownAddress(pin.url, false);
     fullLabel = pin.label && pin.label !== host ? `${pin.label} · ${host}` : host;
-    icon = <WebFavicon src={pin.icon ?? liveIcon} fallback={<Chip icon={GlobeFilled} tone="bg-group-grey" />} />;
+    const src = pin.icon ?? liveIcon;
+    // No favicon, or one that fails to load: the grey globe, on grey.
+    icon = <WebFavicon src={src} fallback={<GlobeFilled aria-hidden />} onFail={setBroken} />;
+    if (!src || src === broken) tone = "bg-group-grey!";
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
     fullLabel = title;
-    icon = emoji ? <span aria-hidden className="text-xl leading-none">{emoji}</span> : <Chip icon={StickyNoteFilled} tone="bg-group-yellow" />;
+    icon = emoji ? <span aria-hidden className="text-xl leading-none">{emoji}</span> : <StickyNoteFilled aria-hidden />;
+    if (!emoji) tone = "bg-group-yellow!";
   }
 
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} {...drag} />}>
         <Tooltip>
-          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} className="sidebar-tile w-full" onClick={onOpen} />}>
+          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-coloured={tone ? "" : undefined} className={`sidebar-tile w-full ${tone ?? ""}`} onClick={onOpen} />}>
             {icon}
             {count > 0 && <span className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
           </TooltipTrigger>
@@ -348,16 +361,8 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   };
 
   const openPin = (pin: Pin): void => {
-    if (pin.kind === "page") {
-      if (pin.page === "home") (newChat(), selectTab(HOME, CHAT));
-      else {
-        // Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute).
-        const { hash } = appPageInfo(pin.page);
-        const settings = settingsPageOf(hash);
-        if (settings === null) window.location.hash = hash;
-        else openSettingsRoute(settings);
-      }
-    } else if (pin.kind === "web") {
+    if (pin.kind === "page") openAppPage(pin.page);
+    else if (pin.kind === "web") {
       if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
       else (openTab(HOME, "browser", pin.url), (window.location.hash = ""));
     } else {

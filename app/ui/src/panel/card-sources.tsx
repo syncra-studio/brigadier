@@ -8,7 +8,7 @@ import { Plugin } from "../icons/settings";
 import { run } from "../onboarding/api";
 import { attachInto, chipInto } from "../session/files";
 import type { Item as PluginItem } from "../settings/plugins";
-import { openSettings } from "../settings/shell";
+import { openExtensions } from "../settings/plugins-nav";
 import { openTab } from "../shell/tab-store";
 import type { Item } from "../thread/item";
 import { shownLink, sourcesOf } from "../../../shared/session/sources";
@@ -63,7 +63,7 @@ export function SourcesCard({ owner }: { owner: string }) {
               {shownLink(source.url)}
             </Line>
           ) : (
-            <Line key={source.name} icon={source.kind === "server" ? <Mcp /> : <ToolsSkills />} onClick={() => openSettings("plugins")}>
+            <Line key={source.name} icon={source.kind === "server" ? <Mcp /> : <ToolsSkills />} onClick={() => openExtensions()}>
               {source.name}
             </Line>
           )

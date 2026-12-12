@@ -3,14 +3,14 @@ import { useEffect, useState } from "react";
 import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { newId } from "../session/store";
-import { blocked } from "./titlebar";
+import { tabsBlocked } from "./titlebar";
 import { closeOthers, openTab, reopenTab, stepTab, tabsOf } from "./tab-store";
 
 /** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
 export function useTabKeys(owner: string, archived: boolean): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || blocked()) return;
+      if (event.defaultPrevented || tabsBlocked()) return;
       const is = (id: string) => matches(event, id);
       let run: (() => void) | undefined;
       // ⌘J and ⌃` open a Terminal tab, on Home, in a chat and in a session [D428]; there is no bottom panel [D360].

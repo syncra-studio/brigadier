@@ -21,7 +21,7 @@ import { OtherTab } from "./other-tab";
 import { useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
-import { blocked } from "./titlebar";
+import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
 
 /** The closing slide, --duration-session-tab-close: 0.1s [D49]. */
@@ -159,8 +159,8 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. */
-export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
+/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `under`: a page's sheet is over it. */
+export function TabBar({ owner, row, offline, title, under }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string; under?: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   const now = useTabs(owner);
@@ -194,14 +194,15 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     closeTab(owner, id);
   };
   const thaw = () => tabsHere().forEach((tab) => delete tab.dataset.frozen);
-  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main closes the window.
-  const closes = !(owner === HOME && active === CHAT);
+  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main
+  // closes the window. A page's sheet over it takes ⌘W itself.
+  const closes = under || !(owner === HOME && active === CHAT);
   useEffect(() => window.brigadier?.closesTab(closes), [closes]);
   useEffect(() => () => window.brigadier?.closesTab(false), []);
   useEffect(
     () =>
       window.brigadier?.onMenu((command) => {
-        if (command !== "close-tab" || blocked()) return;
+        if (command !== "close-tab" || tabsBlocked()) return;
         const front = tabsOf(owner).active;
         if (front === CHAT) leave(row);
         else closeTab(owner, front);

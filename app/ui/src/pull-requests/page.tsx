@@ -40,7 +40,11 @@ export function PrPage({ target, chat, children }: { target: string; chat: strin
 /** The review chat's draft, before its first message: the composer alone, its send starting the chat here [D162 D198]. */
 export function ReviewDraft({ review }: { review: string }) {
   // Its tabs its own, apart from Home's and a project's draft, which its start must not carry away [D162].
-  useLayoutEffect(() => setHomeDraft({ review }), [review]);
+  // Home stays mounted under the sheet, so its draft comes back as the sheet closes.
+  useLayoutEffect(() => {
+    setHomeDraft({ review });
+    return () => setHomeDraft({ review: undefined });
+  }, [review]);
   return <HomeDraft review={review} />;
 }
 

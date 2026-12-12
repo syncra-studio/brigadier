@@ -129,7 +129,7 @@ function Inside({ detail }: { detail: string | null }) {
           <div className="h-4 shrink-0" />
         )}
         <div className="flex min-h-0 flex-1">
-          <ExtensionsPage {...plugins} inline title={parent.name} detail={detail} onDetail={onDetail} onShown={setShown} />
+          <ExtensionsPage {...plugins} title={parent.name} detail={detail} onDetail={onDetail} onShown={setShown} />
         </div>
       </div>
     </div>
