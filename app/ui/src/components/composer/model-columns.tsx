@@ -246,7 +246,7 @@ function Models({ picker, onSetUp, providerNames }: ColumnsProps & { picker: Pic
   const mixed = Boolean(needle) || tab === FAVORITES;
   return (
     <div id={picker.id} data-part="models" role="listbox" aria-label="Models" className="flex max-h-79 min-h-45 flex-col gap-px overflow-y-auto scroll-edge-fade edge-fade-group">
-      {!needle && group?.unavailable && <NotSetUp group={group} onSetUp={onSetUp} />}
+      {!needle && !group?.loading && group?.unavailable && <NotSetUp group={group} onSetUp={onSetUp} />}
       {shown.map((row, index) => {
         const key = keyOf(row);
         const used = picker.inUse(row);
@@ -344,7 +344,7 @@ export function ModelColumns(props: ColumnsProps) {
       {efforts && !apart && picker.used && (
         <div className="mt-1 flex h-9 shrink-0 items-center justify-between gap-2 rounded-menu-item bg-fill-faint ps-2 pe-1 text-xs text-muted-foreground">
           {MODEL_WORDS.effort}
-          <EffortMenu groups={groups} value={value} onChange={onChange} container={beside(picker.root)} />
+          <EffortMenu groups={groups} value={value} onChange={(choice) => (onChange(choice), close())} container={beside(picker.root)} />
         </div>
       )}
       <SwitchAgentDialog
