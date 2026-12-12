@@ -213,8 +213,10 @@ pub fn create(
         return err(why);
     }
     let _one = lock(&spec.dir)?;
-    // Gone: a delete (Remove project's) that held the lock meanwhile took the session.
-    if !spec.dir.join("session.json").exists() || read(&spec.dir)?.is_some() {
+    // Gone: a delete (Remove project's) that held the lock meanwhile took the session, a claim's
+    // the one its record is in.
+    let session = (spec.dir.ancestors().find(|d| d.ends_with(&spec.id))).unwrap_or(&spec.dir);
+    if !session.join("session.json").exists() || read(&spec.dir)?.is_some() {
         return err("This session is gone or already has a worktree record.".into());
     }
     let (base_commit, base) = match base {
