@@ -14,6 +14,7 @@ import { ModelLine } from "../session/model";
 import { pin } from "./actions";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
+import { isApproval } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
 
@@ -109,10 +110,10 @@ const CARD_LINE = "flex min-h-6 min-w-0 items-center gap-2 text-label text-strip
 
 /**
  * A sidebar row's and Chat tab's one trailing mark [D63]: a spinner while it (or its workers/subagents) runs,
- * a small blue dot when something happened or needs attention/you, a small grey dot for background processes or
+ * a dot when something happened or needs you (`dotOf`), a small grey dot for background processes or
  * monitorings when nothing else is happening, or nothing. `label` names it.
  */
-export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
+export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
   if (mark === "working")
     return (
       <span role="status" aria-label={label} className={ROW_SLOT}>
@@ -122,7 +123,7 @@ export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
   if (mark === "needs" || mark === "amber" || mark === "unread")
     return (
       <span className={ROW_SLOT}>
-        <span role="img" aria-label={label} className="size-1.5 rounded-capsule bg-link" />
+        <span role="img" aria-label={label} className={cx("rounded-capsule", dotOf(mark, row))} />
       </span>
     );
   if (mark === "background")
@@ -132,6 +133,17 @@ export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
       </span>
     );
   return null;
+}
+
+/**
+ * What waits on you, told apart by colour and fill alone, so `label` names it: a question a filled amber dot, an approval
+ * an amber ring, a failure a red dot, a usage limit a grey ring; a new reply, the quietest, a small blue dot. No row, all blue.
+ */
+function dotOf(mark: Mark, row?: SessionRow) {
+  if (!row || mark === "unread") return "size-1.5 bg-link";
+  if (row.state === "limited") return "size-2 border-2 border-muted-foreground";
+  if (mark === "amber") return "size-2 bg-destructive";
+  return isApproval(row) ? "size-2 border-2 border-warning" : "size-2 bg-warning";
 }
 
 const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
@@ -218,7 +230,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
-              {keycap ? <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span> : <SidebarMark mark={mark} label={words ?? ""} />}
+              {keycap ? <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span> : <SidebarMark mark={mark} label={words ?? ""} row={row} />}
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>

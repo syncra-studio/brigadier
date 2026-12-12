@@ -290,6 +290,9 @@ export function retryWords(reason: unknown, brief = false): string {
   return `${head}${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
 }
 
+/** A pending approval waits as a question does; only its reason says which [D173]. */
+export const isApproval = (row: Pick<Row, "state"> & { reason?: unknown }) => row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason;
+
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
 export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
@@ -302,8 +305,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
     if (carry) return `${words} · ${carry}`;
     return resetAhead(row.resets) ? `${words} · resets ${hhmm(row.resets)}` : words;
   }
-  // A pending approval waits as a question does; only its reason says which [D173].
-  if (row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) return "Needs you · approval";
+  if (isApproval(row)) return "Needs you · approval";
   // Answered, with subagents, workers, cards or background jobs active.
   if ((row.mark === "working" || row.mark === "needs" || row.mark === "background") && (row.state === "idle" || row.state === "idle_jobs" || row.state === "stopped")) return MARK_WORDS[row.mark];
   if (row.state === "retrying") return retryWords(row.reason, true);
