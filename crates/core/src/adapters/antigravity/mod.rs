@@ -124,6 +124,15 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn steer_waits_for_ack(&self) -> bool {
+        true
+    }
+
+    /// A steer is answered once agy reads it, at its next model step.
+    fn confirm_ms(&self) -> u64 {
+        30_000
+    }
+
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }

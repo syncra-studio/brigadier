@@ -1,5 +1,6 @@
 //! A request's answer from agy: a waiter woken, a reply sent, or a prompt settled. Overlapping
-//! steer prompts settle as one turn when the last one answers, keeping the first error.
+//! steer prompts settle as one turn when the last one answers, keeping the first error; a steer's
+//! own refusal is that steer's alone.
 
 use super::notices::{self, ending};
 use super::{Pending, State, emit, reply, updates::flush_buffers};
@@ -16,7 +17,8 @@ pub(super) fn resolve(st: &mut State, then: Pending, result: Answer) {
             compact,
             turn,
             retry,
-        } => prompt(st, &cid, compact, turn, retry, result),
+            steers,
+        } => prompt(st, &cid, compact, turn, retry, steers, result),
     }
 }
 
@@ -26,6 +28,7 @@ fn prompt(
     compact: bool,
     turn: u64,
     retry: Option<Vec<Value>>,
+    steers: Vec<String>,
     result: Answer,
 ) {
     flush_buffers(st);
@@ -50,10 +53,16 @@ fn prompt(
         st.held_retries += 1;
         blocks.append(&mut st.held);
         st.held = blocks;
+        super::steer::again(st, &steers);
         st.flush_held = true;
         return;
     }
-    if st.turn_err.is_none() {
+    // A steer agy refuses is refused alone; a lost conversation or a quota still ends the turn.
+    let refused = (result.as_ref().err()).filter(|(c, m)| failed(*c, m)["kind"].is_null());
+    let steer_refused = !steers.is_empty() && refused.is_some();
+    let err = result.as_ref().err().map(|(_, m)| m.as_str());
+    super::steer::settled(st, &steers, err);
+    if st.turn_err.is_none() && !steer_refused {
         st.turn_err = failure(&result);
     }
     // A later prompt carries the turn on; a question holds it for its answer.
@@ -74,7 +83,8 @@ fn prompt(
         (None, Some(n)) => ending(&n),
         // Cancelled by Stop: an end, not an error.
         (None, None) => {
-            json!({"ok": result.as_ref().is_ok_and(|r| ok_stop(s(r, &["stopReason"])))})
+            let ok = result.as_ref().is_ok_and(|r| ok_stop(s(r, &["stopReason"])));
+            json!({"ok": ok || steer_refused})
         }
     };
     if let Ok(r) = &result {
@@ -157,6 +167,7 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     st.awaiting.clear();
     st.flush_held = false;
     st.held_retries = 0;
+    st.step_open = false;
     st.running.retain(|id| st.open_bg.contains(id));
     st.schedules.retain(|id| st.open_bg.contains(id));
     emit("brigadier.turn_end", end);
@@ -164,4 +175,5 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
         let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
         emit("brigadier.pending", json!(ids));
     }
+    super::steer::carry(st);
 }

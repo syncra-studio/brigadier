@@ -108,8 +108,16 @@ pub(super) fn steer(
                 None => control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?,
             };
             let went = went(dir, &reply, &cid);
-            if went {
-                q.items.retain(|i| i.id != qid);
+            // Logged but its agent hasn't read it: handed, till its receipt settles the row.
+            let unread = went
+                && core::fold(dir, true).is_ok_and(|f| {
+                    let w = f.fold.waiting.iter().any(|w| w.cid.as_deref() == Some(&cid));
+                    w && f.fold.acking.contains_key(&cid)
+                });
+            match q.items.iter_mut().find(|i| i.id == qid) {
+                Some(i) if unread => i.handed = Some(brigadier_frames::log::now_ms()),
+                _ if went => q.items.retain(|i| i.id != qid),
+                _ => {}
             }
             Ok((reply, went))
         })?;

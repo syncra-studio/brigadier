@@ -8,6 +8,7 @@ mod open;
 mod perm;
 mod question;
 mod settle;
+mod steer;
 mod updates;
 use open::config_val;
 
@@ -33,6 +34,8 @@ enum Pending {
         turn: u64,
         /// Blocks of a steer or flushed batch, re-held if agy rejects them while a waiter clears.
         retry: Option<Vec<Value>>,
+        /// The steers it carries, answered as agy reads them.
+        steers: Vec<String>,
     },
 }
 
@@ -71,6 +74,10 @@ pub(super) struct State {
     pub(super) ask_card: Option<String>,
     /// What goes to agy once its question is answered, kept across a Stop for the next prompt.
     held: Vec<Value>,
+    /// Steers agy hasn't read yet, oldest first: held, or sent and waiting for its next step.
+    steers: Vec<steer::Steer>,
+    /// A model step runs: output came since its last usage report.
+    step_open: bool,
     /// Stop was asked this turn: a question no longer holds it open.
     stopped: bool,
     /// The turn's count, moved on as each ends.
@@ -138,6 +145,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         pending_ask: None,
         ask_card: None,
         held: vec![],
+        steers: vec![],
+        step_open: false,
         stopped: false,
         turn: 0,
         turn_err: None,

@@ -15,8 +15,10 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
     }
     let started = Instant::now();
     let f = crate::fold(dir, true).ok();
-    let wait = (f.and_then(|f| adapters::get(&f.fold.backend)))
-        .map_or(CONFIRM_WAIT, |a| Duration::from_millis(a.confirm_ms()));
+    let agent = f.and_then(|f| adapters::get(&f.fold.backend));
+    let wait = agent.map_or(CONFIRM_WAIT, |a| Duration::from_millis(a.confirm_ms()));
+    // A steer waiting for its agent to read it is no turn of its own: it keeps the clock.
+    let reads = agent.is_some_and(|a| a.steer_waits_for_ack());
     let (result, error, why) = loop {
         let f = crate::fold(dir, true).ok();
         // Given back with a Recover's or a switch's message, that one's reply is its own [D66].
@@ -68,8 +70,9 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
             let f = &f.fold;
             f.acking.contains_key(cid)
                 && f.child.as_ref().is_none_or(|c| !c.exited)
-                && f.turns()
-                    .any(|t| t.cid.as_deref() == Some(cid) && t.delivered.is_none())
+                && f.turns().any(|t| {
+                    t.cid.as_deref() == Some(cid) && t.delivered.is_none() && !(t.mid && reads)
+                })
         });
         if started.elapsed() > wait && !answering {
             break ("logged", "the agent didn't confirm it".into(), Value::Null);
