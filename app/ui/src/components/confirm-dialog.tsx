@@ -26,7 +26,7 @@ type ConfirmFormProps = {
   cancelRef?: Ref<HTMLButtonElement>;
 };
 
-/** A confirm's inside: its title and line, then Cancel and the action. */
+/** A confirm's inside: its title and line centred, then Cancel and the action sharing the width. */
 export function ConfirmForm({
   title,
   description,
@@ -43,14 +43,14 @@ export function ConfirmForm({
 }: ConfirmFormProps) {
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="items-center">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       {children}
-      {/* Marks the card as a confirm's, for its rounder corners. */}
-      <DialogFooter data-confirm>
-        <Button ref={cancelRef} variant="ghost" disabled={busy} onClick={onCancel}>
+      {/* Marks the card as a confirm's, for its rounder corners; a plain one is small and centred (theme.css). */}
+      <DialogFooter data-confirm={children ? "" : "small"} className="*:flex-1">
+        <Button ref={cancelRef} variant="outline" disabled={busy} onClick={onCancel}>
           {cancel}
         </Button>
         <Button ref={confirmRef} variant={destructive ? "destructive" : "default"} disabled={busy || disabled} onClick={onConfirm}>

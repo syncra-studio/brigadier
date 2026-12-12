@@ -161,8 +161,8 @@
   --color-fill-faint: rgb(255 255 255 / 2.9%);
   /* A shade under the page: a hovered row of the Workers and Subagents lists [D80]. */
   --color-surface-under: #141414;
-  /* Behind an open dialog: the page, dimmed. */
-  --color-dialog-backdrop: color-mix(in oklab, var(--color-background) 60%, transparent);
+  /* Behind an open dialog: the page, dimmed a little, so the glass over it reads as glass (the owner's pick). */
+  --color-dialog-backdrop: rgb(0 0 0 / 16%);
   /* The image viewer's backdrop: near-black, so the image reads as itself. */
   --color-image-viewer: oklch(0 0 0 / 90%);
   /* The folder drop's veil and its dashed edge, the old app's FolderDropZone values. */
@@ -172,8 +172,8 @@
   --color-destructive-border: color-mix(in oklab, var(--color-destructive) 30%, transparent);
   /* Words that act inside a toast, hovered. */
   --color-action-hover: color-mix(in oklab, var(--color-foreground) 80%, transparent);
-  /* A dialog's see-through card (the owner's pick, D46, from the Apple-style column). */
-  --color-material: color-mix(in oklab, var(--color-popover) 78%, transparent);
+  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): the popover at 62%, over `glass`'s blur. */
+  --color-material: color-mix(in oklab, var(--color-popover) 62%, transparent);
   /* A row's grey second line, a note, an empty list's words. */
   --color-quiet-foreground: color-mix(in oklab, var(--color-foreground) 65%, transparent);
   /* First launch, from the old theme: its hints and counts (muted-foreground/70), and its raised
@@ -455,8 +455,8 @@
   /* An approval card narrower than this gives its "what to do instead" field a row of its own above the buttons. */
   --container-card-one-row: 38rem;
   --container-toast: 32rem;
-  /* The ⌘K search palette's card (the old app's). */
-  --container-palette: 40rem;
+  /* ⌘K's glass bar (the owner's pick). */
+  --container-palette: 42.5rem;
   /* Sidebar and Settings navigation rows, and the sidebar panel's header. */
   --spacing-nav-row: 1.875rem;
   /* A sidebar section's title row [D27]. */
@@ -572,7 +572,7 @@
   /* A sidebar row [D28 D31]. */
   --radius-row: 0.625rem;
   --radius-settings: 0.875rem;
-  /* A dialog's card, and a confirm's rounder one (D46). */
+  /* A card's corner (D46), and a confirm's rounder one. */
   --radius-sheet: 0.75rem;
   --radius-alert: 1.5rem;
   /* A user's message bubble; a thread card (approval); a shell box and a diff card. */
@@ -602,9 +602,9 @@
   --shadow-mockup-pin: 0 0 0 1px oklch(1 0 0);
   /* The image viewer's round buttons: the old app's black 5% ring over Tailwind's shadow-md. */
   --shadow-image-viewer-button: 0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  /* A dialog card's hairline edges (light inside, dark outside) and soft shadow (D46). */
+  /* The glass's edges (a light top edge inside, dark outside) and deep shadow (the owner's pick). */
   --shadow-material:
-    inset 0 0 0 0.5px oklch(1 0 0 / 15%), 0 0 0 0.5px oklch(0 0 0 / 60%), 0 12px 32px oklch(0 0 0 / 35%);
+    inset 0 0.5px 0 0.5px oklch(1 0 0 / 16%), 0 0 0 0.5px oklch(0 0 0 / 55%), 0 24px 70px oklch(0 0 0 / 45%), 0 4px 14px oklch(0 0 0 / 25%);
 
   --ease-enter: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -633,7 +633,7 @@
   --duration-session-tab: 200ms;
   --duration-session-tab-close: 100ms;
   --duration-input-focus: 80ms;
-  --blur-material: 24px;
+  --blur-material: 38px;
   /* Behind a menu or the hover card (the new design's). */
   --blur-popover: 30px;
   /* A list folding open or shut, the sidebar's spring. */
@@ -1222,15 +1222,18 @@
   }
 }
 
-/* A dialog's way in and out: faded and a little smaller. Its backdrop only fades. */
+/* A dialog's way in: faded, and springing up from a little smaller; out, a quick fade. Its backdrop only fades. */
 @utility dialog-motion {
-  transition-property: opacity, scale;
-  transition-duration: var(--duration-popup-fast);
-  transition-timing-function: var(--ease-popup);
+  transition:
+    opacity var(--duration-popup-fast) var(--ease-popup),
+    scale var(--duration-fold) var(--ease-sidebar);
   &[data-starting-style],
   &[data-ending-style] {
     opacity: 0;
     scale: var(--scale-popup);
+  }
+  &[data-ending-style] {
+    transition-duration: var(--duration-popup-fast);
   }
 }
 @utility backdrop-motion {
@@ -1243,11 +1246,28 @@
   }
 }
 
-/* A dialog's card corners; a confirm's are rounder. */
+/* The one glass: dialogs, ⌘K, menus, popovers and tips. */
+@utility glass {
+  background-color: var(--color-material);
+  backdrop-filter: blur(var(--blur-material)) saturate(170%);
+  box-shadow: var(--shadow-material);
+}
+
+/* A dialog's card corners; a confirm's are rounder. A plain confirm (no more lines) is small and centred, its
+   two buttons sharing the width, as the Mac's alerts. */
 @utility dialog-card {
-  border-radius: var(--radius-sheet);
+  border-radius: var(--radius-overlay);
   &:has([data-confirm]) {
     border-radius: var(--radius-alert);
+  }
+  &:has([data-confirm="small"]) {
+    max-width: calc(var(--spacing) * 75);
+    gap: calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 5.5) calc(var(--spacing) * 4.5) calc(var(--spacing) * 4.5);
+    text-align: center;
+  }
+  & [data-confirm="small"] {
+    margin-top: calc(var(--spacing) * 3);
   }
 }
 

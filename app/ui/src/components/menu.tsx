@@ -8,7 +8,7 @@ import { spacingPx } from "./tooltip";
 
 /** A menu's surface; the context menu and the select share it. */
 export const menuSurface = cx(
-  "z-popup min-w-menu rounded-menu bg-menu p-1 text-foreground shadow-overlay backdrop-blur-popover outline-none menu-motion",
+  "z-popup min-w-menu rounded-menu p-1 text-foreground glass outline-none menu-motion",
 );
 
 // A menu row, 29 tall (a two-line MenuRow is 54); the context menu shares it. Padding is set per side
