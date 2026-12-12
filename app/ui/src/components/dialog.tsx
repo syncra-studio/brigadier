@@ -1,5 +1,5 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import { type ComponentProps, useCallback } from "react";
+import { type ComponentProps, type ReactNode, useCallback } from "react";
 
 import { X } from "../icons";
 import { cx } from "./cx";
@@ -140,4 +140,19 @@ export function DialogTitle({ className, ...props }: Omit<BaseDialog.Title.Props
 
 export function DialogDescription({ className, ...props }: Omit<BaseDialog.Description.Props, "className"> & { className?: string }) {
   return <BaseDialog.Description data-slot="dialog-description" className={cx("text-sm text-muted-foreground", className)} {...props} />;
+}
+
+/**
+ * The large glass sheet over whatever is open, Esc and a click outside closing it: Extensions, Pull requests, Notes. A
+ * page's (`page`, a route's) keeps its keys, Back and Forward working in it (titlebar's `blocked`).
+ */
+export function Sheet({ open, onClose, title, page, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; children: ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent frame={SHEET_FRAME} data-page={page || undefined}>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
 }

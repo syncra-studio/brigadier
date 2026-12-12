@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AT_LIMIT, type AtLimit, SWITCH_ASKS, USAGE_WORDS, activePlan, atLimit, planName, usageEntries, visibleAccounts } from "../../../shared/accounts";
-import { NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { readAccounts, refreshProviders, setAtLimit, useAccounts, useNow } from "../accounts/api";
 import { resetsWords, tone } from "../accounts/usage";
 import { Badge } from "../components/badge";
@@ -12,86 +11,11 @@ import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { UsageBar } from "../components/usage-bar";
-import { ChevronRight, Plus } from "../icons";
+import { ChevronRight } from "../icons";
 import { Reload } from "../icons/review";
-import { NewNote, useNotes } from "../notes/nav";
-import { openNote } from "../notes/route";
 import { errorText, readAgents, useAgents } from "../onboarding/api";
-import { useProjects } from "../projects/projects";
-import { newId } from "../session/store";
-import { SearchField } from "../settings/archived-toolbar";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { openSettings } from "../settings/shell";
-
-const NONE = "";
-const NONE_LABEL = "Chats without a project";
-
-/** Notes in the Library: search on top, then two columns of note cards, New note first. Opening a note closes the Library. */
-export function NotesPane({ onClose }: { onClose: () => void }) {
-  const projects = useProjects()?.filter((each) => !each.pending);
-  const [query, setQuery] = useState("");
-  const ids = useMemo(() => (projects ? [...projects.map((each) => each.id), NONE] : []), [projects]);
-  const { rows, error } = useNotes(ids, query);
-  const named = useMemo(() => new Map((projects ?? []).map((each) => [each.id, each.name])), [projects]);
-  const make = (project: string) => {
-    openNote({ project, note: newId() });
-    onClose();
-  };
-  return (
-    <div className="app-no-drag flex min-h-0 flex-1 flex-col gap-3 px-3 pt-2.5 pb-2.5">
-      <div className="flex shrink-0">
-        <SearchField label={NOTE_WORDS.search} value={query} onChange={setQuery} />
-      </div>
-      <div className="scroll-edge-fade hide-scrollbar min-h-0 flex-1 overflow-y-auto">
-        {error ? (
-          <p className="px-2 py-2 text-xs text-destructive">{error}</p>
-        ) : (
-          <div className="grid grid-cols-2 gap-2.5 pb-2">
-            <NewNote
-              project="all"
-              projects={projects}
-              make={make}
-              render={<button type="button" className="library-note-card library-note-new flex cursor-pointer items-center justify-center gap-1.5 px-3 text-label font-semibold focus-visible:focus-ring" />}
-            >
-              <Plus aria-hidden className="size-icon-sm" />
-              {NOTE_WORDS.new}
-            </NewNote>
-            {rows === null ? (
-              <p className="col-span-2 px-1 py-2 text-xs text-faint-foreground">Loading notes…</p>
-            ) : rows.length === 0 ? (
-              <p className="col-span-2 px-1 py-2 text-xs text-faint-foreground">{query.trim() ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</p>
-            ) : (
-              rows.map((note) => {
-                const { emoji } = splitHead(note.head);
-                const title = note.title || UNTITLED_NOTE;
-                const snippet = (note.match ?? note.preview).trim();
-                const owner = note.project ? (named.get(note.project) ?? "") : NONE_LABEL;
-                return (
-                  <button
-                    key={`${note.project}/${note.id}`}
-                    type="button"
-                    className="library-note-card flex min-w-0 cursor-pointer flex-col gap-1 p-3 text-start focus-visible:focus-ring"
-                    onClick={() => {
-                      openNote({ project: note.project, note: note.id });
-                      onClose();
-                    }}
-                  >
-                    <span className="flex min-w-0 items-center gap-1 text-label font-semibold text-foreground">
-                      {emoji && <span aria-hidden className="shrink-0">{emoji}</span>}
-                      <span className="truncate">{title}</span>
-                    </span>
-                    <span className="line-clamp-3 flex-1 text-xs text-muted-foreground">{snippet}</span>
-                    {owner && <span className="truncate text-2xs text-faint-foreground">{owner}</span>}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 const AT_LIMIT_OPTIONS = (Object.keys(AT_LIMIT.options) as AtLimit[]).map((value): { value: AtLimit; label: string; hint: string } => ({ value, ...AT_LIMIT.options[value] }));
 

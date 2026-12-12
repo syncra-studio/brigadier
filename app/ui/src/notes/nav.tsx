@@ -278,7 +278,7 @@ function fetchProject(project: string, force = false): void {
 }
 
 /** `projects`' notes, Rust's `note list` of each, matching `query`; shared across sidebar & main area, with scoped refreshes. */
-export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
+function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
   const words = query.trim();
   const key = projects.join("\n");
   const { daemon } = useDaemon();
@@ -387,7 +387,7 @@ export function NotesList({ open }: { open: OpenNote | null }) {
   return (
     <nav aria-label="Notes" className={cx("page-card w-68 shrink-0 gap-2.5 px-2 pt-2 pb-3", open ? "@max-card-one-row:hidden" : "@max-card-one-row:flex-1")}>
       <div className="flex h-9 shrink-0 items-center ps-2">
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">Notes</h1>
+        <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">Notes</h1>
         {newNote}
       </div>
       <Select

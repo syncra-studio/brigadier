@@ -7,7 +7,7 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { showToast } from "../components/toast";
 import { NavBadge, NavHeader, NavList, NavRow, NavSection } from "../components/nav";
-import { ArrowLeft, MagnifyingGlassSearch, XCircleFilled } from "../icons";
+import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { useDaemon, view } from "../daemon";
 import { openFeedback } from "../feedback/state";
 import { errorText, loadProfile, replayIntro } from "../onboarding/api";
@@ -36,7 +36,7 @@ export const inSettingsWindow = new URLSearchParams(location.search).has("settin
 // A device's own window has no Extensions sheet: it asks for Settings' window.
 const sheetHere = !inSettingsWindow && !new URLSearchParams(location.search).has("device");
 
-// Back to app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
+// The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
 const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
@@ -67,23 +67,10 @@ export function openSettings(page: SettingsPageId = "general", row?: string, det
 /** From the Settings window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
 export const toApp = (command: "go" | "tour" | "replay-intro" | "feedback" | "open-profile" | "reload-profile", ...args: string[]) => window.brigadier?.toMain(command, args);
 
-/**
- * "Back to app", the last row of the Notes page's sidebar, where the app sidebar's foot sits [D296]: back to the chat
- * or New chat it was opened from; New chat once that chat is gone.
- */
-export function BackToApp() {
-  const goBack = () => {
-    const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
-    window.location.hash = id === null || view.rows?.some((row) => row.id === id) ? app : "";
-  };
-  return (
-    <div className="shrink-0 ps-2 pe-2.5 pt-1 pb-2">
-      <NavRow onClick={goBack}>
-        <ArrowLeft className="text-quiet-foreground" />
-        <span className="truncate">Back to app</span>
-      </NavRow>
-    </div>
-  );
+/** The app's place under the Pull Requests and Notes sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
+export function appPlace(): string {
+  const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
+  return id === null || view.rows?.some((row) => row.id === id) ? app : "";
 }
 
 /**

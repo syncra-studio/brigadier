@@ -16,10 +16,10 @@ import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
 import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
-import { notesPageOf, type OpenNote } from "./notes/route";
+import { notesPageOf } from "./notes/route";
 import { Chat, Key } from "./icons";
 import { EmptyState } from "./components/empty-state";
-import { cx } from "./components/cx";
+import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
@@ -49,7 +49,7 @@ import { FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
+import { appPlace, inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
@@ -90,7 +90,13 @@ window.addEventListener("hashchange", () => window.location.hash.startsWith("#se
 function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
-  const open = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
+  // Pull Requests and Notes are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
+  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null;
+  const under = onSheet ? appPlace() : hash;
+  const open = under.startsWith("#thread/") ? decodeURIComponent(under.slice("#thread/".length)) : null;
+  // Its last page, held while it fades out.
+  const sheetHash = useRef(hash);
+  if (onSheet) sheetHash.current = hash;
   // Rust's rows, with the sessions Home is still starting [D30].
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
@@ -145,47 +151,44 @@ function App() {
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
-  const prs = prPageOf(hash);
-  if (prs !== null) {
-    // The page is two cards: the list [D243], and the PR picked with its review chat floating over it [D237].
-    const chat = prs ? chats[prs] : undefined;
-    // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
-    const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
-    return (
-      <Shell hash={hash} active={live ?? null} rows={rows} prs={prs}>
+  const prs = prPageOf(sheetHash.current);
+  const notes = notesPageOf(sheetHash.current);
+  // The PR picked with its review chat floating over it [D237].
+  const chat = prs ? chats[prs] : undefined;
+  // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
+  const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
+  const sheet = (
+    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : "Notes"} page>
+      <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
-          <PrCards current={prs}>
-            {prs && (
-              <Suspense fallback={<main className="page-card flex-1" />}>
-                <PrPage key={prs} target={prs} chat={live}>
-                  {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
-                </PrPage>
-              </Suspense>
-            )}
-          </PrCards>
+          {prs !== null ? (
+            // The list [D243], and the PR picked.
+            <PrCards current={prs}>
+              {prs && (
+                <Suspense fallback={<main className="page-card flex-1" />}>
+                  <PrPage key={prs} target={prs} chat={live}>
+                    {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
+                  </PrPage>
+                </Suspense>
+              )}
+            </PrCards>
+          ) : (
+            notes !== null && <NotesPage open={notes || null} />
+          )}
         </Suspense>
-      </Shell>
-    );
-  }
-  const notes = notesPageOf(hash);
-  if (notes !== null) {
-    return (
-      <Shell hash={hash} active={null} rows={rows} notes={notes || null}>
-        <Suspense fallback={null}>
-          <NotesPage open={notes || null} />
-        </Suspense>
-      </Shell>
-    );
-  }
+      </div>
+    </Sheet>
+  );
+  // One thread is open at a time: a review chat's in the sheet leaves the chat under it undrawn.
   if (open !== null) {
     return (
-      <Shell hash={hash} active={open} rows={rows}>
-        <SessionThread id={open} rows={rows} offline={daemon === null} />
+      <Shell hash={hash} active={open} rows={rows} sheet={sheet}>
+        {!(onSheet && live) && <SessionThread id={open} rows={rows} offline={daemon === null} />}
       </Shell>
     );
   }
   return (
-    <Shell hash={hash} active={null} rows={rows}>
+    <Shell hash={hash} active={null} rows={rows} sheet={sheet}>
       <Home>
         <HomeDraft />
       </Home>
@@ -196,7 +199,7 @@ function App() {
 // The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
 // launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both.
-function Shell({ hash, active, rows, prs, notes, children }: { hash: string; active: string | null; rows: Row[] | undefined; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
+function Shell({ hash, active, rows, sheet, children }: { hash: string; active: string | null; rows: Row[] | undefined; sheet: ReactNode; children: ReactNode }) {
   const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -228,17 +231,14 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
     if (space !== ALL && activeRow.project !== space) setSpace(activeRow.project ?? ALL);
   }, [activeRow, space, setSpace]);
   useSeen(activeRow);
-  // One tab bar for every page but Pull Requests' and Notes', kept as the page changes so its tabs change smoothly: the
+  // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
-  // The Pull Requests page lights its tile [D194].
-  const pulls = hash.startsWith("#pull-requests");
-  const home = active === null && prs === undefined && notes === undefined;
+  const home = active === null;
   // Home is the space's: switching spaces on Home shows that project's draft; the Inbox keeps the one open.
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: space })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
-  const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : null;
-  const split = prs !== undefined || notes !== undefined;
+  const page = home ? "home" : null;
   const { pane } = useLibrary();
   return (
     <div
@@ -249,7 +249,6 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
       onFocus={(event) => peekRow(event.target)}
     >
       <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : "pane"}>
-        {/* One sidebar for every page, Notes' and Pull Requests' too. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
@@ -268,22 +267,12 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
           rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
           page={page}
         />
-        {/* Pull Requests' and Notes' cards stand on the ground, a list beside what's open, under the titlebar's row: empty
-            there, it drags the window. */}
-        <div className={cx("content-card flex min-w-0 flex-1 flex-col overflow-x-clip", split && "bg-transparent!")}>
-          {split ? (
-            <>
-              <div className="app-drag -mt-tab-bar h-tab-bar shrink-0" />
-              <div className="@container flex min-h-0 flex-1 gap-2.5">{children}</div>
-            </>
-          ) : (
-            children
-          )}
-        </div>
-        {!split && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
+        <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>
+      {sheet}
       <ProjectSettingsHost />
       <RemoveProjectHost />
       <FeedbackDialog />

@@ -1,7 +1,7 @@
 import { type ComponentType, useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
-import { Dialog, DialogContent, DialogTitle, SHEET_FRAME } from "../components/dialog";
+import { Sheet } from "../components/dialog";
 import { NavList, NavRow, NavSection } from "../components/nav";
 import { ChevronRight, Globe, type IconProps, Mcp, Plugin, ToolsSkills } from "../icons";
 import type { ModItem } from "../../../shared/mods";
@@ -30,17 +30,14 @@ export function ExtensionsSheet() {
     return () => removeEventListener("hashchange", leave);
   }, []);
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && sheet.set({ open: false, detail })}>
-      <DialogContent frame={SHEET_FRAME}>
-        <DialogTitle className="sr-only">Extensions</DialogTitle>
-        <Sheet detail={detail} />
-      </DialogContent>
-    </Dialog>
+    <Sheet open={open} onClose={() => sheet.set({ open: false, detail })} title="Extensions">
+      <Inside detail={detail} />
+    </Sheet>
   );
 }
 
 /** The sheet's inside, mounted only while it is open: what it reads is asked for then. */
-function Sheet({ detail }: { detail: string | null }) {
+function Inside({ detail }: { detail: string | null }) {
   const { show, add } = useCapsView();
   const plugins = usePlugins();
   const [query, setQuery] = useState("");

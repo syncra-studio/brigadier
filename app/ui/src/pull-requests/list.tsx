@@ -132,7 +132,7 @@ export function PrCards({ current, children }: { current: string; children?: Rea
     <>
       <nav aria-label="Pull requests" className={cx("page-card w-72.5 shrink-0 gap-2 px-2 pt-2 pb-3", current ? "@max-card-one-row:hidden" : "@max-card-one-row:flex-1")}>
         <div className="flex h-7 shrink-0 items-center ps-2">
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">Pull Requests</h1>
+          <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">Pull Requests</h1>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger render={<TooltipIconButton look="bar" className={cx("rounded-capsule", filtered && "text-link")} tooltip="Filter" />}>
               <Filter />

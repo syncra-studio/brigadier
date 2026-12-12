@@ -86,8 +86,9 @@ const MOUSE_FORWARD = 4;
 // keys send too, as on Linux): the other kind in the same direction within this long is the same press, dropped once.
 const TWIN_MS = 300;
 let lastPress: { from: "mouse" | "app"; side: -1 | 1; at: number } | null = null;
-// An empty listbox is no menu: a note's editor keeps one, Lexical's typeahead anchor, while its / menu is shut [D291].
-export const blocked = () => document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)') !== null;
+// An empty listbox is no menu: a note's editor keeps one, Lexical's typeahead anchor, while its / menu is shut [D291]. A
+// page's sheet (Pull Requests', Notes') is the page.
+export const blocked = () => document.querySelector('[role="dialog"]:not([data-page]), [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)') !== null;
 
 // Swiping Back and Forward is Chromium's, as Arc ships it (chrome_render_widget_host_view_mac_history_swiper.mm,
 // history_overlay_controller.mm) [D3110]: this much sideways travel goes, on lift; this much vertical turns it off.

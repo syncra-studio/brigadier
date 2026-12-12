@@ -1547,8 +1547,22 @@
 }
 
 /* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
-   over the page, nothing for a scroll fade to fade into. */
+   over the page, nothing for a scroll fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
+   Extensions' (plugins-sheet). */
 @utility sheet-ground {
+  & .page-card {
+    border-radius: 0;
+    background-color: transparent;
+  }
+  & nav.page-card {
+    width: --spacing(62);
+    padding: --spacing(4) --spacing(2.5) --spacing(2.5);
+    border-inline-end: 1px solid var(--color-divider);
+  }
+  /* Room for the sheet's close X at the end of a page's top bar (a pull request's Review, Approve, Merge). */
+  & [data-slot="pr-toolbar"] {
+    padding-inline-end: --spacing(10);
+  }
   & [data-slot="settings-card"] {
     background-color: var(--color-fill-subtle);
   }
