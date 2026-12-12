@@ -4,7 +4,7 @@ import { cx } from "../components/cx";
 import { NavList, NavRow } from "../components/nav";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
-import { newSession } from "../home/start";
+import { newChat, newSession } from "../home/start";
 import { Plus } from "../icons";
 import { AddStrip, NextSpace } from "../projects/next-space";
 import { type Project, useLeaving } from "../projects/projects";
@@ -408,14 +408,20 @@ export function AppSidebar({
                           </ul>
                         </>
                       ) : (
-                        sections.map(([title, items]) => items.length > 0 && (
-                          <section key={title}>
-                            <SectionLabel>{title}</SectionLabel>
-                            <ul {...(isHere ? dropZone(title, items, false) : undefined)} className="sidebar-drop flex flex-col gap-px">
-                              {items.map((item) => row(item, true))}
-                            </ul>
-                          </section>
-                        ))
+                        <>
+                          {sections.map(([title, items]) => items.length > 0 && (
+                            <section key={title}>
+                              <SectionLabel>{title}</SectionLabel>
+                              <ul {...(isHere ? dropZone(title, items, false) : undefined)} className="sidebar-drop flex flex-col gap-px">
+                                {items.map((item) => row(item, true))}
+                              </ul>
+                            </section>
+                          ))}
+                          <NavRow className="text-faint-foreground" onClick={newChat}>
+                            <Plus />
+                            New session
+                          </NavRow>
+                        </>
                       )}
                     </div>
                   </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
@@ -27,7 +27,7 @@ import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, pickHomeProject, retry, setHomeDraft, start, useHomeDraft, useHomeProject, useStarting } from "./start";
 import { useRepo } from "./branch";
-import { HomeView } from "./view";
+import { barOpen, HomeView, InBar } from "./view";
 import { dropWarm, warmFor } from "./warm";
 import { prName } from "../pull-requests/route";
 import { useReviewProject } from "../pull-requests/review";
@@ -173,9 +173,12 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
     : selected;
   // Sync resolved model for Note chat only; never overwrites `pickedModel`.
   const same = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) => a === b || Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast);
+  // Only the composer on top writes it: Home behind the bar would undo the bar's each render, a loop.
+  const inBar = useContext(InBar);
+  const behind = barOpen.use() && !inBar;
   useEffect(() => {
-    if (!same(model, draft.model)) setHomeDraft({ model });
-  }, [model, draft.model]);
+    if (!behind && !same(model, draft.model)) setHomeDraft({ model });
+  }, [behind, model, draft.model]);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);
   const provider = model?.provider ?? preferred;

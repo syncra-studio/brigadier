@@ -2982,6 +2982,15 @@
    doesn't show through the card as a second layer of glass. */
 @utility composer-strip {
   box-shadow: none !important;
+  /* A quiet note over the field: its words and buttons a step down the type scale, line heights (and hit areas) kept.
+     One step per level, so each var() reads the one above's untouched value. */
+  --text-sm: var(--text-label);
+  & > * {
+    --text-label: var(--text-xs);
+  }
+  & > * > * {
+    --text-xs: var(--text-2xs);
+  }
   &:last-child:not([data-variant="decision"]) {
     clip-path: inset(0 0 var(--spacing-rail-tuck) 0);
   }
@@ -3003,6 +3012,14 @@
   }
   & [data-slot="composer"] {
     padding-inline: 0;
+    position: static;
+  }
+  /* The bar is the card: its strips sit on its top edge, inset and tucked under it as on Home. */
+  & [data-slot="composer-rail"] {
+    position: absolute;
+    bottom: 100%;
+    inset-inline: var(--spacing-rail-inset);
+    margin-inline: 0;
   }
   & [data-slot="composer-card"] {
     background-color: transparent;

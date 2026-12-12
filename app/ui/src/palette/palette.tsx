@@ -10,7 +10,7 @@ import { MenuRow } from "../components/menu";
 import { ask, useDaemon } from "../daemon";
 import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
 import { HomeDraft } from "../home/home";
-import { newChat, newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
+import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
@@ -365,15 +365,10 @@ export function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...
   );
 }
 
-// true: in the mode Tab last left it; "new": New session, that kept as it was.
-const opened = store<boolean | "new">(false);
+// Open, in the mode Tab last left it.
+const opened = store(false);
 /** Opens the palette: ⌘K, or the sidebar's Search. */
 export const openSearch = () => opened.set(true);
-/** ⌘N: the bar as New session, the mode ⌘K opens in untouched; on Home, Home's own composer. */
-export function openNewSession(home: boolean): void {
-  opened.set(!home && "new");
-  if (home) newChat();
-}
 
 /**
  * The palette over every screen after onboarding, mounted once [D196]. A session opens its thread; a project opens
@@ -384,8 +379,7 @@ export function GlobalSearch() {
   // An archived worker is its parent's, no chat of its own [D3012].
   const shown = useShown(rows)?.filter((row) => !(row.archived && row.worker));
   const open = opened.use();
-  const [kept, keep] = useStored<Mode>("commander.mode", "search");
-  const mode = open === "new" ? "new" : kept;
+  const [mode, keep] = useStored<Mode>("commander.mode", "search");
   const onboarded = useProfile().value?.onboarded;
   useEffect(() => {
     if (!onboarded) return;
@@ -393,7 +387,7 @@ export function GlobalSearch() {
       if (!matches(event, "search")) return;
       event.preventDefault();
       // Open, it closes, the draft kept as on Esc.
-      opened.set(opened.get() === false);
+      opened.set(!opened.get());
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
@@ -408,7 +402,7 @@ export function GlobalSearch() {
   if (!onboarded) return null;
   return (
     <SearchPalette
-      open={open !== false}
+      open={open}
       onOpenChange={opened.set}
       mode={mode}
       onMode={() => {

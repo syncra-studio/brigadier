@@ -24,7 +24,7 @@ import { EmptyState } from "./components/empty-state";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
-import { GlobalSearch, openNewSession } from "./palette/palette";
+import { GlobalSearch } from "./palette/palette";
 import { listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
@@ -95,11 +95,8 @@ function App() {
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
   useDeviceWindows();
-  // ⌘N and File › New Chat: on Home its composer; anywhere else ⌘K's bar as New session, in the space showing [D184].
-  useEffect(() => window.brigadier?.onMenu((command) => {
-    const at = window.location.hash;
-    if (command === "new-session") openNewSession(!at.startsWith("#thread/") && prPageOf(at) === null && notesPageOf(at) === null);
-  }), []);
+  // ⌘N and File › New Chat: Home's composer from anywhere, in the space showing [D184].
+  useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
     if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
     else toastManager.close("daemon-warning");

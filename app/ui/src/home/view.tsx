@@ -30,7 +30,7 @@ import { HOME_WORDS } from "../../../shared/words";
 
 /** Inside ⌘K's bar (New session): the composer alone, `end` after its field. */
 export const InBar = createContext<{ end: ReactNode } | null>(null);
-const barOpen = store(false);
+export const barOpen = store(false);
 
 export type HomeProps = {
   /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
