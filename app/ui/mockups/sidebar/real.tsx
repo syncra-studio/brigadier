@@ -3,7 +3,6 @@
 //   project      a project space in full use, a session open on its branch
 //   inbox        the Inbox in full use: pinned, Needs you, Working, Quiet, from several projects and chats with none
 //   empty        the Inbox with nothing in it
-// `&dots=a|b|c` on project or inbox: three ways to tell the rows' marks apart (dots.tsx)
 //   folder       a folder of several repositories: its space and a session working in two repos; `&view=home` its
 //                Home picker, `&view=settings` its Project settings
 // `&pill=single|a|b|c` the rebuilt top pill; a|b|c on folder: three ways to show several repos (pill.tsx)
@@ -167,5 +166,4 @@ if (STATE === "folder" && VIEW === "home") {
   pick();
 }
 if (STATE === "folder" && VIEW === "settings") (await import("../../src/projects/store")).openProject("platform");
-if (query.get("dots")) (await import("./dots")).showDots(query.get("dots")!);
 if (query.get("pill")) (await import("./pill")).showPill(query.get("pill")!);
