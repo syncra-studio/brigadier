@@ -12,7 +12,7 @@ import { Branch, Chats, ChevronRightAlt, Folder, Phone, StickyNote, Spinner } fr
 import { errorText, run, store } from "../onboarding/api";
 import { LostLine } from "../sessions/archive";
 import type { Lost } from "../../../shared/session/actions";
-import { shortPath } from "./add-project";
+import { shortPath } from "../onboarding/sources";
 import { type Project, setLeaving, useProjects } from "./projects";
 
 /*

@@ -20,7 +20,7 @@ import { Avatar } from "../landing/pr-parts";
 import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
 import { useSettings } from "../settings/api";
-import { shortPath } from "./add-project";
+import { shortPath } from "../onboarding/sources";
 import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";

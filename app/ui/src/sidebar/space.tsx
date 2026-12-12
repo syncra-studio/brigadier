@@ -77,7 +77,7 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
   };
   const ctrl = keysOf("show-space")[0]!;
   return (
-    <div className="flex h-6 shrink-0 items-center gap-1 ps-1 pe-0.5">
+    <div data-space-header className="flex h-6 shrink-0 items-center gap-1 ps-1 pe-0.5">
       <Popover
         open={open}
         onOpenChange={(next) => {

@@ -8,7 +8,7 @@ import type { Mentions } from "../components/composer/menus";
 import { viewImage } from "../components/image-viewer";
 import { ask } from "../daemon";
 import { Paperclip } from "../icons";
-import { daemonSource, openFolders } from "../projects/store";
+import { openFolders } from "../projects/adding";
 import { useFilesOver } from "../shell/folder-drop";
 import { openAttachment } from "../shell/tab-store";
 import { giveChipTabs } from "../browser/give";
@@ -329,7 +329,7 @@ export function ThreadDrop({ owner, children }: { owner: string; children: React
         event.stopPropagation();
         const folders: string[] = [];
         dropped(event, (path) => folders.push(path), attach);
-        if (folders.length > 0) void openFolders(daemonSource, folders);
+        if (folders.length > 0) void openFolders(folders);
       }}
     >
       {children}

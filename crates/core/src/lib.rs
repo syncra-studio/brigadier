@@ -29,6 +29,7 @@ pub mod lid;
 pub mod message;
 pub mod mockup;
 pub mod mods;
+pub mod nearby;
 pub mod norm;
 pub mod offer;
 pub mod os;

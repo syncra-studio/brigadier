@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadio
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { SelectTrigger } from "../components/select";
 import { run } from "../onboarding/api";
+import { previewing } from "../projects/adding";
 import { type WorkIn, WORK_IN_WORDS } from "../../../shared/projects";
 import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } from "../icons";
 
@@ -104,6 +105,8 @@ export function ProjectPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
+  // The project the page after the last space points at, before it's added.
+  const peek = previewing.use();
   const list = useId();
   const needle = query.trim().toLowerCase();
   const path = asPath(query);
@@ -165,7 +168,7 @@ export function ProjectPicker({
         ) : (
           <>
             <Folder />
-            <span className="truncate">{value?.name ?? "Choose project"}</span>
+            <span className="truncate">{peek ?? value?.name ?? "Choose project"}</span>
           </>
         )}
       </PopoverTrigger>

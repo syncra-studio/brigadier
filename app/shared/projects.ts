@@ -43,6 +43,38 @@ export const cloneUrl = (typed: string) => {
 export const folderFromUrl = (url: string) =>
   (url.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split(/[/:]/).pop() ?? "").replace(/\.git$/, "");
 
+/** Adding a project with no form: the page after the last space, the Library's and ⌘K's "Not added yet", the new space's asks. */
+export const ADD_WORDS = {
+  field: "Add a project",
+  here: "On this Mac",
+  github: "GitHub",
+  hidden: "Not in the sidebar",
+  notAdded: "Not added yet",
+  choose: "Choose a folder…",
+  empty: "Start an empty project",
+  startNamed: (name: string) => `Start “${name}” empty`,
+  nothing: "Nothing by that name",
+  nothingLine: "Choose its folder, or start it empty.",
+  clone: (name: string) => `Clone ${name}`,
+  cloning: (repo: string) => `Cloning ${repo}…`,
+  adding: "Adding…",
+  starting: "Starting git…",
+  noGh: "Install gh to browse repos, or paste any git URL.",
+  signedOut: "Sign in to gh to browse repos, or paste any git URL.",
+  colour: "Colour",
+  rename: "Rename or set an icon",
+  done: "Done",
+  open: "Add and open",
+  stay: "Add and keep browsing",
+  add: "Add",
+  livesIn: "Lives in",
+  fromGitHub: "Comes from GitHub",
+  clonedInto: (repo: string, dest: string) => `${repo}, cloned into ${dest}`,
+  retry: "Retry",
+  remove: "Remove",
+  offline: "Waiting for Brigadier to reconnect…",
+} as const;
+
 /** Why a new repository's name can't be its folder's, or null. */
 export const folderProblem = (folder: string) =>
   !folder || folder === "." || folder === ".." || folder.includes("/") || folder.includes("\\")

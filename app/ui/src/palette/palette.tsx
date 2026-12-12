@@ -12,6 +12,8 @@ import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icon
 import { newSession } from "../home/start";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
+import { addAndLand, type Candidate, nextProjectTint, useCandidates } from "../projects/adding";
+import { CandidateIcon } from "../projects/next-space";
 import { showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
 import { toggleSummary } from "../shell/summary-card";
@@ -19,6 +21,7 @@ import { matches } from "../shortcuts";
 import { useShown } from "../sidebar/actions";
 import { RowMark } from "../sidebar/row";
 import { type Project, type SessionRow, statusWords } from "../sidebar/words";
+import { ADD_WORDS } from "../../../shared/projects";
 import type { Hit } from "../../../shared/rows";
 
 export type { Hit };
@@ -71,8 +74,9 @@ export function Marked({ text, at }: { text: string; at: [number, number][] }) {
 type Result =
   | { kind: "project"; id: string; project: Project; at: [number, number][]; count: number }
   | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit }
-  | { kind: "command"; id: string; title: string; at?: [number, number][] };
-type Group = { value: "Projects" | "Sessions" | "Commands"; items: Result[] };
+  | { kind: "command"; id: string; title: string; at?: [number, number][] }
+  | { kind: "add"; id: string; candidate: Candidate };
+type Group = { value: "Projects" | "Sessions" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
 
 /** What ⌘K runs besides opening things [D3109]; the session in front's PR commands join them [D170]. */
 const COMMANDS = [
@@ -164,18 +168,19 @@ export function useTextSearch(query: string, search: TextSearch, offline: boolea
 const ROW = "group flex min-h-control-md cursor-pointer items-center gap-3 rounded-control px-2.5 text-sm outline-none select-none highlighted:bg-fill";
 const NOTE = "px-2.5 py-1.5 text-sm text-muted-foreground";
 
-/** A row's grey end; the highlighted row says Open ↵ instead. */
-const end = (detail: ReactNode) => (
+/** A row's grey end; the highlighted row says Open ↵ instead, or `verb`. */
+const end = (detail: ReactNode, verb = "Open") => (
   <>
     <span className="flex items-center gap-2 group-data-highlighted:hidden">{detail}</span>
     <span className="hidden items-center gap-1.5 group-data-highlighted:flex">
-      Open
+      {verb}
       <Kbd>↵</Kbd>
     </span>
   </>
 );
 
 function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
+  if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={result.candidate.name} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") return <MenuRow icon={<PlayTriangle />} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
   if (result.kind === "project") {
     const { project, at, count } = result;
@@ -213,16 +218,22 @@ export type PaletteProps = {
   onOpenProject: (id: string) => void;
   /** Runs a command; none listed without it. */
   onCommand?: (id: string) => void;
+  /** Adds a project not added yet and lands in it; none listed without it. */
+  onAdd?: (candidate: Candidate) => void;
 };
 
 /** The palette's input, results and key hints: the old app's, with message text matches under their titles. */
-export function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand }: PaletteProps) {
+export function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
   const text = useTextSearch(query, search, offline);
-  const groups = rows ? results(rows, projects, q, text.hits).filter((group) => onCommand || group.value !== "Commands") : [];
+  // Typed, the projects not added yet by that name come last.
+  const more = useCandidates(onAdd ? query : "", false).order.slice(0, 5);
+  const adds: Group[] = onAdd && query && more.length > 0 ? [{ value: ADD_WORDS.notAdded, items: more.map((candidate) => ({ kind: "add", id: candidate.key, candidate })) }] : [];
+  const groups = rows ? [...results(rows, projects, q, text.hits).filter((group) => onCommand || group.value !== "Commands"), ...adds] : [];
   const projectOf = new Map(projects.map((project) => [project.id, project]));
-  const choose = (result: Result) => (result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand?.(result.id) : onOpenSession(result.id));
+  const choose = (result: Result) =>
+    result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand?.(result.id) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
   return (
     <Autocomplete.Root
       open
@@ -305,7 +316,7 @@ export function SearchPalette({ open, onOpenChange, ...props }: PaletteProps & {
       <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP}>
         <DialogTitle className="sr-only">Search</DialogTitle>
         <DialogDescription className="sr-only">Find projects and sessions by title or by what was said in them.</DialogDescription>
-        {open && <PaletteBody {...props} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} />}
+        {open && <PaletteBody {...props} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />}
       </DialogContent>
     </Dialog>
   );
@@ -350,6 +361,7 @@ export function GlobalSearch() {
         showProject(id, false);
       }}
       onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : startTour())}
+      onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />
   );
 }

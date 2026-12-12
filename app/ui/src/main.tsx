@@ -25,11 +25,11 @@ import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { GlobalSearch } from "./palette/palette";
-import { AddProjectHost } from "./projects/add-project";
-import { listenToMenu, setShowProject } from "./projects/store";
+import { listenToMenu } from "./projects/adding";
+import { setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
 import { FolderDrop } from "./shell/folder-drop";
-import { useAllProjects, useProjects } from "./projects/projects";
+import { keepInSidebar, useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
@@ -213,8 +213,16 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
   const space = here ? here.id : ALL;
   const outside = Boolean(projects?.some((project) => project.id === stored && project.out_of_sidebar));
   useEffect(() => void (outside && setSpace(ALL)), [outside, setSpace]);
-  // Search, Add project and Open folder show a project: its space.
-  useEffect(() => void setShowProject((id) => setSpace(id)), [setSpace]);
+  // Search, Add project and Open folder show a project: its space, back in the sidebar if it was out.
+  useEffect(
+    () =>
+      void setShowProject((id) => {
+        const project = projects?.find((each) => each.id === id);
+        if (project?.out_of_sidebar) void keepInSidebar(project, true);
+        setSpace(id);
+      }),
+    [projects, setSpace],
+  );
   // Opening a session in another project goes to its space; All stays All.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);
@@ -427,7 +435,6 @@ createRoot(document.getElementById("root")!).render(
           <App />
         </DrawBoundary>
         <Splash />
-        <AddProjectHost />
         <GlobalSearch />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />

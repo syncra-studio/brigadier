@@ -50,14 +50,6 @@ export function HomeDraft() {
   const accounts = useAccounts().agents;
   const key = draftKey(draft);
   const ran = (rows ?? []) as Ran[];
-  // A project added from here is picked once Rust has it (the old app opened its draft).
-  const before = useRef<Set<string> | null>(null);
-  const added = before.current && projects?.find((each) => !before.current!.has(each.id));
-  useEffect(() => {
-    if (!added) return;
-    before.current = null;
-    void pickHomeProject(added.id);
-  }, [added]);
   // A PR's review chat is in the project of its repository when there's one, else in none, the agent reading it through gh [D162 D198].
   const home = useHomeProject();
   const reviewIn = useReviewProject(draft.review);
@@ -234,10 +226,7 @@ export function HomeDraft() {
         // What's in the other draft is Rust's to say.
         onProject={(id) => (daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
         onNoProject={() => (daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
-        onAddProject={(path) => {
-          before.current = new Set(projects?.map((each) => each.id));
-          openAddProject(path);
-        }}
+        onAddProject={openAddProject}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local) : undefined}
         onWorkIn={(next) => saveWorkIn(next)}

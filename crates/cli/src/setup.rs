@@ -187,13 +187,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     crate::tabs::terminal::sweep(data);
                     return done;
                 }
-                // Add project's (1f, 1g): `find`, `inspect <path>`, `clone <url|owner/name> --to
-                // <dest> [--github [--account <login>]] --id <id>`, `init <dest> [--here] --id <id>`, `github`, `identity`.
+                // Add project's: `find`, `nearby`, `inspect <path>`, `clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id>`, `init <dest> [--here] --id <id>`, `github`, `identity`.
                 "identity" => {
                     let opt = |key| flag(args, key);
                     return repos::identity(data, opt("--to"), opt("--name"), opt("--email"));
                 }
                 "find" => return Ok(json!({"ok": true, "repos": repos::find(data)?})),
+                "nearby" => return Ok(json!({"ok": true, "repos": core::nearby::nearby(data)?})),
                 "inspect" => {
                     return Ok(json!({"ok": true, "check": repos::inspect(data, arg(2))?}));
                 }

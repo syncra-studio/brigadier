@@ -6,7 +6,7 @@ import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
 import { newSession } from "../home/start";
 import { Plus } from "../icons";
-import { NewProjectPage } from "../projects/new-project-page";
+import { AddStrip, NextSpace } from "../projects/next-space";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
@@ -156,7 +156,7 @@ export function AppSidebar({
   const spaces = useMemo(() => everySpace.filter((each) => !each.project?.out_of_sidebar), [everySpace]);
   const spaceAt = Math.max(spaces.findIndex((each) => each.id === space), 0);
   const current = spaces[spaceAt]!;
-  const newPage = useNewProjectStep(projects, spaces, space, onSpace);
+  const newPage = useNewProjectStep(projects, space, viewport, track);
   const spaceIds = useMemo(() => spaces.map((each) => each.id), [spaces]);
   const slideIds = useMemo(() => (newPage.active ? [...spaceIds, NEW_SPACE] : spaceIds), [spaceIds, newPage.active]);
   const activeSlideId = newPage.active ? NEW_SPACE : current.id;
@@ -383,7 +383,8 @@ export function AppSidebar({
                 const isHere = !newPage.active && index === spaceAt;
                 return (
                   <div key={each.id} data-space-id={each.id} data-space-active={isHere || undefined} inert={!isHere} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4">
-                    <SpaceHeader spaces={spaces} current={each} active={active} onSpace={pickSpace} onNewProject={newPage.open} />
+                    <SpaceHeader spaces={spaces} current={each} active={active} onSpace={pickSpace} onNewProject={clickNew} />
+                    {slideProject && <AddStrip project={slideProject} tuning={newPage.tuning === each.id} onDone={() => newPage.setTuning(null)} />}
                     <div data-space-list className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
                       {shown === undefined ? (
                         <Loading />
@@ -427,14 +428,7 @@ export function AppSidebar({
                   inert={!newPage.active}
                   className="flex h-full w-full shrink-0 flex-col px-2.5"
                 >
-                  <NewProjectPage
-                    key={newPage.epoch}
-                    initialTint={newPage.initialTint}
-                    offline={offline}
-                    onTintChange={newPage.active ? handleDraftTint : undefined}
-                    onCancel={newPage.close}
-                    onDone={newPage.finish}
-                  />
+                  <NextSpace key={newPage.epoch} initial={newPage.query} next={newPage.nextTint} active={newPage.active} offline={offline} onPreview={handleDraftTint} onCancel={newPage.close} />
                 </div>
               )}
             </div>

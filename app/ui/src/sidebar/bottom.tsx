@@ -101,6 +101,7 @@ function SpaceIcons({
                   aria-label={each.project?.name ?? "All sessions"}
                   aria-pressed={pressed}
                   data-drop={(!refused && drop?.id === each.id && drop.as) || undefined}
+                  data-space-icon={each.id}
                   className="sidebar-space-icon"
                   onClick={() => onSpace(each.id)}
                   {...(project && {

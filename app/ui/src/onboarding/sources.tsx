@@ -25,8 +25,7 @@ export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at
 /** A home-relative path for display (`~/Development/app`), as the old app showed it. */
 export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
 /** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
-export const nativePath = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
-const native = nativePath;
+const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
 export type Where = string;

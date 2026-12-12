@@ -13,7 +13,8 @@ export type Shown = Project & { pending?: boolean; leaving?: boolean };
 // entry can go the moment its reply lands: the list already holds Rust's record [D30, D40].
 const overlay = store<ReadonlyMap<string, Shown>>(new Map());
 
-function hold(id: string, project?: Shown): void {
+/** Shows `project` under `id` till Rust's record, or with none takes it back [D30]. */
+export function holdProject(id: string, project?: Shown): void {
   const next = new Map(overlay.get());
   if (project) next.set(id, project);
   else next.delete(id);
@@ -64,15 +65,15 @@ export { newProjectId };
  * reason thrown [D30, D165]. Through a lost daemon it stays pending (the "disconnected" error is
  * still thrown) and settles when the list holds `id`.
  */
-export async function addProject(folder: string, args = ["add", folder], id = newProjectId()): Promise<Project> {
-  hold(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true });
+export async function addProject(folder: string, args = ["add", folder], id = newProjectId(), look: Partial<Shown> = {}): Promise<Project> {
+  holdProject(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look });
   try {
     const reply = await run(["projects", ...args, "--id", id]);
-    hold(id);
+    holdProject(id);
     return reply.project as Project;
   } catch (cause) {
     // shortcut: an add that fails while the daemon is away stays pending until the app restarts; keep each run's outcome by id in the daemon if that shows up.
-    if (errorText(cause) !== "disconnected") hold(id);
+    if (errorText(cause) !== "disconnected") holdProject(id);
     throw cause;
   }
 }
@@ -83,7 +84,7 @@ export async function addProject(folder: string, args = ["add", folder], id = ne
  */
 export async function setProject(project: Project, change: Partial<Project>, args: string[]): Promise<void> {
   const shown = { ...project, ...change };
-  hold(project.id, shown);
+  holdProject(project.id, shown);
   try {
     const reply = await run(["projects", "set", project.id, ...args]);
     // The answer is saved even where a CLI's own trust entry couldn't be written [D166, D253].
@@ -94,32 +95,32 @@ export async function setProject(project: Project, change: Partial<Project>, arg
     }
   } finally {
     // A later change holds its own: only this one's overlay goes.
-    if (overlay.get().get(project.id) === shown) hold(project.id);
+    if (overlay.get().get(project.id) === shown) holdProject(project.id);
   }
 }
 
 /** Puts a project in the sidebar as one of its spaces, or takes it out, deleting nothing: shown at once, taken back with Rust's reason [D30]. */
 export async function keepInSidebar(project: Project, on: boolean): Promise<void> {
   const shown = { ...project, out_of_sidebar: !on };
-  hold(project.id, shown);
+  holdProject(project.id, shown);
   try {
     await run(["projects", "sidebar", project.id, ...(on ? [] : ["--off"])]);
   } catch (cause) {
     showToast(`Couldn't ${on ? "add" : "remove"} ${project.name} ${on ? "to" : "from"} the sidebar: ${errorText(cause)}`, { tone: "error" });
   } finally {
-    if (overlay.get().get(project.id) === shown) hold(project.id);
+    if (overlay.get().get(project.id) === shown) holdProject(project.id);
   }
 }
 
 /** Pins a project to the sidebar's Pinned by projects, or unpins it: shown at once, taken back with Rust's reason [D30, D808]. */
 export async function pinProject(project: Project, on: boolean): Promise<void> {
   const shown = { ...project, pinned: on ? Date.now() : null };
-  hold(project.id, shown);
+  holdProject(project.id, shown);
   try {
     await run(["projects", "pin", project.id, ...(on ? [] : ["--off"])]);
   } catch (cause) {
     showToast(`Couldn't ${on ? "pin" : "unpin"} ${project.name}: ${errorText(cause)}`, { tone: "error" });
   } finally {
-    if (overlay.get().get(project.id) === shown) hold(project.id);
+    if (overlay.get().get(project.id) === shown) holdProject(project.id);
   }
 }
