@@ -14,7 +14,7 @@ pub use copy::in_copy;
 use copy::{copy_of, data_env};
 use history::note_jobs;
 pub use history::{HISTORY, evict as evict_history, history, note_stop};
-use own::{mcp_lines, runs, server};
+use own::{call_label, console, mcp_lines, runs, server};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Child {
@@ -263,8 +263,12 @@ fn left_running(
         left.push(Job {
             pid: p.pid,
             start_us: p.start_us,
-            label: (task.as_ref().and_then(|t| fold.typed.get(t).cloned()))
-                .unwrap_or_else(|| label(all, p.pid)),
+            label: (task
+                .as_ref()
+                .and_then(|t| fold.typed.get(t))
+                .filter(|s| !s.trim().is_empty())
+                .cloned())
+            .unwrap_or_else(|| label(all, p.pid)),
             under,
             task,
             copy,
@@ -374,23 +378,6 @@ pub fn end(tree: &[(i32, u64)], grace: Duration) {
     left().iter().for_each(|&&(p, s)| procs::kill_checked(p, s));
 }
 
-/// Never a helper or a job, by name (the one exception to `background.rs`'s "never by name"), as
-/// nothing else tells them: Windows' console host, which a console program started without one
-/// gets as its child and which ends with that console; and git's own file-system monitor, which a
-/// `git status` starts detached, which stays in the agent's job on Windows, and which git starts
-/// again when it's needed (#927).
-fn console(p: &procs::Proc) -> bool {
-    let Some(exe) = procs::exe(p.pid) else {
-        return false;
-    };
-    let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let git = || {
-        procs::program_name(name).eq_ignore_ascii_case("git")
-            && procs::args(p.pid).is_some_and(|a| a.0.iter().any(|a| a == "fsmonitor--daemon"))
-    };
-    (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe")) || git()
-}
-
 /// `dir`: the session's own folder.
 pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live {
     let child = fold
@@ -422,10 +409,23 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     let watches = (fold.pending.ids.iter())
         .filter(|id| child.is_some() && !has(id))
         .filter_map(|id| {
-            let call = || fold.calls.iter().find(|c| c["id"] == id.as_str());
-            let said = (fold.tasks.iter().find(|(_, t)| t == id).map(|t| t.0))
-                .or_else(|| call().and_then(|c| c["at"].as_u64()));
-            Some((id.clone(), fold.typed.get(id)?.clone(), said))
+            let call = (fold.calls.iter()).find(|c| c["id"] == id.as_str() && c["step"] != "agent");
+            let task = fold.tasks.iter().find(|(_, t)| t == id).map(|t| t.0);
+            let typed = fold
+                .typed
+                .get(id)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty());
+            // Skip pending ids not tied to a background task or non-agent call (e.g. subagents).
+            if typed.is_none() && task.is_none() && call.is_none() {
+                return None;
+            }
+            let said = task.or_else(|| call.and_then(|c| c["at"].as_u64()));
+            let label = typed
+                .map(String::from)
+                .or_else(|| call.and_then(call_label))
+                .unwrap_or_else(|| "Background task".into());
+            Some((id.clone(), label, said))
         })
         .collect();
     Live {

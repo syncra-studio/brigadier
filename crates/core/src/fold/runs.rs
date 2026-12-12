@@ -279,4 +279,46 @@ impl Fold {
             self.runs.late.clear();
         }
     }
+
+    /// A `tool_done` event: finish background-task labeling, subagent tracking, run and edit state.
+    pub(super) fn tool_done(&mut self, item: &Value, ts: u64) {
+        let id = item["id"].as_str().unwrap_or_default().to_string();
+        let typed = self
+            .typed
+            .remove(&id)
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                self.calls
+                    .iter()
+                    .find(|c| c["id"] == item["id"])
+                    .and_then(super::live::own::call_label)
+            });
+        self.calls.retain(|c| c["id"] != item["id"]);
+        if let (true, Some(task)) = (item["cut"] == true, item["child"].as_str()) {
+            self.tasks.push((ts, task.into()));
+            // What the agent said it does, when its CLI said so first, before the command.
+            if let Some(typed) = typed
+                && self.typed.get(task).is_none_or(|s| s.trim().is_empty())
+            {
+                self.typed.insert(task.into(), typed);
+            }
+        }
+        if item["parent"].is_null() && self.agents.remove(&id) {
+            self.pending.ended(&id, self.turn.is_none(), ts);
+            // The turn open now deals with its end, unless it started it; with none, or a
+            // held one, its wake does [D48]. An ask's or a summary's turn takes it in but tells
+            // nothing, and leaves no flag a later wake for other work could take: a held
+            // follow-up waits longer, by design [D108].
+            match self.turn.as_mut() {
+                Some(t) if t.tools.contains(&id) || t.quiet => {}
+                Some(t) if !t.held => t.took = true,
+                _ => self.pending.agent = true,
+            }
+        }
+        self.run_done(item, ts);
+        if let Some(t) = self.turn.as_mut() {
+            t.tools.remove(&id);
+            t.edit_done(item);
+        }
+    }
 }

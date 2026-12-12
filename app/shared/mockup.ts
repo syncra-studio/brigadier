@@ -1,7 +1,7 @@
-// Lightweight visual mockups: 1–6 self-contained HTML pages or static images kept inside a session folder
+// Lightweight visual mockups: 1–6 self-contained HTML pages, static images or local preview URLs kept inside a session folder
 // (`sessions/<id>/mockups/<mid>/`) and pushed with the session's thread. Shared by desktop and mobile.
 
-export type MockupKind = "html" | "image";
+export type MockupKind = "html" | "image" | "url";
 export type MockupViewport = "desktop" | "mobile";
 
 /** Default capture / frame sizes for desktop and mobile HTML mockups. */
@@ -53,7 +53,8 @@ export function optionPicture(option: MockupOption): string | null {
 /** Plain user message sent into chat when the user clicks Build on an option. */
 export function buildOptionMessage(mockup: Mockup, option: MockupOption): string {
   const label = option.name ? `option ${option.key} (${option.name})` : `option ${option.key}`;
-  const ref = option.path ? ` Reference: ${option.path}` : "";
+  const source = option.path || option.url;
+  const ref = source ? ` Reference: ${source}` : "";
   return `Build ${label} from "${mockup.title}" into the app.${ref}`;
 }
 

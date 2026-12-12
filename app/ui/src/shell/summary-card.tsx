@@ -15,7 +15,6 @@ import { SourcesCard } from "../panel/card-sources";
 import { isWorking, pickRepo, useRepoPick } from "../panel/git";
 import { daemonRun } from "../session/composer";
 import { usePanelMemory } from "../panel/memory";
-import { Plan, type Step } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { useSettings } from "../settings/api";
@@ -113,21 +112,9 @@ window.brigadier?.onMenu((command) => command === "toggle-summary" && toggleSumm
 // The card itself, pinned or floating: 300 wide, radius 16, its edge and faint shadow [D136].
 const SURFACE = "pointer-events-auto flex w-75 max-w-full min-w-0 flex-col rounded-menu bg-popover p-3 shadow-summary";
 
-/**
- * The summary card and, with a plan, the plan's own card under it: short of room, the summary
- * scrolls above the plan, down to its one title row, then the plan's list gives way too.
- */
-function Cards({ owner, plan, working, children }: { owner: string; plan?: readonly Step[] | null; working: boolean; children: ReactNode }) {
-  return (
-    <>
-      <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>{children}</div>
-      {plan && plan.length > 0 && (
-        <section aria-label="Plan" className={cx(SURFACE, "min-h-13")}>
-          <Plan owner={owner} plan={plan} working={working} />
-        </section>
-      )}
-    </>
-  );
+/** The summary card: short of room, it scrolls. */
+function Cards({ children }: { children: ReactNode }) {
+  return <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>{children}</div>;
 }
 
 /** The card's place, shrinking and fading in and out where it sits, inside the pane [D63, D67]; `shown` is all it's told. */
@@ -397,7 +384,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
   }, [folderChat, source, prs, owner, project]);
   // Not drawn until its data is in: no skeleton first. In this order [D128].
   const card = has && (folderChat ? touched !== null : summaryReady(shown)) ? (
-    <Cards owner={owner} plan={row?.plan} working={isWorking(row)}>
+    <Cards>
       {folderChat ? (
         <FolderChanges
           repos={touched ?? []}
