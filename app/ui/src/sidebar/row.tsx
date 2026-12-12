@@ -160,6 +160,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   onOpen,
   onClick,
   onRename,
+  keycap,
 }: {
   row: SessionRow;
   project: Project | undefined;
@@ -178,6 +179,8 @@ export const SessionRowItem = memo(function SessionRowItem({
   menu?: ReactNode;
   /** A click with its keys, in place of opening it. */
   onClick?: (event: MouseEvent, row: SessionRow) => void;
+  /** ⌘ held: its ⌘1–9, in the mark's slot. */
+  keycap?: string | undefined;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
@@ -215,7 +218,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
-              <SidebarMark mark={mark} label={words ?? ""} />
+              {keycap ? <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span> : <SidebarMark mark={mark} label={words ?? ""} />}
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>

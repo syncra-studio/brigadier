@@ -14,11 +14,11 @@ import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
-import { keysOf, matches, pressOf } from "../shortcuts";
+import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
 import { OtherTab } from "./other-tab";
-import { useCommandHeld, useTabKeys } from "./tab-keys";
+import { useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { blocked } from "./titlebar";
@@ -183,13 +183,6 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   }, [read]);
   const order = tabOrder(now);
   const strip = useRef<HTMLDivElement>(null);
-  // Holding ⌘: each tab ⌘1…⌘8 in the strip's order, the last ⌘9, as ⌘1–9 pick them (selectNumber) [D48].
-  const held = useCommandHeld();
-  const keycap = (id: string) => {
-    if (!held) return undefined;
-    const at = order.indexOf(id);
-    return at === order.length - 1 ? pressOf("CmdOrCtrl+9") : at >= 0 && at < 8 ? pressOf(`CmdOrCtrl+${at + 1}`) : undefined;
-  };
   const list = useRef<HTMLDivElement>(null);
   // Safari's and Chrome's: a tab closed with the pointer leaves each other tab its width until the pointer leaves the
   // row, so the next tab's × comes under it, even where closing the front puts its opener in front elsewhere [D848 D3113].
@@ -317,7 +310,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
       <Plus />
     </TooltipIconButton>
   );
-  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={active !== CHAT && tabs[0]?.id !== active} order={order} keycap={bare ? undefined : keycap(CHAT)} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && active !== CHAT && tabs[0]?.id !== active} keycap={bare ? undefined : keycap(CHAT)} />;
+  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={active !== CHAT && tabs[0]?.id !== active} order={order} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && active !== CHAT && tabs[0]?.id !== active} />;
   // A pill on the row [D71].
   const reconnecting = offline && <span role="status" className="flex h-7 shrink-0 items-center rounded-capsule bg-fill px-3 text-label text-warning">Reconnecting…</span>;
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
@@ -381,7 +374,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
                   const selected = tab.id === active;
                   const closing = presence.closing.has(tab.id);
                   const next = presence.tabs.slice(at + 1).find(shown);
-                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && Boolean(next) && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
+                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && Boolean(next) && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
                 })}
               </DragDropProvider>
             </div>

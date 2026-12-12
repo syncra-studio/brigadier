@@ -11,7 +11,7 @@ const COMMAND: Record<string, string> = {
   t: "new", w: "close", l: "address", f: "find", g: "find-next", r: "reload",
   "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", "0": "zoom-reset",
   "[": "back", "]": "forward",
-  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), `tab-${index + 1}`])),
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), `session-${index + 1}`])),
 };
 const COMMAND_SHIFT: Record<string, string> = {
   t: "reopen", r: "force-reload", g: "find-previous", b: "new-browser",
