@@ -2063,10 +2063,9 @@
     background-color: var(--color-fill-active);
     color: var(--color-foreground);
   }
-  /* A coloured tile (look B): its group's colour, the picture white and 20 across, lit with a white ring inside,
+  /* A coloured tile (look B): its group's colour (its bg-group class), the picture white and 20 across, lit with a white ring inside,
      hovered a touch brighter; the focus ring sits just outside, on the sidebar, so it shows on a blue tile too. */
-  &[data-group-color] {
-    background-color: var(--group);
+  &[data-coloured] {
     color: var(--color-chat-title);
     transition: filter var(--duration-sidebar-hover);
     & > svg {

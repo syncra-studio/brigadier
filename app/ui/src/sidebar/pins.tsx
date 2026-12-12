@@ -212,25 +212,17 @@ function pageIcon(page: AppPagePinId): ReactNode {
   return <BarChart />;
 }
 
-// A tile's colour (a theme group's) and its filled white picture, 20 across.
-const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; colour: string }> = {
-  home: { icon: HouseFilled, colour: "blue" },
-  pulls: { icon: PullRequestFilled, colour: "green" },
-  notes: { icon: StickyNoteFilled, colour: "yellow" },
-  extensions: { icon: PluginFilled, colour: "purple" },
-  usage: { icon: BarChartFilled, colour: "orange" },
+// A tile's colour (a theme group's, over its plain fill) and its filled white picture, 20 across.
+const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: string }> = {
+  home: { icon: HouseFilled, tone: "bg-group-blue!" },
+  pulls: { icon: PullRequestFilled, tone: "bg-group-green!" },
+  notes: { icon: StickyNoteFilled, tone: "bg-group-yellow!" },
+  extensions: { icon: PluginFilled, tone: "bg-group-purple!" },
+  usage: { icon: BarChartFilled, tone: "bg-group-orange!" },
 };
 
 /** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
-export function PageChip({ page }: { page: AppPagePinId }) {
-  const { icon, colour } = PAGE_TILES[page];
-  // The colour by attribute, as the tile has it: a built class name would not be generated.
-  return (
-    <span data-group-color={colour} className="contents">
-      <NavBadge icon={icon} tone="bg-(--group)" />
-    </span>
-  );
-}
+export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_TILES[page].icon} tone={PAGE_TILES[page].tone} />;
 
 /** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */
 export function openAppPage(page: AppPagePinId): void {
@@ -279,15 +271,15 @@ function PinTile({
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
   let fullLabel: string;
   let icon: ReactNode;
-  let colour: string | undefined;
+  let tone: string | undefined;
   let count = 0;
 
   if (pin.kind === "page") {
     const info = appPageInfo(pin.page);
     fullLabel = info.label;
-    const { icon: Icon, colour: tone } = PAGE_TILES[pin.page];
+    const { icon: Icon, tone: pageTone } = PAGE_TILES[pin.page];
     icon = <Icon aria-hidden />;
-    colour = tone;
+    tone = pageTone;
     if (pin.page === "pulls") count = reviews;
   } else if (pin.kind === "web") {
     const host = shownAddress(pin.url, false);
@@ -295,20 +287,20 @@ function PinTile({
     const src = pin.icon ?? liveIcon;
     // No favicon: the grey globe, on grey.
     icon = <WebFavicon src={src} fallback={<GlobeFilled aria-hidden />} />;
-    if (!src) colour = "grey";
+    if (!src) tone = "bg-group-grey!";
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
     fullLabel = title;
     icon = emoji ? <span aria-hidden className="text-xl leading-none">{emoji}</span> : <StickyNoteFilled aria-hidden />;
-    if (!emoji) colour = "yellow";
+    if (!emoji) tone = "bg-group-yellow!";
   }
 
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} {...drag} />}>
         <Tooltip>
-          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-group-color={colour} className="sidebar-tile w-full" onClick={onOpen} />}>
+          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-coloured={tone ? "" : undefined} className={`sidebar-tile w-full ${tone ?? ""}`} onClick={onOpen} />}>
             {icon}
             {count > 0 && <span className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
           </TooltipTrigger>
