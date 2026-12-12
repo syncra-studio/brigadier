@@ -2,6 +2,7 @@ import { memo, type ReactElement, useEffect, useMemo, useRef, useState } from "r
 
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { ROW_FILL } from "../components/nav";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
@@ -228,10 +229,11 @@ const TreeRow = memo(function TreeRow({ row, selected, onToggle, onOpen, onRevea
           // Each level indents by one step of the spacing scale (tree-indent, theme.css).
           data-depth={row.depth}
           className={cx(
-            "tree-indent flex h-control-sm w-full cursor-pointer items-center gap-1.5 rounded-control pe-2 text-start text-sm hover:bg-selection focus-visible:focus-ring",
+            "tree-indent flex h-control-sm w-full cursor-pointer items-center gap-1.5 pe-2 text-start text-sm",
+            ROW_FILL,
             mark ? mark.className : "text-foreground",
             row.ignored && "opacity-ignored",
-            selected && "bg-selection",
+            selected && "bg-selection!",
           )}
         >
           {folder ? (
