@@ -12,9 +12,11 @@ import { ArrowDown, Branch, Check, ChevronUpDown, DotsHorizontal, MagnifyingGlas
 import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
 import { useGit } from "../panel/git";
-import { useBranchMenu } from "../panel/card";
+import { type TouchedRepo, useBranchMenu } from "../panel/card";
 import { openPr } from "../panel/open";
 import { useCardBranch } from "../shell/summary-card";
+import { toggleSide, useSide } from "../shell/right-panel";
+import { daemonRun } from "../session/composer";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { archiveRows } from "../sessions/archive";
@@ -43,7 +45,8 @@ export const finished = (row: SessionRow) => row.mark === null && !row.running &
 export type Page = "home" | "pulls" | "notes" | "extensions";
 
 /** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
- *  Search, and the session's own menu, its row's; else Search (oRRjI, iKtFT). */
+ *  Search, and the session's own menu, its row's; else Search (oRRjI, iKtFT). A session in several repos shows their
+ *  branch, or how many, and how many repos; a click opens its summary, whose Changes lists each repo's. */
 export function TopPill({ active, row, project, onRename }: { active: string | null; row?: SessionRow | undefined; project?: Project | undefined; onRename: (row: SessionRow) => void }) {
   const { source, target } = useGit();
   const pill = useRef<HTMLDivElement>(null);
@@ -56,8 +59,20 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
   useEffect(() => {
     if (failed) showToast(failed, { tone: "error" });
   }, [failed]);
+  const side = useSide(active ?? "");
+  const [repos, setRepos] = useState<{ owner: string; list: TouchedRepo[] } | null>(null);
+  const updated = card.row?.updated;
+  useEffect(() => {
+    if (!active || !card.folderChat) return;
+    let live = true;
+    void daemonRun(["source", active, "repos"]).then((reply) => live && reply.ok && setRepos({ owner: active, list: reply.repos.filter((repo: TouchedRepo) => repo.claimed) }));
+    return () => {
+      live = false;
+    };
+  }, [active, card.folderChat, updated]);
+  const many = card.folderChat && repos?.owner === active && repos.list.length > 1 ? repos.list : null;
   const branch = active && target && "session" in target && target.session.split("@")[0] === active ? source?.branch : null;
-  if (!active || !branch)
+  if (!active || !(branch || many))
     return (
       <button type="button" onClick={openSearch} className="sidebar-pill cursor-pointer text-faint-foreground hover:bg-fill-hover focus-visible:focus-ring">
         <MagnifyingGlassSearch />
@@ -67,15 +82,23 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
     );
   return (
     <div ref={pill} className="sidebar-pill">
-      <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
+      {many ? (
+        <button type="button" onClick={() => !side.cards.includes("summary") && toggleSide(active, "summary", side)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
           <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
-          <span className="min-w-0 flex-1 truncate">{branch}</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent anchor={pill} align="start">
-          {menu.items}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          <span className="min-w-0 truncate">{many.every((repo) => repo.branch === many[0]!.branch) && many[0]!.branch ? many[0]!.branch : `${many.length} branches`}</span>
+          <span className="shrink-0 text-2xs text-faint-foreground">{many.length} repos</span>
+        </button>
+      ) : (
+        <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+          <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
+            <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
+            <span className="min-w-0 flex-1 truncate">{branch}</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent anchor={pill} align="start">
+            {menu.items}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {menu.pickers}
       <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1" onClick={openSearch}>
         <MagnifyingGlassSearch />
