@@ -31,7 +31,7 @@ export function useDriving(holder: string | null | undefined, waiting: boolean):
   const row = rows?.find((each) => each.id === holder);
   const project = row?.project ? projects?.find((each) => each.id === row.project) : undefined;
   // The hue its badge shows: one picked in its settings, else its name's.
-  const hue = project ? (project.icon?.startsWith("tag:") ? Number(project.icon.slice(4)) : hueOf(project.name, TAGS.length)) : undefined;
+  const hue = project ? (project.colour ?? hueOf(project.name, TAGS.length)) : undefined;
   return { session: holder, title: row?.title || W.agent, project: project?.name, hue, working: row?.mark === "working", waiting, here: shown === holder };
 }
 

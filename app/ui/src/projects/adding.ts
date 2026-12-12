@@ -68,7 +68,7 @@ export function useWarmProjects(): void {
 const TINT_ORDER = [4, 2, 7, 5, 6, 8, 9, 1, 0, 3] as const;
 
 /** The first project colour not in use (0–9, as `TAGS`), Sky when all are. */
-export function nextProjectTint(projects: readonly Pick<Project, "name" | "icon">[]): number {
+export function nextProjectTint(projects: readonly Pick<Project, "name" | "colour">[]): number {
   const used = new Set(projects.map((each) => tintOf({ id: "", folder: "", ...each })));
   return TINT_ORDER.find((index) => !used.has(index)) ?? 4;
 }
@@ -193,7 +193,7 @@ export function dropAdd(id: string): void {
 type Look = { tint: number; name?: string };
 
 function start(id: string, folder: string, doing: string, { tint, name }: Look, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
-  const look = { icon: `tag:${tint}`, ...(name && { name }) };
+  const look = { colour: tint, ...(name && { name }) };
   const ghost: Shown = { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look };
   holdProject(id, ghost);
   works.set(id, {
@@ -202,7 +202,7 @@ function start(id: string, folder: string, doing: string, { tint, name }: Look, 
     work: async (who) => {
       const project = await work(id, look, who);
       // Its colour, as it showed while pending.
-      await setProject(project, look, ["--icon", look.icon, ...(name ? ["--name", name] : [])]).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }));
+      await setProject(project, look, ["--icon", `tag:${tint}`, ...(name ? ["--name", name] : [])]).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }));
     },
   });
   void retryAdd(id);

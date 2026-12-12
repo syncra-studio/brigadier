@@ -98,15 +98,15 @@ export function TabMenuItems({ owner, id, order, onClose }: { owner: string; id:
 function ProjectIcon({ project }: { project: string | null | undefined }) {
   const projects = useProjects() ?? [];
   const named = projects.find((each) => each.id === project);
-  return named ? <ProjectBadge id={named.id} name={named.name} icon={named.icon} /> : <Chat aria-hidden className="size-icon-md shrink-0" />;
+  return named ? <ProjectBadge id={named.id} name={named.name} icon={named.icon} colour={named.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />;
 }
 
 /** A project's icon opens its settings: a 24 square over the icon's spot in the tab's button (theme.css anchors it there),
  *  hovered as the tab's "…" is. None for a chat with no project. */
-function ProjectSettingsButton({ named }: { named: { id: string; name: string; icon?: string | null | undefined } }) {
+function ProjectSettingsButton({ named }: { named: { id: string; name: string; icon?: string | null; colour?: number | null } }) {
   return (
     <TooltipIconButton look="bar" tooltip="Project settings" onMouseDown={noAutoscroll} onClick={() => openProject(named.id)} className="tab-project-settings size-6 cursor-pointer">
-      <ProjectBadge id={named.id} name={named.name} icon={named.icon} />
+      <ProjectBadge id={named.id} name={named.name} icon={named.icon} colour={named.colour} />
     </TooltipIconButton>
   );
 }

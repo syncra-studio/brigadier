@@ -266,7 +266,7 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
                           className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.25 ps-2 pe-1 text-start text-label focus-visible:focus-ring"
                           onClick={() => setPicked(each.id)}
                         >
-                          <ProjectBadge id={project.id} name={project.name} icon={project.icon} size="size-4 text-badge" />
+                          <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} size="size-4 text-badge" />
                           <span className="min-w-0 flex-1 truncate">{project.name}</span>
                           {attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
                           <span className="shrink-0 text-2xs text-faint-foreground">{kept ? each.rows.length || "" : when(lastUsed(each), now)}</span>
@@ -310,7 +310,7 @@ function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLan
   return (
     <div className="library-detail flex min-w-0 flex-1 flex-col p-2">
       <header className="flex h-9.5 shrink-0 items-center gap-2.25 px-2 text-sm font-semibold">
-        <ProjectBadge id={project.id} name={project.name} icon={project.icon} size="size-5.5 text-badge" />
+        <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} size="size-5.5 text-badge" />
         <span className="min-w-0 flex-1 truncate">{project.name}</span>
         <CardButton tip="Rename" onClick={() => askProjectRename(project)}>
           <Pencil />
@@ -460,7 +460,7 @@ function ArchivePane({ onClose }: { onClose: () => void }) {
                           onClose();
                         }}
                       >
-                        <ProjectBadge id={project?.id} name={project?.name ?? null} icon={project?.icon} />
+                        <ProjectBadge id={project?.id} name={project?.name ?? null} icon={project?.icon} colour={project?.colour} />
                         <span className="min-w-0 flex-1 truncate">{row.title || "New session"}</span>
                         <span className="shrink-0 text-2xs text-faint-foreground group-hover/row:hidden">{when(row.archived, now)}</span>
                       </button>

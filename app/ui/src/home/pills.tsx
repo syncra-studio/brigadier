@@ -12,7 +12,7 @@ import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } f
  * the project (a search, the projects by name with ✓, Add project, no project) and where the session works.
  */
 
-export type DraftProject = { id: string; name: string; trusted?: boolean | null; kind?: "folder"; folder?: string; icon?: string | null };
+export type DraftProject = { id: string; name: string; trusted?: boolean | null; kind?: "folder"; folder?: string; icon?: string | null; colour?: number | null };
 export type { WorkIn };
 
 

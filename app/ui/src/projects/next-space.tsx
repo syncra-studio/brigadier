@@ -62,7 +62,7 @@ export function ColourDots({ value, onHover, onPick }: { value: number; onHover?
 
 /** A candidate's 16 mark: a folder, GitHub's, or its own badge. */
 export function CandidateIcon({ candidate }: { candidate: Candidate }) {
-  if (candidate.project) return <ProjectBadge id={candidate.project.id} name={candidate.project.name} icon={candidate.project.icon} size="size-4 text-badge" />;
+  if (candidate.project) return <ProjectBadge id={candidate.project.id} name={candidate.project.name} icon={candidate.project.icon} colour={candidate.project.colour} size="size-4 text-badge" />;
   if (candidate.kind === "github" || candidate.kind === "clone") return <BrandMark brand="github" className="size-icon-sm shrink-0 text-faint-foreground" />;
   return <Folder className="size-icon-sm shrink-0 text-faint-foreground" />;
 }
@@ -167,7 +167,7 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
           <ChevronLeft />
         </TooltipIconButton>
         {name ? (
-          <ProjectBadge id={chosen?.project?.id} name={name} icon={`tag:${tint}`} size="size-4 text-badge" />
+          <ProjectBadge name={name} colour={tint} size="size-4 text-badge" />
         ) : (
           <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded-badge border border-dashed border-faint-foreground text-faint-foreground">
             <Plus className="size-3" />
@@ -344,7 +344,7 @@ function TuneStrip({ project, onDone }: { project: Shown; onDone: () => void }) 
           {ADD_WORDS.done}
         </button>
       </div>
-      <ColourDots value={tintOf(project)} onHover={setTintOverride} onPick={(next) => void setProject(project as Project, { icon: `tag:${next}` }, ["--icon", `tag:${next}`])} />
+      <ColourDots value={tintOf(project)} onHover={setTintOverride} onPick={(next) => void setProject(project as Project, { colour: next }, ["--icon", `tag:${next}`])} />
       <button type="button" className="cursor-pointer self-start rounded-control text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => askProjectRename(project)}>
         {ADD_WORDS.rename}
       </button>

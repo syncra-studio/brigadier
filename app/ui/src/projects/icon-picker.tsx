@@ -19,8 +19,8 @@ const Heading = ({ children }: { children: string }) => <p className="px-1 pt-1 
 
 /**
  * The project's icon beside its Name, a button that opens its picker: initials on a colour, an emoji, or an image of
- * your own, and back to the folder's logo or initials at the foot. `onChange` gets Rust's icon: `tag:<n>`, `emoji:<it>`,
- * `image:<path>` (copied in by Rust), or "".
+ * your own, and back to the folder's logo or initials at the foot. `onChange` gets Rust's icon: `tag:<n>` (the colour,
+ * kept beside the icon), `emoji:<it>`, `image:<path>` (copied in by Rust), or "".
  */
 export function IconPicker({
   id,
@@ -41,8 +41,8 @@ export function IconPicker({
   id: string;
   name: string;
   icon?: string | null;
-  /** Preferred colour index (0–9) for initials when no custom icon is picked. */
-  colour?: number;
+  /** Its colour (0–9) picked; none: its name's. */
+  colour?: number | null;
   /** Hide the colour grid when colours sit outside the popover (New project page). */
   hideColours?: boolean;
   /** Local object URL for an image picked before the project exists in Rust. */
@@ -68,16 +68,14 @@ export function IconPicker({
     onChange(next);
     setPopover(false);
   };
-  const fallbackTag = `tag:${colour ?? hueOf(name, TAGS.length)}`;
-  const shown = icon || fallbackTag;
-  const triggerIcon = icon || (colour !== undefined ? fallbackTag : icon);
+  const tint = colour ?? hueOf(name, TAGS.length);
   return (
     <Popover open={open} onOpenChange={(next) => !disabled && setPopover(next)}>
       <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size={big ? "icon-code" : "icon-md"} disabled={disabled} className={cx("aria-expanded:bg-fill", big && "relative", triggerClassName)} />}>
         {previewUrl && icon?.startsWith("image:") ? (
           <img aria-hidden alt="" src={previewUrl} className="size-5 shrink-0 rounded-badge object-cover" />
         ) : (
-          <ProjectBadge id={id || undefined} name={name || "N"} icon={triggerIcon} size={big ? "size-8 text-xs" : "size-5 text-badge"} />
+          <ProjectBadge id={id || undefined} name={name || "N"} icon={icon} colour={colour} size={big ? "size-8 text-xs" : "size-5 text-badge"} />
         )}
         {/* At rest, so the tile reads as something you can change. */}
         {big && (
@@ -97,11 +95,11 @@ export function IconPicker({
                   type="button"
                   role="option"
                   aria-label={NAMES[index]}
-                  aria-selected={shown === `tag:${index}`}
+                  aria-selected={tint === index}
                   className="flex size-6.5 items-center justify-center rounded-control hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill"
                   onClick={() => pick(`tag:${index}`)}
                 >
-                  <ProjectBadge name={name || "N"} icon={`tag:${index}`} size="size-4.5 text-badge" />
+                  <ProjectBadge name={name || "N"} colour={index} size="size-4.5 text-badge" />
                 </button>
               ))}
             </div>

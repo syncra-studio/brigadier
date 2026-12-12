@@ -43,9 +43,9 @@ function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | unde
 
 /**
  * A project's badge, the desktop's ProjectBadge: its logo (`useLogo`), else an emoji picked in its settings, else its
- * initials on its tile's hue, picked or from its name; no project, the chat bubble its tab shows [D62 D214].
+ * initials on its colour, picked or from its name; no project, the chat bubble its tab shows [D62 D214].
  */
-export const ProjectBadge = memo(function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon"> & { mac?: string } | undefined }) {
+export const ProjectBadge = memo(function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon" | "colour"> & { mac?: string } | undefined }) {
   const logo = useLogo(project);
   const svg = useMemo(() => (logo?.svg ? asImage(logo.svg) : null), [logo?.svg]);
   if (!project) return <Chat className="size-icon-md" />;
@@ -54,7 +54,7 @@ export const ProjectBadge = memo(function ProjectBadge({ project }: { project: P
   const at = project.icon?.indexOf(":") ?? -1;
   const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
   if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
-  const hue = TILES[kind === "tag" ? Number(value) : hueOf(project.name, TILES.length)] ?? TILES[0];
+  const hue = TILES[project.colour ?? hueOf(project.name, TILES.length)] ?? TILES[0];
   return (
     <View style={[st.badge, { backgroundColor: hue }]}>
       <Text style={{ ...text.badge, color: color.tileInk }}>{projectInitials(project.name)}</Text>

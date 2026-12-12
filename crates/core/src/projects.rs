@@ -72,8 +72,9 @@ pub struct Project {
     /// sessions; false (every project till taken out): one of the sidebar's spaces (proposed).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub out_of_sidebar: bool,
-    /// Its own icon, picked in its settings (icon.rs); None: the folder's logo, else its initials.
+    /// Its own icon and colour, each picked in its settings on its own; None: as icon.rs says.
     pub icon: Option<String>,
+    pub colour: Option<u8>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -111,6 +112,7 @@ fn read(data: &Path) -> io::Result<Option<Vec<Project>>> {
             for p in &mut list {
                 p.folder = brigadier_frames::plain(&p.folder);
                 p.trusted.get_or_insert(true);
+                icon::untag(p);
             }
             Ok(Some(list))
         }

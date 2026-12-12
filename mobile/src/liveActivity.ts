@@ -230,7 +230,7 @@ function startedAtFor(mac: string, row: Row): number {
 function iconOf(mac: string, of?: Project) {
   const logo = of ? getProjectLogo(mac, of) : null;
   if (of && !logo) void ensureProjectLogo(mac, of);
-  const projectIcon = of?.icon && !of.icon.startsWith("image:") ? of.icon : "";
+  const projectIcon = of?.icon && !of.icon.startsWith("image:") ? of.icon : of?.colour != null ? `tag:${of.colour}` : "";
   return { projectIcon, projectIconUri: logo ? logoUri(mac, logo) : "", projectIconKind: logo?.kind ?? "", iconSig: `${projectIcon}|${logo?.hash ?? ""}` };
 }
 

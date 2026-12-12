@@ -220,7 +220,7 @@ export function NewNote({ project, projects, make, render, children }: { project
         <DropdownMenuLabel variant="heading">New note in</DropdownMenuLabel>
         {(projects ?? []).map((each) => (
           <DropdownMenuItem key={each.id} onClick={() => make(each.id)}>
-            <ProjectBadge id={each.id} name={each.name} icon={each.icon} />
+            <ProjectBadge id={each.id} name={each.name} icon={each.icon} colour={each.colour} />
             {each.name}
           </DropdownMenuItem>
         ))}
@@ -360,7 +360,7 @@ export function NotesList({ open }: { open: OpenNote | null }) {
   const badge = (id: string) => {
     if (id === NONE) return <ProjectBadge name={null} />;
     const each = named.get(id);
-    return each && <ProjectBadge id={each.id} name={each.name} icon={each.icon} />;
+    return each && <ProjectBadge id={each.id} name={each.name} icon={each.icon} colour={each.colour} />;
   };
   const make = (id: string) => openNote({ project: id, note: newId() });
   const section = (id: string, title: string, list: NoteRow[]) =>
