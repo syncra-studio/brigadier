@@ -45,7 +45,7 @@ function ComposerCard({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="composer-card"
       onMouseDown={focusField}
-      className={cx("relative flex w-full cursor-text flex-col gap-1 rounded-composer bg-composer p-2 shadow-composer", className)}
+      className={cx("relative flex w-full cursor-text flex-col gap-1 rounded-composer p-2 glass", className)}
       {...props}
     />
   );

@@ -431,7 +431,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           tabIndex={jumps ? undefined : -1}
           onClick={jumps ? () => (after === null ? follow.jump(running) : ((toLatest.current = true), source.latest?.())) : undefined}
           className={cx(
-            "group/jump flex size-control-md cursor-pointer items-center justify-center rounded-capsule border border-border bg-background bg-clip-padding text-foreground transition-opacity focus-visible:focus-ring motion-reduce:transition-none",
+            "group/jump flex size-control-md cursor-pointer items-center justify-center rounded-capsule border border-border ground-fill bg-clip-padding text-foreground transition-opacity focus-visible:focus-ring motion-reduce:transition-none",
             jumps ? "pointer-events-auto" : "opacity-0",
           )}
         >

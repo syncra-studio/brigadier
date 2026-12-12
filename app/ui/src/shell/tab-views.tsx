@@ -171,7 +171,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
     <main className="flex min-h-0 flex-1 overflow-x-clip rounded-t-content-card bg-background">
       <div className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-t-content-card", expanded && "hidden")}>
         <Pips active={!expanded} below={tabs.some((tab) => tab.id === active && tab.kind === "device")} />
-        <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col space-tint">
           <SummarySlot owner={owner}>{children}</SummarySlot>
         </div>
         {tabs.map((tab) => (
