@@ -1,7 +1,7 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Alert, Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf, waitingFor } from "../../../../app/shared/session/composer";
@@ -305,10 +305,26 @@ function SaveAsNote({ text: words }: { text: string }) {
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   const still = useStill();
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (still) return;
+    pulse.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 850, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 850, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [still, pulse]);
+  const motion = still ? undefined : { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }], opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) };
   return (
     <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      {/* Brigadier's logo turning as the desktop's does; it stays while the words change [D187]. */}
-      <BrigadierMark spinning={!still} width={15} height={15} color={color.liveText} />
+      {/* Brigadier's colourful intro mark animating while the agent works [D187]. */}
+      <Animated.View style={motion}>
+        <BrigadierMark spinning={!still} spectrum width={15} height={15} />
+      </Animated.View>
       <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
     </View>
   );

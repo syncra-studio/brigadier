@@ -62,6 +62,20 @@ export const PROJECT_ICONS = {
   ],
 } as const;
 
+/** Project tile colours in rainbow spectrum order, matching the intro mark's colour sweep. */
+export const PROJECT_SPECTRUM = [
+  PROJECT_ICONS.colours[0],
+  PROJECT_ICONS.colours[5],
+  PROJECT_ICONS.colours[2],
+  PROJECT_ICONS.colours[6],
+  PROJECT_ICONS.colours[1],
+  PROJECT_ICONS.colours[4],
+  PROJECT_ICONS.colours[8],
+  PROJECT_ICONS.colours[3],
+  PROJECT_ICONS.colours[7],
+  PROJECT_ICONS.colours[9],
+] as const;
+
 /** One project default, shared by the desktop and phone settings. */
 type DefaultChoice = { provider: string; account: string | null; value: string; label: string; disabled: boolean; hint?: string };
 export function projectAgentChoices(accounts: SwitchAgent[], agents: Agent[] | null | undefined): DefaultChoice[] {
