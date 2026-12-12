@@ -71,7 +71,7 @@ type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
   top?: string;
 };
 
-/** A centred see-through card over the dimmed page. */
+/** A centred glass card over the page, dimmed a little. */
 export function DialogContent({ className, children, showCloseButton = true, container, frame = "max-w-dialog gap-4 p-5", top, ...props }: DialogContentProps) {
   const pin = usePinnedTop(container);
   const ref = useCallback(
@@ -95,10 +95,10 @@ export function DialogContent({ className, children, showCloseButton = true, con
         ref={ref}
         data-slot="dialog-content"
         className={cx(
-          "fixed start-1/2 z-popup grid w-full grid-cols-1 -translate-x-1/2 bg-material text-sm text-foreground shadow-material dialog-card",
+          "fixed start-1/2 z-popup grid w-full grid-cols-1 -translate-x-1/2 text-sm text-foreground glass dialog-card",
           frame,
           top ?? "dialog-top",
-          "outline-none backdrop-blur-material dialog-motion rtl:translate-x-1/2",
+          "outline-none dialog-motion rtl:translate-x-1/2",
           className,
         )}
         {...props}

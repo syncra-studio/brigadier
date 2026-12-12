@@ -18,6 +18,7 @@ import { showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
 import { toggleSummary } from "../shell/summary-card";
 import { matches } from "../shortcuts";
+import { openSettings } from "../settings/shell";
 import { useShown } from "../sidebar/actions";
 import { RowMark } from "../sidebar/row";
 import { type Project, type SessionRow, statusWords } from "../sidebar/words";
@@ -82,6 +83,7 @@ type Group = { value: "Projects" | "Sessions" | "Commands" | typeof ADD_WORDS.no
 const COMMANDS = [
   { id: "tour", title: "Take the tour" },
   { id: "summary", title: "Toggle summary" },
+  { id: "settings", title: "Settings" },
 ];
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
@@ -222,7 +224,7 @@ export type PaletteProps = {
   onAdd?: (candidate: Candidate) => void;
 };
 
-/** The palette's input, results and key hints: the old app's, with message text matches under their titles. */
+/** The palette's input and results: the old app's, with message text matches under their titles. */
 export function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
@@ -247,16 +249,16 @@ export function PaletteBody({ rows, projects, offline, search, onOpenSession, on
       autoHighlight="always"
       keepHighlight
     >
-      <div className="flex h-13.5 items-center gap-3 border-b border-divider ps-4.5 pe-4">
-        <MagnifyingGlassSmSearch className="size-icon-md shrink-0 text-muted-foreground" />
+      <div className="flex h-15 items-center gap-3 border-b border-divider px-5">
+        <MagnifyingGlassSmSearch className="size-icon-lg shrink-0 text-muted-foreground" />
         <Autocomplete.Input
           aria-label="Search"
           placeholder="Search projects, sessions and commands"
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
         />
         <Kbd>esc</Kbd>
       </div>
-      <div className="flex max-h-96 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-2.5">
+      <div className="flex max-h-105 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-2.5">
         {groups.length > 0 && (
           <Autocomplete.List className="flex flex-col gap-1.5">
             {(group: Group) => (
@@ -287,25 +289,14 @@ export function PaletteBody({ rows, projects, offline, search, onOpenSession, on
         )}
         <ErrorLine error={text.error && `Couldn't search messages · ${text.error}`} className="px-2.5 py-1.5" />
       </div>
-      <div className="flex h-10 items-center gap-4.5 border-t border-divider px-4.5 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <Kbd>↑</Kbd>
-          <Kbd>↓</Kbd>
-          Navigate
-        </span>
-        <span className="flex items-center gap-1.5">
-          <Kbd>↵</Kbd>
-          Open
-        </span>
-      </div>
     </Autocomplete.Root>
   );
 }
 
 export const PALETTE_FRAME = "max-w-palette gap-0 p-0";
-export const PALETTE_TOP = "top-42";
+export const PALETTE_TOP = "top-1/5";
 
-/** The palette as a dialog near the window's top; choosing a result closes it. */
+/** The palette as a glass bar a fifth of the way down the window; choosing a result closes it. */
 export function SearchPalette({ open, onOpenChange, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const close = <T,>(then: (id: T) => void) => (id: T) => {
     onOpenChange(false);
@@ -360,7 +351,7 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : startTour())}
+      onCommand={(id) => runPrCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : startTour())}
       onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />
   );

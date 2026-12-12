@@ -43,7 +43,7 @@ export function PopoverContent({
         <BasePopover.Popup
           data-slot="popover-content"
           className={cx(
-            "rounded-surface bg-menu text-foreground shadow-overlay backdrop-blur-popover outline-none menu-motion",
+            "rounded-surface text-foreground glass outline-none menu-motion",
             padded && "p-1",
             className,
           )}
