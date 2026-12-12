@@ -233,10 +233,10 @@ export function openAppPage(page: AppPagePinId): void {
   else openSettingsRoute(settings);
 }
 
-function WebFavicon({ src, className, fallback }: { src: string | null | undefined; className?: string; fallback?: ReactNode }) {
+function WebFavicon({ src, className, fallback, onFail }: { src: string | null | undefined; className?: string; fallback?: ReactNode; onFail?: (src: string) => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || src === failed) return fallback ?? <Globe className={className} />;
-  return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => setFailed(src)} />;
+  return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => (setFailed(src), onFail?.(src))} />;
 }
 
 function AddTileButton(props: ComponentProps<"button">) {
@@ -269,6 +269,7 @@ function PinTile({
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
+  const [broken, setBroken] = useState<string | null>(null);
   let fullLabel: string;
   let icon: ReactNode;
   let tone: string | undefined;
@@ -285,9 +286,9 @@ function PinTile({
     const host = shownAddress(pin.url, false);
     fullLabel = pin.label && pin.label !== host ? `${pin.label} · ${host}` : host;
     const src = pin.icon ?? liveIcon;
-    // No favicon: the grey globe, on grey.
-    icon = <WebFavicon src={src} fallback={<GlobeFilled aria-hidden />} />;
-    if (!src) tone = "bg-group-grey!";
+    // No favicon, or one that fails to load: the grey globe, on grey.
+    icon = <WebFavicon src={src} fallback={<GlobeFilled aria-hidden />} onFail={setBroken} />;
+    if (!src || src === broken) tone = "bg-group-grey!";
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;

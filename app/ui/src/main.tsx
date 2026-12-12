@@ -268,7 +268,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
           page={page}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>

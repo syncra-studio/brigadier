@@ -54,11 +54,11 @@ const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulato
 
 /**
  * Settings at `route`, with `view` over it: here in its own window, else that window, opened or brought forward.
- * Extensions (`plugins`) is the main window's sheet, brought forward from any other window.
+ * Extensions (`plugins`) is the main window's sheet, brought forward from any other window, or with `forward`.
  */
-export function openSettingsRoute(route: string, row?: string, view?: string): void {
+export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
   if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
-  if (route.split("/")[0] === "plugins") return sheetHere ? openExtensionsSheet(route, view) : toApp("extensions", route, view ?? "");
+  if (route.split("/")[0] === "plugins") return sheetHere && !forward ? openExtensionsSheet(route, view) : toApp("extensions", route, view ?? "");
   if (!inSettingsWindow) return window.brigadier?.openSettings({ route, row, view });
   if (view) over[route.split("/")[0]!]?.(view);
   window.location.hash = `${PREFIX}${route}`;

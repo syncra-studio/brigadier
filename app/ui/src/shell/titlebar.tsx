@@ -87,8 +87,10 @@ const MOUSE_FORWARD = 4;
 const TWIN_MS = 300;
 let lastPress: { from: "mouse" | "app"; side: -1 | 1; at: number } | null = null;
 // An empty listbox is no menu: a note's editor keeps one, Lexical's typeahead anchor, while its / menu is shut [D291]. A
-// page's sheet (Pull Requests', Notes') is the page.
-export const blocked = () => document.querySelector('[role="dialog"]:not([data-page]), [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)') !== null;
+// page's sheet (Pull Requests', Notes') is the page, but over the tabs, so it blocks theirs.
+const MENUS = '[role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';
+export const blocked = () => document.querySelector(`[role="dialog"]:not([data-page]), ${MENUS}`) !== null;
+export const tabsBlocked = () => document.querySelector(`[role="dialog"], ${MENUS}`) !== null;
 
 // Swiping Back and Forward is Chromium's, as Arc ships it (chrome_render_widget_host_view_mac_history_swiper.mm,
 // history_overlay_controller.mm) [D3110]: this much sideways travel goes, on lift; this much vertical turns it off.
@@ -157,11 +159,6 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const leave = () => {
     if (!goTo(nextOf(-1, here, rows, projects, (place) => place.hash.split("/")[0] !== hash.split("/")[0]))) window.location.hash = "";
   };
-  useEffect(() => {
-    if (!tabless) return;
-    window.brigadier?.closesTab(true);
-    return () => window.brigadier?.closesTab(false);
-  }, [tabless]);
   const press = (from: "mouse" | "app", side: -1 | 1) => {
     const twin = lastPress && lastPress.from !== from && lastPress.side === side && performance.now() - lastPress.at < TWIN_MS;
     lastPress = twin ? null : { from, side, at: performance.now() };
