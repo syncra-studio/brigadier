@@ -92,6 +92,8 @@ pub(super) fn carry(dir: &Path) -> io::Result<()> {
     let carried = (|| {
         let mut diff = command(repo);
         diff.args([
+            "-c",
+            "diff.noprefix=false",
             "diff",
             "--binary",
             "--no-ext-diff",
@@ -114,7 +116,7 @@ pub(super) fn carry(dir: &Path) -> io::Result<()> {
         let untracked = git(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?;
         let all: Vec<String> = untracked
             .split('\0')
-            .filter(|f| !f.is_empty())
+            .filter(|f| !f.is_empty() && !f.ends_with('/'))
             .map(String::from)
             .collect();
         files(repo, to, &all)
