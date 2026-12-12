@@ -389,7 +389,7 @@ export function AppSidebar({
                     <div data-space-list className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
                       {shown === undefined ? (
                         <Loading />
-                      ) : slideProject && each.rows.length === 0 ? (
+                      ) : each.rows.length === 0 ? (
                         <EmptySpace project={slideProject} />
                       ) : slideProject ? (
                         <>
