@@ -222,7 +222,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
         inert={!view}
         data-resizing={resizing || float || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !view && last !== "device" && setLast(null)}
-        className={cx("sidebar-motion flex h-full justify-end overflow-clip rounded-content-card", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
+        className={cx("sidebar-motion flex h-full justify-end overflow-clip rounded-content-card", !float && !expanded && "side-gap-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
         {/* Held at the end, so it slides in from the window's edge and back out, its corners round all the way. */}
         <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 shrink-0 flex-col gap-2.5", !float && !expanded && "ps-2.5")}>
           {shown === "device" && (

@@ -2529,6 +2529,11 @@
   width: var(--right-panel-shown);
 }
 /* The side making or giving room as the sidebar folds moves on the fold's own spring (components/sidebar.tsx). */
+/* The side beside the main card: cut past its gap, so the gap and the side's round corners are there from the slide's
+   first frame, not only once it has opened. */
+@utility side-gap-clip {
+  clip-path: inset(0 0 0 calc(var(--spacing) * 2.5) round var(--radius-content-card));
+}
 [data-paging] .right-panel-width-source > .sidebar-motion:not([data-resizing]) {
   transition-timing-function: var(--glide-easing);
   transition-duration: var(--glide-duration);
