@@ -115,7 +115,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
   // With accounts to pick it shows with no usage too, an empty track, else an API-key login couldn't be switched.
   const choices = list && agent?.accounts ? accountChoices(agent) : null;
   const automatic = list?.automatic !== undefined && list.value === undefined;
-  const name = automatic ? USAGE_WORDS.automatic : picked ? accountName(picked) : (login ?? (limits.length ? agent?.label : undefined));
+  const name = automatic ? USAGE_WORDS.automatic : picked && (picked.check.signed_in === true || choices) ? accountName(picked) : (login ?? (limits.length ? agent?.label : undefined));
   if (!name && !top && !choices) return null;
 
   const tip = top ? USAGE_WORDS.ringTip(top.used, top.name) : USAGE_WORDS.ringAccounts;
