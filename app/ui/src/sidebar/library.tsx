@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
@@ -86,14 +86,12 @@ const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
   { pane: "archive", label: "Archive", icon: <Archive /> },
 ];
 
-export function Library({ spaces, space, active, offline, settings, onOpen, onRename, onSpace }: {
+export function Library({ spaces, space, active, offline, onOpen, onRename, onSpace }: {
   spaces: Space[];
   /** The open space id (ALL or a project's id), used to brighten that project's column. */
   space: string;
   active: string | null;
   offline: boolean;
-  /** Any Settings page open closes the Library so Settings' nav shows in the sidebar. */
-  settings: boolean;
   onOpen: (id: string) => void;
   onRename: (row: SessionRow) => void;
   onSpace: (id: string) => void;
@@ -101,10 +99,6 @@ export function Library({ spaces, space, active, offline, settings, onOpen, onRe
   const sidebar = useSidebar();
   const { setOpen, library, setLibrary } = sidebar;
   const { pane } = useLibrary();
-  const unfold = useEffectEvent(() => (setLibrary(false), setOpen(true)));
-  useEffect(() => {
-    if (settings) unfold();
-  }, [settings]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "library")) return;

@@ -69,6 +69,14 @@ contextBridge.exposeInMainWorld("brigadier", {
   },
   focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
   openChat: (session: string) => ipcRenderer.send("device-window-chat", session),
+  // Settings' own window (settings-window.ts): opened at a route and row, told where to go next, and its asks of the app.
+  openSettings: (open: { route: string; row?: string; view?: string }) => ipcRenderer.send("open-settings", open),
+  onSettingsOpen: (listener: (open: { route: string; row?: string; view?: string }) => void) => {
+    const heard = (_event: unknown, open: { route: string; row?: string; view?: string }) => listener(open);
+    ipcRenderer.on("settings-open", heard);
+    return () => void ipcRenderer.off("settings-open", heard);
+  },
+  toMain: (command: string, args?: string[]) => ipcRenderer.send("to-main", command, args),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
   screens: {

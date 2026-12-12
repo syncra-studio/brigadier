@@ -1,51 +1,73 @@
-import { type ComponentType, useEffect, useRef, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { readAccounts, useFreshAccounts } from "../accounts/api";
+import { openProfile } from "../browser/imports";
+import { reloadProfileTabs } from "../browser/profiles";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
+import { showToast } from "../components/toast";
 import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
 import { ArrowLeft, type IconProps, MagnifyingGlassSearch, XCircleFilled } from "../icons";
-import { view } from "../daemon";
+import { useDaemon, view } from "../daemon";
+import { openFeedback } from "../feedback/state";
+import { errorText, loadProfile, replayIntro } from "../onboarding/api";
+import { startTour } from "../onboarding/tour";
 import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
 import { matches } from "../shortcuts";
+import { loadSettings } from "./api";
+import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
+import { ExtensionsNav, setCapsView, type Way } from "./plugins-nav";
+import { preloadRouting } from "./routing";
 
 /*
- * Settings, the old app's [D2004, D2022]: while it's open the sidebar shows its nav (a search over every row, then
- * the pages in their groups) and the main area the page. Its route is `#settings/<page>`, `#settings/providers/<agent>` for
- * an agent's page; Esc goes back.
+ * Settings, in a window of its own as Arc's and Safari's (owner, 2026-12-12; main's settings-window.ts): its nav at
+ * the left (a search over every row, then the pages in their groups), the page at the right. Its route is
+ * `#settings/<page>`, `#settings/providers/<agent>` for an agent's page. The main window never shows it: what opens it
+ * there asks main for that window, and what it does to the app goes back to the main window.
  */
 
 const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
-// Where Esc goes back to: the last screen that wasn't Settings; Back to app's, the last that was a chat or New
-// chat, neither Settings nor Pull Requests [D296].
-const inApp = (hash: string) => !hash.startsWith("#settings") && prPageOf(hash) === null && notesPageOf(hash) === null;
-let back = window.location.hash.startsWith("#settings") ? "" : window.location.hash;
+/** This page is the Settings window's. */
+export const inSettingsWindow = new URLSearchParams(location.search).has("settings");
+
+// Back to app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
+const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
-  const hash = window.location.hash;
-  if (!hash.startsWith("#settings")) back = hash;
-  if (inApp(hash)) app = hash;
+  if (inApp(window.location.hash)) app = window.location.hash;
 });
 
-/** Opens a page (or a detail sub-page), and brings the row labelled `row` into view once it shows. */
-export function openSettings(page: SettingsPageId = "general", row?: string, detail?: string): void {
-  if (page === "computerUse") window.location.hash = `${PREFIX}plugins/${encodeURIComponent("mod:computer-use")}`;
-  else if (page === "simulators") window.location.hash = `${PREFIX}plugins/${encodeURIComponent("mod:simulators")}`;
-  else if (page === "connections") window.location.hash = `${PREFIX}plugins/${encodeURIComponent("mod:connections")}`;
-  else window.location.hash = detail ? `${PREFIX}${page}/${encodeURIComponent(detail)}` : `${PREFIX}${page}`;
+// What opens over a page when asked: Extensions' way to add, Browser's or the Vault's dialog.
+const over: Record<string, (view: string) => void> = {
+  plugins: (view) => setCapsView({ add: view as Way }),
+  browser: (view) => (view === "clear" ? setClearingBrowsingData : setImportingBrowserData)(true),
+  vault: (view) => setVaultModal(view as VaultModal),
+};
+
+/** Settings at `route`, with `view` over it: here in its own window, else that window, opened or brought forward. */
+export function openSettingsRoute(route: string, row?: string, view?: string): void {
+  if (!inSettingsWindow) return window.brigadier?.openSettings({ route, row, view });
+  if (view) over[route.split("/")[0]!]?.(view);
+  window.location.hash = `${PREFIX}${route}`;
   if (row) reveal(row);
 }
 
-export function closeSettings(): void {
-  window.location.hash = back;
+/** Opens a page (or a detail sub-page), and brings the row labelled `row` into view once it shows. */
+export function openSettings(page: SettingsPageId = "general", row?: string, detail?: string): void {
+  const mod = ({ computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" } as Partial<Record<SettingsPageId, string>>)[page];
+  openSettingsRoute(mod ? `plugins/${encodeURIComponent(mod)}` : detail ? `${page}/${encodeURIComponent(detail)}` : page, row);
 }
 
+/** From the Settings window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
+export const toApp = (command: "go" | "tour" | "replay-intro" | "feedback" | "open-profile" | "reload-profile", ...args: string[]) => window.brigadier?.toMain(command, args);
+
 /**
- * "Back to app", the last row of Settings' and Pull Requests' sidebars, where the app sidebar's foot sits [D296]:
- * back to the chat or New chat it was opened from; New chat once that chat is gone.
+ * "Back to app", the last row of the Notes page's sidebar, where the app sidebar's foot sits [D296]: back to the chat
+ * or New chat it was opened from; New chat once that chat is gone.
  */
 export function BackToApp() {
   const goBack = () => {
@@ -62,17 +84,33 @@ export function BackToApp() {
   );
 }
 
-/** ⌘, opens Settings (from the keys, or the app menu's Settings…) and ⌘/ its Keyboard shortcuts [D2013, D2022]. Call once. */
+/**
+ * ⌘, opens Settings and ⌘/ its Keyboard shortcuts [D2013, D2022], here too, as the menu's key may not reach it. The
+ * main window's `#settings` links open the window instead, and it does what the window asks of the app. Call once.
+ */
 export function listenToSettingsKeys(): void {
   addEventListener("keydown", (event) => {
     const page = event.defaultPrevented ? null : matches(event, "settings") ? "general" : matches(event, "shortcuts") ? "shortcuts" : null;
     if (!page) return;
     event.preventDefault();
-    // ⌘, leaves Settings when it's open, as the old app's toggleSettings did.
-    if (page === "general" && settingsPageOf(window.location.hash) !== null) closeSettings();
-    else openSettings(page);
+    openSettings(page);
   });
-  window.brigadier?.onMenu((command) => command === "settings" && openSettings("general"));
+  if (inSettingsWindow) return void window.brigadier?.onSettingsOpen(({ route, row, view }) => openSettingsRoute(route, row, view));
+  document.addEventListener("click", (event) => {
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    const route = link && !event.defaultPrevented && event.button === 0 ? settingsPageOf(link.getAttribute("href") ?? "") : null;
+    if (route === null) return;
+    event.preventDefault();
+    openSettingsRoute(route);
+  });
+  window.brigadier?.onMenu((command, args) => {
+    if (command === "go" && args?.[0] !== undefined) window.location.hash = args[0];
+    else if (command === "tour") startTour();
+    else if (command === "replay-intro") replayIntro().catch((cause) => showToast(errorText(cause), { tone: "error" }));
+    else if (command === "feedback") void openFeedback();
+    else if (command === "open-profile" && args?.length === 2) openProfile(args[0]!, args[1]!);
+    else if (command === "reload-profile" && args?.[0] !== undefined) reloadProfileTabs(args[0]);
+  });
 }
 
 // A row by its label (a kit SettingsRow's label, or a section's `data-setting`), found once its page has drawn it.
@@ -202,15 +240,11 @@ export function SettingsNav({ current }: { current: string }) {
           ))
         )}
       </div>
-      <BackToApp />
     </>
   );
 }
 
-// Something open over or in the page that Esc belongs to first.
-const ESC_OWNERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
-
-/** The main area while Settings is open: the page. Esc goes back to what was shown. */
+/** The page beside the nav. */
 export function SettingsView({ page }: { page: string }) {
   const Page = settingsPage(page).component;
   const raw = page.split("/")[0];
@@ -224,20 +258,43 @@ export function SettingsView({ page }: { page: string }) {
           : raw === "browserImport"
             ? "import"
             : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest(ESC_OWNERS)) return;
-      if (document.querySelector(ESC_OWNERS)) return;
-      closeSettings();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-  // The page beside the nav, on the main area's colour.
   return (
     <main className="flex min-h-0 flex-1 overflow-x-clip">
       <Page key={page} detail={detail} />
     </main>
+  );
+}
+
+const onHash = (listener: () => void) => {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+};
+
+/**
+ * The Settings window's page: the lights' row, then its nav at the left and the page at the right, as the owner's
+ * drawing (mockup C). Extensions keeps its own nav, with its way back to the rest. It loads what its pages read, as
+ * the main window does at start.
+ */
+export function SettingsWindow() {
+  const page = settingsPageOf(useSyncExternalStore(onHash, () => window.location.hash)) ?? "general";
+  const { daemon, usage } = useDaemon();
+  useEffect(() => {
+    if (!daemon) return;
+    void readAccounts();
+    loadSettings();
+    loadProfile();
+    preloadRouting();
+  }, [daemon]);
+  useFreshAccounts(usage);
+  return (
+    <div className="fixed inset-0 flex bg-background">
+      <nav aria-label="Settings" className="frame-ground flex w-54 shrink-0 flex-col border-e border-divider">
+        <div className="app-drag h-tab-bar shrink-0" />
+        {page.startsWith("plugins") ? <ExtensionsNav back={() => openSettings()} /> : <SettingsNav current={page} />}
+      </nav>
+      <div className="flex min-w-0 flex-1 flex-col pt-tab-bar">
+        <SettingsView page={page} />
+      </div>
+    </div>
   );
 }

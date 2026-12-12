@@ -2,12 +2,12 @@ import { type ReactNode, useSyncExternalStore } from "react";
 
 import { CommandKindIcon } from "../components/composer/kind-icons";
 import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
-import { FolderOpen, Grid, Link, MagnifyingGlassSearch, Mcp, Plug, Plugin } from "../icons";
-import { BackToApp } from "./shell";
+import { ArrowLeft, FolderOpen, Grid, Link, MagnifyingGlassSearch, Mcp, Plug, Plugin } from "../icons";
+import { openSettingsRoute } from "./shell";
 
 /*
- * Extensions' own sidebar, in place of Settings' while it's open: what to show (each kind, with its count), the
- * ways to add, and Back to app. The page and the composer's Browse and add read and set the same view.
+ * Extensions' own nav, in place of Settings' while it's open: what to show (each kind, with its count), the
+ * ways to add, and back to the rest of Settings. The page and the composer's Browse and add read and set the same view.
  */
 
 export type Show = "all" | "service" | "skill" | "server" | "extension";
@@ -26,8 +26,7 @@ export function setCapsView(change: Partial<View>): void {
 
 /** Opens Extensions, on Add's `way` where given. */
 export function openExtensions(way?: Way): void {
-  if (way) setCapsView({ add: way });
-  window.location.hash = "#settings/plugins";
+  openSettingsRoute("plugins", undefined, way);
 }
 
 const KINDS: { value: Show; label: string; icon: ReactNode }[] = [
@@ -44,7 +43,7 @@ const WAYS: { value: Way; label: string; icon: ReactNode }[] = [
   { value: "extension", label: "Extension from a folder or GitHub", icon: <Plugin /> },
 ];
 
-export function ExtensionsNav() {
+export function ExtensionsNav({ back }: { back: () => void }) {
   const { show, counts } = useCapsView();
   return (
     <>
@@ -76,7 +75,12 @@ export function ExtensionsNav() {
           </NavList>
         </NavSection>
       </div>
-      <BackToApp />
+      <div className="shrink-0 ps-2 pe-2.5 pt-1 pb-2">
+        <NavRow onClick={back}>
+          <ArrowLeft className="text-quiet-foreground" />
+          <span className="truncate">All settings</span>
+        </NavRow>
+      </div>
     </>
   );
 }

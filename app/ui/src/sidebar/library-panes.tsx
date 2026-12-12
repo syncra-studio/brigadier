@@ -5,7 +5,6 @@ import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { type Item, PLUGINS_ROWS } from "../../../shared/plugins";
 import { readAccounts, refreshProviders, setAtLimit, useAccounts, useNow } from "../accounts/api";
-import { agentHref } from "../accounts/providers";
 import { resetsWords, tone } from "../accounts/usage";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -32,7 +31,7 @@ import { SearchField } from "../settings/archived-toolbar";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { matches as matchesPlugin, type Plugins } from "../settings/plugins";
 import { openExtensions, type Way } from "../settings/plugins-nav";
-import { openSettings } from "../settings/shell";
+import { openSettings, openSettingsRoute } from "../settings/shell";
 
 const NONE = "";
 const NONE_LABEL = "Chats without a project";
@@ -191,7 +190,7 @@ export function ExtensionsPane({ onClose }: { onClose: () => void }) {
   }, [online, library]);
 
   const openDetail = (detail: string) => {
-    window.location.hash = `#settings/plugins/${encodeURIComponent(detail)}`;
+    openSettingsRoute(`plugins/${encodeURIComponent(detail)}`);
     onClose();
   };
   const openAdd = (way: Way) => {
@@ -413,7 +412,7 @@ export function UsagePane() {
             {entries.map(({ name, label, account, limits = [], status, limitedUntil }) => {
               const agent = agents?.find((each) => each.name === name);
               const plan = activePlan(agent, accounts.agents?.find((each) => each.name === name));
-              const go = () => (window.location.hash = agentHref(name));
+              const go = () => openSettings("providers", undefined, name);
               const meta = [account, plan && `${planName(plan)} subscription`].filter(Boolean).join(" · ");
               return (
                 <SettingsCard key={name} split={false} className="gap-3 p-4">

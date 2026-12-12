@@ -20,6 +20,8 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
+// Set in the Settings window, it shows in the main one at once.
+addEventListener("storage", (event) => event.key === PREF && listeners.forEach((listener) => listener()));
 
 export function useDiscoverPref(): DiscoverPref {
   return useSyncExternalStore(subscribe, readPref, () => "auto");
