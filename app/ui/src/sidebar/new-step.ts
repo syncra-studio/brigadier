@@ -57,19 +57,34 @@ export function useNewProjectStep(projects: readonly Project[], space: string, v
 
   // A door elsewhere: Home's picker, the menu, the Library's offer.
   const asked = useAddProject();
+  const seen = useRef(asked.opening);
   useEffect(() => {
-    if (!asked.opening) return;
+    if (asked.opening === seen.current) return;
+    seen.current = asked.opening;
     setLibrary(false);
     setOpen(true);
     open(asked.query);
   }, [asked, open, setLibrary, setOpen]);
 
+  return { active, activeRef, mounted, epoch, query, nextTint, tint, setDraftTint, tuning, setTuning, open, close, settled };
+}
+
+/** Lands a project added from anywhere; called after useSpaceSwipe, so the strip is on its space before the name flies. */
+export function useLanding(
+  { active, close, tuning, setTuning }: Pick<ReturnType<typeof useNewProjectStep>, "active" | "close" | "tuning" | "setTuning">,
+  space: string,
+  viewport: RefObject<HTMLElement | null>,
+  track: RefObject<HTMLElement | null>,
+) {
   const landed = landing.use();
   useLayoutEffect(() => {
     if (!landed || landed.id !== space) return;
+    // First the page closes and the strip under the header shows; the name flies on the next render.
+    if (active || (landed.fresh && tuning !== landed.id)) {
+      if (landed.fresh) setTuning(landed.id);
+      return close();
+    }
     landing.set(null);
-    setActive(false);
-    if (landed.fresh) setTuning(landed.id);
     const slide = viewport.current?.querySelector(`[data-space-id="${CSS.escape(landed.id)}"]`);
     const header = slide?.querySelector<HTMLElement>("[data-space-header]");
     const how = spring(SPRINGS.space);
@@ -82,7 +97,5 @@ export function useNewProjectStep(projects: readonly Project[], space: string, v
         each.animate([{ opacity: 0, translate: "0 10px" }, { opacity: 0, translate: "0 10px", offset: 0.35 }, { opacity: 1, translate: "0" }], how);
     }
     document.querySelector(`[data-space-icon="${CSS.escape(landed.id)}"]`)?.animate([{ scale: 0.2, opacity: 0 }, { scale: 1.25, opacity: 1, offset: 0.55 }, { scale: 1 }], how);
-  }, [landed, space, viewport, track]);
-
-  return { active, activeRef, mounted, epoch, query, nextTint, tint, setDraftTint, tuning, setTuning, open, close, settled };
+  }, [landed, space, active, tuning, close, setTuning, viewport, track]);
 }

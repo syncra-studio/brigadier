@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowRight, Plus } from "../icons";
 import { errorText } from "../onboarding/api";
 import { shortPath } from "../onboarding/sources";
-import { addAndLand, addCandidate, type Candidate, cloneDest } from "../projects/adding";
+import { addAndLand, addCandidate, type Candidate, cloneDest, labelOf } from "../projects/adding";
 import { CandidateIcon, ColourDots } from "../projects/next-space";
 import { spring, SPRINGS } from "./motion";
 import { ProjectBadge } from "./row";
@@ -66,7 +66,7 @@ export function NotAddedSection({ items, chosen, onChoose, onStay }: { items: Ca
               onClick={() => onChoose(each.key)}
             >
               <CandidateIcon candidate={each} />
-              <span className="min-w-0 flex-1 truncate">{each.name}</span>
+              <span className="min-w-0 flex-1 truncate">{labelOf(each)}</span>
               <span className="shrink-0 text-2xs text-faint-foreground">{each.hint}</span>
             </button>
             <CardButton tip={ADD_WORDS.stay} className="me-1 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" onClick={() => onStay(each)}>
@@ -83,10 +83,11 @@ export function NotAddedSection({ items, chosen, onChoose, onStay }: { items: Ca
 export type Look = { key: string; tint: number; name: string };
 
 export function CandidateDetail({ candidate, look, offline, onLook, onAdd }: { candidate: Candidate; look: Look; offline: boolean; onLook: (look: Look) => void; onAdd: (stay: boolean) => void }) {
-  const { setTintOverride } = useSidebar();
+  const { setTintOverride, library } = useSidebar();
   const { tint, name } = look;
   const [hover, setHover] = useState<number | null>(null);
-  useEffect(() => setTintOverride(hover ?? tint), [hover, tint, setTintOverride]);
+  // Mounted while the Library is closed too: it tints only while it shows.
+  useEffect(() => setTintOverride(library ? (hover ?? tint) : null), [library, hover, tint, setTintOverride]);
   useEffect(() => () => setTintOverride(null), [setTintOverride]);
   const add = (stay: boolean) => !offline && onAdd(stay);
   const where = candidate.path ? [ADD_WORDS.livesIn, shortPath(candidate.path)] : [ADD_WORDS.fromGitHub, ADD_WORDS.clonedInto(candidate.repo!, cloneDest(candidate.repo!))];

@@ -12,7 +12,7 @@ import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icon
 import { newSession } from "../home/start";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { addAndLand, type Candidate, nextProjectTint, useCandidates } from "../projects/adding";
+import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
 import { showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
@@ -180,7 +180,7 @@ const end = (detail: ReactNode, verb = "Open") => (
 );
 
 function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
-  if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={result.candidate.name} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
+  if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") return <MenuRow icon={<PlayTriangle />} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
   if (result.kind === "project") {
     const { project, at, count } = result;

@@ -17,7 +17,7 @@ import { askRename, join, pin, place, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
-import { useNewProjectStep } from "./new-step";
+import { useLanding, useNewProjectStep } from "./new-step";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { held, ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
@@ -208,6 +208,7 @@ export function AppSidebar({
     [newPage.active, cssTint, newPage.nextTint, newPage.open, newPage.settled],
   );
   const { cancel: cancelSwipe, clearTint } = useSpaceSwipe(column, viewport, track, band, edge, activeSlideId, at, slideIds, goSlide, tintAt, newStep);
+  useLanding(newPage, space, viewport, track);
   const handleDraftTint = useCallback(
     (tint: number | null) => {
       if (tint === null) return;

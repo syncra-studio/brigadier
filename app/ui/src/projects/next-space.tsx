@@ -12,7 +12,7 @@ import { BrandMark } from "../settings/plugins-marks";
 import { askProjectRename } from "../sidebar/project-row";
 import { ProjectBadge, TAGS, tintOf } from "../sidebar/row";
 import { ADD_WORDS, PROJECT_ICONS, PROJECT_SPECTRUM } from "../../../shared/projects";
-import { addAndLand, type Candidate, dropAdd, openFolders, previewing, retryAdd, startEmpty, tintFor, useCandidates, useTask } from "./adding";
+import { addAndLand, type Candidate, dropAdd, labelOf, openFolders, previewing, retryAdd, startEmpty, tintFor, useCandidates, useTask } from "./adding";
 import { type Project, setProject, type Shown } from "./projects";
 import { daemonSource, type GitIdentity } from "./store";
 
@@ -149,7 +149,7 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
                 onClick={() => add(each)}
               >
                 <CandidateIcon candidate={each} />
-                <span data-name className="min-w-0 truncate">{each.name}</span>
+                <span data-name className="min-w-0 truncate">{labelOf(each)}</span>
                 <span className="flex-1" />
                 <span className="shrink-0 text-2xs text-faint-foreground">{each.hint}</span>
               </NavRow>
