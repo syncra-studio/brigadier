@@ -17,6 +17,7 @@ import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openTab, selectTab, useTabs } from "../shell/tab-store";
+import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { SPRINGS, spring } from "./motion";
 import type { SessionRow } from "./words";
 
@@ -331,11 +332,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       ? "home"
       : hash.startsWith("#pull-requests")
         ? "pulls"
-        : hash === "#settings/plugins" || hash.startsWith("#settings/plugins/")
-          ? "extensions"
-          : hash === "#settings/usage" || hash.startsWith("#settings/usage/")
-            ? "usage"
-            : null;
+        : null;
 
   const isLit = (pin: Pin): boolean => {
     if (pin.kind === "page") return currentAppPage === pin.page;
@@ -346,7 +343,13 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   const openPin = (pin: Pin): void => {
     if (pin.kind === "page") {
       if (pin.page === "home") (newChat(), selectTab(HOME, CHAT));
-      else window.location.hash = appPageInfo(pin.page).hash;
+      else {
+        // Extensions and Usage are Settings pages, in Settings' own window.
+        const { hash } = appPageInfo(pin.page);
+        const settings = settingsPageOf(hash);
+        if (settings === null) window.location.hash = hash;
+        else openSettingsRoute(settings);
+      }
     } else if (pin.kind === "web") {
       if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
       else (openTab(HOME, "browser", pin.url), (window.location.hash = ""));

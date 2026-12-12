@@ -276,9 +276,10 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
   // Try it on a computer-use offer card: Settings at that page, its switch first on it, in a window shown even from
   // the menu-bar item, as Try it may come from the phone [archived-bench D61].
+  // Only the main window asks, so one Settings window opens.
   if (frame.settings !== undefined && frame.re === undefined) {
-    window.location.hash = `#settings/${frame.settings}`;
-    return window.brigadier?.showWindow();
+    if (!new URLSearchParams(location.search).has("settings")) window.brigadier?.openSettings({ route: frame.settings });
+    return;
   }
   if (frame.status === "running") {
     clearTimeout(lasting);

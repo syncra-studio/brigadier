@@ -35,10 +35,15 @@ export const useVault = vault.use;
 
 export function loadVault(): Promise<void> {
   return run(["browser", "-", "credentials", "view"]).then(
-    (reply) => vault.set({ items: reply.items ?? [], grants: reply.grants ?? [], activity: reply.activity ?? [], loaded: true }),
+    (reply) => {
+      vault.set({ items: reply.items ?? [], grants: reply.grants ?? [], activity: reply.activity ?? [], loaded: true });
+      // The other window (Settings or the app) reads it again; the same count again says nothing, so it ends there.
+      localStorage.setItem("vaultCount", String(vault.get().items.length));
+    },
     (cause: unknown) => vault.set({ ...vault.get(), loaded: true, error: errorText(cause) }),
   );
 }
+addEventListener("storage", (event) => event.key === "vaultCount" && void loadVault());
 
 /** Loads the vault once for a page or dialog that shows it. */
 export function useLoadedVault(): VaultView {

@@ -74,6 +74,12 @@ declare global {
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
+      /** The one Settings window at that route and row (main's settings-window.ts), opened or brought forward. */
+      openSettings(open: { route: string; row?: string; view?: string }): void;
+      /** In the Settings window: where a later openSettings moves it. */
+      onSettingsOpen(listener: (open: { route: string; row?: string; view?: string }) => void): () => void;
+      /** From the Settings window: the main window comes forward and gets `command` as a menu's. */
+      toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
       screens?: {
@@ -230,6 +236,7 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
         const next = (reply.agents as Agent[]).flatMap((agent) => (fresh.includes(agent) ? [agent] : (list?.filter((each) => each.name === agent.name) ?? [])));
         return done({ list: next, error: undefined });
       }
+      if (!cached) agentChanged(name);
       if (!list) return done({});
       done({ list: list.map((agent) => fresh.find((each) => each.name === agent.name) ?? agent), error: undefined });
     },
@@ -258,6 +265,10 @@ export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
 export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name, cached);
 
+// One agent changed in one window (Settings or the app) is read again in the other, as its storage event says.
+const agentChanged = (name: string) => localStorage.setItem("agentChanged", `${name} ${Date.now()}`);
+addEventListener("storage", (event) => event.key === "agentChanged" && event.newValue && void checkOne(event.newValue.split(" ")[0]!, true));
+
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error
  * is thrown. A check asked before it never lands over it.
@@ -269,6 +280,7 @@ export async function setEnabled(name: string, on: boolean): Promise<void> {
   try {
     const reply = await run(["settings", "agent", name, on ? "on" : "off"]);
     show((agent) => ({ ...agent, enabled: !(reply.agents_off as string[]).includes(name) }));
+    agentChanged(name);
   } catch (cause) {
     show((agent) => ({ ...agent, enabled: before }));
     throw cause;
@@ -304,6 +316,7 @@ export async function setModelOn(name: string, id: string, on: boolean): Promise
     const reply = await sent;
     const mine = (reply.models_off as string[]).filter((each) => each.startsWith(`${name}/`));
     show((agent) => ({ ...agent, models_off: mine.map((each) => each.slice(name.length + 1)) }));
+    agentChanged(name);
   } catch (cause) {
     show((agent) => ({ ...agent, models_off: before }));
     throw cause;
@@ -349,6 +362,7 @@ export async function pickRepo(): Promise<string | null> {
  * the error is thrown for the screen to show [D30].
  */
 let profileSaves = 0;
+addEventListener("storage", (event) => event.key === "profileSaved" && loadProfile());
 export async function setProfile(args: string[], shown: Partial<Profile>): Promise<Profile> {
   const before = profile.get().value;
   // Only the latest change's reply is shown, as replies can come back out of order.
@@ -357,6 +371,8 @@ export async function setProfile(args: string[], shown: Partial<Profile>): Promi
   try {
     const reply = (await run(["profile", ...args])) as Profile;
     if (mine === profileSaves) profile.set({ value: reply });
+    // The other window (Settings or the app) reads it again, as its storage event says.
+    localStorage.setItem("profileSaved", String(Date.now()));
     return reply;
   } catch (cause) {
     if (mine === profileSaves) profile.set({ value: before });

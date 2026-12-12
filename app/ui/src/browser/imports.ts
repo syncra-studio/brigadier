@@ -1,5 +1,6 @@
 import { run } from "../onboarding/api";
 import { ago } from "../panel/words";
+import { inSettingsWindow, toApp } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
 import { allProfiles, type BrowserProfile, createProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
 
@@ -209,6 +210,7 @@ export const latestSession = (rows: readonly { id: string; updated: number; arch
   (rows ?? []).filter((row) => !row.archived).toSorted((a, b) => b.updated - a.updated)[0]?.id ?? null;
 
 export function openProfile(session: string, profile: string): void {
+  if (inSettingsWindow) return toApp("open-profile", session, profile);
   openTab(session, "new");
   void switchProfile(session, profile);
   window.location.hash = `#thread/${encodeURIComponent(session)}`;

@@ -1,7 +1,6 @@
 import { useContext } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
-import { agentHref } from "../accounts/providers";
 import { ErrorAction, ErrorState } from "../components/thread/error-state";
 import { openSettings } from "../settings/shell";
 import type { ToolFix } from "../../../shared/words";
@@ -21,7 +20,7 @@ export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string })
       : fix.fix !== "Retry"
         ? fix.extension
           ? () => openSettings(fix.extension === "sim" ? "simulators" : "computerUse")
-          : () => (fix.agent ? void (window.location.hash = agentHref(fix.agent)) : openSettings("providers"))
+          : () => openSettings("providers", undefined, fix.agent ?? undefined)
         : at && !at.offline
           ? () => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`)
           : null;

@@ -8,15 +8,13 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { openFeedback } from "../feedback/dialog";
 import { setDiscoverPref, useDiscoverPref } from "../home/discover";
-import { type UpdateStatus, errorText, replayIntro, setProfile, useProfile } from "../onboarding/api";
-import { startTour } from "../onboarding/tour";
+import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { GENERAL_WORDS, KEEP_AWAKE } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { SettingsPage, SettingsSection } from "./parts";
-import { closeSettings } from "./shell";
+import { toApp } from "./shell";
 
 const RECHECK_MS = 2000;
 
@@ -85,19 +83,11 @@ export function GeneralPage() {
           <PowerSection settings={settings} />
         </div>
       )}
-      {/* The tour over the app, so Settings closes first [D3109]. */}
+      {/* The tour, the intro and feedback are the main window's: it comes forward to show them [D3109]. */}
       <SettingsSection title="Help">
         <SettingsCard>
           <SettingsRow label={GENERAL_ROWS.tour.label} description={GENERAL_ROWS.tour.description}>
-            <Button
-              variant="soft"
-              size="sm"
-              onClick={() => {
-                closeSettings();
-                // After the app is back in front, so the tour lights its parts.
-                requestAnimationFrame(startTour);
-              }}
-            >
+            <Button variant="soft" size="sm" onClick={() => toApp("tour")}>
               Start
             </Button>
           </SettingsRow>
@@ -106,7 +96,7 @@ export function GeneralPage() {
             <Switch aria-label={GENERAL_ROWS.discover.label} checked={discoverShown} onCheckedChange={setDiscoverPref} />
           </SettingsRow>
           <SettingsRow label={GENERAL_ROWS.feedback.label} description={GENERAL_ROWS.feedback.description}>
-            <Button variant="soft" size="sm" onClick={() => void openFeedback()}>
+            <Button variant="soft" size="sm" onClick={() => toApp("feedback")}>
               Send feedback
             </Button>
           </SettingsRow>
@@ -131,10 +121,9 @@ export function GeneralPage() {
 
 /** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
 function ReplayRow() {
-  const save = useSave();
   return (
-    <SettingsRow label={GENERAL_ROWS.replay.label} description={GENERAL_ROWS.replay.description} error={save.error}>
-      <Button variant="soft" size="sm" onClick={() => save.run(replayIntro)}>
+    <SettingsRow label={GENERAL_ROWS.replay.label} description={GENERAL_ROWS.replay.description}>
+      <Button variant="soft" size="sm" onClick={() => toApp("replay-intro")}>
         Replay
       </Button>
     </SettingsRow>

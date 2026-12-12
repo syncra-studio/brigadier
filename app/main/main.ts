@@ -17,6 +17,7 @@ import { connect } from "./connect";
 import { captureFile, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
+import { isSettingsWindow, openSettingsWindow, serveSettingsWindow, toMain } from "./settings-window";
 import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
@@ -309,10 +310,27 @@ ipcMain.on("haptic", (_event, pattern: "generic" | "alignment" | "level") => pan
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
 
+// Settings' own window (settings-window.ts), with its lights and caption buttons on the tab bar's line, as the main window's.
+const settingsKit = {
+  behind,
+  origin: ORIGIN,
+  background: themeBackground,
+  foreground: themeForeground,
+  platform,
+  lights: { x: 16, y: LIGHTS_Y },
+  bar: TAB_BAR - 1,
+  wire: (window: BrowserWindow) => connect(window, socketPath),
+  openLink,
+  main: () => (page && !page.isDestroyed() ? page : null),
+  openMain: (route: string) => openWindow(route),
+};
+const openSettings = () => openSettingsWindow(settingsKit, { route: "general" });
+
 // The standard menus plus File › New Chat (⌘N) [D184 D282] and Add project's: File › Open Folder… (⇧⌘O, the
 // picker, several at once) and View › Add project…, each told to the page, which does the rest [D165].
 function setMenu(): void {
-  const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) => window?.webContents.send("menu", command, paths);
+  const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) =>
+    isSettingsWindow(window) && command !== "undo" ? toMain(settingsKit, command, paths) : window?.webContents.send("menu", command, paths);
   const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && closesTab.has(window.webContents) ? tell(window, "close-tab") : window?.close());
   const openFolder = async (window: BrowserWindow | undefined) => {
     const paths = await pickFolders(window ?? null, { multi: true });
@@ -324,7 +342,7 @@ function setMenu(): void {
     submenu: [
       { role: "about" },
       { type: "separator" },
-      { label: "Settings…", accelerator: keysOf("settings"), click: (_item, window) => tell(window as BrowserWindow | undefined, "settings") },
+      { label: "Settings…", accelerator: keysOf("settings"), click: openSettings },
       { type: "separator" },
       { role: "services" },
       { type: "separator" },
@@ -345,6 +363,8 @@ function setMenu(): void {
           { type: "separator" },
           { label: "Open Folder…", accelerator: keysOf("open-folder"), click: (_item, window) => void openFolder(window as BrowserWindow | undefined) },
           { type: "separator" },
+          // Off the Mac there's no app menu: Settings… is here, on the same key.
+          ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
           // A window with a tab to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
           { label: "Close", accelerator: keysOf("close"), click: (_item, window) => closeTabOrWindow(window as BrowserWindow | undefined) },
           ...(process.platform === "darwin" ? [] : [{ role: "quit" as const }]),
@@ -415,6 +435,7 @@ void app.whenReady().then(() => {
   servePageMenu();
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
+  serveSettingsWindow(settingsKit);
   serveCaptures();
   serveUpdates();
   serveUi();

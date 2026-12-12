@@ -126,6 +126,13 @@ export function HomeDraft() {
     if (daemon) load();
     return () => { asked.current++; };
   }, [daemon, listKey]);
+  // An agent, its models or the default level changed in the Settings window: listed again at once.
+  useEffect(() => {
+    if (!daemon) return;
+    const changed = (event: StorageEvent) => (event.key === "agentChanged" || event.key === "settingsSaved" && event.newValue?.includes("default_level")) && load();
+    addEventListener("storage", changed);
+    return () => removeEventListener("storage", changed);
+  }, [daemon, listKey]);
   // Signed in or installed some other way meanwhile (a terminal): it shows when the window comes back, the list kept meanwhile.
   const missing = groups?.some((group) => group.unavailable);
   useEffect(() => {

@@ -49,8 +49,7 @@ import { FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { ExtensionsNav } from "./settings/plugins-nav";
-import { listenToSettingsKeys, SettingsNav, SettingsView, settingsPageOf } from "./settings/shell";
+import { inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
@@ -79,12 +78,13 @@ const onHash = (listener: () => void) => {
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-// The screen that was open comes back when the app reopens; Accounts is Settings › Providers now [D2004, D2054].
+// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and Settings is a
+// window of its own, so the main window never opens on either.
 if (!window.location.hash) window.location.hash = localStorage.getItem("route") ?? "";
-if (window.location.hash === "#accounts" || window.location.hash === "#settings/accounts") window.location.hash = "#settings/providers";
+if (window.location.hash === "#accounts" || (!inSettingsWindow && window.location.hash.startsWith("#settings"))) window.location.hash = "";
 // A project's settings were a page; they're a dialog now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
-// Settings isn't kept: it reopens on what it was opened from, as the old app's lastSelection had it.
+// The Settings window's routes aren't the main window's to reopen on.
 window.addEventListener("hashchange", () => window.location.hash.startsWith("#settings") || localStorage.setItem("route", window.location.hash));
 
 function App() {
@@ -143,14 +143,6 @@ function App() {
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
-  const settings = settingsPageOf(hash);
-  if (settings !== null) {
-    return (
-      <Shell hash={hash} active={null} rows={rows} settings={settings}>
-        <SettingsView page={settings} />
-      </Shell>
-    );
-  }
   const prs = prPageOf(hash);
   if (prs !== null) {
     // The page is a tab bar: the list [D243], then each PR opened, filling the page with its review chat floating over it [D237].
@@ -199,8 +191,8 @@ function App() {
 
 // The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
 // launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
-// end, the titlebar row across both. Settings keeps the sidebar shown with its nav in place of the sessions [D2004].
-function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
+// end, the titlebar row across both.
+function Shell({ hash, active, rows, prs, notes, children }: { hash: string; active: string | null; rows: Row[] | undefined; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
   const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -232,14 +224,14 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
     if (space !== ALL && activeRow.project !== space) setSpace(activeRow.project ?? ALL);
   }, [activeRow, space, setSpace]);
   useSeen(activeRow);
-  // One tab bar for every page but Settings, kept as the page changes so its tabs change smoothly: the
+  // One tab bar for every page but Pull Requests' and Notes', kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
   // The Pull Requests page lights its tile [D194].
   const pulls = hash.startsWith("#pull-requests");
-  const home = active === null && settings === undefined && prs === undefined && notes === undefined;
+  const home = active === null && prs === undefined && notes === undefined;
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
-  const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : settings?.startsWith("plugins") ? "extensions" : null;
+  const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : null;
   const { pane } = useLibrary();
   return (
     <div
@@ -250,7 +242,7 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
       onFocus={(event) => peekRow(event.target)}
     >
       <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : "pane"}>
-        {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
+        {/* One sidebar for every page: Notes' nav crossfades over the sessions in it [D225]; Pull Requests keeps them. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
@@ -266,15 +258,13 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} settings={settings !== undefined} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
-          // Extensions is a Settings page with its own sidebar, the sidebar's Extensions tile its way there [D138].
-          nav={settings?.startsWith("plugins") ? <ExtensionsNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
+          nav={notes !== undefined ? <NotesNav open={notes} /> : undefined}
           page={page}
         />
-        {/* Settings' page is the main area too. */}
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         {/* The Pull Requests page's is its own: the list and its PRs [D237]. */}
-        {settings === undefined && prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
+        {prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
         {prs !== undefined && <PrTabs current={prs} />}
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
@@ -394,8 +384,8 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   );
 }
 
-// View › Add project… and File › Open Folder… (⇧⌘O) [D165].
-listenToMenu();
+// View › Add project… and File › Open Folder… (⇧⌘O) [D165], the main window's.
+if (!inSettingsWindow) listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();
 // The Review diff's engine loads at idle, so the first diff opened draws at once (the old app's warmCode).
@@ -403,14 +393,14 @@ void import("./review/diff-view").then((view) => view.warmReview());
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
-if (Screen || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
+if (Screen || inSettingsWindow || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
 
 // The platform the window is drawn for, which the `win:` styles read [new-design].
 if (window.brigadier) document.documentElement.dataset.platform = window.brigadier.platform;
 // A device's own window (D57) is that device alone: no tabs layer, and never agents' browser calls.
 const deviceWindow = new URLSearchParams(location.search).get("device");
 // The browser's pages, under the app, and the agents' calls on them.
-if (window.brigadier && !deviceWindow) {
+if (window.brigadier && !deviceWindow && !inSettingsWindow) {
   installTabLayer();
   installBrowserAgent();
 }
@@ -422,6 +412,12 @@ createRoot(document.getElementById("root")!).render(
       <Suspense>
         <Screen />
       </Suspense>
+    ) : inSettingsWindow ? (
+      <>
+        <SettingsWindow />
+        <Toaster className="top-titlebar pt-2" />
+        <ImageViewerHost />
+      </>
     ) : deviceWindow ? (
       <>
         <DeviceWindowPage device={deviceWindow} />

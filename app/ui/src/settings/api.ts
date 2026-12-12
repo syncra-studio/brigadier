@@ -50,6 +50,8 @@ export function setStar(provider: string, id: string, on: boolean): Promise<void
   return saveShown({ models_starred: on ? [...others, model] : others }, ["settings", "star", provider, id, on ? "on" : "off"]);
 }
 
+addEventListener("storage", (event) => event.key === "settingsSaved" && void loadSettings());
+
 async function saveShown(change: Partial<Settings>, args: string[]): Promise<void> {
   reading++;
   pending.push(change);
@@ -58,6 +60,8 @@ async function saveShown(change: Partial<Settings>, args: string[]): Promise<voi
   saving = save.catch(() => undefined);
   try {
     confirmed = (await save) as Settings;
+    // The other window (Settings or the app) reads them again, as its storage event says.
+    localStorage.setItem("settingsSaved", `${Object.keys(change)} ${Date.now()}`);
   } finally {
     pending.splice(pending.indexOf(change), 1);
     show();

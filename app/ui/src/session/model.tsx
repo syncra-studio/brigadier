@@ -186,6 +186,13 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     if (!offline && !starting) load();
     return () => { asked.current++; };
   }, [scope, offline, starting]);
+  // An agent or its models changed in the Settings window: listed again at once.
+  useEffect(() => {
+    if (offline || starting) return;
+    const changed = (event: StorageEvent) => event.key === "agentChanged" && load();
+    addEventListener("storage", changed);
+    return () => removeEventListener("storage", changed);
+  }, [scope, offline, starting]);
   // Signed in or installed some other way meanwhile (a terminal): it shows when the window comes back, the list kept meanwhile.
   const missing = ownGroups?.some((group) => group.unavailable);
   useEffect(() => {

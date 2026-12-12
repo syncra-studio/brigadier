@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { allTabs, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
+import { inSettingsWindow, toApp } from "../settings/shell";
 import { go } from "./layer";
 import { closeBrowserPage, pageReady, reopenPage } from "./pages";
 
@@ -37,10 +38,20 @@ function land(next: Places): void {
 
 const profilesRun = (args: string[], session = "-") => run(["browser", session, "profiles", ...args]).then((reply) => (land(reply as Places), reply));
 
+// A change in one window (Settings or the app) is read again in the other, as its storage event says, and the app's
+// tabs on a profile deleted there move off it.
+const changed = () => localStorage.setItem("profilesChanged", String(Date.now()));
+addEventListener("storage", (event) => {
+  if (event.key !== "profilesChanged") return;
+  void profilesRun(["list"]).then(() => {
+    for (const id of new Set(browserTabsOn(undefined).map(({ tab }) => tab.profile))) if (id && !known(id)) moveTabsOff(id);
+  });
+});
+
 /** Shown at once, then Rust's answer; a refusal says why and reads the list again. */
 function change(local: (now: Places) => Places, args: string[], session?: string): Promise<unknown> {
   land(local(places));
-  return profilesRun(args, session).catch((error: unknown) => {
+  return profilesRun(args, session).then(changed, (error: unknown) => {
     showToast(error instanceof Error ? error.message : String(error), { tone: "error" });
     void profilesRun(["list"]);
   });
@@ -147,7 +158,7 @@ export async function switchProfile(owner: string, profile: string, { keyboard =
 }
 
 export function createProfile(name: string, hue: number): Promise<string> {
-  return profilesRun(["create", name.trim(), "--hue", String(hue)]).then((reply) => String(reply.profile));
+  return profilesRun(["create", name.trim(), "--hue", String(hue)]).then((reply) => (changed(), String(reply.profile)));
 }
 
 export const renameProfile = (id: string, name: string) =>
@@ -172,12 +183,14 @@ export function moveProfile(id: string, to: number): void {
 export const sessionsOn = (id: string, picks: Record<string, string>, sessions: ReadonlySet<string>): number =>
   Object.entries(picks).filter(([session, profile]) => profile === id && sessions.has(session)).length;
 
-const browserTabsOn = (id: string) => allTabs().filter(({ tab }) => tab.kind === "browser" && tab.profile === id);
+/** The browser tabs on `id`, or on any profile. */
+const browserTabsOn = (id: string | undefined) => allTabs().filter(({ tab }) => tab.kind === "browser" && (id === undefined || tab.profile === id));
 /** The open tabs on `id`. */
 export const tabsOn = (id: string): number => browserTabsOn(id).length;
 
 /** A profile's cookies went: its open pages show that at once, signed out. */
 export function reloadProfileTabs(id: string): void {
+  if (inSettingsWindow) return toApp("reload-profile", id);
   for (const { tab } of browserTabsOn(id)) if (pageReady(tab.id)) go(tab.id, "reload");
 }
 
@@ -212,13 +225,19 @@ async function finishDeleting(id: string): Promise<void> {
 export async function deleteProfile(id: string): Promise<void> {
   if (!canDelete(id)) return;
   await profilesRun(["delete-mark", id]);
+  changed();
+  moveTabsOff(id);
+  await finishDeleting(id);
+  changed();
+}
+
+function moveTabsOff(id: string): void {
   const to = defaultOf().id;
   for (const { owner, tab } of browserTabsOn(id)) {
     profileChanged({ tabId: tab.id, from: id, to });
     setTabProfile(owner, tab.id, to);
     closeBrowserPage(tab.id);
   }
-  await finishDeleting(id);
 }
 
 /** What a profile holds, by its session's own store. */
