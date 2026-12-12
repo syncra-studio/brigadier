@@ -24,7 +24,7 @@ import { EmptyState } from "./components/empty-state";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
-import { GlobalSearch } from "./palette/palette";
+import { closeSearch, GlobalSearch } from "./palette/palette";
 import { listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
@@ -96,7 +96,9 @@ function App() {
   const chats = reviewChats.use();
   useDeviceWindows();
   // ⌘N and File › New Chat: Home's composer from anywhere, in the space showing [D184].
-  useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
+  useEffect(() => window.brigadier?.onMenu((command) => {
+    if (command === "new-session") { closeSearch(); requestAnimationFrame(newChat); }
+  }), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
     if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
     else toastManager.close("daemon-warning");

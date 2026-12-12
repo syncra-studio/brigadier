@@ -369,6 +369,8 @@ export function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...
 const opened = store(false);
 /** Opens the palette: ⌘K, or the sidebar's Search. */
 export const openSearch = () => opened.set(true);
+/** Closes it: ⌘N on Home, where the hash doesn't change. */
+export const closeSearch = () => opened.set(false);
 
 /**
  * The palette over every screen after onboarding, mounted once [D196]. A session opens its thread; a project opens
