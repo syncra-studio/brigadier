@@ -32,7 +32,7 @@ export type SessionRow = {
   labels?: string[];
 } & Pick<Row, "pinned" | "placed" | "touched" | "archived" | "lifecycle" | "forkOf" | "folder" | "worker" | "running" | "holding" | "workersBusy" | "workerNeeds" | "workerBg" | "background" | "watches">;
 
-export type Project = { id: string; name: string; folder: string; icon?: string | null };
+export type Project = { id: string; name: string; folder: string; icon?: string | null; colour?: number | null };
 
 export { resetWords } from "../../../shared/words";
 export { hueOf, projectInitials, statusWords } from "../../../shared/rows";

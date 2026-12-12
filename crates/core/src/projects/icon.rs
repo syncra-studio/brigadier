@@ -1,6 +1,6 @@
-//! A project's own icon, picked in its settings: initials on one of the sidebar's tile colours
-//! (`tag:<0-9>`), an emoji (`emoji:<it>`), or an image copied into the project's folder
-//! (`image:<file>`). None: the folder's logo (logo.rs), else its initials on their own colour.
+//! A project's own icon, picked in its settings: an emoji (`emoji:<it>`) or an image copied into
+//! the project's folder (`image:<file>`). None: the folder's logo (logo.rs), else its initials.
+//! `tag:<0-9>`, one of the sidebar's tile colours, is saved as the project's colour, its icon kept.
 
 use super::{dir, err, logo};
 use std::fs::{self, OpenOptions};
@@ -23,7 +23,7 @@ pub(super) fn checked(
 ) -> io::Result<(Option<String>, Option<String>)> {
     Ok(match value.split_once(':') {
         None if value.is_empty() => (None, None),
-        Some(("tag", n)) if n.parse::<u32>().is_ok_and(|n| n < TAGS) => (Some(value.into()), None),
+        Some(("tag", _)) if tag(value).is_some() => (Some(value.into()), None),
         Some(("emoji", e)) if one_emoji(e) => (Some(value.into()), None),
         Some(("image", path)) => {
             let name = copy(data, id, Path::new(path))?;
@@ -31,6 +31,12 @@ pub(super) fn checked(
         }
         _ => return err(format!("\"{value}\" isn't an icon.")),
     })
+}
+
+/// The colour `tag:<n>` names, n below `TAGS`.
+pub(super) fn tag(value: &str) -> Option<u8> {
+    let n = value.strip_prefix("tag:")?.parse::<u8>().ok();
+    n.filter(|&n| u32::from(n) < TAGS)
 }
 
 /// After the save: the image it no longer shows goes, the old one once saved, else the new copy

@@ -211,7 +211,7 @@ export const INBOX = "Inbox";
 
 /** A space's 16 badge: its project's, or the Inbox's bare tray. */
 export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
-  if (space.project) return <ProjectBadge id={space.project.id} name={space.project.name} icon={space.project.icon} size={size} />;
+  if (space.project) return <ProjectBadge id={space.project.id} name={space.project.name} icon={space.project.icon} colour={space.project.colour} size={size} />;
   return <Tray className={cx("shrink-0", size)} />;
 }
 

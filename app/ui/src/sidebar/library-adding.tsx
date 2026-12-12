@@ -94,7 +94,7 @@ export function CandidateDetail({ candidate, look, offline, onLook, onAdd }: { c
   return (
     <div className="library-detail flex min-w-0 flex-1 flex-col p-2">
       <header className="flex h-9.5 shrink-0 items-center gap-2.25 px-2 text-sm font-semibold">
-        <ProjectBadge name={name || candidate.name} icon={`tag:${hover ?? tint}`} size="size-5.5 text-badge" />
+        <ProjectBadge name={name || candidate.name} colour={hover ?? tint} size="size-5.5 text-badge" />
         <input
           value={name}
           spellCheck={false}

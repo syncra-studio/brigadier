@@ -74,6 +74,9 @@ pub struct Project {
     pub out_of_sidebar: bool,
     /// Its own icon, picked in its settings (icon.rs); None: the folder's logo, else its initials.
     pub icon: Option<String>,
+    /// Its colour, one of the sidebar's tiles, picked in its settings beside its icon; None: its
+    /// name's (app/shared rows.ts hueOf).
+    pub colour: Option<u8>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -111,6 +114,10 @@ fn read(data: &Path) -> io::Result<Option<Vec<Project>>> {
             for p in &mut list {
                 p.folder = brigadier_frames::plain(&p.folder);
                 p.trusted.get_or_insert(true);
+                // A colour was once an icon, `tag:<n>`: kept as its colour, its logo shown again.
+                if let Some(n) = p.icon.as_deref().and_then(icon::tag) {
+                    (p.colour, p.icon) = (Some(n), None);
+                }
             }
             Ok(Some(list))
         }

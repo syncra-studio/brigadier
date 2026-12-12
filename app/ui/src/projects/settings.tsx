@@ -294,8 +294,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
   return (
     <>
       <div className="flex shrink-0 items-center gap-3.5 ps-6 pe-12 pt-6 pb-5">
-        {/* An image shows once Rust has copied it in; a colour or emoji at once [D30]. */}
-        <IconPicker big id={project.id} name={project.name} icon={project.icon} onChange={(icon) => save("icon", icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
+        {/* An image shows once Rust has copied it in; a colour or emoji at once [D30]. A colour keeps the icon, as Rust does. */}
+        <IconPicker big id={project.id} name={project.name} icon={project.icon} colour={project.colour} onChange={(icon) => save("icon", icon.startsWith("tag:") ? { colour: Number(icon.slice(4)) } : icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           <SavedInput
             plain
@@ -305,8 +305,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             onSave={(name) => (name.trim() ? save("name", { name: name.trim() }, ["--name", name.trim()]) : refuse("name", "Name can't be empty."))}
             onBack={() => clear("name")}
           />
-          {/* Its colour is its icon's: picked, the space and its badge take it at once. */}
-          <ColourDots value={tintOf(project)} onPick={(tint) => save("icon", { icon: `tag:${tint}` }, ["--icon", `tag:${tint}`])} />
+          {/* Its own, beside its icon: picked, the space and its badge take it at once. */}
+          <ColourDots value={tintOf(project)} onPick={(tint) => save("icon", { colour: tint }, ["--icon", `tag:${tint}`])} />
           <ErrorLine error={errors.name ?? errors.icon} />
         </div>
       </div>

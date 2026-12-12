@@ -68,7 +68,7 @@ export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-t
 
 /** A project's colour, its place in `TAGS`: the one picked in its settings, else its name's (the window's tint, frame-ground). */
 export function tintOf(project: Project): number {
-  return project.icon?.startsWith("tag:") ? Number(project.icon.slice(4)) : hueOf(project.name, TAGS.length);
+  return project.colour ?? hueOf(project.name, TAGS.length);
 }
 
 // Every badge's one square and corners, initials or logo, so none is wider than another [D62].
@@ -76,14 +76,14 @@ const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
 /**
  * A row's badge: its project's logo when Rust found one in its folder (the list's `logo`, sent as soon as it's found), else
- * its initials in that project's hue, picked from its name; an icon picked in its settings comes first. `size` is its square
- * and its initials' size, larger in the strip [D811].
+ * its initials in its colour, `colour` (picked, `tintOf`), else its name's; an icon picked in its settings comes first.
+ * `size` is its square and its initials' size, larger in the strip [D811].
  */
-export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" }: { id?: string; name: string | null; icon?: string | null; size?: string }) {
+export function ProjectBadge({ id, name, icon, colour, size = "size-icon-md text-badge" }: { id?: string; name: string | null; icon?: string | null; colour?: number | null; size?: string }) {
   const logo = useProjectLogo(id);
   // An image that won't load, its file gone: drawn as with no icon.
   const [broken, setBroken] = useState<string>();
-  // Picked in its settings (Rust's projects/icon.rs): `tag:<n>`, `emoji:<it>` or `image:<file>`.
+  // Picked in its settings (Rust's projects/icon.rs): `emoji:<it>` or `image:<file>`.
   const [kind, value = ""] = icon && name !== null && icon !== broken ? [icon.slice(0, icon.indexOf(":")), icon.slice(icon.indexOf(":") + 1)] : [];
   if (kind === "image")
     return <img aria-hidden alt="" src={`/project-icon/${encodeURIComponent(id ?? "")}/${encodeURIComponent(value)}`} onError={() => setBroken(icon!)} className={cx(BADGE, size, "object-cover")} />;
@@ -94,11 +94,10 @@ export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" 
         <span className="text-base leading-none">{value}</span>
       </span>
     );
-  if (kind === "tag") return <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold text-tile-ink", TAGS[Number(value)])}>{projectInitials(name!)}</span>;
   if (logo && name !== null && logo !== broken)
     return <img aria-hidden alt="" src={`/project-icon/${encodeURIComponent(id!)}?at=${encodeURIComponent(logo)}`} onError={() => setBroken(logo)} className={cx(BADGE, size, "object-cover")} />;
   return (
-    <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold", name === null ? "bg-fill text-marker-foreground" : cx("text-tile-ink", TAGS[hueOf(name, TAGS.length)]))}>
+    <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold", name === null ? "bg-fill text-marker-foreground" : cx("text-tile-ink", TAGS[colour ?? hueOf(name, TAGS.length)]))}>
       {name === null ? <Comment className="size-icon-xs" /> : projectInitials(name)}
     </span>
   );
@@ -224,7 +223,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             }
           >
             {/* A chat with no project: the OpenAI SDK Chat icon, as its tab [D218 D214]. */}
-            {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
             {/* A favourite in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
@@ -254,7 +253,7 @@ export const SessionRowItem = memo(function SessionRowItem({
                   <>
                     <div className="border-t border-border" />
                     <div className={cx(CARD_LINE, "text-sm")}>
-                      <ProjectBadge id={project.id} name={project.name} icon={project.icon} />
+                      <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
                       <span className="min-w-0 wrap-anywhere">{project.name}</span>
                     </div>
                   </>

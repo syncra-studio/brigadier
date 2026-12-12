@@ -142,7 +142,7 @@ function SpaceIcons({
               />
             }
           >
-            <ProjectBadge name="N" icon={`tag:${newTint}`} size="size-4.25 text-badge" />
+            <ProjectBadge name="N" colour={newTint} size="size-4.25 text-badge" />
           </TooltipTrigger>
           <TooltipContent side="top">New project</TooltipContent>
         </Tooltip>
