@@ -39,7 +39,7 @@ const CHIP = "group:";
 
 /**
  * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, cut at 120 and whole
- * in a tip on hover, left of its tabs, and its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
+ * in a tip on hover, left of its tabs, folded with how many it hides, and after them its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
  * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
  * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
@@ -71,10 +71,11 @@ function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner
                 }}
                 className="focus-visible:focus-ring"
               >
-                {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
                 <span ref={label} className="truncate">
                   {name}
                 </span>
+                {folded && <span className="shrink-0 font-normal opacity-70">{tabs.length}</span>}
+                {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
                 {state && state !== "working" && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-chip-dot" />}
               </button>
             }
