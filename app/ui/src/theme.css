@@ -1959,7 +1959,38 @@
     height: var(--spacing-icon-xs);
   }
 }
-/* A pinned place's tile under the pill: its coloured chip, favicon or emoji, no name, 4 to a row, wrapping. */
+/* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 34px wide,
+   in rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pins.tsx springs
+   each tile to its slot. */
+@utility sidebar-tiles {
+  --tiles: attr(data-count type(<integer>), 1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2);
+  container-type: inline-size;
+  & > * {
+    --tiles-most: 4;
+    --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
+    --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
+    display: flex;
+    flex: none;
+    width: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
+    @container (width < 10rem) {
+      --tiles-most: 3;
+    }
+    @container (width < 7.375rem) {
+      --tiles-most: 2;
+    }
+    @container (width < 4.75rem) {
+      --tiles-most: 1;
+    }
+  }
+  /* A dragged tile's slot stays empty while it follows the pointer. */
+  & > [data-lifted] > * {
+    visibility: hidden;
+  }
+}
+/* A pinned place's tile: its coloured chip, favicon or emoji, no name. */
 @utility sidebar-tile {
   position: relative;
   display: flex;
@@ -1967,9 +1998,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(var(--spacing) * 10.5);
+  height: calc(var(--spacing) * 11.75);
   padding-inline: var(--spacing);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-surface);
   background-color: var(--color-fill);
   color: var(--color-strip-foreground);
   cursor: pointer;
@@ -1999,24 +2030,6 @@
       background-color: var(--color-fill);
       color: var(--color-foreground);
     }
-  }
-  &[data-drop="before"],
-  &[data-drop="after"] {
-    &::after {
-      content: "";
-      position: absolute;
-      inset-block: var(--spacing);
-      width: 2px;
-      border-radius: var(--radius-capsule);
-      background-color: var(--color-link);
-      pointer-events: none;
-    }
-  }
-  &[data-drop="before"]::after {
-    inset-inline-start: -3px;
-  }
-  &[data-drop="after"]::after {
-    inset-inline-end: -3px;
   }
   &:focus-visible {
     @apply focus-ring;
