@@ -2514,14 +2514,6 @@
   transition-timing-function: var(--glide-easing);
   transition-duration: var(--glide-duration);
 }
-/* The tab bar's capsule at the row's end (toolbar.tsx): the tab strip's track, its buttons its tabs' fill. */
-@utility side-capsule {
-  height: calc(var(--spacing) * 8);
-  padding: 1.5px;
-  border-radius: var(--radius-capsule);
-  background-color: var(--color-tab-strip);
-}
-
 /* The content card [oRRjI]: below the titlebar row, beside the sidebar, 10 in from the window's end and foot, rounded.
    Holding a session's tabs, it's their room only: the main card and the side's cards are each their own. */
 @utility content-card {
