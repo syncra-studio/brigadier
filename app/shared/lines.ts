@@ -242,10 +242,24 @@ export function withSetup(rows: Line[], id: string, setup: Setup | null | undefi
   return [...rows.slice(0, at + 1), head, line, ...rows.slice(at + 1)];
 }
 
-/** The rows that came under the rest since `was`, to fade in: none when none came, or they took others' place (a group) [D130]. */
+const DRAWN_MAX = 64;
+/** Command ids already drawn as pending bubbles, so their real row takes their place without fading in again. */
+const drawnPending = new Set<string>();
+export function markSentDrawn(cid: string): void {
+  if (!cid || drawnPending.has(cid)) return;
+  drawnPending.add(cid);
+  if (drawnPending.size > DRAWN_MAX) drawnPending.delete(drawnPending.values().next().value!);
+}
+
+/** The rows that came under the rest since `was`, to fade in: none when none came, they took others' place (a group),
+ * or they are a user message whose pending bubble was already on screen [D130]. */
 export function cameUnder(was: readonly Line[], now: readonly Line[]): string[] {
   if (now.length <= was.length) return [];
   const had = new Set(was.map((line) => line.id));
   const last = now.findLastIndex((line) => had.has(line.id));
-  return last < 0 ? [] : now.slice(Math.max(last + 1, was.length)).map((line) => line.id);
+  if (last < 0) return [];
+  return now
+    .slice(Math.max(last + 1, was.length))
+    .filter((line) => !(line.type === "item" && line.item.kind === "message" && line.item.role === "user" && line.item.cid && drawnPending.has(line.item.cid)))
+    .map((line) => line.id);
 }

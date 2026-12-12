@@ -259,13 +259,15 @@ pub(super) fn check_registration(owned: &Owned) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Home's branch pill: checked-out branch, local branches, and non-Brigadier worktrees.
-pub(super) fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
+/// Home's branch pill [D388, D392]: the checked-out branch, the local branches, and the other
+/// worktrees a session can work in. A worktree Brigadier made for a session isn't offered: deleting
+/// that session would delete it. Besides: the branches sessions made, which the pill shows only on
+/// a search; each branch's upstream and how far it is ahead and behind; whether the checkout has
+/// uncommitted changes; and the upstream of each branch that has gone apart from it.
+pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
     let current = git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
-    let names = git(
-        repo,
-        &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
-    )?;
+    let format = "--format=%(refname:lstrip=2)%00%(upstream:short)%00%(upstream:track)";
+    let names = git(repo, &["for-each-ref", format, "refs/heads"])?;
     let listed = git(repo, &["worktree", "list", "--porcelain"])?;
     let sessions = brigadier_frames::canonical(data)
         .unwrap_or_else(|_| data.into())
@@ -280,6 +282,67 @@ pub(super) fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value
                 .then(|| serde_json::json!({"path": path, "branch": branch}))
         })
         .collect();
-    let branches: Vec<_> = names.lines().collect();
-    Ok(serde_json::json!({"current": current, "branches": branches, "worktrees": worktrees}))
+    let made = made_here(data, repo);
+    let prefix = prefix(data, repo);
+    let (mut branches, mut own, mut upstreams) = (vec![], vec![], vec![]);
+    let mut status = serde_json::Map::new();
+    for line in names.lines() {
+        let mut parts = line.split('\0');
+        let name = parts.next().unwrap_or_default();
+        let (up, track) = (
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+        );
+        let (ahead, behind) = super::update::track(track);
+        if !up.is_empty() {
+            status.insert(
+                name.into(),
+                serde_json::json!({"upstream": up, "ahead": ahead, "behind": behind}),
+            );
+        }
+        if ahead > 0 && behind > 0 && !upstreams.contains(&up) {
+            upstreams.push(up);
+        }
+        let ours =
+            (!prefix.is_empty() && name.starts_with(&prefix)) || made.iter().any(|m| m == name);
+        if ours && current.as_deref() != Some(name) {
+            own.push(name);
+        }
+        branches.push(name);
+    }
+    let dirty =
+        git(repo, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| !s.is_empty());
+    Ok(
+        serde_json::json!({"current": current, "branches": branches, "worktrees": worktrees,
+        "sessionBranches": own, "status": status, "dirty": dirty, "upstreams": upstreams}),
+    )
+}
+
+/// The branches sessions' records in `repo` name, archived ones' too; none a session started on
+/// that was there before.
+fn made_here(data: &Path, repo: &Path) -> Vec<String> {
+    let recs = crate::ids(data)
+        .into_iter()
+        .map(|id| crate::session_dir(data, &id));
+    recs.flat_map(|d| {
+        crate::folder::claims(&d)
+            .into_iter()
+            .map(|(_, r)| r)
+            .chain([d])
+    })
+    .filter_map(|rec| super::read(&rec).ok().flatten())
+    .filter(|o| !o.on && os::same_path(Path::new(&o.repo), repo))
+    .filter_map(|o| o.branch)
+    .collect()
+}
+
+/// The branch prefix new sessions in `repo` get: its project's, else Settings › Git's, else ours.
+fn prefix(data: &Path, repo: &Path) -> String {
+    let projects = crate::projects::list(data).unwrap_or_default();
+    let found = projects
+        .into_iter()
+        .find(|p| os::same_path(Path::new(&p.folder), repo));
+    (found.and_then(|p| p.branch_prefix))
+        .or_else(|| crate::writer::git_setting("branch_prefix"))
+        .unwrap_or_else(|| super::names::PREFIX.into())
 }

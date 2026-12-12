@@ -9,6 +9,7 @@ import { ModelPill } from "../components/composer/model-pill";
 import { ChipContext, ComposerChip } from "../components/composer/chip";
 import { NoticeRow, RailItem } from "../components/composer/rail";
 import { SendButton } from "../components/composer/send-button";
+import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
 import { openThread } from "../daemon";
 import { BrigadierMark } from "../onboarding/mark";
@@ -65,6 +66,9 @@ export type HomeProps = {
   /** The base branch picked here; null: the checked-out one [D392]. */
   base: string | null;
   onBase: (branch: string) => void;
+  /** Whether the new worktree brings the checked-out branch's uncommitted work; `onCarry` only while it may. */
+  carry?: boolean;
+  onCarry?: (on: boolean) => void;
   /** The existing worktree picked here; `worktreeName`, a chat's own worktree's name [D152]. */
   worktree: string | null;
   worktreeName?: string;
@@ -259,6 +263,12 @@ export function HomeView(props: HomeProps) {
                 <>
                   <WorkInPicker value={props.workIn} onChange={props.onWorkIn} repo={project.name} />
                   <BranchPicker workIn={props.workIn} repo={props.repo} project={project.id} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+                  {props.onCarry && (
+                    <label className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground">
+                      <Switch checked={props.carry ?? false} onCheckedChange={props.onCarry} />
+                      {HOME_WORDS.carry}
+                    </label>
+                  )}
                 </>
               )}
             </UtilityBar>

@@ -5,7 +5,6 @@ import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
 import { asGroups, choiceOf, type ModelChoice, type ModelGroup, type ModelRow, startModel } from "../../../app/shared/session/model";
 import type { Runner } from "../../../app/shared/session/run";
-import { pick } from "../ask";
 
 type LevelGroup = ModelGroup & { levels?: PermissionLevel[]; level?: PermissionLevel | null; held?: boolean };
 type Override = { provider: string; account: string | null };
@@ -24,11 +23,12 @@ export function useProjectAgents(run: Runner, connected: boolean) {
     });
     return () => { current = false; };
   }, [run, connected]);
-  return projectAgentChoices(accounts, agents);
+  return { choices: projectAgentChoices(accounts, agents), accounts };
 }
 
 export function useStartAgent(run: Runner, connected: boolean, project: Project | undefined, last: ModelRow | undefined) {
-  const agentOptions = useProjectAgents(run, connected).filter((each) => !each.disabled);
+  const { choices, accounts } = useProjectAgents(run, connected);
+  const agentOptions = choices.filter((each) => !each.disabled);
   const [picked, setPicked] = useState<ModelChoice | null>(null);
   const [override, setOverride] = useState<Override | null>(null);
   const [listed, setListed] = useState<{ key: string; groups: LevelGroup[]; fresh: boolean }>();
@@ -69,8 +69,6 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const agent = groups?.find((each) => each.provider === (choice?.provider ?? preferred));
   const account = choice?.provider === override?.provider ? override?.account ?? undefined
     : choice?.provider === defaultAgent ? defaultAccount : undefined;
-  const options = (groups ?? []).filter((each) => !each.unavailable).flatMap((group) =>
-    group.models.filter((model) => !model.legacy || (group.provider === choice?.provider && model.id === choice.model)).map((model) => ({ group, model })));
   const model = choice ? found(choice) : undefined;
   const actual = agent?.provider === override?.provider ? override?.account
     : agent?.provider === defaultAgent ? defaultAccount ?? agent?.account : agent?.account;
@@ -78,29 +76,18 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const badPick = Boolean(picked && fresh && (!agent || agent.unavailable || !listedModel));
   const blocked = (groups && preferred && !choice) || badPick
     ? "Choose an available agent and account to start this chat." : undefined;
-  const pickAgent = () => {
-    const labels = agentOptions.map((each) => each.label);
-    return pick({ title: "Agent account", options: labels, selected: labels.indexOf(label ?? "") }).then((at) => {
-      const each = at === null ? undefined : agentOptions[at];
-      if (each) {
-        setPicked(null);
-        setOverride({ provider: each.provider, account: each.account });
-      }
-    });
+  /** A model, a level or Fast from the sheet; another agent's drops the login picked for the last. */
+  const pick = (next: ModelChoice) => {
+    if (override && next.provider !== override.provider) setOverride(null);
+    setPicked(next);
   };
-  const pickModel = () =>
-    pick({
-      title: "Model",
-      options: [...options.map(({ group, model }) => `${group.short ?? group.label} · ${model.name}`), ...(agentOptions.length ? ["Choose agent account…"] : [])],
-      selected: options.findIndex(({ group, model }) => group.provider === choice?.provider && model.id === choice.model),
-    }).then((at) => {
-      if (at === null) return;
-      if (at === options.length) return pickAgent();
-      const was = options[at];
-      if (!was) return;
-      if (override && was.group.provider !== override.provider) setOverride(null);
-      setPicked({ provider: was.group.provider, model: was.model.id, effort: was.model.defaultEffort ?? null });
-    });
+  /** An agent's logins to start on, named without the agent; "" the computer's own. */
+  const logins = (provider: string) => agentOptions.filter((each) => each.provider === provider).map((each) => ({ value: each.account ?? "", label: each.label.split(" · ").slice(1).join(" · ") || each.label, hint: each.hint }));
+  const login = (provider: string, account: string) => {
+    setPicked(null);
+    setOverride({ provider, account: agentOptions.find((each) => each.provider === provider && (each.account ?? "") === account)?.account ?? null });
+  };
+  const on = (provider: string) => (provider === agent?.provider ? actual ?? "" : undefined);
 
-  return { groups, choice, agent, account, label, model, blocked, pickModel, chooseAgent: agentOptions.length ? pickAgent : pickModel, canPick: options.length + agentOptions.length > 0 };
+  return { groups, choice, agent, account, label, model, blocked, accounts, pick, logins, login, on, canPick: Boolean(groups?.some((each) => !each.unavailable)) };
 }

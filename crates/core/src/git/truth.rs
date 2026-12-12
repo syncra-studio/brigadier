@@ -39,7 +39,9 @@ pub fn state(data: &Path, target: &Target, stop: &AtomicBool) -> io::Result<Valu
         truth["freed"] = (holder.as_ref())
             .is_some_and(|d| d.join(crate::session::FREED).exists())
             .into();
-        truth["restorable"] = (active && lands.as_ref().is_some_and(|l| l.branch.is_some())).into();
+        // A finished worker's branch, tucked away with its folder, comes back with it.
+        let branch = lands.as_ref().is_some_and(|l| l.branch.is_some()) || truth["freed"] == true;
+        truth["restorable"] = (active && branch).into();
         return Ok(truth);
     }
     let checkout = checkout(data, target)?;

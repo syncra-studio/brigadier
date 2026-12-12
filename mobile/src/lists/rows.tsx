@@ -7,22 +7,16 @@ import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled }
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Archive, Chat, CheckCircle, ChevronDown, ChevronRight, ComposeEditSquare, SidebarSpinner } from "../../../app/ui/src/icons";
-import { forMac } from "../compose/state";
+import { Archive, Chat, CheckCircle, ChevronDown, ChevronRight, ComposeEditSquare, Pin, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Spin } from "../compose/motion";
-import { macNow } from "../link";
 import { computers, type Listed } from "../mac/mac";
-import { cached, hasCached, keep } from "../cache";
+import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import { getProjectLogo, logoSvg, logoUri, macOf, subscribeLogos } from "./logos";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
-
-type Logo = { kind: string; data: string } | null;
-// Per computer, project and pick: keep the logo on device too, and retry a failed read when its live list returns.
-const logos = new Map<string, Promise<Logo>>();
-const MIME: Record<string, string> = { jpg: "jpeg", ico: "x-icon" };
 
 /**
  * An SVG logo as the desktop's <img> draws it, which react-native-svg doesn't on its own: a root sized but with no
@@ -36,30 +30,15 @@ function asImage(xml: string) {
   return { xml: xml.replace(/@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/gi, "$1"), ...(sized && { viewBox: `0 0 ${w} ${h}` }) };
 }
 
-/** A project's logo, as the desktop's `/project-icon/` gives it: a picked image, else one its folder has [D27]. */
+/**
+ * A project's logo, as the desktop's `/project-icon/` gives it: a picked image, else one its folder has [D27]. Read from
+ * the device's kept logos on the first frame (`logos.ts`), which asks the computer again once it is in.
+ */
 function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
-  // A project of All's carries its computer; else it is the one in front's.
-  const mac = project?.mac ?? macNow();
-  const look = project && (!project.icon || project.icon.startsWith("image:")) ? `${mac}\n${project.id}\n${project.icon ?? ""}` : null;
-  const key = `logo:${project?.id}`;
-  const saved = look ? cached<{ pick: string; logo: Logo }>(mac, key) : null;
-  const held = saved?.pick === (project?.icon ?? "") ? saved.logo : null;
-  const ready = useSyncExternalStore(computers.subscribe, () => !!computers.get()[mac]?.ready);
-  const [logo, setLogo] = useState<{ look: string; logo: Logo }>();
-  useEffect(() => {
-    if (!look || !ready) return;
-    let live = true;
-    const forget = () => (logos.delete(look), held);
-    if (!logos.has(look)) logos.set(look, forMac(mac).run(["projects", "icon", project!.id]).then((reply) => {
-      if (!reply.ok) return forget();
-      const logo: Logo = reply.icon ?? null;
-      keep(mac, key, { pick: project!.icon ?? "", logo });
-      return logo;
-    }, forget));
-    void logos.get(look)!.then((logo) => live && setLogo({ look, logo }));
-    return () => void (live = false);
-  }, [look, ready]);
-  return logo?.look === look ? logo.logo : held;
+  // A project of All's carries its computer; else the one in front's, or whichever has it.
+  const mac = useSyncExternalStore(computers.subscribe, () => project && macOf(project));
+  const logo = useSyncExternalStore(subscribeLogos, () => (project && mac ? getProjectLogo(mac, project) : null));
+  return logo && mac ? { kind: logo.kind, uri: logoUri(mac, logo), svg: logo.kind === "svg" ? logoSvg(mac, logo) : null } : null;
 }
 
 /**
@@ -68,17 +47,10 @@ function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | unde
  */
 export const ProjectBadge = memo(function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon"> & { mac?: string } | undefined }) {
   const logo = useLogo(project);
-  const svg = useMemo(() => {
-    if (logo?.kind !== "svg") return null;
-    try {
-      return asImage(atob(logo.data));
-    } catch {
-      return null;
-    }
-  }, [logo?.kind, logo?.data]);
+  const svg = useMemo(() => (logo?.svg ? asImage(logo.svg) : null), [logo?.svg]);
   if (!project) return <Chat className="size-icon-md" />;
   if (svg) return <View style={st.badge}><SvgCss {...svg} width={spacing.iconMd} height={spacing.iconMd} /></View>;
-  if (logo && logo.kind !== "svg") return <Image accessibilityIgnoresInvertColors source={{ uri: `data:image/${MIME[logo.kind] ?? logo.kind};base64,${logo.data}` }} style={st.badge} resizeMode="cover" />;
+  if (logo && logo.kind !== "svg") return <Image accessibilityIgnoresInvertColors source={{ uri: logo.uri }} style={st.badge} resizeMode="cover" />;
   const at = project.icon?.indexOf(":") ?? -1;
   const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
   if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
@@ -164,7 +136,7 @@ export function SessionRow({ row, badged, project, computer, named, indent, snip
   const mark = staleWorking ? null : row.mark;
   const words = staleWorking ? undefined : statusWords(row);
   const line = (
-    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
+    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
       {picking ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
       {badged && <ProjectBadge project={project} />}
@@ -173,6 +145,8 @@ export function SessionRow({ row, badged, project, computer, named, indent, snip
         {/* Only a search's hit has a line under it; what it's doing is its mark and its held card's, as the desktop's [D51]. */}
         {snippet ? <Text style={st.snippet} numberOfLines={1}>{snippet}</Text> : null}
       </View>
+      {/* Pinned shows wherever the row is: Pinned, Needs you, Working, a search. */}
+      {row.pinned && !closed(row) ? <Pin width={13} height={13} color={color.faintForeground} /> : null}
       <View style={!closed(row) && { marginRight: space(0.5) }}>
         <SidebarMark mark={mark} label={words ?? ""} />
       </View>

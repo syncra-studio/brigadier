@@ -158,16 +158,21 @@ fn own_merged(dir: &Path) -> io::Result<bool> {
         return Ok(true);
     };
     let repo = Path::new(&owned.repo);
-    let branch = owned.branch.filter(|b| has_branch(repo, b));
-    Ok(branch.is_none_or(|b| {
-        in_base(
-            repo,
-            &owned.base,
-            &owned.base_commit,
-            &format!("refs/heads/{b}"),
-            owned.landing.as_ref(),
-        )
-    }))
+    let Some(b) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
+        // One an archive tucked away, merged or not.
+        return Ok(owned
+            .freed
+            .as_ref()
+            .is_none_or(|f| f.unmerged(&owned).is_none()));
+    };
+    let at = format!("refs/heads/{b}");
+    Ok(in_base(
+        repo,
+        &owned.base,
+        &owned.base_commit,
+        &at,
+        owned.landing.as_ref(),
+    ))
 }
 
 pub(super) fn oid(s: &str) -> bool {

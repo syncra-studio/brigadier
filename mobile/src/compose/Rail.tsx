@@ -1,6 +1,6 @@
 // The composer rail's items in the desktop's order (session/composer.tsx): Live work, the night, Before you go, the
 // notices, the queue, then Start night once the turn's questions are asked; the question and the approval waiting take
-// the composer card's place, so nothing covers them [D104 D109 D133].
+// the composer card's place, so nothing covers them [D104 D109 D133]; one the user hid waits as a bar at the rail's end.
 import type { ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -19,7 +19,7 @@ type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | 
  * then, so a card never runs under the bar or the keyboard: past the room between them it scrolls inside [D133].
  */
 export function useRail({ id, session, night, connected, asked, queue }: { id: string; session: Waits; night: Night; connected: boolean; asked: boolean; queue: ReactNode }) {
-  const { question, approval } = useWaiting(id, session?.approvals, session?.questions);
+  const { question, approval, bars, asking } = useWaiting(id, session?.approvals, session?.questions);
   const workers = useLiveWork(id);
   const notices = useNotices(id, connected);
   const rail = [
@@ -28,7 +28,8 @@ export function useRail({ id, session, night, connected, asked, queue }: { id: s
     night.now?.state === "ready" ? <NightReady key="ready" night={night} connected={connected} /> : null,
     ...notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />),
     queue,
-    night.now?.state === "asking" && asked && question ? <StartNight key="start" label={NIGHT_WORDS.startNow} night={night} connected={connected} /> : null,
+    night.now?.state === "asking" && asked && asking ? <StartNight key="start" label={NIGHT_WORDS.startNow} night={night} connected={connected} /> : null,
+    ...bars,
   ].filter(Boolean);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();

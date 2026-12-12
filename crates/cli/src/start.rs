@@ -282,12 +282,17 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     }
     let own = Path::new(&spec.cwd) == core::worktrees::path(data, id);
     if let Some(project) = project.filter(|_| worktree && own && !warm) {
-        let base = flag(args, "--base");
+        // A base behind its upstream starts fresh; `--carry-changes` brings the checkout's own work.
+        let carry = has(args, "--carry-changes");
+        let all = brigadier_frames::procs::all();
+        let busy = |id: &str| crate::sessions::working(data, id, &all);
+        let folder = Path::new(&project.folder);
+        let base = core::worktrees::update::fresh(data, &busy, folder, flag(args, "--base"), carry);
         let title = flag(args, "--text").map_or_else(
             || title::from(&fs::read_to_string(spec.dir.join("title")).unwrap_or_default()),
             title::from,
         );
-        let made = core::folder::ensure(&spec, &project, base, &title);
+        let made = core::folder::ensure(&spec, &project, base.as_deref(), &title, carry);
         // A fresh session it undid goes too, what it took back with its draft; on a retry it
         // keeps its log and first message [D35]. Home's book undoes its own, its chat's draft
         // taken first [C80].

@@ -305,8 +305,15 @@ pub(super) fn row(
                 _ => return Err(REFUSED),
             }
         }
-        // Diffs, read only: a visible session or one of its repositories, never `--project`.
+        // Diffs, read only: a visible session or one of its repositories; `--project` only to
+        // switch a project checkout's branch for a Local chat, signed afresh.
         "source" => {
+            if n == 5 && a(1)? == "--project" && a(3)? == "switch" {
+                cx.project(a(2)?)?;
+                reference(a(4)?)?;
+                *need = fresh::signed(args);
+                return Ok(());
+            }
             let target = a(1)?;
             // `<id>@<repo>`, as the CLI's `Target::session` splits it.
             let (session, repo) = target.split_once('@').unwrap_or((target, "x"));

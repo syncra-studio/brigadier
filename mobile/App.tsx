@@ -24,6 +24,7 @@ import { Lock, locked } from "./src/Lock";
 import { Sheeted } from "./src/pair/art";
 import type { Card } from "./src/pair/PairCard";
 import { reconcileShowing, showing } from "./src/lists/Sessions";
+import { keepLogos } from "./src/lists/logos";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { type PairStep, PairSteps } from "./src/pair/Steps";
 import { forgetLiveActivity, initLiveActivity } from "./src/liveActivity";
@@ -361,9 +362,9 @@ export default function App() {
     const first = (url?: string | null) => setLink((held) => (held === undefined ? (url ?? null) : held));
     Linking.getInitialURL().then(first, () => first(null));
     const links = Linking.addEventListener("url", ({ url }) => setLink(url));
-    const stopLive = initLiveActivity();
+    const stops = [initLiveActivity(), keepLogos()];
     return () => {
-      stopLive();
+      for (const stop of stops) stop();
       path.remove();
       wake.remove();
       clearTimeout(quiet);

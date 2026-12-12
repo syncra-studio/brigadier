@@ -7,6 +7,11 @@ export type LiveActivityAttrs = {
   session: string;
   project: string;
   title: string;
+  /** Its project's picked emoji or tag ("emoji:…", "tag:…"), else "". */
+  projectIcon?: string;
+  /** Its project's logo as kept on the device (a file:// URI), and its kind ("svg", "png"…); the activity carries a small copy. */
+  projectIconUri?: string;
+  projectIconKind?: string;
 };
 
 export type LiveActivityState = {
@@ -16,11 +21,12 @@ export type LiveActivityState = {
   pendingCount: number;
 };
 
-export type LiveActivityInfo = LiveActivityAttrs &
+export type LiveActivityInfo = Omit<LiveActivityAttrs, "projectIconUri" | "projectIconKind"> &
   LiveActivityState & {
     id: string;
     activityState: string;
     token: string;
+    hasProjectIcon: boolean;
   };
 
 export type LiveActivityStartResult = {

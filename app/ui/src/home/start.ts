@@ -312,16 +312,10 @@ async function restore(key: string): Promise<void> {
 export { sessionId };
 
 /** Where a project's session works: `base` for a new worktree, `worktree` for an existing one. */
-export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string };
+export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean };
 
-const placeArgs = ({ workIn, base, worktree }: Place): string[] =>
-  workIn === "local"
-    ? ["--local"]
-    : workIn === "existing"
-      ? ["--local", "--cwd", worktree!]
-      : base
-        ? ["--base", base]
-        : [];
+const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
+  workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
 
 /** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
 export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
