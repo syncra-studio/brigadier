@@ -15,7 +15,7 @@ import { useStored } from "../sidebar/sidebar";
 import { prName } from "./route";
 
 /*
- * A PR on the Pull Requests page, in its tab [D237]: the PR fills the main area, its review chat floating
+ * A PR on the Pull Requests page, in its card beside the list [D237]: the PR fills the card, its review chat floating
  * over it at the bottom right. The chat sends without leaving the page; its header folds it between the composer alone
  * (compact) and its thread above the composer (expanded), and "—" minimises it to a round button. How it was left is kept.
  */
@@ -25,7 +25,7 @@ type Look = "compact" | "expanded" | "minimised";
 export function PrPage({ target, chat, children }: { target: string; chat: string | undefined; children: ReactNode }) {
   useTabsShownOnThread(chat);
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col bg-background">
+    <main className="page-card relative flex-1">
       {/* Read by the Pull Requests page's own owner, needing no checkout [D159]; Review and Fix ask in its review chat. */}
       <HostOf.Provider value="@">
         <LivePrTab owner={chat ?? HOME} target={target} />

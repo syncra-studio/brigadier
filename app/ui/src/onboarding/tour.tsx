@@ -23,7 +23,7 @@ const STEPS: readonly Step[] = [
   { target: '[data-slot="session-tabs"]', side: "bottom", title: "Tabs", line: "The open session's title sits up here with its … menu. + opens a web page, a terminal or a note as a tab, and a file, Workers and Subagents open as tabs too; the chat is then the first one." },
   { target: "[data-summary-toggle]", side: "bottom", title: "Summary", line: "Shows or hides the session's card: its changes, plan, pull requests, workers, subagents, background processes and sources." },
   { target: '[aria-controls="right-panel-content"]', side: "bottom", title: "Files", line: "Files shows the session's copy of the code; a file you pick opens as a tab." },
-  { target: '[data-slot="sidebar-foot"]', side: "right", title: "Settings", line: "The strip's foot holds Usage, Keep awake, Feedback and Settings. Settings and ⌘K can start this tour again." },
+  { target: '[data-slot="sidebar-foot"]', side: "right", title: "Settings", line: "Usage and Keep awake are in the Library, ⇧⌘L, with Settings at its foot. Settings and ⌘K can start this tour again." },
 ];
 
 const at = store<number | null>(null);

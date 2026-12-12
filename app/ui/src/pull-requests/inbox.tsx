@@ -334,7 +334,7 @@ function fetchScopes(): Promise<Scopes | null> {
 }
 
 /** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
-function useScopes(): Scopes | null {
+export function useScopes(): Scopes | null {
   const { daemon } = useDaemon();
   // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
   const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);
@@ -358,7 +358,7 @@ function useScopes(): Scopes | null {
 }
 
 /** `value` once it has held still for 400ms, as the sidebar's search waits. */
-function useSettled(value: string): string {
+export function useSettled(value: string): string {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const wait = setTimeout(() => setSettled(value), 400);

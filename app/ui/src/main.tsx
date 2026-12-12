@@ -16,11 +16,10 @@ import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
 import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
-import { PrTabs } from "./pull-requests/tabs";
-import { NotesNav } from "./notes/nav";
 import { notesPageOf, type OpenNote } from "./notes/route";
 import { Chat, Key } from "./icons";
 import { EmptyState } from "./components/empty-state";
+import { cx } from "./components/cx";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
@@ -65,7 +64,7 @@ import { installLinks } from "./browser/links";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const PrInbox = lazy(() => import("./pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
+const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default: m.PrCards })));
 const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
@@ -147,20 +146,22 @@ function App() {
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
   const prs = prPageOf(hash);
   if (prs !== null) {
-    // The page is a tab bar: the list [D243], then each PR opened, filling the page with its review chat floating over it [D237].
+    // The page is two cards: the list [D243], and the PR picked with its review chat floating over it [D237].
     const chat = prs ? chats[prs] : undefined;
     // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
     const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
     return (
       <Shell hash={hash} active={live ?? null} rows={rows} prs={prs}>
         <Suspense fallback={null}>
-        {prs ? (
-          <PrPage key={prs} target={prs} chat={live}>
-            {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
-          </PrPage>
-        ) : (
-          <PrInbox />
-        )}
+          <PrCards current={prs}>
+            {prs && (
+              <Suspense fallback={<main className="page-card flex-1" />}>
+                <PrPage key={prs} target={prs} chat={live}>
+                  {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
+                </PrPage>
+              </Suspense>
+            )}
+          </PrCards>
         </Suspense>
       </Shell>
     );
@@ -236,6 +237,7 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: space })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : null;
+  const split = prs !== undefined || notes !== undefined;
   const { pane } = useLibrary();
   return (
     <div
@@ -246,7 +248,7 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
       onFocus={(event) => peekRow(event.target)}
     >
       <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : "pane"}>
-        {/* One sidebar for every page: Notes' nav crossfades over the sessions in it [D225]; Pull Requests keeps them. */}
+        {/* One sidebar for every page, Notes' and Pull Requests' too. */}
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
@@ -263,13 +265,21 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
             else newChat();
           }}
           rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
-          nav={notes !== undefined ? <NotesNav open={notes} /> : undefined}
           page={page}
         />
-        <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        {/* The Pull Requests page's is its own: the list and its PRs [D237]. */}
-        {prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
-        {prs !== undefined && <PrTabs current={prs} />}
+        {/* Pull Requests' and Notes' cards stand on the ground, a list beside what's open, under the titlebar's row: empty
+            there, it drags the window. */}
+        <div className={cx("content-card flex min-w-0 flex-1 flex-col overflow-x-clip", split && "bg-transparent!")}>
+          {split ? (
+            <>
+              <div className="app-drag -mt-tab-bar h-tab-bar shrink-0" />
+              <div className="@container flex min-h-0 flex-1 gap-2.5">{children}</div>
+            </>
+          ) : (
+            children
+          )}
+        </div>
+        {!split && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>

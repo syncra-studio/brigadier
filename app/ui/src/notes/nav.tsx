@@ -8,7 +8,7 @@ import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
+import { NavList, NavRow, NavSection } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Select } from "../components/select";
 import { Skeleton } from "../components/skeleton";
@@ -21,7 +21,6 @@ import { copyNote, DeletedLine, downloadNote, NoteFileItems } from "../note/top-
 import { useProjects, type Shown } from "../projects/projects";
 import { daemonRun, failure } from "../session/composer";
 import { newId } from "../session/store";
-import { BackToApp } from "../settings/shell";
 import { setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
 import { HIDE_ON_HOVER, ProjectBadge } from "../sidebar/row";
@@ -32,9 +31,9 @@ import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shar
 import { deletedNotes, type OpenNote, openNote, openOwn } from "./route";
 
 /*
- * The Notes page's sidebar, as Pull Requests' (mockup A): Notes and New note, a project picker over one list
+ * The Notes page's list, its own card beside the sidebar (rUiiI): Notes and New note, a project picker over one list
  * (including projectless notes `<data>/notes/`), the search, then Pinned and Recents. With All projects each row wears
- * its project's badge and New note asks which project; the pick is kept. A note opens in the main area, no tab first.
+ * its project's badge and New note asks which project; the pick is kept. A note opens in the card beside, no tab first.
  */
 
 const ALL = "all";
@@ -147,11 +146,10 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
   );
 }
 
-/** The Pull Requests page's search box, as its sidebar draws it. */
+/** The Notes list's search box. */
 export function NotesSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
-    <div className="ps-2 pe-2.5 pb-2">
-      <label className="flex h-nav-search min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
+    <label className="flex h-nav-search min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
         <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
         <input
           aria-label={NOTE_WORDS.search}
@@ -168,8 +166,7 @@ export function NotesSearch({ value, onChange }: { value: string; onChange: (val
             <XCircleFilled className="size-icon-sm" />
           </button>
         )}
-      </label>
-    </div>
+    </label>
   );
 }
 
@@ -178,7 +175,7 @@ export function NoNote() {
   const { projects, project, ids } = useNotesProjects();
   const { rows, error } = useNotes(ids, "");
   if (rows?.length === 0 && !error && projects !== undefined) return <Starters project={project} projects={projects} />;
-  return <EmptyState variant="centered" icon={StickyNote} title="No note open" detail="Pick one in the sidebar, or start a new one." className="m-auto" />;
+  return <EmptyState variant="centered" icon={StickyNote} title="No note open" detail="Pick one in the list, or start a new one." className="m-auto" />;
 }
 
 const PICK = "notes.project";
@@ -353,7 +350,8 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
   }, [key, words, tick, search]);
 }
 
-export function NotesNav({ open }: { open: OpenNote | null }) {
+/** The list card; it folds away while a note is open and the main area is too narrow for both (main.tsx's page-cards). */
+export function NotesList({ open }: { open: OpenNote | null }) {
   const { projects, project, setPicked, ids } = useNotesProjects();
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useStored<string[]>("notes.folded", []);
@@ -382,32 +380,31 @@ export function NotesNav({ open }: { open: OpenNote | null }) {
       </NavSection>
     );
   const newNote = (
-    <NewNote project={project} projects={projects} make={make} render={<TooltipIconButton look="head" tooltip={NOTE_WORDS.new} />}>
+    <NewNote project={project} projects={projects} make={make} render={<TooltipIconButton look="bar" className="rounded-capsule" tooltip={NOTE_WORDS.new} />}>
       <Plus />
     </NewNote>
   );
   return (
-    <>
-      <div className="shrink-0">
-        <NavHeader title="Notes" actions={newNote} />
+    <nav aria-label="Notes" className={cx("page-card w-68 shrink-0 gap-2.5 px-2 pt-2 pb-3", open ? "@max-card-one-row:hidden" : "@max-card-one-row:flex-1")}>
+      <div className="flex h-9 shrink-0 items-center ps-2">
+        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">Notes</h1>
+        {newNote}
       </div>
-      <div className="ps-2 pe-2.5 pb-2">
-        <Select
-          label="Project"
-          value={project}
-          align="start"
-          className="w-full"
-          icon={project === ALL ? <Folder /> : badge(project)}
-          options={[
-            { value: ALL, label: NOTE_WORDS.all },
-            ...(projects ?? []).map((each) => ({ value: each.id, label: each.name })),
-            { value: NONE, label: NONE_LABEL },
-          ]}
-          onChange={setPicked}
-        />
-      </div>
+      <Select
+        label="Project"
+        value={project}
+        align="start"
+        className="w-full"
+        icon={project === ALL ? <Folder /> : badge(project)}
+        options={[
+          { value: ALL, label: NOTE_WORDS.all },
+          ...(projects ?? []).map((each) => ({ value: each.id, label: each.name })),
+          { value: NONE, label: NONE_LABEL },
+        ]}
+        onChange={setPicked}
+      />
       <NotesSearch value={query} onChange={setQuery} />
-      <div className="scroll-edge-fade edge-fade-sidebar scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pt-1 pb-2">
+      <div className="scroll-edge-fade edge-fade-sidebar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         {rows === null ? (
           <div aria-label="Loading notes" className="flex flex-col gap-2 px-2 py-1">
             <Skeleton className="h-4 w-4/5" />
@@ -435,7 +432,6 @@ export function NotesNav({ open }: { open: OpenNote | null }) {
           </>
         )}
       </div>
-      <BackToApp />
-    </>
+    </nav>
   );
 }
