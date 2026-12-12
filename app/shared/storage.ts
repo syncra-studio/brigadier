@@ -19,11 +19,6 @@ export const STORAGE_ROWS = {
   archive: { label: "Archive to free more", description: "Chats nothing is working in, and how much archiving each would free" },
 } as const;
 
-export const GROUPS: { group: Group; label: string; line: string }[] = [
-  { group: "build", label: "Finished workers' build files", line: "The next build makes them again. Their code stays." },
-  { group: "left", label: "Leftovers of archived chats", line: "Build files, temp files, and worktrees with nothing unmerged. Unarchive makes the worktree again." },
-];
-
 /** The kinds each chat holds. */
 export const PER_CHAT: readonly Own[] = ["build", "worktrees", "temp", "history"];
 

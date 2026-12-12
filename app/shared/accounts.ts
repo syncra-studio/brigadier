@@ -215,11 +215,6 @@ export function secondaryLabel(limit: Limit, primary?: Limit | null): string {
   const tail = parts.length > 1 ? parts.at(-1)! : limit.name;
   return `${tail} ${limit.used}%`;
 }
-export function tightestScoped(limits: readonly Limit[] | null | undefined, now = Date.now()): Limit | null {
-  const live = activeLimits(limits, now);
-  if (!live.some((limit) => !limit.scoped)) return null;
-  return tightest(live.filter((limit) => limit.scoped), now);
-}
 
 /** The active plan: the in-use account's plan when available, falling back to the agent card's plan. */
 export const activePlan = (agent: Agent | undefined, accounts: SwitchAgent | undefined): string | null =>
@@ -444,13 +439,6 @@ export function resetsWords(resets: number, now: number): string {
   if (resets <= now) return "Resetting…";
   if (resets - now < DAY_MS) return `Resets in ${countdown(resets, now)}`;
   return `Resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
-}
-
-/** Compact reset text for tight rows ("resets in 2h 14m" or "resets Tue 9:00 AM"). */
-export function resetsCompact(resets: number, now: number): string {
-  if (resets <= now) return "resetting…";
-  if (resets - now < DAY_MS) return `resets in ${countdown(resets, now)}`;
-  return `resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
 }
 
 /** "now", "42m", "2h 5m", "3d 4h": the time left until `ms`. */
