@@ -8,7 +8,7 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { newSession } from "../home/start";
+import { newChat, newSession } from "../home/start";
 import { ArrowDown, Branch, Check, ChevronUpDown, Copy, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider } from "../icons";
 import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
@@ -212,17 +212,19 @@ export function ClearLine({ rows }: { rows: SessionRow[] }) {
   );
 }
 
-/** A project with nothing in it (iKtFT): the New session row a full list ends with, and a line that leaves with the first session. */
-export function EmptySpace({ project }: { project: Project }) {
+/** A project, or the Inbox, with nothing in it (iKtFT): the New session row a full list ends with, and a line that leaves with the first session. */
+export function EmptySpace({ project }: { project?: Project }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <NavRow className="group/new text-faint-foreground hover:text-foreground" onClick={() => newSession(project.id)}>
+      <NavRow className="group/new text-faint-foreground hover:text-foreground" onClick={() => (project ? newSession(project.id) : newChat())}>
         <Plus />
         <span className="flex-1">New session</span>
         <Kbd className="opacity-0 group-hover/new:opacity-100">{keysOf("new-session")[0]}</Kbd>
       </NavRow>
       <p role="status" className="px-2 text-2xs text-faint-foreground">
-        No sessions here yet. What you start in {project.name} shows up in this list.
+        {project
+          ? `No sessions here yet. What you start in ${project.name} shows up in this list.`
+          : "Every session from all your projects shows up here. The ones that need you come first."}
       </p>
     </div>
   );
