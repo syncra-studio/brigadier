@@ -81,8 +81,8 @@ export function IconPicker({
         )}
         {/* At rest, so the tile reads as something you can change. */}
         {big && (
-          <span aria-hidden className="absolute -end-0.5 -bottom-0.5 flex size-4.5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
-            <Pencil className="size-2.5" />
+          <span aria-hidden className="absolute -end-1.5 -bottom-1.5 flex size-5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
+            <Pencil className="size-icon-xs" />
           </span>
         )}
       </PopoverTrigger>
