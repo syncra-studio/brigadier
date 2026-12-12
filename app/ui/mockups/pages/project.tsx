@@ -1,7 +1,7 @@
 // Mockup only: a project's settings regrouped (Project, New sessions, Setup, then Remove), drawn three ways: A a page
 // beside the sidebar, B in the Settings window, C a wider dialog with a rail. Today's rows are private to
 // projects/settings.tsx, so each is built here from the same real controls and words; `Row` is its copy.
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 
 import { Button } from "../../src/components/button";
 import { CodeEditor } from "../../src/components/code-editor";
@@ -30,7 +30,7 @@ import { githubWords, PROJECT_WORDS } from "../../../shared/projects";
 import { PROJECTS, SHOP_REPOS } from "./fake";
 
 export type Group = "project" | "sessions" | "setup" | "remove";
-const GROUPS: { id: Group; label: string; line: (folder: boolean) => string; icon: ComponentType<IconProps>; tone: string }[] = [
+export const GROUPS: { id: Group; label: string; line: (folder: boolean) => string; icon: ComponentType<IconProps>; tone: string }[] = [
   { id: "project", label: "Project", line: (folder) => `Name, folder${folder ? ", repositories" : ""} and GitHub account`, icon: Folder, tone: "bg-group-blue" },
   { id: "sessions", label: "New sessions", line: () => "Model, where they work, browser and trust", icon: ChatCompose, tone: "bg-group-purple" },
   { id: "setup", label: "Setup", line: () => "Secret files and scripts for each new worktree", icon: Terminal, tone: "bg-group-orange" },
@@ -39,7 +39,7 @@ const GROUPS: { id: Group; label: string; line: (folder: boolean) => string; ico
 const no = () => {};
 
 /** Settings' nav badge (settings/shell.tsx's private SettingsBadge), copied. */
-function Mark({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: string }) {
+export function Mark({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: string }) {
   return (
     <span aria-hidden className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", tone)}>
       <Icon className="size-3.5" />
@@ -47,8 +47,12 @@ function Mark({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: stri
   );
 }
 
+/** In a narrow card every row puts its label over its control. */
+export const Stacked = createContext(false);
+
 /** projects/settings.tsx's private Row, copied; its last loses the hairline so a card's edge stands alone. */
-function Row({ label, line, wide = false, children }: { label: string; line: ReactNode; wide?: boolean; children: ReactNode }) {
+function Row({ label, line, wide: own = false, children }: { label: string; line: ReactNode; wide?: boolean; children: ReactNode }) {
+  const wide = useContext(Stacked) || own;
   return (
     <li className="border-b border-divider last:border-b-0">
       <div className={cx("flex min-h-12 gap-x-6 gap-y-2.5 px-2 py-2.5 text-sm", wide ? "flex-col" : "items-center")}>
@@ -70,15 +74,17 @@ const Profile = ({ name, hue }: { name: string; hue: number }) => (
   </span>
 );
 
-function ProjectRows({ project }: { project: Project }) {
+function ProjectRows({ project, bare }: { project: Project; bare?: boolean }) {
   const logins = project.github?.logins ?? [];
   const { sees, line } = githubWords(project.github, false);
   return (
     <>
-      <Row label={PROJECT_WORDS.name.label} line="What the sidebar calls it; click its icon to change it">
-        <IconPicker id={project.id} name={project.name} icon={project.icon} onChange={no} />
-        <Input aria-label="Name" defaultValue={project.name} />
-      </Row>
+      {!bare && (
+        <Row label={PROJECT_WORDS.name.label} line="What the sidebar calls it; click its icon to change it">
+          <IconPicker id={project.id} name={project.name} icon={project.icon} onChange={no} />
+          <Input aria-label="Name" defaultValue={project.name} />
+        </Row>
+      )}
       <Row label="Folder" line={`Where it is on ${HERE}`}>
         <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
         <TooltipIconButton tooltip="Reveal in Finder" size="icon-sm">
@@ -164,7 +170,7 @@ function SetupRows({ project }: { project: Project }) {
 }
 
 /** Today's Remove, apart and last, as projects/settings.tsx draws it. */
-const Remove = ({ project }: { project: Project }) => (
+export const Remove = ({ project }: { project: Project }) => (
   <section className="rounded-control border border-destructive-border p-1">
     <ul aria-label="Remove project">
       <li className="flex min-h-12 items-center gap-6 px-2 py-2.5 text-sm">
@@ -181,17 +187,18 @@ const Remove = ({ project }: { project: Project }) => (
   </section>
 );
 
-const ROWS: Record<Exclude<Group, "remove">, ComponentType<{ project: Project }>> = { project: ProjectRows, sessions: SessionRows, setup: SetupRows };
-function Rows({ project, group }: { project: Project; group: Group }) {
+const ROWS: Record<Exclude<Group, "remove">, ComponentType<{ project: Project; bare?: boolean }>> = { project: ProjectRows, sessions: SessionRows, setup: SetupRows };
+/** A group's rows; `bare`, without the Name the live tile above already has. */
+export function Rows({ project, group, bare }: { project: Project; group: Group; bare?: boolean }) {
   if (group === "remove") return <Remove project={project} />;
   const Of = ROWS[group];
   return (
     <ul aria-label={group}>
-      <Of project={project} />
+      <Of project={project} bare={bare} />
     </ul>
   );
 }
-const groupOf = (id: Group) => GROUPS.find((each) => each.id === id)!;
+export const groupOf = (id: Group) => GROUPS.find((each) => each.id === id)!;
 
 /** A: the list card (the project, its four groups) and the picked group's card, as Pull Requests' page. */
 export function ProjectPage({ project, group }: { project: Project; group: Group }) {
@@ -303,13 +310,15 @@ export function SettingsWindowDrawing({ project }: { project: Project }) {
   );
 }
 
-/** C: today's glass dialog, wider, a short rail of the four groups beside the picked group's rows. */
-export function ProjectDialog({ project, group }: { project: Project; group: Group }) {
+/** C: today's glass dialog, wider, a short rail of the four groups beside the picked group's rows; `head` in place of its title. */
+export function ProjectDialog({ project, group, head }: { project: Project; group: Group; head?: ReactNode }) {
   const folder = project.kind === "folder";
   return (
     <Dialog open>
-      <DialogContent frame="project-dialog max-w-settings gap-0 p-0">
-        <DialogTitle className="shrink-0 truncate ps-6 pe-12 pt-6 pb-5 leading-tight">{project.name} settings</DialogTitle>
+      {/* Focus stays on the card, so no ring sits on a group that isn't picked. */}
+      <DialogContent frame="project-dialog max-w-settings gap-0 p-0" initialFocus={false}>
+        <DialogTitle className={head ? "sr-only" : "shrink-0 truncate ps-6 pe-12 pt-6 pb-5 leading-tight"}>{project.name} settings</DialogTitle>
+        {head && <div className="shrink-0 ps-6 pe-12 pt-6 pb-5">{head}</div>}
         <div className="flex min-h-0 flex-1 border-t border-divider">
           <nav aria-label="Groups" className="w-48 shrink-0 border-e border-divider p-2">
             <NavList>
@@ -328,7 +337,7 @@ export function ProjectDialog({ project, group }: { project: Project; group: Gro
               <h2 className="text-sm font-medium">{groupOf(group).label}</h2>
               <p className="text-xs text-muted-foreground">{groupOf(group).line(folder)}</p>
             </div>
-            <Rows project={project} group={group} />
+            <Rows project={project} group={group} bare={head !== undefined} />
           </div>
         </div>
       </DialogContent>

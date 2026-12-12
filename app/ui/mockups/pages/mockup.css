@@ -13,3 +13,8 @@
 [data-slot="dialog-content"] [data-slot="scroll-fade"] {
   display: none;
 }
+/* The way in, lit as if pointed at: the space's name row and its "…", whose menu opens Settings. */
+[data-way-in] [data-space-header] > button { background-color: var(--color-fill); }
+[data-way-in] [data-space-header] > div { opacity: 1; }
+/* The real side is not answered by the fake daemon; a drawing that wants a side card draws its own. */
+[data-ground] [data-slot="side"] { display: none; }

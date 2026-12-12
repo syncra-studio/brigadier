@@ -25,23 +25,31 @@ import { ExtCard, ExtFront, ExtNav, ExtSheet } from "./ext2";
 import { ThreadBody } from "./thread";
 import { fakeDaemon, PROJECTS, ROWS } from "./fake";
 import { Lights, ProjectDialog, ProjectPage, SettingsWindowDrawing } from "./project";
+import { LiveDialog, ProjectCard, ProjectNav, ProjectSide } from "./project2";
 
 const view = new URLSearchParams(location.search).get("v") ?? "ext-1-mcp";
 const EXT: Record<string, ExtView> = { "ext-1-mcp": "mcp", "ext-2-browse": "browse", "ext-3-builtin": "voice", "ext-4-service": "linear", "ext-5-skills": "skills" };
 const [ledger, shop] = PROJECTS as [(typeof PROJECTS)[0], (typeof PROJECTS)[0]];
 const here = view === "ps-A-page-folder" ? shop : ledger;
-// The second round: content on the space's tint. Each: what the sidebar shows, what the one main card shows.
-const ROUND2: Record<string, { nav?: ExtView | "browse"; page?: "extensions"; thread?: boolean; card?: ReactNode }> = {
-  "ext2-X1a-mcp": { nav: "mcp", card: <ExtCard view="mcp" /> },
-  "ext2-X1b-linear": { nav: "mcp", card: <ExtCard view="linear" crumb={["MCP servers", "Linear"]} /> },
-  "ext2-X1c-browse": { nav: "browse", card: <ExtCard view="browse" /> },
+// The second round: content on the space's tint. Each: what the sidebar shows, what the one main card shows (or a
+// running session, with what stands beside or over it), the project's colour if another, and its way in lit.
+type Drawing = { nav?: ReactNode; page?: "extensions"; thread?: boolean; card?: ReactNode; side?: ReactNode; over?: ReactNode; tint?: number; wayIn?: boolean };
+const ROUND2: Record<string, Drawing> = {
+  "ext2-X1a-mcp": { nav: <ExtNav picked="mcp" />, card: <ExtCard view="mcp" /> },
+  "ext2-X1b-linear": { nav: <ExtNav picked="mcp" />, card: <ExtCard view="linear" crumb={["MCP servers", "Linear"]} /> },
+  "ext2-X1c-browse": { nav: <ExtNav picked="browse" />, card: <ExtCard view="browse" /> },
   "ext2-X2a-front": { page: "extensions", card: <div className="@container flex min-h-0 flex-1 flex-col"><ExtFront /></div> },
   "ext2-X2b-mcp": { page: "extensions", card: <ExtCard view="mcp" crumb={["Extensions", "MCP servers"]} /> },
-  "ext2-X3-sheet": { thread: true },
+  "ext2-X3-sheet": { thread: true, over: <ExtSheet view="mcp" /> },
+  "ps2-P1a-dialog": { thread: true, wayIn: true, over: <LiveDialog project={ledger} group="project" /> },
+  "ps2-P1b-recoloured": { thread: true, tint: 4, over: <LiveDialog project={{ ...ledger, icon: "tag:4" }} group="project" /> },
+  "ps2-P2a-project": { nav: <ProjectNav project={ledger} group="project" />, card: <ProjectCard project={ledger} group="project" /> },
+  "ps2-P2b-setup": { nav: <ProjectNav project={ledger} group="setup" />, card: <ProjectCard project={ledger} group="setup" /> },
+  "ps2-P3-side": { thread: true, wayIn: true, side: <ProjectSide project={ledger} /> },
 };
 
 /** Round two: the sidebar (its sessions, or a drilled-in nav), then the one main card on the tint or a running session. */
-function Round2({ at }: { at: (typeof ROUND2)[string] }) {
+function Round2({ at }: { at: Drawing }) {
   // A step taken, so the titlebar's Back is lit: Home first, then here.
   const [hash, setHash] = useState("");
   useEffect(() => {
@@ -49,13 +57,17 @@ function Round2({ at }: { at: (typeof ROUND2)[string] }) {
   }, []);
   return (
     <div className="fixed inset-0">
-      <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={tintOf(here)}>
-        <AppSidebar rows={ROWS} projects={PROJECTS} active={at.thread ? "s1" : null} space={here.id} onSpace={() => {}} offline={false} onOpen={() => {}} onNewSession={() => {}} page={at.page ?? null} nav={at.nav && <ExtNav picked={at.nav} />} />
+      <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={tintOf(here)} data-way-in={at.wayIn || undefined}>
+        <AppSidebar rows={ROWS} projects={at.tint === undefined ? PROJECTS : PROJECTS.map((each) => (each.id === here.id ? { ...each, icon: `tag:${at.tint}` } : each))} active={at.thread ? "s1" : null} space={here.id} onSpace={() => {}} offline={false} onOpen={() => {}} onNewSession={() => {}} page={at.page ?? null} nav={at.nav} />
         <div data-ground className={at.thread ? "content-card flex min-w-0 flex-1 flex-col overflow-x-clip" : "content-card space-tint flex min-w-0 flex-1 flex-col overflow-x-clip"}>
           {at.thread ? (
-            <TabbedMain owner="s1" archived={false}>
-              <ThreadBody row={ROWS[0]!} />
-            </TabbedMain>
+            <div className="flex min-h-0 flex-1">
+              <TabbedMain owner="s1" archived={false}>
+                {/* Once the fake daemon is up, so the composer's first asks aren't refused as disconnected. */}
+                {hash && <ThreadBody row={ROWS[0]!} />}
+              </TabbedMain>
+              {at.side}
+            </div>
           ) : (
             <>
               <div className="app-drag -mt-tab-bar h-tab-bar shrink-0" />
@@ -65,9 +77,9 @@ function Round2({ at }: { at: (typeof ROUND2)[string] }) {
         </div>
         {at.thread && <TabBar owner="s1" offline={false} />}
         <TitlebarNav hash={hash} rows={ROWS} />
+        {at.over}
       </SidebarProvider>
       <Lights className="fixed top-4 left-4" />
-      {at.thread && <ExtSheet view="mcp" />}
     </div>
   );
 }
