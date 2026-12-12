@@ -68,6 +68,12 @@ pub(super) fn output(st: &mut State) {
     st.step_open = true;
 }
 
+/// Tool call: a step without text/thought may begin here, or this call may follow `usage_update`
+/// from the step that just closed, so check unread steers without re-opening a model step.
+pub(super) fn tool(st: &mut State) {
+    read(st);
+}
+
 /// A model step's usage report: it ended. One sent with no step running is read; one sent
 /// during it waits for the next.
 pub(super) fn step_end(st: &mut State) {

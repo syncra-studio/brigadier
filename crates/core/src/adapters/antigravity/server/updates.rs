@@ -167,7 +167,7 @@ fn handle_tool(st: &mut State, u: &Value) {
     }
     if !st.seen_tools.contains(&id) {
         flush_buffers(st);
-        super::steer::output(st);
+        super::steer::tool(st);
         st.seen_tools.insert(id.clone());
         st.running.insert(id.clone());
         emit(
