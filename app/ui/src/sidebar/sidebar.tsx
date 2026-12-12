@@ -166,19 +166,19 @@ export function AppSidebar({
     () =>
       spaces.map((each) => {
         const sorted = each.rows.toSorted(byLastSend);
+        const favourites = sorted.filter((row) => row.pinned).toSorted(byPin);
+        const rest = sorted.filter((row) => !row.pinned);
         if (!each.project) {
-          const needs = sorted.filter(needsYou);
-          const working = sorted.filter((row) => row.mark === "working");
-          const quiet = sorted.filter((row) => !needsYou(row) && row.mark !== "working");
+          const needs = rest.filter(needsYou);
+          const working = rest.filter((row) => row.mark === "working");
+          const quiet = rest.filter((row) => !needsYou(row) && row.mark !== "working");
           const sections: [string, SessionRow[]][] = [
             ["Needs you", needs],
             ["Working", working],
             ["Quiet", quiet],
           ];
-          return { sections, favourites: NO_ROWS, order: [...needs, ...working, ...quiet] };
+          return { sections, favourites, order: [...favourites, ...needs, ...working, ...quiet] };
         }
-        const favourites = sorted.filter((row) => row.pinned).toSorted(byPin);
-        const rest = sorted.filter((row) => !row.pinned);
         return { sections: [["", rest]] as [string, SessionRow[]][], favourites, order: [...favourites, ...rest] };
       }),
     [spaces],
@@ -409,6 +409,12 @@ export function AppSidebar({
                         </>
                       ) : (
                         <>
+                          {/* Pinned sessions sit under the header here too, each with its project's badge. */}
+                          {favourites.length > 0 && (
+                            <ul {...(isHere ? dropZone("pin", favourites, true) : undefined)} className="sidebar-drop flex flex-col gap-px">
+                              {favourites.map((item) => row(item, true))}
+                            </ul>
+                          )}
                           {sections.map(([title, items]) => items.length > 0 && (
                             <section key={title}>
                               <SectionLabel>{title}</SectionLabel>
