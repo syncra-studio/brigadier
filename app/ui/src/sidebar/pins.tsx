@@ -1,4 +1,4 @@
-import { type ComponentProps, type DragEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ComponentType, type DragEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, DEFAULT_PINS, PIN_WORDS, type Pin, appPageInfo, findNotePin, findPagePin, findWebPin, newPinId, pagePinId, samePlace } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -10,7 +10,8 @@ import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ask, useDaemon } from "../daemon";
 import { newChat, useHomeDraft } from "../home/start";
-import { BarChart, Globe, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
+import { BarChart, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
+import { BarChartFilled, GlobeFilled, HouseFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
 import { House, StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
@@ -145,9 +146,25 @@ function pageIcon(page: AppPagePinId): ReactNode {
   return <BarChart />;
 }
 
-function WebFavicon({ src, className }: { src: string | null | undefined; className?: string }) {
+// A tile's coloured chip: the Settings badge's tile, a filled white picture on a theme group colour.
+function Chip({ icon: Icon, tone }: { icon: ComponentType<IconProps>; tone: string }) {
+  return (
+    <span aria-hidden className={`flex size-6 shrink-0 items-center justify-center rounded-sm text-chat-title ${tone}`}>
+      <Icon className="size-3.5" />
+    </span>
+  );
+}
+
+const PAGE_CHIPS: Record<AppPagePinId, ReactNode> = {
+  home: <Chip icon={HouseFilled} tone="bg-group-blue" />,
+  pulls: <Chip icon={PullRequestFilled} tone="bg-group-green" />,
+  extensions: <Chip icon={PluginFilled} tone="bg-group-purple" />,
+  usage: <Chip icon={BarChartFilled} tone="bg-group-orange" />,
+};
+
+function WebFavicon({ src, className, fallback }: { src: string | null | undefined; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null);
-  if (!src || src === failed) return <Globe className={className} />;
+  if (!src || src === failed) return fallback ?? <Globe className={className} />;
   return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => setFailed(src)} />;
 }
 
@@ -156,7 +173,6 @@ function AddTileButton(props: ComponentProps<"button">) {
     <Tooltip>
       <TooltipTrigger render={<button type="button" data-pin-add aria-label={PIN_WORDS.addTooltip} className="sidebar-tile w-full" {...props} />}>
         <Plus />
-        <span className="sidebar-tile-label">{PIN_WORDS.pin}</span>
       </TooltipTrigger>
       <TooltipContent side="bottom">{PIN_WORDS.addTooltip}</TooltipContent>
     </Tooltip>
@@ -188,28 +204,24 @@ function PinTile({
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
-  let shortLabel: string;
   let fullLabel: string;
   let icon: ReactNode;
   let count = 0;
 
   if (pin.kind === "page") {
     const info = appPageInfo(pin.page);
-    shortLabel = info.shortLabel;
     fullLabel = info.label;
-    icon = pageIcon(pin.page);
+    icon = PAGE_CHIPS[pin.page];
     if (pin.page === "pulls") count = reviews;
   } else if (pin.kind === "web") {
     const host = shownAddress(pin.url, false);
-    shortLabel = pin.label || host;
     fullLabel = pin.label && pin.label !== host ? `${pin.label} · ${host}` : host;
-    icon = <WebFavicon src={pin.icon ?? liveIcon} />;
+    icon = <WebFavicon src={pin.icon ?? liveIcon} fallback={<Chip icon={GlobeFilled} tone="bg-group-grey" />} />;
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
-    shortLabel = title;
     fullLabel = title;
-    icon = emoji ? <span aria-hidden className="text-sm leading-none">{emoji}</span> : <StickyNote />;
+    icon = emoji ? <span aria-hidden className="text-xl leading-none">{emoji}</span> : <Chip icon={StickyNoteFilled} tone="bg-group-yellow" />;
   }
 
   return (
@@ -218,7 +230,6 @@ function PinTile({
         <Tooltip>
           <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-drop={dropSide} className="sidebar-tile w-full" onClick={onOpen} />}>
             {icon}
-            <span className="sidebar-tile-label">{shortLabel}</span>
             {count > 0 && <span className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
           </TooltipTrigger>
           <TooltipContent side="bottom">{fullLabel}</TooltipContent>

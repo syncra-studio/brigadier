@@ -8,11 +8,11 @@ export type NotePin = { id: string; kind: "note"; project: string; note: string;
 export type Pin = PagePin | WebPin | NotePin;
 
 /** App pages that can be pinned to the sidebar, in menu order, with their routes and short tile labels. */
-export const APP_PAGES: readonly { page: AppPagePinId; label: string; shortLabel: string; hash: string }[] = [
-  { page: "home", label: "Home", shortLabel: "Home", hash: "" },
-  { page: "pulls", label: "Pull requests", shortLabel: "Pulls", hash: "#pull-requests" },
-  { page: "extensions", label: "Extensions", shortLabel: "Extensions", hash: "#settings/plugins" },
-  { page: "usage", label: "Usage", shortLabel: "Usage", hash: "#settings/usage" },
+export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
+  { page: "home", label: "Home", hash: "" },
+  { page: "pulls", label: "Pull requests", hash: "#pull-requests" },
+  { page: "extensions", label: "Extensions", hash: "#settings/plugins" },
+  { page: "usage", label: "Usage", hash: "#settings/usage" },
 ];
 
 /** Stable id for an app page's pin. */
@@ -50,7 +50,6 @@ export const findNotePin = (pins: readonly Pin[], project: string, note: string)
   pins.find((pin): pin is NotePin => pin.kind === "note" && pin.project === project && pin.note === note);
 
 export const PIN_WORDS = {
-  pin: "Pin",
   unpin: "Unpin",
   pinToSidebar: "Pin to sidebar",
   unpinFromSidebar: "Unpin from sidebar",

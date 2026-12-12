@@ -1959,7 +1959,7 @@
     height: var(--spacing-icon-xs);
   }
 }
-/* A pinned place's tile under the pill: icon and short name, 4 to a row, wrapping. */
+/* A pinned place's tile under the pill: its coloured chip, favicon or emoji, no name, 4 to a row, wrapping. */
 @utility sidebar-tile {
   position: relative;
   display: flex;
@@ -1967,8 +1967,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(var(--spacing) * 0.75);
-  height: calc(var(--spacing) * 11.5);
+  height: calc(var(--spacing) * 10.5);
   padding-inline: var(--spacing);
   border-radius: var(--radius-control);
   background-color: var(--color-fill);
@@ -2023,20 +2022,10 @@
     @apply focus-ring;
   }
 }
-/* A pin tile's short name under its icon: single line, truncated to fit the tile. */
-@utility sidebar-tile-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 9.5px;
-  line-height: 1.2;
-  letter-spacing: var(--tracking-tooltip);
-}
-/* A web pin's favicon inside its tile: 16 square. */
+/* A web pin's favicon inside its tile: 20 square. */
 @utility sidebar-tile-favicon {
-  width: var(--spacing-icon-md);
-  height: var(--spacing-icon-md);
+  width: var(--spacing-icon-lg);
+  height: var(--spacing-icon-lg);
   flex-shrink: 0;
   border-radius: var(--radius-xs);
   object-fit: contain;
