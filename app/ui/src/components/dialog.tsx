@@ -59,6 +59,9 @@ function holdFocus(card: HTMLDivElement | null) {
   return () => document.removeEventListener("focusin", take, true);
 }
 
+/** A large glass sheet over the window, a rail and a page in it (Extensions, a project's settings): DialogContent's `frame`. */
+export const SHEET_FRAME = "project-dialog sheet-ground h-180 max-w-264 gap-0 p-0";
+
 type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
   className?: string;
   /** A close button in the top corner. */

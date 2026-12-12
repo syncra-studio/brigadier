@@ -1546,6 +1546,18 @@
   animation-duration: var(--default-transition-duration);
 }
 
+/* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
+   over the page, nothing for a scroll fade to fade into. */
+@utility sheet-ground {
+  & [data-slot="settings-card"] {
+    background-color: var(--color-fill-subtle);
+  }
+  & [data-slot="scroll-fade"],
+  & [data-slot="settings-page"] > .app-drag {
+    display: none;
+  }
+}
+
 /* The old Add project's 1rem window margin (tokens.css's add-project-top). The card never scrolls: its
    body does, so the bottom row stays [D389]. A column beats `grid` from dialog.tsx, hence the doubled selector. */
 @utility project-dialog {
