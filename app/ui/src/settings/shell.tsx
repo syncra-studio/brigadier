@@ -290,7 +290,7 @@ export function SettingsWindow() {
         <div className="app-drag h-tab-bar shrink-0" />
         <SettingsNav current={page} />
       </nav>
-      <div className="flex min-w-0 flex-1 flex-col pt-tab-bar">
+      <div className="flex min-w-0 flex-1 flex-col">
         <SettingsView page={page} />
       </div>
     </div>

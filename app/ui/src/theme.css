@@ -1921,6 +1921,21 @@
     }
   }
 }
+/* A Settings window's page scrolls up to the window's top edge, fading out over the lights' row instead of cut under
+   it; at rest its title starts below the row, as before. A mask, as glass has no fill to fade into. */
+[data-slot="settings-window"] [data-slot="settings-page"] {
+  position: relative;
+  & > .app-drag {
+    position: absolute;
+    inset-inline: 0;
+    margin-top: 0;
+    z-index: 20;
+  }
+  & > .relative > :first-child {
+    padding-top: var(--spacing-tab-bar);
+    mask-image: linear-gradient(to bottom, transparent, black var(--spacing-tab-bar));
+  }
+}
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {

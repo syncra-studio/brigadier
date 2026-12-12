@@ -39,10 +39,14 @@ function bringForward(window: BrowserWindow, behind: boolean): void {
   window.focus();
 }
 
+/** A test copy's windows open behind the user's (kit.behind), but not on the user's own ask, made with the app in front. */
+const behindNow = (kit: Kit) => kit.behind && BrowserWindow.getFocusedWindow() === null;
+
 export function openSettingsWindow(kit: Kit, open: Open): void {
+  const behind = behindNow(kit);
   if (settings && !settings.isDestroyed()) {
     settings.webContents.send("settings-open", open);
-    return bringForward(settings, kit.behind);
+    return bringForward(settings, behind);
   }
   const window = new BrowserWindow({
     width: 960,
@@ -75,7 +79,7 @@ export function openSettingsWindow(kit: Kit, open: Open): void {
   window.on("page-title-updated", (event) => event.preventDefault());
   // Its page has the route from the start; the row and view come once it can hear them.
   window.webContents.once("did-finish-load", () => window.webContents.send("settings-open", open));
-  window.once("ready-to-show", () => (kit.behind ? (window.showInactive(), window.blur()) : window.show()));
+  window.once("ready-to-show", () => (behind ? (window.showInactive(), window.blur()) : window.show()));
   void window.loadURL(`${kit.origin}/?settings#settings/${open.route}`);
 }
 
@@ -92,7 +96,7 @@ export function toMain(kit: Kit, command: string, args?: string[]): void {
     app.once("browser-window-created", (_event, made) => made.webContents.once("did-finish-load", () => made.webContents.send("menu", command, args)));
     return kit.openMain("");
   }
-  bringForward(window, kit.behind);
+  bringForward(window, behindNow(kit));
   main.send("menu", command, args);
 }
 
