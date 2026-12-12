@@ -25,13 +25,17 @@ const SKIP_DIRS: &[&str] = &[
 /// ignores [D178, D211]. Links stay links; neither the source nor destination may traverse a
 /// linked directory. Build output comes after, as its own step (`share_built`).
 pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()> {
-    let files = selected(repo, picks)?;
+    files(repo, to, &selected(repo, picks)?)
+}
+
+/// Copies `files`, each named from `repo`, to the same place in `to`.
+fn files(repo: &Path, to: &Path, files: &[String]) -> io::Result<()> {
     if files.is_empty() {
         return Ok(());
     }
     let canon_repo = brigadier_frames::canonical(repo)?;
     let canon_to = brigadier_frames::canonical(to)?;
-    for rel in &files {
+    for rel in files {
         let (src, dst) = (repo.join(rel), to.join(rel));
         let parent = dst.parent().unwrap_or(to);
         // Use `symlink_metadata` so dangling symlinks are checked instead of skipped past.
@@ -69,6 +73,62 @@ pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()
         }
     }
     Ok(())
+}
+
+/// Brings the main checkout's uncommitted work into the session's new worktree, started from the
+/// branch it has checked out (`--carry-changes`): its staged and unstaged changes as one diff, and
+/// its untracked files git doesn't ignore. The checkout is only read. A failure undoes the create.
+pub(super) fn carry(dir: &Path) -> io::Result<()> {
+    let _one = super::lock(dir)?;
+    let Some(owned) = super::read(dir)?.filter(|o| !o.failed) else {
+        return Ok(());
+    };
+    let repo = Path::new(&owned.repo);
+    let Some(to) =
+        super::live(&owned).filter(|_| super::branch::at(repo).ok() == Some(owned.base.clone()))
+    else {
+        return Ok(());
+    };
+    let carried = (|| {
+        let mut diff = command(repo);
+        diff.args([
+            "diff",
+            "--binary",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules",
+            "HEAD",
+        ]);
+        let out =
+            crate::adapters::setup::run(&mut diff, super::GIT_SECS).map_err(io::Error::other)?;
+        if !out.status.success() {
+            return err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        if !out.stdout.is_empty() {
+            let patch = dir.join("carry.patch");
+            fs::write(&patch, &out.stdout)?;
+            let applied = git(to, &["apply", "--binary", &patch.to_string_lossy()]);
+            let _ = fs::remove_file(&patch);
+            applied?;
+        }
+        let untracked = git(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+        let all: Vec<String> = untracked
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(String::from)
+            .collect();
+        files(repo, to, &all)
+    })();
+    let Err(e) = carried else {
+        return Ok(());
+    };
+    drain_copy(dir);
+    let _ = crate::worktree_setup::finish(dir, Some(e.to_string()));
+    super::undo(&owned)?;
+    fs::remove_file(dir.join(super::RECORD))?;
+    err(format!(
+        "Your uncommitted changes couldn't be brought into the new worktree: {e}"
+    ))
 }
 
 /// The paths `include` copies from `repo`: named by its rules, and ignored by git.

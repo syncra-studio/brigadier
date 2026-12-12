@@ -30,6 +30,7 @@ pub fn ensure(
     project: &projects::Project,
     base: Option<&str>,
     title: &str,
+    carry: bool,
 ) -> io::Result<()> {
     match project.kind == KIND {
         // In its session's folder, never made again once a delete (Remove project's) took it.
@@ -37,7 +38,7 @@ pub fn ensure(
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
             made => made,
         },
-        false => worktrees::ensure(spec, project, base, title),
+        false => worktrees::ensure(spec, project, base, title, carry),
     }
 }
 

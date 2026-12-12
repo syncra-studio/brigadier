@@ -60,21 +60,21 @@ function Prompt({ title, initial = "", message, confirm = "Save", onDone }: { ti
 
 /** A picker's sheet, as tall as its rows up to most of the screen: a search over a long list, a ✓ on the one in use;
  * the pick once it has gone. It opens scrolled to the one in use [D134]. */
-function Picker({ title, options, selected, Icon, note, onDone }: Picking & { onDone: (at: number | null) => void }) {
+function Picker({ title, options, selected, Icon, note, lines, more = [], onDone }: Picking & { onDone: (at: number | null) => void }) {
   const { height } = useWindowDimensions();
   const scroll = useRef<ScrollViewInstance>(null);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<number | null>(null);
   const needle = query.trim().toLowerCase();
-  const shown = options.map((label, at) => ({ label, at })).filter(({ label }) => !needle || label.toLowerCase().includes(needle));
+  const shown = [...options, ...more].map((label, at) => ({ label, at })).filter(({ label, at }) => (needle ? label.toLowerCase().includes(needle) : at < options.length));
   return (
     <Sheet fit title={title} shut={picked !== null} onClose={() => onDone(picked)}>
-      {options.length > 7 ? <Input label={`Search ${title.toLowerCase()}`} value={query} onChange={setQuery} icon={icon(MagnifyingGlassSmSearch)} autoCapitalize="none" autoCorrect={false} /> : null}
+      {options.length > 7 || more.length > 0 ? <Input label={`Search ${title.toLowerCase()}`} value={query} onChange={setQuery} icon={icon(MagnifyingGlassSmSearch)} autoCapitalize="none" autoCorrect={false} /> : null}
       <ScrollView ref={scroll} style={{ maxHeight: height * 0.55 }} keyboardShouldPersistTaps="handled" bounces={false}>
         <SheetScroll.Provider value={scroll}>
           <Card inset={Icon ? 52 : 16}>
             {shown.map(({ label, at }) => {
-              const row = <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} tap="select" onPress={() => setPicked(at)} />;
+              const row = <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} line={lines?.[at]} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} tap="select" onPress={() => setPicked(at)} />;
               return at === selected ? <InView key={at}>{row}</InView> : row;
             })}
           </Card>

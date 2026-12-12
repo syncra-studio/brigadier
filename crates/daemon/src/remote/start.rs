@@ -28,7 +28,7 @@ pub(super) fn start(
     // looked at only once the power is known on; or in a folder of its own [D26].
     // `--local`: the project's checkout, or with `--cwd` one of its own worktrees [D50].
     let local = f.has("--local");
-    if local && f.has("--base") {
+    if local && (f.has("--base") || f.has("--carry-changes")) {
         return Err(REFUSED);
     }
     let folder = match (f.get("--project"), f.get("--cwd"), f.has("--scratch")) {
@@ -60,14 +60,16 @@ pub(super) fn start(
     f.get("--model").map(reference).transpose()?;
     f.get("--effort").map(plain).transpose()?;
     // A plain ref (never an option, whatever git lets a branch be called) that the
-    // project's own branch list holds, as the desktop's pick offers.
+    // project's own branch list holds, or an upstream it went apart from, as the desktop's pick offers.
     if let Some(b) = f.get("--base") {
         reference(b)?;
         let repo = branches(cx, f.get("--project").ok_or(REFUSED)?)?;
-        if !repo["branches"]
-            .as_array()
-            .is_some_and(|l| l.iter().any(|x| x == b))
-        {
+        let held = |key: &str| {
+            repo[key]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|x| x == b))
+        };
+        if !held("branches") && !held("upstreams") {
             return Err(REFUSED);
         }
     }
@@ -88,7 +90,7 @@ pub(super) fn start(
     Ok(())
 }
 
-const START: [(&str, bool); 17] = [
+const START: [(&str, bool); 18] = [
     ("--project", true),
     ("--scratch", false),
     ("--cwd", true),
@@ -106,6 +108,7 @@ const START: [(&str, bool); 17] = [
     ("--local", false),
     ("--level", true),
     ("--overnight", false),
+    ("--carry-changes", false),
 ];
 
 fn names_login(cx: &Ctx, id: &str, f: &Flags) -> Result<bool, Fail> {
