@@ -43,8 +43,9 @@ pub(super) fn checked(data: &Path) -> io::Result<Value> {
     Ok(p["git_writer"].clone())
 }
 
-/// `profile [--name N] [--intro] [--done] [--tour]`: what onboarding keeps, in `profile.json`; `--tour` marks the
-/// tour offered or taken, so it never comes back on its own [D3109]. Projects are records of their own
+/// `profile [--name N] [--intro] [--done] [--tour] [--replay]`: what onboarding keeps, in `profile.json`; `--tour` marks the
+/// tour offered or taken, so it never comes back on its own [D3109]. `--replay` unsees the intro, the setup and the tour,
+/// so the next window plays the first launch again; nothing else changes. Projects are records of their own
 /// (`projects`); an explicit write drops the plain paths they moved from. A missing writer is filled
 /// from ready agents, and `--git-writer null` chooses that first model again when one is known.
 pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -70,6 +71,11 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
         if has(flag) {
             p[field] = true.into();
         }
+    }
+    if has("--replay") {
+        p["intro_version"] = 0.into();
+        p["onboarded"] = false.into();
+        p["tour_seen"] = false.into();
     }
     let filled = fill_writer(data, &mut p);
     if args.len() > 1 {
