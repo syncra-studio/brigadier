@@ -13,6 +13,7 @@ import { SendButton } from "../components/composer/send-button";
 import { showToast } from "../components/toast";
 import { openThread } from "../daemon";
 import { store } from "../onboarding/api";
+import { IntroMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
 import { draftOf, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
 import { usePutBack } from "../session/side";
@@ -20,7 +21,7 @@ import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
 import { VoiceInput } from "../session/voice";
 import { type RepoState } from "./branch";
-import { type DraftProject, ProjectPicker, type WorkIn } from "./pills";
+import { type DraftProject, type WorkIn } from "./pills";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
 import { nightLook, OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
@@ -105,6 +106,11 @@ export function HomeView(props: HomeProps) {
   const holder = project ? props.localHolder : undefined;
   const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
   const field = useRef<ComposerFieldHandle>(null);
+  // The hero's mark runs on its own clock from the moment Home shows.
+  const [markClock] = useState(() => {
+    const start = performance.now();
+    return () => (performance.now() - start) / 1000;
+  });
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);
   const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
@@ -308,22 +314,13 @@ export function HomeView(props: HomeProps) {
   if (props.review || bar) return composer;
   return (
     <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero, the composer under it as the page's one glass bar, together in the page's upper part: a quarter of the room above them, the rest below. */}
+      {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a quarter of the room above them, the rest below. */}
       <div className="flex min-h-fit flex-1 flex-col items-center gap-6 px-4 py-8">
         <span aria-hidden className="-mb-6 flex-1" />
-        <div className="flex flex-col items-center gap-1 select-none">
-          <p className="text-base text-muted-foreground">{HOME_WORDS.greeting(new Date().getHours())}</p>
-          <h1 className="text-center font-display text-hero font-normal tracking-hero">
-            {project && projects ? (
-              <>
-                {HOME_WORDS.buildIn}{" "}
-                <ProjectPicker projects={projects} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />?
-              </>
-            ) : (
-              HOME_WORDS.build
-            )}
-          </h1>
-        </div>
+        <h1 className="flex items-center justify-center gap-3 text-center font-display text-hero font-normal tracking-hero select-none">
+          <IntroMark clock={markClock} settled={false} loop still={matchMedia("(prefers-reduced-motion: reduce)").matches} className="size-9.5 shrink-0 overflow-visible text-foreground" />
+          {HOME_WORDS.greeting(new Date().getHours())}
+        </h1>
         <div className="home-composer -mb-3 w-full">{composer}</div>
         <span aria-hidden className="-mt-6 flex-3" />
       </div>

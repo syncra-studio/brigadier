@@ -2,7 +2,6 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId
 
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, itemClasses, MenuRow } from "../components/menu";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { SelectTrigger } from "../components/select";
 import { run } from "../onboarding/api";
 import { type WorkIn, WORK_IN_WORDS } from "../../../shared/projects";
@@ -131,21 +130,6 @@ export function ProjectList({ projects, value, onChange, onAdd, onNone, onPicked
         {none && row(shown.length + 1, <MenuRow icon={<X />} title="Don't work in a project" />)}
       </div>
     </>
-  );
-}
-
-/** The project picker: its trigger the hero's dotted-underline name, opening below it. */
-export function ProjectPicker(props: ProjectChoice) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<button type="button" aria-label="Project" className="cursor-pointer underline decoration-muted-foreground decoration-dotted underline-offset-link transition-colors enabled:hover:text-muted-foreground focus-visible:focus-ring" />}>
-        {props.value?.name}
-      </PopoverTrigger>
-      <PopoverContent side="bottom" align="center" className="w-80 max-w-full">
-        <ProjectList {...props} onPicked={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
   );
 }
 

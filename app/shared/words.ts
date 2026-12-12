@@ -466,7 +466,7 @@ export const newSessionIn = (project: string) => `New session in ${project}`;
 export const CHAT_TAB_WORDS = { untitled: "Chat", actions: "Chat actions" } as const;
 
 /** Home's hero over a new session's composer, and what it says while it can't start one [D161, D388]. */
-export const HOME_WORDS = { greeting: (hour: number) => `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}`, buildIn: "What should we build in", build: "What should we build?", pickBranch: "Pick a branch", noModel: "No model is available.", pickModel: "Pick a model first", couldntStart: "Couldn't start this conversation." } as const;
+export const HOME_WORDS = { greeting: (hour: number) => `${hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening"}, what are we building?`, buildIn: "What should we build in", build: "What should we build?", pickBranch: "Pick a branch", noModel: "No model is available.", pickModel: "Pick a model first", couldntStart: "Couldn't start this conversation." } as const;
 
 /** Settings › Connections and the phone's pairing: Add, the typed code, the end, and how a connection stands [D45]. */
 export const CONNECTION_WORDS = { add: "Add", enterCode: "Enter code manually", connected: "You’re connected", done: "Done", connecting: "Connecting…", ready: "Connected" } as const;

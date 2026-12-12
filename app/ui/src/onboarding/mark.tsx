@@ -214,17 +214,21 @@ const CORE_ENTRIES = CORE_BARS.flatMap((height, column) => (height > 0 ? [{ colu
 /**
  * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
  * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
- * on each beat, then draining back to white as the mark glides up.
+ * on each beat, then draining back to white as the mark glides up. `loop`: never at rest (Home's), it
+ * waves for as long as it's drawn, its colours sweeping in, holding, draining out the same way, again.
  */
+const LOOP_S = 4.6;
 export function IntroMark({
   clock,
   settled,
   still,
+  loop,
   className,
 }: {
   clock: (() => number) | null;
   settled: boolean;
   still: boolean;
+  loop?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -252,14 +256,14 @@ export function IntroMark({
       raf = 0;
       if (document.hidden || done) return;
       const t = clock();
-      if (t >= INTRO_T.markUp[1]) {
+      if (!loop && t >= INTRO_T.markUp[1]) {
         done = true;
         rest();
         return;
       }
-      if (t >= INTRO_T.markIn[0]) {
-        const mi = easeOut(seg(t, INTRO_T.markIn));
-        const mu = easeInOut(seg(t, INTRO_T.markUp));
+      if (loop || t >= INTRO_T.markIn[0]) {
+        const mi = loop ? 1 : easeOut(seg(t, INTRO_T.markIn));
+        const mu = loop ? 0 : easeInOut(seg(t, INTRO_T.markUp));
         const amount = mi * (1 - mu);
 
         STRIPES.forEach((height, i) => {
@@ -271,12 +275,14 @@ export function IntroMark({
         });
 
         const phase = ((t - INTRO_DROP) / INTRO_BEAT) % 1;
-        const beat = t >= INTRO_DROP && phase >= 0 ? Math.exp(-phase * 4) : 0;
+        const beat = !loop && t >= INTRO_DROP && phase >= 0 ? Math.exp(-phase * 4) : 0;
+        const turn = t % LOOP_S;
         const last = STRIPES.length - 1;
         for (let i = 0; i < STRIPES.length; i++) {
           const pos = i / last;
-          const sweepStart = INTRO_DROP + INTRO_BEAT + pos * 0.45;
-          const on = seg(t, [sweepStart, sweepStart + 0.2]) * (1 - mu);
+          const sweepStart = loop ? pos * 0.45 : INTRO_DROP + INTRO_BEAT + pos * 0.45;
+          const drain = LOOP_S / 2 + pos * 0.45;
+          const on = loop ? seg(turn, [sweepStart, sweepStart + 0.2]) * (1 - seg(turn, [drain, drain + 0.2])) : seg(t, [sweepStart, sweepStart + 0.2]) * (1 - mu);
           stripRefs.current[i]?.setAttribute("fill-opacity", String(on * (1 - 0.25 * beat)));
         }
       }
@@ -298,7 +304,7 @@ export function IntroMark({
       document.removeEventListener("visibilitychange", onVis);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [clock, settled, still]);
+  }, [clock, settled, still, loop]);
 
   return (
     <svg viewBox="0 0 256 256" aria-hidden className={className}>
