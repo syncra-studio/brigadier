@@ -208,7 +208,8 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
     const inherited = fromProject ?? nowOn(own, each === model?.provider ? model.model : undefined) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
     const list = options.length > 1 || picked !== undefined || fromProject !== undefined;
     return {
-      account: picked ?? fromProject,
+      // The computer's own login ("") is drawn as its merged row, as the session picker does.
+      account: picked ?? (fromProject !== undefined ? accountId(own, fromProject) : undefined),
       accounts: list ? {
         value: picked,
         automatic: options.find((choice) => choice.value === (inherited != null ? accountId(own, inherited) : undefined))?.label ?? "Account unavailable",
