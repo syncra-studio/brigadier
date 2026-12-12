@@ -26,6 +26,7 @@ import { cameUnder, type Line, lineMaker, withSetup, workKey } from "../../../ap
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
+import { useStarting } from "../start/starting";
 import { RetryLine } from "./rows/work";
 import { Trouble } from "../pair/PairCard";
 
@@ -72,8 +73,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
-  const status = open?.status ?? "loading";
   const session = open?.session ?? null;
+  // New chat's start, its session not on the Mac yet: opening till it is, its message shown; given back, New chat again.
+  const start = useStarting(id, session, (where) => navigation.replace("start", where));
+  const status = (start && open?.status === "missing" ? null : open?.status) ?? "loading";
   // A lost link says so in the strip over the composer, Reconnecting and then, if it doesn't come back, Try again [D32].
   useDown(id, pk, paired, onConnect);
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
@@ -98,7 +101,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </>
       ) : status === "loading" ? (
         <View style={[styles.fill, { paddingTop: head }]}>
-          <Skeleton words="Opening session" />
+          {start ? null : <Skeleton words="Opening session" />}
           <Reanimated.View style={[styles.float, styles.content, over]}><SentBubbles id={id} session={null} onSent={() => {}} /></Reanimated.View>
         </View>
       ) : (
@@ -107,7 +110,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </Centered>
       )}
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
-      {status !== "missing" && (
+      {status !== "missing" && !(start && !session) && (
         <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
           {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
           {find && session && <FindBar id={id} session={session} />}

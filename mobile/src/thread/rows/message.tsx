@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
-import { kindOf } from "../../../../app/shared/session/composer";
+import { kindOf, waitingFor } from "../../../../app/shared/session/composer";
 import type { Item, SentFile, Session } from "../../../../app/shared/thread";
 import { datedAfter, datedWords, sentAt } from "../../../../app/shared/words";
 import { type Draft, plainText } from "../../../../app/shared/draft";
@@ -15,9 +15,11 @@ import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../../Button";
 import { haptic } from "../../haptics";
-import { Card, type Named, named, OnItsWay } from "../../compose/parts";
+import { Card, Link, type Named, named, OnItsWay, st as cs } from "../../compose/parts";
+import { Shimmer } from "../../compose/motion";
+import { again, discard, heldIn, type Starting as StartingNow, starts, textOf } from "../../start/starting";
 import { forMac, newId } from "../../compose/state";
-import { lists, thread } from "../../mac/mac";
+import { computers, lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
 import { sheet } from "../../sheets/open";
 import { settings } from "../../settings/state";
@@ -55,7 +57,10 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
     count.current = shown.length;
   });
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
-  return shown.map((each) => {
+  // New chat's message, its thread open before its session is: Starting… under it, or why it didn't and what next.
+  const start = useSyncExternalStore(starts.subscribe, () => starts.get().get(id));
+  const first = start && !start.back && !heldIn(start, session) ? <View key={start.entry.cid} style={{ paddingTop: space(8) }}><Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} actions={<Starting start={start} />} /></View> : null;
+  return [first, ...shown.map((each) => {
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };
     return (
@@ -64,7 +69,31 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
         <Bubble keep={each.cid} text={each.op[2] ?? plainText(each.draft.parts)} time={each.at} actions={<OnItsWay id={id} entry={each} />} />
       </View>
     );
-  });
+  })];
+}
+
+/** Under a start's message: Starting…, waiting for its computer, or why it didn't go with Try again and Discard. */
+function Starting({ start }: { start: StartingNow }) {
+  if (start.error) {
+    return (
+      <View style={{ gap: 4, flexShrink: 1 }}>
+        <Text style={cs.error}>{start.error}</Text>
+        <View style={cs.actions}>
+          {start.entry.left ? null : <Link title="Try again" disabled={start.asking || start.busy} onPress={() => again(start.id)} />}
+          <Link title="Discard" disabled={start.asking || start.busy} onPress={() => discard(start.id)} />
+        </View>
+      </View>
+    );
+  }
+  if (start.entry.offline && !start.asking) {
+    return (
+      <View style={{ gap: 4, flexShrink: 1 }}>
+        <Text style={cs.muted}>{waitingFor(computers.get()[start.pk]?.name ?? "")}</Text>
+        <View style={cs.actions}><Link title="Discard" disabled={start.busy} onPress={() => discard(start.id)} /></View>
+      </View>
+    );
+  }
+  return <Shimmer style={cs.muted}>{start.delivered ? "Setting up…" : "Starting…"}</Shimmer>;
 }
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */

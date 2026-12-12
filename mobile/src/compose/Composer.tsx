@@ -1,8 +1,7 @@
 // The composer under a session's thread, as the desktop's session/composer.tsx and composer/composer.tsx lay it out
 // and wire it [D183, D188, D363, D2108]: the rail (the night, Before you go, the queue) tucked under one card, which holds
 // the tiles, the field and the footer (+, the model, then status, the mic and Send; the level, Overnight and To ‹worker›
-// in +'s sheet [D76]). Send,
-// or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
+// in +'s sheet [D76]). Send, or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -33,7 +32,7 @@ import { Glass, useUnderSheet } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands } from "./Menus";
 import { useOwn } from "./own";
 import { PlusButton, PlusSheet } from "./Plus";
-import { ModelPill } from "./Model";
+import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { useRail } from "./Rail";
 import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
@@ -386,6 +385,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
   const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
+  // Its sheet mounts outside the glass and the one-line look, so a blur never unmounts it mid-show.
+  const model = useModelPill({ id, row, connected, open: composerSample === "composer-model" });
   const plusSheet = plusOpen ? (
     <PlusSheet
       onClose={() => setPlusOpen(false)}
@@ -469,23 +470,18 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
             {compact ? <>{mic}{send}{voice.row}</> : null}
           </View>
           {compact ? null : (
-            <View style={st.footer}>
-              {shell ? (
-                <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text>
-              ) : (
-                <>
-                  {plus}
-                  <ModelPill id={id} row={row} connected={connected} open={composerSample === "composer-model"} />
-                </>
-              )}
-              {/* The end's parts wrap under the tools as one, short of room. */}
-              <View style={st.end}>
+            <>
+              {/* What's going on, over the footer, so the footer stays one row. */}
+              <View style={st.notes}>
+                {shell ? null : model.notes}
                 {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
-                {mic}
-                {send}
               </View>
-              {voice.row}
-            </View>
+              <View style={st.footer}>
+                {shell ? <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text> : <>{plus}{model.pill}</>}
+                <View style={st.end}>{mic}{send}</View>
+                {voice.row}
+              </View>
+            </>
           )}
         </Glass>
         {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
@@ -493,6 +489,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         {voice.notice}
         {viewing ? <AttachmentSheet owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
         {plusSheet}
+        {model.sheet}
       </SafeAreaView>
     </View>
   );

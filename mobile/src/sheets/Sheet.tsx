@@ -157,12 +157,20 @@ export function InView({ children }: { children: ReactNode }) {
   const { height } = useWindowDimensions();
   const here = useRef<HostInstance>(null);
   const done = useRef(false);
+  // Each measured on screen, never one against the other: Fabric's measureLayout throws when the sheet's native host
+  // splits the two trees, and the row or the list can be gone by the next frame.
   const reveal = () => {
-    const inner = scroll?.current?.getInnerViewRef();
-    if (done.current || !inner) return;
+    if (done.current || !scroll?.current || !here.current) return;
     done.current = true;
-    here.current?.measureLayout(inner, (_x, y, _w, h) => {
-      if (y + h > height / 2 - 48) scroll?.current?.scrollTo({ y: y - BAR - 8, animated: false });
+    requestAnimationFrame(() => {
+      try {
+        scroll.current?.measureInWindow((_sx, top) => here.current?.measureInWindow((_x, y, _w, h) => {
+          const at = y - top;
+          if (Number.isFinite(at) && at + h > height / 2 - 48) scroll.current?.scrollTo({ y: Math.max(0, at - BAR - 8), animated: false });
+        }));
+      } catch {
+        // Not where it can be measured: the sheet opens at its top.
+      }
     });
   };
   return <View ref={here} onLayout={reveal}>{children}</View>;
