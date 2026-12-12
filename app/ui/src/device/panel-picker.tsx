@@ -135,7 +135,7 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
           <Plus />
         </DropdownMenuTrigger>
         {/* Its end under "+", never flipped: "+" sits at the panel's end once tabs fill the row. */}
-        <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
+        <DropdownMenuContent native={false} align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
           {(open.length > 0 || otherWindows.length > 0) && <DropdownMenuLabel>Open devices</DropdownMenuLabel>}
           {open.map((id) => {
             const place = whereIs(views, id);

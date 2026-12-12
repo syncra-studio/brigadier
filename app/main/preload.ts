@@ -31,6 +31,12 @@ contextBridge.exposeInMainWorld("brigadier", {
   recovered: (): Promise<boolean> => ipcRenderer.invoke("recovered"),
   trafficLights: (x: number) => ipcRenderer.send("traffic-lights", x),
   haptic: (pattern: "generic" | "alignment" | "level") => ipcRenderer.send("haptic", pattern),
+  /** A page menu drawn by the system (pageMenu.ts) at a point of the page: the picked row's id comes back. */
+  popupMenu: (rows: unknown[], x: number, y: number): Promise<number | null> => {
+    const zoom = webFrame.getZoomFactor() || 1;
+    return ipcRenderer.invoke("menu-popup", rows, x * zoom, y * zoom);
+  },
+  closeMenu: () => ipcRenderer.send("menu-close"),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pickFolders: (options?: { at?: string; multi?: boolean }) => ipcRenderer.invoke("pick-folders", options),
   pickFile: (title: string, at?: string) => ipcRenderer.invoke("pick-file", { title, at }),

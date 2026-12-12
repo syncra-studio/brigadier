@@ -126,7 +126,7 @@ function ProfileRow({ profile, index, count, isDefault, sessions, importedFrom }
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${profile.name} options`} className="text-muted-foreground data-popup-open:bg-fill" />}>
             <DotsHorizontal />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60" data-slot="profile-row-menu">
+          <DropdownMenuContent native={false} align="end" className="w-60" data-slot="profile-row-menu">
             <DropdownMenuItem onClick={() => setRenaming(true)}>Rename</DropdownMenuItem>
             <div role="group" aria-label="Colour" className="p-2">
               <ProfileSwatches value={profile.hue} onChange={(hue) => void recolourProfile(profile.id, hue)} />

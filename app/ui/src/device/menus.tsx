@@ -173,7 +173,7 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
         <span className="shrink-0 text-muted-foreground">{device.os}</span>
         <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
+      <DropdownMenuContent native={false} align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
         {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
         {booting.map((each) => (
           <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />

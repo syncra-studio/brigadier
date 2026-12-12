@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { Check, ChevronDown } from "../icons";
 import { cx } from "./cx";
-import { DropdownMenuRadioItem, menuSurface } from "./menu";
+import { DropdownMenuRadioItem, menuSurface, useSystemMenu } from "./menu";
 import { spacingPx } from "./tooltip";
 
 /**
@@ -104,6 +104,7 @@ export function Select<T extends string>({
   collisionAvoidance?: Menu.Positioner.Props["collisionAvoidance"];
 }) {
   const chosen = options.find((option) => option.value === value);
+  const system = useSystemMenu();
   return (
     <Menu.Root modal={false} open={open}>
       <Menu.Trigger
@@ -115,8 +116,8 @@ export function Select<T extends string>({
         }
       />
       <Menu.Portal container={container}>
-        <Menu.Positioner className="z-popup outline-none" align={align} sideOffset={spacingPx} collisionAvoidance={collisionAvoidance}>
-          <Menu.Popup data-slot="select-content" className={cx(menuSurface, "max-h-select max-w-select min-w-anchor overflow-y-auto")}>
+        <Menu.Positioner className={cx("z-popup outline-none", system.unseen && "invisible")} align={align} sideOffset={spacingPx} collisionAvoidance={collisionAvoidance}>
+          <Menu.Popup ref={system.ref} data-slot="select-content" className={cx(menuSurface, "max-h-select max-w-select min-w-anchor overflow-y-auto")}>
             <Menu.RadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
               {options.map((option) => (
                 <DropdownMenuRadioItem
@@ -128,7 +129,7 @@ export function Select<T extends string>({
                 >
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate">{option.label}</span>
-                    {option.hint && <span className="text-xs whitespace-normal text-muted-foreground">{option.hint}</span>}
+                    {option.hint && <span data-slot="menu-row-detail" className="text-xs whitespace-normal text-muted-foreground">{option.hint}</span>}
                   </span>
                 </DropdownMenuRadioItem>
               ))}

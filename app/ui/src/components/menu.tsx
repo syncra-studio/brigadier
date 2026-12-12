@@ -1,8 +1,9 @@
 import { Menu } from "@base-ui/react/menu";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, createContext, type ReactNode, useContext } from "react";
 
 import { Check, ChevronRight, Dot } from "../icons";
 import { cx } from "./cx";
+import { NATIVE_MENUS, nativeMenu } from "./native-menu";
 import { spacingPx } from "./tooltip";
 
 /** A menu's surface; the context menu and the select share it. */
@@ -31,7 +32,19 @@ export type MenuContentProps = Omit<Menu.Popup.Props, "className"> &
     className?: string;
     /** Where the menu is placed in the page; the body by default. */
     container?: Menu.Portal.Props["container"];
+    /** False keeps the menu drawn in the page on a Mac too: for rows the system can't show (a control in one, a row that changes while open). */
+    native?: boolean;
   };
+
+// Whether the menu around is the system's (native-menu.ts): its sub-menus then stay in the page, unseen and whole, for it to read.
+const InSystemMenu = createContext(false);
+
+/** How a menu's popup renders where the system draws it, on a Mac: unseen, a sub-menu kept whole, the popup read as it mounts. */
+export function useSystemMenu(wanted = true) {
+  const sub = useContext(InSystemMenu);
+  const root = NATIVE_MENUS && wanted && !sub;
+  return { unseen: root || sub, sub, ref: root ? nativeMenu : undefined, Around: InSystemMenu.Provider };
+}
 
 export const DropdownMenu = Menu.Root;
 export const DropdownMenuTrigger = Menu.Trigger;
@@ -48,12 +61,15 @@ export function DropdownMenuContent({
   alignOffset,
   collisionAvoidance,
   anchor,
+  native,
+  children,
   ...props
 }: MenuContentProps) {
+  const system = useSystemMenu(native);
   return (
-    <Menu.Portal container={container}>
+    <Menu.Portal container={container} keepMounted={system.sub}>
       <Menu.Positioner
-        className="z-popup outline-none"
+        className={cx("z-popup outline-none", system.unseen && "invisible")}
         side={side}
         align={align}
         sideOffset={sideOffset}
@@ -62,10 +78,13 @@ export function DropdownMenuContent({
         anchor={anchor}
       >
         <Menu.Popup
+          ref={system.ref}
           data-slot="dropdown-menu-content"
           className={cx(menuSurface, "max-h-available overflow-x-hidden overflow-y-auto", className)}
           {...props}
-        />
+        >
+          <system.Around value={system.unseen}>{children}</system.Around>
+        </Menu.Popup>
       </Menu.Positioner>
     </Menu.Portal>
   );
@@ -107,7 +126,7 @@ export function DropdownMenuCheckboxItem({
       className={cx(itemBase, "pe-8 data-inset:pe-2", className)}
       {...props}
     >
-      <Menu.CheckboxItemIndicator className={MARK}>
+      <Menu.CheckboxItemIndicator data-slot="menu-mark" className={MARK}>
         <Check className="size-icon-md" />
       </Menu.CheckboxItemIndicator>
       {children}
@@ -136,7 +155,7 @@ export function DropdownMenuRadioItem({
       className={cx(itemBase, "pe-8 data-inset:pe-2", className)}
       {...props}
     >
-      <Menu.RadioItemIndicator className={MARK}>{indicator ?? <Dot className="size-icon-md" />}</Menu.RadioItemIndicator>
+      <Menu.RadioItemIndicator data-slot="menu-mark" className={MARK}>{indicator ?? <Dot className="size-icon-md" />}</Menu.RadioItemIndicator>
       {children}
     </Menu.RadioItem>
   );
@@ -195,7 +214,7 @@ export function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRight className="ms-auto size-icon-md rtl:rotate-180" />
+      <ChevronRight data-slot="menu-mark" className="ms-auto size-icon-md rtl:rotate-180" />
     </Menu.SubmenuTrigger>
   );
 }
@@ -246,12 +265,12 @@ export function MenuRow({
             <span className="truncate">{title}</span>
             {end}
           </span>
-          {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
+          {detail && <span data-slot="menu-row-detail" className="truncate text-xs text-muted-foreground">{detail}</span>}
         </span>
       ) : (
         <>
           <span className={detail ? "shrink-0" : "min-w-0 flex-1 truncate"}>{title}</span>
-          {detail && <span className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>}
+          {detail && <span data-slot="menu-row-detail" className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>}
           {end}
         </>
       )}

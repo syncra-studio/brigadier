@@ -133,6 +133,10 @@ declare global {
       introFinish(fadeMs: number): Promise<void>;
       introRelease(): Promise<void>;
       onIntroEnded(listener: () => void): () => void;
+      /** A menu drawn by the system (main's pageMenu.ts) at a point of the page: the picked row's id, or null. */
+      popupMenu?(rows: import("../components/native-menu").NativeRow[], x: number, y: number): Promise<number | null>;
+      /** Shuts that menu, when the page shut its own first. */
+      closeMenu?(): void;
       /** The platform the window is drawn for: process.platform, or the dev flag's stand-in (BRIGADIER_FAKE_PLATFORM). */
       platform: string;
       /** Moves macOS's traffic lights to x (their y stays on the tab bar's centre line), as the sidebar opens, strips or closes. */

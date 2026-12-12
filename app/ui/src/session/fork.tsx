@@ -59,7 +59,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
             <ErrorLine size="sm" error={error} />
           </div>
         ) : (
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem disabled aria-busy>
             <MenuRow icon={<Spinner className="animate-spin" />} title="Checking its latest answer" />
           </DropdownMenuItem>
         )}

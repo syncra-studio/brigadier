@@ -158,7 +158,7 @@ export function ForkMenu({
               <ErrorLine size="sm" error={error} />
             </div>
           ) : (
-            <DropdownMenuItem disabled>
+            <DropdownMenuItem disabled aria-busy>
               <MenuRow icon={<Spinner className="animate-spin" />} title="Checking this answer" />
             </DropdownMenuItem>
           )}

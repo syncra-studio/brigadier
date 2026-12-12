@@ -20,6 +20,7 @@ import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
+import { servePageMenu } from "./pageMenu";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
@@ -404,6 +405,7 @@ void app.whenReady().then(() => {
   serveNotices(panel);
   useLocationAddon(panel);
   serveTray();
+  servePageMenu();
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveCaptures();
