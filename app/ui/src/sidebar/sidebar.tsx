@@ -148,7 +148,9 @@ export function AppSidebar({
   // Every space, All first then the projects in their order: the Library's. Those in the sidebar are its spaces: the foot's icons, the switcher's rows and ⌃1–9.
   const everySpace = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
-    const live = projects.filter((project) => !leaving.has(project.id)).toSorted((a, b) => (ordered?.indexOf(a.id) ?? 0) - (ordered?.indexOf(b.id) ?? 0));
+    // One not dragged goes after those dragged, as Rust puts it.
+    const rank = (id: string) => (ordered ? ordered.indexOf(id) + 1 || ordered.length + 1 : 0);
+    const live = projects.filter((project) => !leaving.has(project.id)).toSorted((a, b) => rank(a.id) - rank(b.id));
     return [{ id: ALL, rows: all }, ...live.map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }))];
   }, [shown, projects, leaving, ordered]);
   const spaces = useMemo(() => everySpace.filter((each) => !each.project?.out_of_sidebar), [everySpace]);

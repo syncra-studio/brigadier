@@ -181,11 +181,9 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const side = useRef<HTMLDivElement>(null);
-  // The search takes the keys as the Library comes in, not when it's mounted hidden.
-  const wasOpen = useRef(library);
+  // The search takes the keys as Projects shows, not when it's mounted hidden.
   useEffect(() => {
-    if (library && !wasOpen.current) side.current?.querySelector("input")?.focus({ preventScroll: true });
-    wasOpen.current = library;
+    if (library) side.current?.querySelector("input")?.focus({ preventScroll: true });
   }, [library]);
   const typed = query.trim().toLowerCase();
   const found = spaces.filter((each) => each.project?.name.toLowerCase().includes(typed));

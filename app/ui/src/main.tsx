@@ -211,6 +211,8 @@ function Shell({ hash, active, rows, settings, prs, notes, children }: { hash: s
   // A project taken out of the sidebar is no space: All shows instead.
   const here = projects?.find((project) => project.id === stored && !project.out_of_sidebar);
   const space = here ? here.id : ALL;
+  const outside = Boolean(projects?.some((project) => project.id === stored && project.out_of_sidebar));
+  useEffect(() => void (outside && setSpace(ALL)), [outside, setSpace]);
   // Search, Add project and Open folder show a project: its space.
   useEffect(() => void setShowProject((id) => setSpace(id)), [setSpace]);
   // Opening a session in another project goes to its space; All stays All.
