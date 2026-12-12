@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { cx } from "../components/cx";
 import { px, ResizeHandle } from "../components/resize-handle";
+import { useSidebar } from "../components/sidebar";
 import { useDaemon } from "../daemon";
 import { DevicesPanel } from "../device/places";
 import { useViews } from "../device/views";
@@ -136,22 +137,26 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   const memory = usePanelMemory(owner);
   const expanded = useDevicesExpanded(owner);
   const [resizing, setResizing] = useState(false);
-  const aside = useRef<HTMLElement>(null);
+  const { open: sidebar } = useSidebar();
 
-  // Narrow once the main card couldn't keep its least room beside the side's least width.
-  useEffect(() => {
-    const main = aside.current?.parentElement;
-    if (!main) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const next = entry.contentRect.width < px("--spacing-sidebar-min") + px("--spacing-sidebar-thread-min") + px("--spacing") * 2.5;
+  // Narrow once the main card couldn't keep its least room beside the side's least width, read from where the sidebar
+  // is going, not where its slide is, so the side moves with it from its first frame.
+  useLayoutEffect(() => {
+    const panel = document.querySelector<HTMLElement>('[data-sidebar="sidebar"]');
+    const check = () => {
+      const room = innerWidth - (sidebar && panel ? panel.offsetWidth : px("--spacing") * 2.5) - px("--spacing") * 2.5;
+      const next = room < px("--spacing-sidebar-min") + px("--spacing-sidebar-thread-min") + px("--spacing") * 2.5;
       if (next === narrow) return;
       narrow = next;
       floating.clear();
       tell();
-    });
-    observer.observe(main);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(document.documentElement);
+    if (panel) observer.observe(panel);
     return () => observer.disconnect();
-  }, []);
+  }, [sidebar]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -176,24 +181,30 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   const [last, setLast] = useState(view);
   if (view && view !== last) setLast(view);
   const shown = view ?? last;
+  // Floating is glass over the main card, shown or gone at once; it stays so till the window widens. Otherwise the side
+  // slides beside the main card, as the sidebar's fold makes or takes its room.
+  const [floated, setFloated] = useState(false);
+  if (over && view && !floated) setFloated(true);
+  if (!over && floated) setFloated(false);
+  const float = over && floated;
   // On the space's tint, as the thread beside it.
-  const card = over ? "glass" : "bg-background space-tint";
+  const card = float ? "glass" : "bg-background space-tint";
   return (
     <aside
-      ref={aside}
       id="right-panel-content"
       aria-label="Side"
       aria-hidden={!view || undefined}
       data-slot="side"
       data-width={memory.width ?? undefined}
-      className={cx("right-panel-width-source flex min-h-0", over ? "absolute inset-y-2 end-2 z-30" : "relative", expanded ? "flex-1" : "shrink-0", over && !view && "hidden")}
+      className={cx("right-panel-width-source flex min-h-0", float ? "absolute inset-y-2 end-2 z-30" : "relative", expanded ? "flex-1" : "shrink-0", float && !view && "hidden")}
     >
       <div
         inert={!view}
-        data-resizing={resizing || over || undefined}
+        data-resizing={resizing || float || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !view && last !== "device" && setLast(null)}
-        className={cx("sidebar-motion h-full overflow-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
-        <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 flex-col gap-2.5", !over && !expanded && "ps-2.5")}>
+        className={cx("sidebar-motion flex h-full justify-end overflow-clip rounded-content-card", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
+        {/* Held at the end, so it slides in from the window's edge and back out, its corners round all the way. */}
+        <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 shrink-0 flex-col gap-2.5", !float && !expanded && "ps-2.5")}>
           {shown === "device" && (
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
               <DevicesPanel active={view === "device"} owner={owner} />
@@ -207,7 +218,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
           {views.includes("summary") && <Summary owner={owner} card={card} visible={shown === "summary"} />}
         </div>
       </div>
-      {view && !expanded && !over && (
+      {view && !expanded && !float && (
         <ResizeHandle label="Resize the side" resizing={resizing} setResizing={setResizing} onWidth={setPanelWidth} onClose={() => setPanelOpen(owner, false)} />
       )}
     </aside>

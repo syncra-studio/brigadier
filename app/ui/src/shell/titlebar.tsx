@@ -323,11 +323,11 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
           <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} disabled={forward === null} onClick={() => step(1)}>
             <ArrowRight />
           </TooltipIconButton>
-          {!open && (
+          <span inert={open} className="titlebar-search flex shrink-0">
             <TooltipIconButton look="strip" tooltip="Search" shortcut={keysOf("search")[0]} onClick={openSearch}>
               <MagnifyingGlassSearch />
             </TooltipIconButton>
-          )}
+          </span>
           {awakeTip && (
             <TooltipIconButton
               look="strip"
