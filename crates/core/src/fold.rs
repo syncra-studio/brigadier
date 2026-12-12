@@ -378,35 +378,7 @@ impl Fold {
                     t.tool_started(item, ts, again);
                 }
             }
-            "tool_done" => {
-                let typed = self.typed.remove(&str_of("id")).filter(|s| !s.trim().is_empty())
-                    .or_else(|| self.calls.iter().find(|c| c["id"] == item["id"]).and_then(live::call_label));
-                self.calls.retain(|c| c["id"] != item["id"]);
-                if let (true, Some(task)) = (item["cut"] == true, item["child"].as_str()) {
-                    self.tasks.push((ts, task.into()));
-                    // What the agent said it does, when its CLI said so first, before the command.
-                    if let Some(typed) = typed && self.typed.get(task).is_none_or(|s| s.trim().is_empty()) {
-                        self.typed.insert(task.into(), typed);
-                    }
-                }
-                if item["parent"].is_null() && self.agents.remove(&str_of("id")) {
-                    self.pending.ended(&str_of("id"), self.turn.is_none(), ts);
-                    // The turn open now deals with its end, unless it started it; with none, or a
-                    // held one, its wake does [D48]. An ask's or a summary's turn takes it in but tells
-                    // nothing, and leaves no flag a later wake for other work could take: a held
-                    // follow-up waits longer, by design [D108].
-                    match self.turn.as_mut() {
-                        Some(t) if t.tools.contains(&str_of("id")) || t.quiet => {}
-                        Some(t) if !t.held => t.took = true,
-                        _ => self.pending.agent = true,
-                    }
-                }
-                self.run_done(item, ts);
-                if let Some(t) = self.turn.as_mut() {
-                    t.tools.remove(&str_of("id"));
-                    t.edit_done(item);
-                }
-            }
+            "tool_done" => self.tool_done(item, ts),
             // The backend's own record of a turn's edits [D95].
             "changes" => {
                 if let Some(t) = self.turn.as_mut() {

@@ -83,7 +83,9 @@ fn prompt(
         (None, Some(n)) => ending(&n),
         // Cancelled by Stop: an end, not an error.
         (None, None) => {
-            let ok = result.as_ref().is_ok_and(|r| ok_stop(s(r, &["stopReason"])));
+            let ok = result
+                .as_ref()
+                .is_ok_and(|r| ok_stop(s(r, &["stopReason"])));
             json!({"ok": ok || (steer_refused && !st.stopped)})
         }
     };

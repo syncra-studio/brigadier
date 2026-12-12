@@ -111,7 +111,11 @@ pub(super) fn steer(
             // Logged but its agent hasn't read it: handed, till its receipt settles the row.
             let unread = went
                 && core::fold(dir, true).is_ok_and(|f| {
-                    let w = f.fold.waiting.iter().any(|w| w.cid.as_deref() == Some(&cid));
+                    let w = f
+                        .fold
+                        .waiting
+                        .iter()
+                        .any(|w| w.cid.as_deref() == Some(&cid));
                     w && f.fold.acking.contains_key(&cid)
                 });
             match q.items.iter_mut().find(|i| i.id == qid) {

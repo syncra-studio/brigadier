@@ -87,7 +87,11 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
         let cid = cid.take().unwrap_or_default();
         let keep = if idx == last { own } else { prompt.len() };
         let retry = (retryable || (was_asked && idx > 0)).then(|| prompt[..keep].to_vec());
-        let steers = if idx == last { std::mem::take(&mut steers) } else { vec![] };
+        let steers = if idx == last {
+            std::mem::take(&mut steers)
+        } else {
+            vec![]
+        };
         let params = json!({"sessionId": sid, "prompt": prompt});
         let turn = st.turn;
         let id = ask(
