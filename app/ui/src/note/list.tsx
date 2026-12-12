@@ -15,7 +15,7 @@ import { EditPencil, Trash } from "../icons/thread";
 import { ago } from "../panel/words";
 import { deletedNotes } from "../notes/route";
 import { setNoteTitle } from "../shell/note-tab";
-import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
+import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { PIN_WORDS } from "../../../shared/pins";
 import { DeletedLine } from "./top-bar";
@@ -190,7 +190,7 @@ export function NotesColumn({
           const row = deleting;
           setDeleting(null);
           if (row?.id === note) onDeleteOpen();
-          else if (row) void run(["delete", row.id]).then((reply) => (reply.ok ? deletedNotes.add(row.id) : showToast(failure(reply), { tone: "error" })));
+          else if (row) void run(["delete", row.id]).then((reply) => (reply.ok ? (deletedNotes.add(row.id), dropNotePin(row.id)) : showToast(failure(reply), { tone: "error" })));
         }}
       />
     </aside>

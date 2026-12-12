@@ -258,23 +258,23 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "delete" => {
             let note = arg(args, 3)?;
             let (home, path) = at(note)?;
-            if !home.exists() {
-                return Ok(json!({"ok": true}));
+            if home.exists() {
+                let _lock = lock_dir(&home)?;
+                // A phone's, which doesn't finish a move (`settle`): not while a chat it records is
+                // a session that doesn't name it yet, so the move's record isn't lost.
+                let moving = |c: &String| core::load(data, c).is_ok() && !bound(data, &home, note, c);
+                if here && chats_of(&home, note).iter().any(moving) {
+                    return Ok(
+                        json!({"ok": false, "error": "This note is still moving. Try again on your Mac."}),
+                    );
+                }
+                drop_chat(data, &home, note)?;
+                images::remove(&path)?;
+                remove(&path)?;
+                list::pin(&home, note, false)?;
+                list::invalidate(&path);
             }
-            let _lock = lock_dir(&home)?;
-            // A phone's, which doesn't finish a move (`settle`): not while a chat it records is
-            // a session that doesn't name it yet, so the move's record isn't lost.
-            let moving = |c: &String| core::load(data, c).is_ok() && !bound(data, &home, note, c);
-            if here && chats_of(&home, note).iter().any(moving) {
-                return Ok(
-                    json!({"ok": false, "error": "This note is still moving. Try again on your Mac."}),
-                );
-            }
-            drop_chat(data, &home, note)?;
-            images::remove(&path)?;
-            remove(&path)?;
-            list::pin(&home, note, false)?;
-            list::invalidate(&path);
+            crate::pins::drop_note(data, note)?;
             Ok(json!({"ok": true}))
         }
         "image" => {
