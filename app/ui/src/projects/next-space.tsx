@@ -6,7 +6,9 @@ import { Kbd } from "../components/kbd";
 import { NavRow } from "../components/nav";
 import { Skeleton } from "../components/skeleton";
 import { useSidebar } from "../components/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Folder, FolderPlus, Plus } from "../icons";
+import { Avatar } from "../landing/pr-parts";
 import { AskIdentity } from "../onboarding/sources";
 import { BrandMark } from "../settings/plugins-marks";
 import { askProjectRename } from "../sidebar/project-row";
@@ -52,6 +54,39 @@ export function CandidateIcon({ candidate }: { candidate: Candidate }) {
   return <Folder className="size-icon-sm shrink-0 text-faint-foreground" />;
 }
 
+const CHIP = "flex h-6 shrink-0 cursor-pointer items-center rounded-capsule text-xs text-muted-foreground hover:bg-fill-hover hover:text-foreground aria-pressed:bg-fill-active aria-pressed:font-semibold aria-pressed:text-foreground";
+
+/** Whose GitHub's are, as their pictures: one keeps the list to its own and opens to its name, All shows everyone's. */
+function Accounts({ owners, value, onPick }: { owners: [string, number][]; value: string | null; onPick: (owner: string | null) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [value]);
+  return (
+    <div ref={strip} role="group" aria-label={ADD_WORDS.accounts} className="hide-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto px-2 pb-1 motion-safe:scroll-smooth">
+      <button type="button" tabIndex={-1} aria-pressed={value === null} className={cx(CHIP, "bg-fill px-2.25")} onClick={() => onPick(null)}>
+        {ADD_WORDS.all}
+      </button>
+      {owners.map(([login, count]) => (
+        <Tooltip key={login}>
+          <TooltipTrigger render={<button type="button" tabIndex={-1} aria-label={login} aria-pressed={value === login} className={cx(CHIP, value !== login && "opacity-75 hover:opacity-100")} onClick={() => onPick(login)} />}>
+            <Avatar login={login} size="size-6" untitled />
+            <span className="bar-item" data-open={value === login || undefined}>
+              <span className="min-w-0 overflow-hidden whitespace-nowrap">
+                <span className="ps-1.25 pe-2.25">{login}</span>
+              </span>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {login}
+            <span className="ms-2 text-faint-foreground">{count}</span>
+          </TooltipContent>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
 export function NextSpace({ initial, next, active, offline, onPreview, onCancel }: {
   /** What the field starts with: a door's typed path or name. */
   initial: string;
@@ -68,7 +103,10 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const { sections, order, note, loading } = useCandidates(query);
+  const [account, setAccount] = useState<string | null>(null);
+  const { sections, order, owners, note, loading } = useCandidates(query, true, account);
+  const owner = owners.some(([login]) => login === account) ? account : null;
+  const narrow = (to: string | null) => (setAccount(to), setPicked(null), field.current?.focus());
   const chosen = order.find((each) => each.key === picked) ?? order[0];
   const tint = tintFor(chosen, next);
   const typed = query.trim();
@@ -124,6 +162,13 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
               event.preventDefault();
               if (chosen) add(chosen);
               else if (typed) empty();
+            } else if (event.key === "Tab" && owners.length > 1) {
+              // Tab walks the accounts; past the last, and back before All, it leaves the field as ever.
+              const walk = [null, ...owners.map(([login]) => login)];
+              const to = walk.indexOf(owner) + (event.shiftKey ? -1 : 1);
+              if (to < 0 || to >= walk.length) return;
+              event.preventDefault();
+              narrow(walk[to]!);
             } else if (event.key === "Escape") {
               event.preventDefault();
               onCancel();
@@ -134,11 +179,15 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
       </div>
       <div ref={list} className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
         {offline && <p className="px-2 py-1 text-xs text-faint-foreground">{ADD_WORDS.offline}</p>}
-        {sections.map(([title, items]) => (
+        {sections.map(([title, items]) => {
+          // One account's with none left by that name still shows the accounts, to choose another.
+          const accounts = title === ADD_WORDS.github && owners.length > 1 && (items.length > 0 || owner !== null);
+          return (
           <section key={title} className="flex flex-col gap-px">
-            {title && (items.length > 0 || (title === ADD_WORDS.here && loading) || (title === ADD_WORDS.github && note)) && <p className="px-2 pt-2.5 pb-1 text-2xs font-semibold text-faint-foreground">{title}</p>}
+            {title && (items.length > 0 || accounts || (title === ADD_WORDS.here && loading) || (title === ADD_WORDS.github && note)) && <p className="px-2 pt-2.5 pb-1 text-2xs font-semibold text-faint-foreground">{title}</p>}
             {title === ADD_WORDS.here && loading && [0, 1].map((each) => <Skeleton key={each} className="mx-2 h-5" />)}
             {title === ADD_WORDS.github && note && <p className="px-2 pb-1 text-xs text-faint-foreground">{note}</p>}
+            {accounts && <Accounts owners={owners} value={owner} onPick={narrow} />}
             {items.map((each) => (
               <NavRow
                 key={each.key}
@@ -155,7 +204,8 @@ export function NextSpace({ initial, next, active, offline, onPreview, onCancel 
               </NavRow>
             ))}
           </section>
-        ))}
+          );
+        })}
         {order.length === 0 && !loading && typed && (
           <div className="flex flex-col gap-0.5 px-2 pt-3">
             <p className="text-label font-semibold">{ADD_WORDS.nothing}</p>

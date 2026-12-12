@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import { showToast } from "../components/toast";
 import { connected, useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
+import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
 import { baseName } from "../onboarding/sources";
 import { tintOf } from "../sidebar/row";
@@ -49,14 +50,18 @@ export function lookAround(): void {
       github: github.status === "fulfilled" ? github.value : was.github,
       parent: history.status === "fulfilled" ? history.value.parent : was.parent,
     });
+    const { github: now } = around.get();
+    if (now && "repos" in now) warmAvatars(new Set(now.repos.map((each) => ownerOf(each.name))));
   });
 }
 
-/** Each daemon reads the GitHub list once it's up, so the first look shows it at once [D678, D627]. */
+const ownerOf = (repo: string) => repo.split("/")[0]!;
+
+/** Each daemon reads the GitHub list once it's up, and its owners' pictures load, so the first look shows both at once [D678, D627]. */
 export function useWarmProjects(): void {
   const pid = useDaemon().daemon?.pid;
   useEffect(() => {
-    if (pid) run(["projects", "warm"]).catch(() => {});
+    if (pid) run(["projects", "warm"]).then(lookAround, () => {});
   }, [pid]);
 }
 
@@ -87,10 +92,13 @@ function typedCandidate(typed: string): Candidate | undefined {
 /** A candidate as its row reads: a pasted URL says it clones. */
 export const labelOf = (candidate: Candidate) => (candidate.kind === "clone" ? ADD_WORDS.clone(candidate.name) : candidate.name);
 
-export type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; note?: string; loading: boolean };
+export type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; owners: [string, number][]; note?: string; loading: boolean };
 
-/** Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. */
-export function useCandidates(query: string, hidden = true): Sections {
+/**
+ * Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. `owner`
+ * keeps GitHub's to one account's; `owners` is each account with how many of its match, newest first.
+ */
+export function useCandidates(query: string, hidden = true, owner: string | null = null): Sections {
   const { nearby, github } = around.use();
   const projects = useProjects();
   useEffect(lookAround, []);
@@ -103,9 +111,14 @@ export function useCandidates(query: string, hidden = true): Sections {
       .filter((each) => !added.has(each.path) && has(each.name))
       .map((each): Candidate => ({ key: `folder:${each.path}`, kind: "folder", name: each.name, hint: parentName(each.path), path: each.path }));
     const seen = new Set<string>();
-    const repos = (github && "repos" in github ? github.repos : [])
-      .filter((each) => !seen.has(each.name) && (seen.add(each.name), !added.has(folderFromUrl(each.name).toLowerCase())) && has(each.name, each.description))
-      .map((each): Candidate => ({ key: `github:${each.name}`, kind: "github", name: folderFromUrl(each.name), hint: each.name.split("/")[0]!, repo: each.name, account: each.account }));
+    const mine = (github && "repos" in github ? github.repos : []).filter((each) => !seen.has(each.name) && (seen.add(each.name), !added.has(folderFromUrl(each.name).toLowerCase())));
+    const counts = new Map<string, number>();
+    for (const each of mine) counts.set(ownerOf(each.name), (counts.get(ownerOf(each.name)) ?? 0) + Number(has(each.name, each.description)));
+    // An account whose last one was just added no longer narrows.
+    const only = owner !== null && counts.has(owner) ? owner : null;
+    const repos = mine
+      .filter((each) => (only === null || ownerOf(each.name) === only) && has(each.name, each.description))
+      .map((each): Candidate => ({ key: `github:${each.name}`, kind: "github", name: folderFromUrl(each.name), hint: ownerOf(each.name), repo: each.name, account: each.account }));
     const out = !hidden ? [] : (projects ?? [])
       .filter((each) => each.out_of_sidebar && !each.leaving && has(each.name))
       .toSorted((a, b) => b.added - a.added)
@@ -118,8 +131,8 @@ export function useCandidates(query: string, hidden = true): Sections {
       [ADD_WORDS.hidden, out],
     ];
     const note = github && "gh" in github ? (github.gh === "missing" ? ADD_WORDS.noGh : ADD_WORDS.signedOut) : undefined;
-    return { first, sections, order: sections.flatMap(([, list]) => list), note, loading: nearby === undefined };
-  }, [query, nearby, github, projects, hidden]);
+    return { first, sections, order: sections.flatMap(([, list]) => list), owners: [...counts], note, loading: nearby === undefined };
+  }, [query, nearby, github, projects, hidden, owner]);
 }
 
 /** Where a clone or a new project goes: the folder most of yours are in. */

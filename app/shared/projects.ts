@@ -48,6 +48,8 @@ export const ADD_WORDS = {
   field: "Add a project",
   here: "On this Mac",
   github: "GitHub",
+  accounts: "Accounts",
+  all: "All",
   hidden: "Not in the sidebar",
   notAdded: "Not added yet",
   choose: "Choose a folder…",
