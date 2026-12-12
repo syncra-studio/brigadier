@@ -181,7 +181,7 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
         {/* Over the "…"'s own square, so the title's width holds as they swap. */}
         {shown && (
           <span data-slot="tab-mark" className={cx("pointer-events-none absolute inset-y-0 flex items-center justify-center", plain ? "end-0 w-7" : "end-1.5 w-4", SWAP_OUT)}>
-            <SidebarMark mark={shown} label={words ?? ""} />
+            <SidebarMark mark={shown} label={words ?? ""} row={row} />
           </span>
         )}
       </ContextMenuTrigger>
