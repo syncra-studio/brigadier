@@ -92,6 +92,35 @@ export function Pin(props: IconProps) {
   );
 }
 
+/** The Inbox, every project's sessions: a tray, where a project has its square. */
+export function Tray(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M3 14.25 5.85 5.4a1.5 1.5 0 0 1 1.43-.9h9.44a1.5 1.5 0 0 1 1.43.9L21 14.25V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-3.75Z" />
+      <path d="M3 14.25h4.8c.45 0 .75.3.9.75a3.45 3.45 0 0 0 6.6 0c.15-.45.45-.75.9-.75H21" />
+    </svg>
+  );
+}
+
+/** Tray, its bed solid: the Inbox while it shows. */
+export function TrayFilled(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M3 14.25 5.85 5.4a1.5 1.5 0 0 1 1.43-.9h9.44a1.5 1.5 0 0 1 1.43.9L21 14.25" />
+      <path fill="currentColor" d="M3 14.25h4.8c.45 0 .75.3.9.75a3.45 3.45 0 0 0 6.6 0c.15-.45.45-.75.9-.75H21V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-3.75Z" />
+    </svg>
+  );
+}
+
+/** Pin, solid: what is pinned. */
+export function PinFilled(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path d="M12.8636 3.26026C13.9444 1.74705 16.1254 1.56655 17.4403 2.88148L21.1185 6.55971C22.4335 7.87464 22.2529 10.0556 20.7397 11.1364L16.4786 14.1801C16.1638 14.405 16 14.7305 16 15V17.5C16 18.9069 15.0409 19.9513 13.976 20.4104C12.9046 20.8724 11.4792 20.8468 10.4568 19.8243L8.02332 17.3909L3.70711 21.7071C3.31658 22.0976 2.68342 22.0976 2.29289 21.7071C1.90237 21.3166 1.90237 20.6834 2.29289 20.2929L6.60911 15.9767L4.17567 13.5432C3.1532 12.5208 3.12762 11.0954 3.58957 10.024C4.04871 8.95908 5.09306 8 6.5 8H9C9.26948 8 9.59505 7.8362 9.81994 7.52136L12.8636 3.26026Z" />
+    </svg>
+  );
+}
+
 export function Unpin(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>

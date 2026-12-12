@@ -2216,6 +2216,23 @@
   background-color: var(--color-link);
   outline: 1.5px solid var(--color-ground);
 }
+/* The Inbox's count of sessions waiting on you, where a project shows its dot. */
+@utility sidebar-space-count {
+  position: absolute;
+  top: -1px;
+  inset-inline-start: 15px;
+  min-width: 13px;
+  height: 13px;
+  padding-inline: 3px;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-link);
+  color: var(--color-ground);
+  font-size: var(--text-badge);
+  font-weight: var(--font-weight-semibold);
+  line-height: 13px;
+  text-align: center;
+  outline: 1.5px solid var(--color-ground);
+}
 /* The footer + button: fades and shrinks out while the New project page is open. */
 @utility sidebar-plus-btn {
   transition:

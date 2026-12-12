@@ -7,7 +7,8 @@ import { Kbd } from "../components/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { newSession } from "../home/start";
-import { ArrowDown, Branch, Check, Chats, ChevronUpDown, Copy, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider, Sparkle } from "../icons";
+import { ArrowDown, Branch, Check, ChevronUpDown, Copy, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider, Sparkle } from "../icons";
+import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
 import { useGit } from "../panel/git";
 import { setPanelOpen, usePanelMemory } from "../panel/memory";
@@ -70,7 +71,7 @@ export type Space = { id: string; project?: Project; rows: SessionRow[] };
 export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewProject?: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const shown = spaces.filter((each) => (each.project?.name ?? "All sessions").toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = spaces.filter((each) => (each.project?.name ?? INBOX).toLowerCase().includes(query.trim().toLowerCase()));
   const pick = (id: string) => {
     onSpace(id);
     setOpen(false);
@@ -87,7 +88,7 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
       >
         <PopoverTrigger render={<button type="button" className="flex h-6 min-w-0 cursor-pointer items-center gap-1.75 rounded-control px-1 hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill" />}>
           <SpaceBadge space={current} />
-          <span className="min-w-0 truncate text-xs font-semibold">{current.project?.name ?? "All sessions"}</span>
+          <span className="min-w-0 truncate text-xs font-semibold">{current.project?.name ?? INBOX}</span>
           <ChevronUpDown className="size-icon-xs shrink-0 text-faint-foreground" />
         </PopoverTrigger>
         <PopoverContent side="bottom" align="start" padded={false} className="flex w-67 flex-col p-1.5">
@@ -113,7 +114,7 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
                 className={cx("flex h-7.5 cursor-pointer items-center gap-2.25 rounded-menu-item px-2 text-xs hover:bg-fill focus-visible:focus-ring", here && "bg-fill-hover font-semibold")}
               >
                 <SpaceBadge space={each} />
-                <span className="min-w-0 truncate">{each.project?.name ?? "All sessions"}</span>
+                <span className="min-w-0 truncate">{each.project?.name ?? INBOX}</span>
                 <span className="shrink-0 text-2xs text-faint-foreground">{each.project ? each.rows.length || "" : needs ? `${needs} need you` : ""}</span>
                 <span className="flex-1" />
                 {here ? <Check className="size-icon-xs shrink-0" /> : attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
@@ -151,14 +152,13 @@ export function SpaceHeader({ spaces, current, active, onSpace, onNewProject }: 
   );
 }
 
-/** A space's 16 badge: its project's, or All's. */
+/** What the space of every project's sessions is called. */
+export const INBOX = "Inbox";
+
+/** A space's 16 badge: its project's, or the Inbox's bare tray. */
 export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
   if (space.project) return <ProjectBadge id={space.project.id} name={space.project.name} icon={space.project.icon} size={size} />;
-  return (
-    <span aria-hidden className={cx("flex shrink-0 items-center justify-center rounded-badge bg-fill-hover", size)}>
-      <Chats className="size-3" />
-    </span>
-  );
+  return <Tray className={cx("shrink-0", size)} />;
 }
 
 /** The line under the favourites: Clear archives the space's finished sessions, saying how many on hover (iKtFT). */

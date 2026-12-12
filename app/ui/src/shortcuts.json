@@ -17,7 +17,7 @@
   { "id": "next-waiting", "keys": ["CmdOrCtrl+Alt+A"], "name": "Next waiting session", "line": "Open the next session waiting on you" },
   { "id": "next-session", "keys": ["CmdOrCtrl+Alt+Down"], "name": "Next session", "line": "Open the session below the open one in the sidebar" },
   { "id": "previous-session", "keys": ["CmdOrCtrl+Alt+Up"], "name": "Previous session", "line": "Open the session above the open one in the sidebar" },
-  { "id": "show-space", "keys": ["Ctrl+1–9"], "other": ["Alt+1–9"], "name": "Show space", "line": "1 shows All sessions, 2 to 9 your projects in the sidebar's order" },
+  { "id": "show-space", "keys": ["Ctrl+1–9"], "other": ["Alt+1–9"], "name": "Show space", "line": "1 shows the Inbox, 2 to 9 your projects in the sidebar's order" },
   { "id": "clear", "keys": ["CmdOrCtrl+Shift+K"], "name": "Clear", "line": "Archive the project's finished sessions" },
   { "id": "library", "keys": ["CmdOrCtrl+Shift+L"], "name": "Library", "line": "Show the Library: projects, notes, keep awake, usage and archive" },
 
