@@ -32,9 +32,7 @@ When to use:
 - On a big greenfield screen or major redesign: ask first with your normal question tool (\"Sketch 2-3 quick options first\" vs \"Just build it\").
 - Never for small fixes or routine features in an existing design system: build those directly and preview with `brigadier show <url>`.
 
-Each --option takes \"<name>|<why>|<path or URL>\" (or \"<name>|<path>\" or \"<path>\"). Read the project's existing tokens/copy first so options feel real. When the project has a dev server and its own component kit, prefer real kit routes: run it with `brigadier preview`, build each option as a page there, and pass its localhost URL.
-
-Post each mockup set as soon as it is ready. Don't hold finished sets back to show several at once.
+Each --option takes \"<name>|<why>|<path or URL>\" (or \"<name>|<path>\" or \"<path>\"). Read the project's existing tokens/copy first so options feel real. When the project has a dev server and its own component kit, prefer real kit routes: run it with `brigadier preview`, build each option as a page there, and pass its localhost URL. Post each mockup set as soon as it is ready. Don't hold finished sets back to show several at once.
 
 The user annotates with numbered pins or replies in chat; then either post a revised mockup or build the chosen option into the real app using its saved file path or URL as reference.";
 
@@ -62,27 +60,16 @@ fn new_id(dir: &Path) -> String {
 /// Whether `raw` is an http(s) address on this computer: localhost, 127.0.0.1 or [::1], any port.
 fn loopback(raw: &str) -> bool {
     let lower = raw.to_ascii_lowercase();
-    let Some(rest) = lower
-        .strip_prefix("http://")
-        .or_else(|| lower.strip_prefix("https://"))
-    else {
-        return false;
-    };
-    if raw.contains(['\\', ' ', '\t', '\n']) {
-        return false;
-    }
+    let (scheme, rest) = lower.split_once("://").unwrap_or_default();
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let end = if authority.starts_with('[') {
-        authority.find(']').map_or(0, |i| i + 1)
-    } else {
-        authority.find(':').unwrap_or(authority.len())
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !p.ends_with(']') => (h, Some(p)),
+        _ => (authority, None),
     };
-    let (host, port) = authority.split_at(end);
-    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
-        && (port.is_empty()
-            || port
-                .strip_prefix(':')
-                .is_some_and(|p| p.parse::<u16>().is_ok_and(|n| n > 0)))
+    matches!(scheme, "http" | "https")
+        && !raw.contains(['\\', ' ', '\t', '\n'])
+        && matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+        && port.is_none_or(|p| p.parse::<u16>().is_ok_and(|n| n > 0))
 }
 
 /// Detects whether a file is an HTML mockup or a static image still, returning `(Kind, ext)`.
@@ -346,79 +333,55 @@ pub(super) fn run(
         let mut items = Vec::with_capacity(parsed.len());
         for (idx, opt) in parsed.into_iter().enumerate() {
             let key = KEYS[idx].to_string();
-            let is_rec = recommended
-                .as_deref()
-                .is_some_and(|r| r == key || r == (idx + 1).to_string());
-            if loopback(&opt.file) {
-                let (saved, warnings) =
-                    capture_html_shot(&owner_dir, &owner, &mid, &key, &opt.file, viewport, at);
-                if !warnings.is_empty() {
-                    summary_warnings.push(format!("{key}: {}", warnings.join("; ")));
-                }
-                let shot = saved.map(|(att_id, att_url)| {
-                    created_atts.push(att_id);
-                    att_url
-                });
-                items.push(OptionItem {
-                    key,
-                    name: opt.name,
-                    why: opt.why,
-                    kind: Kind::Url,
-                    file: String::new(),
-                    path: None,
-                    url: opt.file,
-                    shot,
-                    recommended: is_rec,
-                    warnings,
-                });
-                continue;
-            }
-            if opt.file.contains("://") {
-                return Err(format!(
-                    "{} is not a local preview. Only http://localhost, 127.0.0.1 or [::1] addresses can be mockups.",
-                    opt.file
-                ));
-            }
-            let src = resolve_file(&cwd, &opt.file)?;
-            let (kind, ext) = detect_kind(&src)?;
-            let bytes =
-                fs::read(&src).map_err(|e| format!("Could not read {}: {e}", src.display()))?;
-            let file_name = format!("{key}.{ext}");
-            let dest = dest_dir.join(&file_name);
-            fs::write(&dest, &bytes)
-                .map_err(|e| format!("Could not save {}: {e}", dest.display()))?;
-            let (url, shot, warnings) = match kind {
-                Kind::Html => {
+            let (kind, file, path, url, shot) = if loopback(&opt.file) {
+                (Kind::Url, String::new(), None, opt.file, None)
+            } else if opt.file.contains("://") {
+                return Err(format!("{} isn't a localhost preview.", opt.file));
+            } else {
+                let src = resolve_file(&cwd, &opt.file)?;
+                let (kind, ext) = detect_kind(&src)?;
+                let bytes =
+                    fs::read(&src).map_err(|e| format!("Could not read {}: {e}", src.display()))?;
+                let file_name = format!("{key}.{ext}");
+                let dest = dest_dir.join(&file_name);
+                fs::write(&dest, &bytes)
+                    .map_err(|e| format!("Could not save {}: {e}", dest.display()))?;
+                let path = Some(dest.to_string_lossy().to_string());
+                if kind == Kind::Html {
                     let url = format!("mockup://{owner}/{mid}/{key}?{at}");
-                    let (saved, warnings) =
-                        capture_html_shot(&owner_dir, &owner, &mid, &key, &url, viewport, at);
-                    if !warnings.is_empty() {
-                        summary_warnings.push(format!("{key}: {}", warnings.join("; ")));
-                    }
-                    let shot = saved.map(|(att_id, att_url)| {
-                        created_atts.push(att_id);
-                        att_url
-                    });
-                    (url, shot, warnings)
-                }
-                Kind::Image | Kind::Url => {
+                    (kind, file_name, path, url, None)
+                } else {
                     let (att_id, att) =
                         save_attachment(&owner_dir, &owner, &mid, &key, ext, &bytes, at)
                             .map_err(|e| format!("Could not save image attachment: {e}"))?;
                     created_atts.push(att_id);
-                    (att.clone(), Some(att), Vec::new())
+                    (kind, file_name, path, att.clone(), Some(att))
                 }
             };
+            let (shot, warnings) = if shot.is_some() {
+                (shot, Vec::new())
+            } else {
+                let (saved, warnings) =
+                    capture_html_shot(&owner_dir, &owner, &mid, &key, &url, viewport, at);
+                if !warnings.is_empty() {
+                    summary_warnings.push(format!("{key}: {}", warnings.join("; ")));
+                }
+                created_atts.extend(saved.as_ref().map(|(att_id, _)| att_id.clone()));
+                (saved.map(|(_, att_url)| att_url), warnings)
+            };
+            let recommended = recommended
+                .as_deref()
+                .is_some_and(|r| r == key || r == (idx + 1).to_string());
             items.push(OptionItem {
                 key,
                 name: opt.name,
                 why: opt.why,
                 kind,
-                file: file_name,
-                path: Some(dest.to_string_lossy().to_string()),
+                file,
+                path,
                 url,
                 shot,
-                recommended: is_rec,
+                recommended,
                 warnings,
             });
         }
