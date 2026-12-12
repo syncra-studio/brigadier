@@ -28,10 +28,12 @@ export function setCapsView(change: Partial<View>): void {
 
 /** The main window's Extensions sheet (plugins-sheet): open, and the detail of the `plugins/<detail>` route it shows. */
 export const sheet = store<{ open: boolean; detail: string | null }>({ open: false, detail: null });
-/** Opens the sheet at a `plugins` route, on Add's `way` where given; it shows MCP servers unless it last showed Skills. */
+/** Opens the sheet at a `plugins` route, on Add's `way` where given; under Skills for a skill, else MCP servers unless it last showed Skills. */
 export function openExtensionsSheet(route: string, way?: string): void {
-  setCapsView({ add: (way as Way | undefined) ?? null, show: view.show === "skill" ? "skill" : "mcp" });
-  sheet.set({ open: true, detail: route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null });
+  const detail = route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null;
+  const skill = detail?.startsWith("skill:") || (!detail?.startsWith("server:") && view.show === "skill");
+  setCapsView({ add: (way as Way | undefined) ?? null, show: skill ? "skill" : "mcp" });
+  sheet.set({ open: true, detail });
 }
 
 /** Opens Extensions, on Add's `way` where given: the sheet in the main window, Settings' page in its own. */

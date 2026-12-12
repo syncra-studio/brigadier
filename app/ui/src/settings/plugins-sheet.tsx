@@ -1,4 +1,4 @@
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogTitle, SHEET_FRAME } from "../components/dialog";
@@ -6,7 +6,7 @@ import { NavList, NavRow, NavSection } from "../components/nav";
 import { ChevronRight, Globe, type IconProps, Mcp, Plugin, ToolsSkills } from "../icons";
 import type { ModItem } from "../../../shared/mods";
 import { SearchField } from "./archived-toolbar";
-import { ExtensionsPage, matches, PLUGINS_ROWS, usePlugins } from "./plugins";
+import { ExtensionsPage, matches, PLUGINS_ROWS, type Plugins, usePlugins } from "./plugins";
 import { MOD_STYLE } from "./plugins-integrations";
 import { rowsOf } from "./plugins-list";
 import { setCapsView, sheet, useCapsView } from "./plugins-nav";
@@ -23,6 +23,12 @@ const wordOf = (mod: ModItem) => (mod.status === "downloading" ? "Getting" : !mo
 
 export function ExtensionsSheet() {
   const { open, detail } = sheet.use();
+  // Going elsewhere (the commander, a notice) leaves the sheet behind, as project settings does.
+  useEffect(() => {
+    const leave = () => sheet.set({ open: false, detail: null });
+    addEventListener("hashchange", leave);
+    return () => removeEventListener("hashchange", leave);
+  }, []);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && sheet.set({ open: false, detail })}>
       <DialogContent frame={SHEET_FRAME}>
@@ -38,7 +44,10 @@ function Sheet({ detail }: { detail: string | null }) {
   const { show, add } = useCapsView();
   const plugins = usePlugins();
   const [query, setQuery] = useState("");
-  const { value, mods } = plugins;
+  // What the page shows, its own edits in: the counts, dots and crumb follow them at once.
+  const [shown, setShown] = useState<Plugins | null>(null);
+  const value = shown ?? plugins.value;
+  const { mods } = plugins;
   const onDetail = (to: string | null) => sheet.set({ open: true, detail: to });
 
   // The catalog's first-party mods first, installed or not; then the user's own.
@@ -123,7 +132,7 @@ function Sheet({ detail }: { detail: string | null }) {
           <div className="h-4 shrink-0" />
         )}
         <div className="flex min-h-0 flex-1">
-          <ExtensionsPage {...plugins} inline title={picked === "skill" ? PLUGINS_ROWS.skill.label : PLUGINS_ROWS.server.label} detail={detail} onDetail={onDetail} />
+          <ExtensionsPage {...plugins} inline title={parent.name} detail={detail} onDetail={onDetail} onShown={setShown} />
         </div>
       </div>
     </div>
