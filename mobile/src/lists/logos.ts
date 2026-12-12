@@ -141,7 +141,7 @@ computers.subscribe(() => {
     for (const project of list.projects) {
       const key = `${pk}\n${project.id}`;
       const pick = pickOf(project);
-      if (fresh || picks.get(key) !== pick) void ensureProjectLogo(pk, project, fresh);
+      if (fresh || picks.get(key) !== pick) void ensureProjectLogo(pk, project, true);
       picks.set(key, pick);
     }
   }
