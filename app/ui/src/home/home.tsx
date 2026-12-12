@@ -42,11 +42,12 @@ type Ran = { project: string | null; sent: number; backend: string; model?: stri
  * Home's draft on Rust's data [D161], a project's or Chats'. The model: the one picked here, else the project's last session's, else the first an agent offers there,
  * one on this computer first; only a model the list still has counts [D129].
  */
-export function HomeDraft() {
+export function HomeDraft({ review }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string }) {
   const { daemon, rows, projects: savedProjects } = useDaemon();
   const name = useProfile().value?.name ?? "";
   const projects = useProjects()?.filter((each) => !each.pending);
-  const draft = useHomeDraft();
+  const shared = useHomeDraft();
+  const draft = review ? { ...shared, review } : shared;
   const accounts = useAccounts().agents;
   const key = draftKey(draft);
   const ran = (rows ?? []) as Ran[];

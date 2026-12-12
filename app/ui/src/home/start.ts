@@ -101,11 +101,12 @@ export function newChatIn(project: string, worktree: string, name: string): void
   selectTab(HOME, CHAT);
 }
 
-/** New chat, from anywhere: Home in the sidebar's space (by its own key and Inbox id: sidebar/space.tsx imports this file); in the Inbox, the draft last open. */
-export function newChat(): void {
+/** New chat's project: the sidebar's space (by its own key and Inbox id: sidebar/space.tsx imports this file); in the Inbox, the draft last open. */
+export function spaceProject(): string | null {
   const space = JSON.parse(localStorage.getItem("sidebar.space") ?? '"all"') as string;
-  newSession(space === "all" ? draft.get().project : space);
+  return space === "all" ? draft.get().project : space;
 }
+export const newChat = () => newSession(spaceProject());
 
 const keyOf = (project: string | null) => draftKey({ project });
 /** Words, chips and files go from one draft to another, which has none. */
@@ -305,7 +306,6 @@ async function restore(key: string): Promise<void> {
 }
 
 export { sessionId };
-
 /** Where a project's session works: `base` for a new worktree, `worktree` for an existing one. */
 export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string };
 

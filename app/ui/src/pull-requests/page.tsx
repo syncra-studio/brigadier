@@ -41,7 +41,7 @@ export function PrPage({ target, chat, children }: { target: string; chat: strin
 export function ReviewDraft({ review }: { review: string }) {
   // Its tabs its own, apart from Home's and a project's draft, which its start must not carry away [D162].
   useLayoutEffect(() => setHomeDraft({ review }), [review]);
-  return <HomeDraft />;
+  return <HomeDraft review={review} />;
 }
 
 /** The page's tabs are its PRs [D237]: a file, attachment or link the review chat opens shows on the chat's own page, in its tabs. */

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
 import { UsageRing } from "../accounts/usage-ring";
 import { Button } from "../components/button";
@@ -12,9 +12,10 @@ import { NoticeRow, RailItem } from "../components/composer/rail";
 import { SendButton } from "../components/composer/send-button";
 import { showToast } from "../components/toast";
 import { openThread } from "../daemon";
+import { store } from "../onboarding/api";
 import { BrigadierMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
-import { type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
+import { draftOf, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
 import { usePutBack } from "../session/side";
 import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
@@ -43,6 +44,10 @@ function useGreeting(on: boolean): string {
   }, [on]);
   return greeting(now);
 }
+
+/** Inside ⌘K's bar (New session): the composer alone, `lead` and `end` either side of its field, the project's pills in its footer. */
+export const InBar = createContext<{ lead: ReactNode; end: ReactNode } | null>(null);
+const barOpen = store(false);
 
 export type HomeProps = {
   /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
@@ -113,6 +118,7 @@ export type HomeProps = {
  */
 export function HomeView(props: HomeProps) {
   const { name, projects, project, offline } = props;
+  const bar = useContext(InBar);
   const salutation = useGreeting(Boolean(name));
   const [empty, setEmpty] = useState(() => !props.initial || isEmpty(props.initial));
   // Why a new chat from here was refused, once its words are back [C65].
@@ -165,7 +171,17 @@ export function HomeView(props: HomeProps) {
     props.onSend(plainText(parts).trim(), payload(parts, tiles));
     files.sent();
   };
-  useEffect(() => field.current?.focus(), [props.focus]);
+  // In the bar, a frame on: the dialog puts focus back on itself as the search field leaves.
+  useEffect(() => void (bar ? requestAnimationFrame(() => field.current?.focus()) : field.current?.focus()), [props.focus]);
+  // The bar's composer types into the draft Home may show behind it: Home takes it as the bar closes, as setting a field focuses it.
+  const covered = barOpen.use();
+  useEffect(() => (bar ? (barOpen.set(true), () => barOpen.set(false)) : undefined), []);
+  useEffect(() => (bar || !covered || props.draft === undefined ? undefined : () => {
+    const now = draftOf(props.draft!);
+    if (!now || JSON.stringify(now.parts) === JSON.stringify(typed.current)) return;
+    field.current?.set(now.parts);
+    setEmpty(isEmpty(now));
+  }), [covered]);
   // After a restart the draft is Rust's alone: it comes back unless something was typed first.
   useEffect(() => {
     if (props.initial?.attachmentIds.length) files.restore(props.initial.attachmentIds);
@@ -178,6 +194,19 @@ export function HomeView(props: HomeProps) {
     });
   }, []);
   const setUp = props.groups?.find((group) => group.unavailable);
+  // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
+  const utility = (
+    <UtilityBar className={projects ? undefined : "invisible"}>
+      <ProjectPicker projects={projects ?? []} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />
+      {project?.kind === "folder" && project.folder && <RepoCount folder={project.folder} />}
+      {project && project.kind !== "folder" && (
+        <>
+          <WorkInPicker value={props.workIn} onChange={props.onWorkIn} repo={project.name} />
+          <BranchPicker workIn={props.workIn} repo={props.repo} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+        </>
+      )}
+    </UtilityBar>
+  );
   const composer = (
     <SharedComposer
       rail={
@@ -252,18 +281,8 @@ export function HomeView(props: HomeProps) {
               </ul>
             </RailItem>
           )}
-          <RailItem label="Composer utility bar" shown={!props.review}>
-            {/* Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake. */}
-            <UtilityBar className={projects ? undefined : "invisible"}>
-              <ProjectPicker projects={projects ?? []} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />
-              {project?.kind === "folder" && project.folder && <RepoCount folder={project.folder} />}
-              {project && project.kind !== "folder" && (
-                <>
-                  <WorkInPicker value={props.workIn} onChange={props.onWorkIn} repo={project.name} />
-                  <BranchPicker workIn={props.workIn} repo={props.repo} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
-                </>
-              )}
-            </UtilityBar>
+          <RailItem label="Composer utility bar" shown={!props.review && !bar}>
+            {utility}
           </RailItem>
         </>
       }
@@ -271,7 +290,7 @@ export function HomeView(props: HomeProps) {
       onDrop={files.onDrop}
       look={nightLook(props.overnight === true)}
       tiles={files.tilesRow}
-      plus={extras.plus}
+      plus={bar ? <>{utility}{extras.plus}</> : extras.plus}
       level={props.level}
       model={
         pickerModel && (
@@ -284,27 +303,32 @@ export function HomeView(props: HomeProps) {
       voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
       send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
-      <ComposerField
-        ref={field}
-        initial={props.initial}
-        placeholder={props.review ? "Ask about this pull request" : props.overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder}
-        autoFocus
-        attachments={files.attachments}
-        onAttach={files.attach}
-        mentions={files.mentions}
-        commands={extras.commands}
-        onOpen={extras.onOpen}
-        onChange={(parts) => {
-          typed.current = parts;
-          setEmpty(isEmpty({ parts, attachmentIds: [] }));
-          props.onDraft?.({ parts, attachmentIds: files.tileIds });
-        }}
-        onSubmit={() => send(field.current?.parts() ?? [])}
-      />
+      {/* In the bar, its row: the mode's icon, the field, then the hint and esc. */}
+      <div className={bar ? "flex items-center gap-3" : "contents"}>
+        {bar?.lead}
+        <ComposerField
+          ref={field}
+          initial={props.initial}
+          placeholder={props.review ? "Ask about this pull request" : props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
+          autoFocus
+          attachments={files.attachments}
+          onAttach={files.attach}
+          mentions={files.mentions}
+          commands={extras.commands}
+          onOpen={extras.onOpen}
+          onChange={(parts) => {
+            typed.current = parts;
+            setEmpty(isEmpty({ parts, attachmentIds: [] }));
+            props.onDraft?.({ parts, attachmentIds: files.tileIds });
+          }}
+          onSubmit={() => send(field.current?.parts() ?? [])}
+        />
+        {bar?.end}
+      </div>
     </SharedComposer>
   );
   // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
-  if (props.review) return composer;
+  if (props.review || bar) return composer;
   return (
     <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* The hero, the composer under it as the page's one glass bar, then the starter pills, centred together. */}

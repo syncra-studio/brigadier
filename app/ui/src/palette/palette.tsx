@@ -1,6 +1,6 @@
-// ⌘K: search over projects and sessions, the old app's palette with message text from Rust [D196, D197].
+// ⌘K: search over projects and sessions, the old app's palette with message text from Rust [D196, D197]; Tab makes it a new session.
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
@@ -8,8 +8,10 @@ import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
 import { ask, useDaemon } from "../daemon";
-import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
-import { newSession } from "../home/start";
+import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Plus, Terminal } from "../icons";
+import { HomeDraft } from "../home/home";
+import { newChat, newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
+import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
@@ -20,6 +22,7 @@ import { toggleSummary } from "../shell/summary-card";
 import { matches } from "../shortcuts";
 import { openSettings } from "../settings/shell";
 import { useShown } from "../sidebar/actions";
+import { useStored } from "../sidebar/sidebar";
 import { RowMark } from "../sidebar/row";
 import { type Project, type SessionRow, statusWords } from "../sidebar/words";
 import { ADD_WORDS } from "../../../shared/projects";
@@ -222,10 +225,12 @@ export type PaletteProps = {
   onCommand?: (id: string) => void;
   /** Adds a project not added yet and lands in it; none listed without it. */
   onAdd?: (candidate: Candidate) => void;
+  /** At the field's end, before esc: the switch to the other mode. */
+  hint?: ReactNode;
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-export function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd }: PaletteProps) {
+export function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
   const text = useTextSearch(query, search, offline);
@@ -256,6 +261,7 @@ export function PaletteBody({ rows, projects, offline, search, onOpenSession, on
           placeholder="Search projects, sessions and commands"
           className="min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
         />
+        {hint}
         <Kbd>esc</Kbd>
       </div>
       <div className="flex max-h-105 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-2.5">
@@ -296,29 +302,77 @@ export function PaletteBody({ rows, projects, offline, search, onOpenSession, on
 export const PALETTE_FRAME = "max-w-palette gap-0 p-0";
 export const PALETTE_TOP = "top-1/5";
 
+export type Mode = "search" | "new";
+
+/** The switch to the other mode, as the owner chose it: a faint Tab key and that mode's name; a click switches too. */
+function ModeHint({ mode, onSwitch }: { mode: Mode; onSwitch: () => void }) {
+  return (
+    <button type="button" tabIndex={-1} onClick={onSwitch} className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-control text-xs text-faint-foreground hover:text-muted-foreground focus-visible:focus-ring">
+      <Kbd>tab</Kbd>
+      {mode === "new" ? "Search" : "New session"}
+    </button>
+  );
+}
+
+/** New session: Home's composer alone on the space's draft, the one Home shows there; the draft open before comes back as it closes. */
+function NewSession({ hint }: { hint: ReactNode }) {
+  const was = useHomeDraft();
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    setHomeDraft({ project: spaceProject(), review: undefined });
+    setReady(true);
+    return () => setHomeDraft({ project: was.project, review: was.review });
+  }, []);
+  const ends = { lead: <Plus className="size-icon-lg shrink-0 text-muted-foreground" />, end: <>{hint}<Kbd>esc</Kbd></> };
+  return ready && (
+    <InBar.Provider value={ends}>
+      <div className="commander-composer">
+        <HomeDraft />
+      </div>
+    </InBar.Provider>
+  );
+}
+
 /**
  * The palette as a glass bar a fifth of the way down the window; choosing a result closes it. It is there at once: a
- * glass fading in shows the sharp page through it until the fade ends.
+ * glass fading in shows the sharp page through it until the fade ends. With `onMode`, Tab switches it to a new session.
  */
-export function SearchPalette({ open, onOpenChange, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void; mode?: Mode; onMode?: () => void }) {
   const close = <T,>(then: (id: T) => void) => (id: T) => {
     onOpenChange(false);
     then(id);
   };
+  // The mode's field takes focus two frames on: the dialog puts it on itself, a frame on, as the old field leaves.
+  const field = () => document.querySelector<HTMLElement>("[data-slot=dialog-content] :is(input, [contenteditable=true])")?.focus();
+  const swap = onMode && (() => (onMode(), requestAnimationFrame(() => requestAnimationFrame(field))));
+  const hint = swap && <ModeHint mode={mode} onSwitch={swap} />;
+  // Taken before the field or the dialog's focus trap moves focus with it.
+  const tab = (event: KeyPress) => {
+    if (!swap || event.key !== "Tab" || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    swap();
+  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!">
-        <DialogTitle className="sr-only">Search</DialogTitle>
-        <DialogDescription className="sr-only">Find projects and sessions by title or by what was said in them.</DialogDescription>
-        {open && <PaletteBody {...props} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />}
+      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab}>
+        <DialogTitle className="sr-only">{mode === "new" ? "New session" : "Search"}</DialogTitle>
+        <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a session in the project." : "Find projects and sessions by title or by what was said in them."}</DialogDescription>
+        {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />)}
       </DialogContent>
     </Dialog>
   );
 }
 
-const opened = store(false);
+// true: in the mode Tab last left it; "new": New session, that kept as it was.
+const opened = store<boolean | "new">(false);
 /** Opens the palette: ⌘K, or the sidebar's Search. */
 export const openSearch = () => opened.set(true);
+/** ⌘N: the bar as New session, the mode ⌘K opens in untouched; on Home, Home's own composer. */
+export function openNewSession(home: boolean): void {
+  opened.set(!home && "new");
+  if (home) newChat();
+}
 
 /**
  * The palette over every screen after onboarding, mounted once [D196]. A session opens its thread; a project opens
@@ -329,22 +383,37 @@ export function GlobalSearch() {
   // An archived worker is its parent's, no chat of its own [D3012].
   const shown = useShown(rows)?.filter((row) => !(row.archived && row.worker));
   const open = opened.use();
+  const [kept, keep] = useStored<Mode>("commander.mode", "search");
+  const mode = open === "new" ? "new" : kept;
   const onboarded = useProfile().value?.onboarded;
   useEffect(() => {
     if (!onboarded) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "search")) return;
       event.preventDefault();
-      opened.set(true);
+      // Open, it closes, the draft kept as on Esc.
+      opened.set(opened.get() === false);
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
   }, [onboarded]);
+  // A new session started from it, or anything else that leaves the page, closes it.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => opened.set(false);
+    addEventListener("hashchange", close);
+    return () => removeEventListener("hashchange", close);
+  }, [open]);
   if (!onboarded) return null;
   return (
     <SearchPalette
-      open={open}
+      open={open !== false}
       onOpenChange={opened.set}
+      mode={mode}
+      onMode={() => {
+        keep(mode === "new" ? "search" : "new");
+        opened.set(true);
+      }}
       rows={shown}
       projects={projects ?? []}
       offline={!daemon}
