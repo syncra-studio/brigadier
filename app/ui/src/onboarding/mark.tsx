@@ -237,8 +237,8 @@ const CORE_ENTRIES = CORE_BARS.flatMap((height, column) => (height > 0 ? [{ colu
 /**
  * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop
  * and lighting up left to right across the ten project colours one beat later (89 BPM), brightening
- * on each beat, then draining back to white as the mark glides up. `loop`: never at rest (Home's), it
- * waves for as long as it's drawn, its colours sweeping in, holding, draining out the same way, again.
+ * on each beat, then draining back to white as the mark glides up. `loop`: never done (Home's), its
+ * colours sweep in, hold and drain out the same way, again, and it waves only while they are in.
  */
 const LOOP_S = 4.6;
 export function IntroMark({
@@ -289,25 +289,27 @@ export function IntroMark({
         const mu = loop ? 0 : easeInOut(seg(t, INTRO_T.markUp));
         const amount = mi * (1 - mu);
 
-        STRIPES.forEach((height, i) => {
-          const x = FIRST_COLUMN_X + i * COLUMN_GAP;
-          setRect(thinRefs.current[i] ?? null, x, 4.4, height * (1 + amount * 0.22 * Math.sin(t * 6.5 - i * 0.5)));
-        });
-        CORE_ENTRIES.forEach(({ x, height }, j) => {
-          setRect(fatRefs.current[j] ?? null, x, 9.6, height * (1 + amount * 0.1 * Math.sin(t * 6.5 - j * 0.6 + 1.2)));
-        });
-
         const phase = ((t - INTRO_DROP) / INTRO_BEAT) % 1;
         const beat = !loop && t >= INTRO_DROP && phase >= 0 ? Math.exp(-phase * 4) : 0;
         const turn = t % LOOP_S;
         const last = STRIPES.length - 1;
-        for (let i = 0; i < STRIPES.length; i++) {
+        const lit = STRIPES.map((_, i) => {
           const pos = i / last;
           const sweepStart = loop ? pos * 0.45 : INTRO_DROP + INTRO_BEAT + pos * 0.45;
           const drain = LOOP_S / 2 + pos * 0.45;
-          const on = loop ? seg(turn, [sweepStart, sweepStart + 0.2]) * (1 - seg(turn, [drain, drain + 0.2])) : seg(t, [sweepStart, sweepStart + 0.2]) * (1 - mu);
-          stripRefs.current[i]?.setAttribute("fill-opacity", String(on * (1 - 0.25 * beat)));
-        }
+          return loop ? seg(turn, [sweepStart, sweepStart + 0.2]) * (1 - seg(turn, [drain, drain + 0.2])) : seg(t, [sweepStart, sweepStart + 0.2]) * (1 - mu);
+        });
+        // Home's waves only where it's coloured, so the plain mark stands still.
+        const wave = (column: number) => (loop ? lit[column]! : amount);
+
+        STRIPES.forEach((height, i) => {
+          const x = FIRST_COLUMN_X + i * COLUMN_GAP;
+          setRect(thinRefs.current[i] ?? null, x, 4.4, height * (1 + wave(i) * 0.22 * Math.sin(t * 6.5 - i * 0.5)));
+        });
+        CORE_ENTRIES.forEach(({ column, x, height }, j) => {
+          setRect(fatRefs.current[j] ?? null, x, 9.6, height * (1 + wave(column) * 0.1 * Math.sin(t * 6.5 - j * 0.6 + 1.2)));
+        });
+        lit.forEach((on, i) => stripRefs.current[i]?.setAttribute("fill-opacity", String(on * (1 - 0.25 * beat))));
       }
       raf = requestAnimationFrame(step);
     };
