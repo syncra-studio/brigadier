@@ -11,7 +11,7 @@ import { closePrTab, prName, prPageHash, prTabOf, prTabs } from "./route";
 
 /*
  * The Pull Requests page's tab bar, in the titlebar row as a session's, drawn with its tabs' classes: "Pull requests", the
- * list, first and never closed; each PR opened a tab beside it, closed by its ×, a middle click or ⌘W.
+ * list, first, which ⌘W leaves (titlebar.tsx); each PR opened a tab beside it, closed by its ×, a middle click or ⌘W.
  */
 
 export function PrTabs({ current }: { current: string }) {
@@ -21,8 +21,6 @@ export function PrTabs({ current }: { current: string }) {
   useEffect(() => {
     if (current && !prTabOf(current)) prTabs.set([...prTabs.get(), { ref: current }]);
   }, [current]);
-  useEffect(() => window.brigadier?.closesTab(current !== ""), [current]);
-  useEffect(() => () => window.brigadier?.closesTab(false), []);
   useEffect(() => window.brigadier?.onMenu((command) => command === "close-tab" && current && !blocked() && closePrTab(current, current)), [current]);
   const ids = ["", ...tabs.map((each) => each.ref)];
   // A rule after a tab unless the front tab is either side of it [D437 D840].

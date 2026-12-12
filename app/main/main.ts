@@ -366,7 +366,7 @@ function setMenu(): void {
           { type: "separator" },
           // Off the Mac there's no app menu: Settings… is here, on the same key.
           ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
-          // A window with a tab to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
+          // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
           { label: "Close", accelerator: keysOf("close"), click: (_item, window) => closeTabOrWindow(window as BrowserWindow | undefined) },
           ...(process.platform === "darwin" ? [] : [{ role: "quit" as const }]),
         ],

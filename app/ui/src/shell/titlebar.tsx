@@ -6,7 +6,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, Lightbulb, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
-import { draftKey, setHomeDraft, useHomeDraft } from "../home/start";
+import { draftKey, newChat, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
@@ -62,10 +62,10 @@ function reachable(place: Place, rows: SessionRow[] | undefined, projects: reado
   return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab && (tab.kind !== "file" || tab.target === place.file));
 }
 
-/** The nearest place on `side` that's still there and isn't where you are. */
-function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined): number | null {
+/** The nearest place on `side` that's still there, isn't where you are and `fits`. */
+function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined, fits = (_place: Place) => true): number | null {
   const { places, at } = history.get();
-  for (let each = at + side; each >= 0 && each < places.length; each += side) if (reachable(places[each]!, rows, projects) && !same(places[each]!, here)) return each;
+  for (let each = at + side; each >= 0 && each < places.length; each += side) if (reachable(places[each]!, rows, projects) && !same(places[each]!, here) && fits(places[each]!)) return each;
   return null;
 }
 
@@ -147,6 +147,20 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const step = (delta: -1 | 1) => {
     if (!blocked()) (delta === -1 ? stepBack : stepForward)();
   };
+  // The PR list, a PR and Notes have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
+  // and ⌘W leaves the list or Notes for the place before it, off this page, or Home; a PR's own tabs close its PR.
+  const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null;
+  const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null;
+  const goTo = (at: number | null) => at !== null && (land(history.get().places[at]!, at), true);
+  const toSession = (side: -1 | 1) => goTo(nextOf(side, here, rows, projects, (place) => place.hash.startsWith("#thread/")));
+  const leave = () => {
+    if (!goTo(nextOf(-1, here, rows, projects, (place) => place.hash.split("/")[0] !== hash.split("/")[0]))) window.location.hash = "";
+  };
+  useEffect(() => {
+    if (!tabless) return;
+    window.brigadier?.closesTab(true);
+    return () => window.brigadier?.closesTab(false);
+  }, [tabless]);
   const press = (from: "mouse" | "app", side: -1 | 1) => {
     const twin = lastPress && lastPress.from !== from && lastPress.side === side && performance.now() - lastPress.at < TWIN_MS;
     lastPress = twin ? null : { from, side, at: performance.now() };
@@ -155,8 +169,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   // Swiping's half disc at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
   // The listeners below are added once, so a lift is never missed; they read the latest render here.
-  const latest = useRef({ step, press, toggleSidebar, up, forward });
-  latest.current = { step, press, toggleSidebar, up, forward };
+  const latest = useRef({ step, press, toggleSidebar, up, forward, tabless, leaves, toSession, leave });
+  latest.current = { step, press, toggleSidebar, up, forward, tabless, leaves, toSession, leave };
   useEffect(() => {
     const step = (delta: -1 | 1) => latest.current.step(delta);
     const press = (from: "mouse" | "app", side: -1 | 1) => latest.current.press(from, side);
@@ -195,9 +209,19 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const delta = matches(event, "back") ? -1 : matches(event, "forward") ? 1 : 0;
-      if (event.defaultPrevented || delta === 0) return;
+      if (event.defaultPrevented) return;
+      const { tabless, toSession } = latest.current;
+      let run: (() => void) | undefined;
+      if (delta !== 0) run = () => step(delta);
+      else if (tabless && !blocked()) {
+        if (matches(event, "new-tab")) run = newChat;
+        // Ctrl+Tab, as the tab to the right, goes to the session last visited; Ctrl+Shift+Tab forward again.
+        else if (matches(event, "next-tab")) run = () => toSession(-1);
+        else if (matches(event, "previous-tab")) run = () => toSession(1);
+      }
+      if (!run) return;
       event.preventDefault();
-      step(delta);
+      run();
     };
     const onMouse = (event: MouseEvent) => {
       if (event.button !== MOUSE_BACK && event.button !== MOUSE_FORWARD) return;
@@ -206,6 +230,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     };
     const offMenu = window.brigadier?.onMenu((command) => {
       if (command === "toggle-sidebar") latest.current.toggleSidebar();
+      if (command === "close-tab" && latest.current.leaves && !blocked()) latest.current.leave();
       if (command === "back") step(-1);
       if (command === "forward") step(1);
       if (command === "browser-backward") press("app", -1);
