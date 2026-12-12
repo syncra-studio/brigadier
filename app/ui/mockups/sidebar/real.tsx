@@ -6,7 +6,9 @@
 //   folder       a folder of several repositories: its space and a session working in two repos; `&view=home` its
 //                Home picker, `&view=settings` its Project settings
 // `&pill=single|a|b|c` the rebuilt top pill; a|b|c on folder: three ways to show several repos (pill.tsx)
+// `&upd=` updates: the pill at the Library's foot, its menu, Settings (updates.tsx)
 import "./shim";
+import { agents, openUpdates } from "./updates";
 import "./mockup.css";
 
 const query = new URLSearchParams(location.search);
@@ -103,7 +105,7 @@ const open = { project: BRIGADIER[2]!.id, folder: VIEW ? null : across.id }[STAT
 localStorage.setItem("sidebar.space", JSON.stringify(space));
 localStorage.setItem("sidebar.open", "true");
 localStorage.setItem("summary-pinned", String(STATE === "folder"));
-window.location.hash = open ? `#thread/${open}` : "";
+if (!query.has("settings")) window.location.hash = open ? `#thread/${open}` : "";
 
 function fakeDaemon() {
   const { port1, port2 } = new MessageChannel();
@@ -116,7 +118,10 @@ function fakeDaemon() {
   };
   const run = (args: string[]): object | null => {
     const [verb, a, b] = args;
-    if (verb === "profile") return { name: "Sam", intro_version: 1, intro_current: 1, onboarded: true, tour_seen: true, agents: [] };
+    if (verb === "profile") return { name: "Sam", intro_version: 1, intro_current: 1, onboarded: true, tour_seen: true, agents: agents() };
+    if (verb === "agents") return { agents: agents().filter((each) => !a || a.startsWith("--") || each.name === a) };
+    if (verb === "setup") return {};
+    if (verb === "settings") return { awake: "work", awake_lid: false, message_layout: "bubbles", thread_width: "centered" };
     if (verb === "draft") return {};
     if (verb === "models") return { groups: [] };
     if (verb === "tabs") return { rev: 1, active: "chat", tabs: [] };
@@ -149,6 +154,13 @@ function fakeDaemon() {
       const branch = String(session).includes("@") ? "sam/rate-limits" : "sam/sidebar-branch-menu";
       return say({ re: id, ok: true, n: 0, git: { head: { branch, head: "a1b2c3d", upstream: `origin/${branch}`, ahead: 2, behind: 0, checkout: "worktree", remote: "origin" }, files: [] } });
     }
+    if (op === "terminal") {
+      // A failed CLI update's output, replayed and ended.
+      say({ re: id, ok: true, found: true });
+      const log = "$ npm install -g @openai/codex@0.99.1\r\nnpm error code EACCES\r\nnpm error syscall rename\r\nnpm error path /usr/local/lib/node_modules/@openai/codex\r\nnpm error EACCES: permission denied, rename '/usr/local/lib/node_modules/@openai/codex'\r\n";
+      for (const frame of [{ start: { spawn: 1, cols: 100, rows: 12 } }, { data: btoa(log) }, { exited: true }]) say({ term: session, watch: id, ...frame });
+      return;
+    }
     const reply = op === "run" ? run(args) : null;
     say(reply ? { re: id, ok: true, ...reply } : { re: id, ok: false, error: "Not in this mockup" });
   };
@@ -166,4 +178,5 @@ if (STATE === "folder" && VIEW === "home") {
   pick();
 }
 if (STATE === "folder" && VIEW === "settings") (await import("../../src/projects/store")).openProject("platform");
+openUpdates();
 if (query.get("pill")) (await import("./pill")).showPill(query.get("pill")!);
