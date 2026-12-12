@@ -1,6 +1,7 @@
 //! A project's own icon, picked in its settings: an emoji (`emoji:<it>`) or an image copied into
 //! the project's folder (`image:<file>`). None: the folder's logo (logo.rs), else its initials.
-//! `tag:<0-9>`, one of the sidebar's tile colours, is saved as the project's colour, its icon kept.
+//! `tag:<0-9>`, one of the sidebar's tile colours, is saved as the project's colour, its icon kept;
+//! no colour: its name's (app/shared rows.ts hueOf).
 
 use super::{dir, err, logo};
 use std::fs::{self, OpenOptions};
@@ -37,6 +38,13 @@ pub(super) fn checked(
 pub(super) fn tag(value: &str) -> Option<u8> {
     let n = value.strip_prefix("tag:")?.parse::<u8>().ok();
     n.filter(|&n| u32::from(n) < TAGS)
+}
+
+/// A colour was once an icon, `tag:<n>`: kept as its colour, its logo shown again.
+pub(super) fn untag(p: &mut super::Project) {
+    if let Some(n) = p.icon.as_deref().and_then(tag) {
+        (p.colour, p.icon) = (Some(n), None);
+    }
 }
 
 /// After the save: the image it no longer shows goes, the old one once saved, else the new copy
