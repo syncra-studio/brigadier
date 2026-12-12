@@ -318,19 +318,7 @@ export function AppSidebar({
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
   const row = (each: SessionRow, badged: boolean) => (
-    <SessionRowItem
-      key={each.id}
-      row={each}
-      project={each.project === null ? undefined : projectOf.get(each.project)}
-      active={page === null && each.id === active}
-      badged={badged}
-      offline={offline}
-      onOpen={onOpen}
-      picked={picks.has(each.id)}
-      onClick={handleRowClick}
-      onRename={setRenaming}
-      keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined}
-    />
+    <SessionRowItem key={each.id} row={each} project={each.project === null ? undefined : projectOf.get(each.project)} active={page === null && each.id === active} badged={badged} offline={offline} onOpen={onOpen} picked={picks.has(each.id)} onClick={handleRowClick} onRename={setRenaming} keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined} />
   );
   // A row dragged among the favourites pins it there, among the rest places it, unpinned (iKtFT); its line shows
   // where. In All, a row moves only within its own section.
