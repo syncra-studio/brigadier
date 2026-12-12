@@ -1,6 +1,6 @@
 import { useThread } from "../../daemon";
 import { Lightbulb, Mcp } from "../../icons";
-import type { Item, Turn, Work } from "../../thread/item";
+import type { Item, StepKind, Turn, Work } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
 import { groupWords, ORDER, useSecond } from "../../thread/words";
 import { workHeaderWords } from "../../../../shared/words";
@@ -56,11 +56,13 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
  * sessions", with the first kind's icon [D697, D755]. It says only steps that ended; a running one draws under it (GroupLine).
  */
 export function GroupRow({ item, members, open, onToggle }: { item: Group; members: readonly Item[]; open: boolean; onToggle: (id: string) => void }) {
-  const kind = ORDER.find((k) => item.steps.some((step) => step.kind === k));
+  const kinds = members.map((m): StepKind | null => (m.kind === "fileChange" ? "edit" : m.kind === "childAgent" ? "agent" : m.kind === "tool" ? (m.step ?? "other") : null));
+  const kind = ORDER.find((k) => kinds.includes(k));
+  const mcp = kind === "other" && members.every((m) => m.kind !== "tool" || Boolean(m.server));
   return (
     <button type="button" aria-expanded={open} onClick={() => onToggle(item.id)} className={cx(ROW, TOGGLE)}>
       {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-      <StepIcon kind={kind} icon={!kind ? Lightbulb : kind === "other" && item.steps.every((step) => step.server) ? Mcp : undefined} />
+      <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />
       <Words verb={groupWords(members)} />
       <Chevron />
     </button>

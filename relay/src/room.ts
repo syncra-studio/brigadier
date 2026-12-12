@@ -18,6 +18,7 @@ import {
   frame,
   hex,
   isHash,
+  listed,
   now,
   parse,
   sha256,
@@ -332,7 +333,7 @@ export class Room extends DurableObject<Env> {
     const s = { ...was, cost: was.cost + cost };
     if (s.month !== month()) Object.assign(s, { month: month(), used: 0, kept: 0 });
     s.used += n;
-    const c = this.ceiling();
+    const c = this.ceiling(s);
     const write = s.month !== was.month || s.used - s.kept >= MB || step(s.used, c) !== step(was.used, c);
     const ask = Boolean(this.env.BUDGET_USD) && (report || write || s.cost >= COST_STEP);
     const owed = s.cost;
@@ -363,19 +364,26 @@ export class Room extends DurableObject<Env> {
   }
 
   // Why this room's phones can't pass now: its ceiling this month, or the relay's budget (or FREE_OPEN off).
+  // Never the owner's, though its cost still counts in the budget.
   private paused(s: Mac) {
+    if (this.owners(s)) return null;
     if (this.env.FREE_OPEN === "0" || !s.free) return "budget";
-    const c = this.ceiling();
+    const c = this.ceiling(s);
     return c && s.used >= c ? "ceiling" : null;
   }
 
   private usage(s: Mac) {
-    return JSON.stringify({ t: "usage", month: s.month, used: s.used, ceiling: this.ceiling(), until: nextMonth(), paused: this.paused(s) });
+    return JSON.stringify({ t: "usage", month: s.month, used: s.used, ceiling: this.ceiling(s), until: nextMonth(), paused: this.paused(s) });
   }
 
-  // 0: no ceiling (CEILING unset or "0").
-  private ceiling() {
-    return Number(this.env.CEILING) || 0;
+  // 0: no ceiling (CEILING unset or "0", or the owner's room).
+  private ceiling(s: Mac) {
+    return this.owners(s) ? 0 : Number(this.env.CEILING) || 0;
+  }
+
+  // The room is its key's hash, proven before anything passes, so nobody else can take the owner's.
+  private owners(s: Mac) {
+    return listed(this.env.OWNER_ROOMS, s.room);
   }
 
   // Every phone stream ends with the paused code, told until when first (0: no date); the computer hears each close.

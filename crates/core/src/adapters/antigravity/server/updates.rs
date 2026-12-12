@@ -55,6 +55,7 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
     }
     match kind {
         "agent_thought_chunk" => {
+            super::steer::output(st);
             super::question::flush_held(st);
             if let Some(t) = u["content"]["text"].as_str() {
                 st.thinking.push_str(t);
@@ -62,12 +63,14 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
             }
         }
         "agent_message_chunk" => {
+            super::steer::output(st);
             super::question::flush_held(st);
             message(st, u["content"]["text"].as_str().unwrap_or(""));
         }
         "tool_call" | "tool_call_update" => handle_tool(st, u),
         "usage_update" => {
             flush_buffers(st);
+            super::steer::step_end(st);
             emit(
                 "brigadier.context",
                 json!({"used": u["used"], "size": u["size"]}),
@@ -164,6 +167,7 @@ fn handle_tool(st: &mut State, u: &Value) {
     }
     if !st.seen_tools.contains(&id) {
         flush_buffers(st);
+        super::steer::tool(st);
         st.seen_tools.insert(id.clone());
         st.running.insert(id.clone());
         emit(

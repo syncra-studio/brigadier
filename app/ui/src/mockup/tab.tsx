@@ -19,7 +19,9 @@ import { Kbd } from "../components/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
 import { Grid } from "../icons/tab";
+import { intoQuestion } from "../components/composer/question-kept";
 import { daemonRun } from "../session/composer";
+import { answerWith, openQuestion } from "../session/decisions";
 import { base64 } from "../session/files";
 import { sendMessage } from "../session/sent";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
@@ -33,7 +35,7 @@ function listed(letters: readonly string[]): string {
 }
 
 async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly MockupPin[]): Promise<void> {
-  const attachmentIds: string[] = [];
+  const files: { id: string; name: string; mime: string }[] = [];
   for (let i = 0; i < pins.length; i++) {
     const pin = pins[i]!;
     if (!pin.crop) continue;
@@ -42,19 +44,19 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
     try {
       const b64 = base64(await pin.crop.arrayBuffer());
       const reply = await daemonRun(["attach", owner, "add", aid, name, "--data", b64]);
-      if (reply?.ok) attachmentIds.push(aid);
+      if (reply?.ok) files.push({ id: aid, name, mime: "image/png" });
     } catch {
       // Keep going: the text note still lands even if one crop fails to attach.
     }
   }
   const text = formatNotesMessage(mockup, pins);
-  await sendMessage(
-    daemonRun,
-    owner,
-    text,
-    undefined,
-    attachmentIds.length > 0 ? { parts: [text], attachmentIds } : undefined,
-  );
+  const attachmentIds = files.map((each) => each.id);
+  // A question waiting takes them in its open question's field, for the user to send with the rest of its answers.
+  const card = openQuestion(owner);
+  if (card) {
+    intoQuestion(owner, card.question, text, files);
+    card.show();
+  } else await sendMessage(daemonRun, owner, text, undefined, attachmentIds.length > 0 ? { parts: [text], attachmentIds } : undefined);
   clearMockupPins(mockup.id);
   selectTab(owner, CHAT);
 }
@@ -116,8 +118,10 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     openTab(owner, "mockup", mockupTarget(id, key));
   };
 
+  // A question waiting with answers given takes it as its open question's answer, so they aren't lost.
   const build = (option: MockupOption) => {
-    void sendMessage(daemonRun, owner, buildOptionMessage(mockup, option));
+    const text = buildOptionMessage(mockup, option);
+    if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] })) void sendMessage(daemonRun, owner, text);
     selectTab(owner, CHAT);
   };
 
@@ -290,19 +294,19 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
           <div
             className={cx(
               "relative flex min-h-0 overflow-hidden rounded-surface border border-border bg-background shadow-mockup-control",
-              activeOption.kind === "html"
+              activeOption.kind !== "image"
                 ? isMobile
                   ? "h-full w-full max-w-100"
                   : "size-full"
                 : "max-h-full max-w-full",
             )}
           >
-            {activeOption.kind === "html" ? (
+            {activeOption.kind !== "image" ? (
               <iframe
                 key={activeOption.url}
                 src={activeOption.url}
                 title={`${activeOption.key} · ${activeOption.name}`}
-                sandbox="allow-scripts allow-forms"
+                sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
                 className="size-full border-0 bg-background"
               />
             ) : (

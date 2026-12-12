@@ -3,11 +3,13 @@ import { type ReactNode, useEffect } from "react";
 import { ComposerPill } from "../components/composer/composer";
 import { cx } from "../components/cx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { Switch } from "../components/switch";
 import { ChevronDown, Folder } from "../icons";
 import { store } from "../onboarding/api";
 import { previewing } from "../projects/adding";
 import { ProjectBadge } from "../sidebar/row";
 import { BranchList, branchLabel, type RepoState } from "./branch";
+import { HOME_WORDS } from "../../../shared/words";
 import { type DraftProject, ProjectList, RepoCount, type WorkIn, WorkInList } from "./pills";
 
 /** One column of the sheet: its name over its list. */
@@ -48,6 +50,9 @@ export function WherePicker(props: {
   worktreeName?: string;
   onBase: (branch: string) => void;
   onWorktree: (path: string) => void;
+  /** Whether a new worktree brings the checkout's uncommitted work; `onCarry` only while it may. */
+  carry?: boolean;
+  onCarry?: (on: boolean) => void;
 }) {
   const open = opened.use() === props.place;
   const setOpen = (next: boolean) => opened.set(next ? props.place : null);
@@ -106,7 +111,13 @@ export function WherePicker(props: {
               <WorkInList value={props.workIn} onChange={props.onWorkIn} repo={project.name} />
             </Column>
             <Column title="Branch" className="w-64">
-              <BranchList workIn={props.workIn} repo={repo} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+              <BranchList workIn={props.workIn} repo={repo} project={project.id} name={project.name} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+              {props.onCarry && (
+                <label className="mt-1 flex items-center gap-1.5 border-t border-divider px-2 pt-2 pb-1 text-sm text-muted-foreground">
+                  <Switch checked={props.carry ?? false} onCheckedChange={props.onCarry} />
+                  {HOME_WORDS.carry}
+                </label>
+              )}
             </Column>
           </>
         )}

@@ -1,10 +1,13 @@
 //! Title-based branch names, with git's own validation and collisions [D1214, D1217].
 
 use super::{git, read};
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, TryLockError};
 use std::io;
-use std::path::Path;
+use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 pub const PREFIX: &str = "brigadier/";
 const MAX_SUFFIX_ATTEMPTS: usize = 200;
@@ -142,26 +145,85 @@ pub fn choose(
     ))
 }
 
-/// Acquires the repository-wide `--git-common-dir` lock (blocking), matching `reserve`.
-pub(super) fn repo_lock(repo: &Path) -> io::Result<File> {
+thread_local! {
+    static HELD_REPOS: RefCell<HashMap<PathBuf, usize>> = RefCell::new(HashMap::new());
+}
+
+/// Re-entrant per-thread guard for the repository-wide `--git-common-dir` lock, so `git_ref` can
+/// serialize ref mutations everywhere without deadlocking callers that already hold `repo_lock`.
+pub struct RepoLock {
+    key: PathBuf,
+    _file: Option<File>,
+    _local: PhantomData<Rc<()>>,
+}
+
+impl Drop for RepoLock {
+    fn drop(&mut self) {
+        let _ = HELD_REPOS.try_with(|held| {
+            let mut held = held.borrow_mut();
+            if let Some(count) = held.get_mut(&self.key) {
+                *count -= 1;
+                if *count == 0 {
+                    held.remove(&self.key);
+                }
+            }
+        });
+    }
+}
+
+fn common_key(repo: &Path) -> io::Result<PathBuf> {
     let common = git(
         repo,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )?;
-    let lock = crate::git::folder_lock(Path::new(&common))?;
+    let path = PathBuf::from(common);
+    Ok(brigadier_frames::canonical(&path).unwrap_or(path))
+}
+
+fn enter_held(key: &Path) -> Option<RepoLock> {
+    HELD_REPOS.with(|held| {
+        let mut held = held.borrow_mut();
+        let count = held.get_mut(key)?;
+        *count += 1;
+        Some(RepoLock {
+            key: key.to_path_buf(),
+            _file: None,
+            _local: PhantomData,
+        })
+    })
+}
+
+fn mark_held(key: PathBuf, file: File) -> RepoLock {
+    HELD_REPOS.with(|held| {
+        held.borrow_mut().insert(key.clone(), 1);
+    });
+    RepoLock {
+        key,
+        _file: Some(file),
+        _local: PhantomData,
+    }
+}
+
+/// Acquires the repository-wide `--git-common-dir` lock (blocking), matching `reserve`.
+pub(super) fn repo_lock(repo: &Path) -> io::Result<RepoLock> {
+    let key = common_key(repo)?;
+    if let Some(guard) = enter_held(&key) {
+        return Ok(guard);
+    }
+    let lock = crate::git::folder_lock(&key)?;
     lock.lock()?;
-    Ok(lock)
+    Ok(mark_held(key, lock))
 }
 
 /// Non-blocking repository-wide `--git-common-dir` lock, for renames holding a session lock.
-pub fn try_repo_lock(repo: &Path) -> io::Result<Option<File>> {
-    let common = git(
-        repo,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    let lock = crate::git::folder_lock(Path::new(&common))?;
+pub fn try_repo_lock(repo: &Path) -> io::Result<Option<RepoLock>> {
+    let key = common_key(repo)?;
+    if let Some(guard) = enter_held(&key) {
+        return Ok(Some(guard));
+    }
+    let lock = crate::git::folder_lock(&key)?;
     match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
+        Ok(()) => Ok(Some(mark_held(key, lock))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }
@@ -173,7 +235,7 @@ pub fn reserve(
     prefix: Option<&str>,
     title: &str,
     old: Option<&str>,
-) -> io::Result<(File, String)> {
+) -> io::Result<(RepoLock, String)> {
     let lock = repo_lock(repo)?;
     Ok((lock, choose(repo, prefix, title, old)?))
 }

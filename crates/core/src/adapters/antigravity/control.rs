@@ -103,7 +103,9 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let tools = !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed");
     let standing = if tools {
-        let extra = rule_files(spec);
+        // Its own advice is to ask yes/no in plain text, so its question tool is named.
+        let ask = include_str!("../../standing/antigravity-ask.txt");
+        let extra = format!("{}\n\n{ask}", rule_files(spec));
         let text = crate::agent::standing(spec, &extra);
         (!text.trim().is_empty()).then_some(text)
     } else {

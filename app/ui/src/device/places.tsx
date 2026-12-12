@@ -16,14 +16,13 @@ import { DEVICE_WORDS as W } from "../../../shared/device";
 import { askClose } from "./close";
 import { DeviceView } from "./live";
 import { PipWidth } from "./zoom";
-import { BUBBLE, BUBBLE_TALL, nearest, type Spot, spotsIn } from "./spots";
+import { nearest, type Spot, spotsIn } from "./spots";
 import { MenusShown } from "./menus";
 import { DevicePanelPicker } from "./panel-picker";
 import {
   type Corner,
   placePip,
   reorderTabs,
-  setBubble,
   setExpanded,
   showTab,
   toPip,
@@ -182,10 +181,9 @@ const HANDLES: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
 ];
 type Handle = (typeof HANDLES)[number];
 
-/** The pictures in picture over the chat (D51): new ones at a corner; dragged by the bar above the phone or its bezel and left where dropped (D121); resized from every edge and corner. */
+/** The pictures in picture over the chat (per session): new ones at a corner; dragged by the bar above the phone or its bezel and left where dropped; resized from every edge and corner. */
 /** `active` false (the panel expanded over them) stops their streams; they keep their last frame (D74). */
-/** `below`, a device tab in front: they keep clear of its two header rows, its picker, Open in and zoom (D107). */
-export function Pips({ active = true, below = false }: { active?: boolean; below?: boolean }) {
+export function Pips({ owner, active = true }: { owner?: string; active?: boolean }) {
   const { views } = useViews();
   const area = useRef<HTMLDivElement>(null);
   // The chat's area, heard as the window or the right panels change, so a dropped PiP stays inside (D107).
@@ -208,9 +206,9 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   // left one's steps clear of its bar (`stepped`, `step`): at the top a bar's height further down, drawn over it; at
   // the bottom, with the bars on top, so its own bar is a bar's height above the left one's top, drawn under it. Where
   // that step would pass the chat's far edge, both corners' narrow to sit side by side instead (`wide`).
-  const wide = new Map(views.pips.map((each) => [each.device, each.bubble ? BUBBLE : each.width]));
+  const wide = new Map(views.pips.map((each) => [each.device, each.width]));
   const most = new Map<string, number>();
-  const tallOf = (pip: (typeof views.pips)[number]) => (pip.bubble ? BUBBLE_TALL : BAR + (wide.get(pip.device) ?? pip.width) * (ratios[pip.device] ?? 19 / 9));
+  const tallOf = (pip: (typeof views.pips)[number]) => BAR + (wide.get(pip.device) ?? pip.width) * (ratios[pip.device] ?? 19 / 9);
   const stacked = new Map<string, { offset: number; aside: number }>();
   const stack = (corner: string) => views.pips.filter((each) => each.corner === corner && each.x === undefined);
   const reach = new Map<string, number>();
@@ -250,15 +248,15 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   const drawn = views.pips.map((pip, i) => ({ pip, at: order(pip, i) })).sort((a, b) => a.at - b.at).map((each) => each.pip);
   return (
     // A size container, so a PiP's width can follow the chat's height.
-    <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
+    <div ref={area} className="device-pips pointer-events-none absolute inset-x-0 top-0 bottom-0 z-20 overflow-hidden">
       {drawn.map((pip) => (
-        <FloatingDevice key={pip.device} active={active} device={pip.device} bubble={pip.bubble} corner={pip.corner} width={wide.get(pip.device) ?? pip.width} most={most.get(pip.device)} onRatio={heardRatio} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
+        <FloatingDevice key={pip.device} owner={owner} active={active} device={pip.device} corner={pip.corner} width={wide.get(pip.device) ?? pip.width} most={most.get(pip.device)} onRatio={heardRatio} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
       ))}
     </div>
   );
 }
 
-function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, at, offset, aside, area, room }: { active: boolean; device: string; bubble?: boolean; corner: Corner; width: number; most?: number; onRatio: (device: string, ratio: number) => void; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
+function FloatingDevice({ owner, active, device, corner, width, most, onRatio, at, offset, aside, area, room }: { owner?: string; active: boolean; device: string; corner: Corner; width: number; most?: number; onRatio: (device: string, ratio: number) => void; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
   // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and by which handle.
   const [moving, setMoving] = useState<{ x: number; y: number; w: number; handle?: Handle; spots?: Spot[]; near?: Spot; h?: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -293,12 +291,11 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
     const room = area.current?.getBoundingClientRect();
     const phone = box.current?.querySelector(".device-box")?.getBoundingClientRect();
     if (!own || !room || !phone || event.button !== 0) return;
-    // A bubble drags anywhere on it; an open PiP drags only from its dock handle, leaving its bezel and screen normal.
+    // A PiP drags only from its dock handle, leaving its bezel and screen normal.
     const target = event.target as HTMLElement;
     if (!handle) {
       if (!box.current?.contains(target)) return;
-      if (!bubble && !target.closest("[data-pip-drag]")) return;
-      if (bubble && target.closest("button")) return;
+      if (!target.closest("[data-pip-drag]")) return;
     }
     event.preventDefault();
     event.stopPropagation();
@@ -336,17 +333,15 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
       }
       setMoving({ ...now, spots, h: from.h, near: spots && nearest(spots, now) });
     };
-    const onUp = (up: PointerEvent) => {
+    const onUp = () => {
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       setMoving(null);
-      // A bubble pressed and let go where it was opens again; one dragged moves, its width still the open PiP's.
-      if (bubble && Math.hypot(up.clientX - from.x, up.clientY - from.y) < 4) return setBubble(device, false);
       const near = spots && nearest(spots, now);
       if (near) now = { ...now, ...near };
       const middle = { x: now.x - room.left + now.w / 2, y: now.y - room.top + (bar + now.w * k) / 2 };
       const next = `${middle.y < room.height / 2 ? "t" : "b"}${middle.x < room.width / 2 ? "l" : "r"}` as Corner;
-      placePip(device, next, bubble ? undefined : now.w, now);
+      placePip(device, next, now.w, now);
     };
     addEventListener("pointermove", onMove);
     addEventListener("pointerup", onUp);
@@ -374,12 +369,11 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
       {...place}
       data-ratio={ratio}
       onPointerDown={(event) => start(event)}
-      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle ? "cursor-grabbing" : bubble && "cursor-grab")}
+      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle && "cursor-grabbing")}
     >
       {/* No line or colour: only the cursor says it resizes. Under the device, drawn after: a body button standing past
           its edge takes the press there, the rest of the edge still resizes. */}
-      {!bubble &&
-        HANDLES.map((handle) => (
+      {HANDLES.map((handle) => (
           <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute", handle.className)}>
             {/* The bottom right one drawn, so it's found. */}
             {handle.x === 1 && handle.y === 1 && (
@@ -389,8 +383,8 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
             )}
           </div>
         ))}
-      <PipWidth value={{ width: moving?.w ?? width, most, bar, bubble, toBubble: (to) => setBubble(device, to) }}>
-        <DeviceView id={device} place="pip" active={active} />
+      <PipWidth value={{ width: moving?.w ?? width, most, bar }}>
+        <DeviceView owner={owner} id={device} place="pip" active={active} />
       </PipWidth>
     </div>
     </>
@@ -398,26 +392,28 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
 }
 
 /**
- * The main window keeps every project's device windows to their layouts, open whichever project it shows (owner, 2026-12-07),
- * and hears one closed, moved or resized (D57).
+ * The main window keeps every active session's detached device windows open, whichever chat shows,
+ * and hears one closed, moved or resized.
  */
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
   const every = useEveryWindow();
-  // A removed project's windows close; its saved layout stays, as before.
-  const projects = useDaemon().projects?.map((each) => each.id).join("\n");
+  const liveSessions = useDaemon().rows?.filter((each) => !each.archived).map((each) => each.id).join("\n");
   useEffect(() => {
-    if (!every || projects === undefined) return;
-    const list = Object.entries(every).filter(([project]) => project === "" || projects.split("\n").includes(project)).flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
+    if (!every || liveSessions === undefined) return;
+    const live = new Set(liveSessions.split("\n").filter(Boolean));
+    const list = Object.entries(every)
+      .filter(([session]) => session.startsWith("@home") || live.has(session))
+      .flatMap(([session, each]) => each.windows.map((win) => ({ ...win, session })));
     window.brigadier?.deviceWindows(list.filter((each, at) => list.findIndex((other) => other.device === each.device) === at));
-  }, [every, projects]);
-  useEffect(() => window.brigadier?.onDeviceWindow((what, device, project, bounds) => windowHeard(device, project, what === "closed" ? undefined : bounds)), []);
+  }, [every, liveSessions]);
+  useEffect(() => window.brigadier?.onDeviceWindow((what, device, session, bounds) => windowHeard(device, session, what === "closed" ? undefined : bounds)), []);
 }
 
-/** A device's own window (D67): its header, then the card; it hears the layout as every window does. */
+/** A device's own window: its header, then the card; it hears the layout as every window does. */
 export function DeviceWindowPage({ device }: { device: string }) {
   useViewsFromRust();
-  const { views, loaded } = useViews();
+  const { views, loaded, session } = useViews();
   // Its device gone from the layout's windows: closed, by the main page or, with that one gone, by itself.
   const placed = views.windows.some((each) => each.device === device);
   useEffect(() => {
@@ -425,7 +421,7 @@ export function DeviceWindowPage({ device }: { device: string }) {
   }, [loaded, placed]);
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-background">
-      <DeviceView id={device} place="window" />
+      <DeviceView owner={session} id={device} place="window" />
     </div>
   );
 }

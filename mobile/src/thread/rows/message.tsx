@@ -1,23 +1,26 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Alert, Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
-import { kindOf } from "../../../../app/shared/session/composer";
+import { kindOf, waitingFor } from "../../../../app/shared/session/composer";
 import type { Item, SentFile, Session } from "../../../../app/shared/thread";
 import { datedAfter, datedWords, sentAt } from "../../../../app/shared/words";
 import { type Draft, plainText } from "../../../../app/shared/draft";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
+import { markSentDrawn } from "../../../../app/shared/lines";
 import { sends } from "../../../../app/shared/session/sent";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../../Button";
 import { haptic } from "../../haptics";
-import { Card, type Named, named, OnItsWay } from "../../compose/parts";
+import { Card, Link, type Named, named, OnItsWay, st as cs } from "../../compose/parts";
+import { Shimmer } from "../../compose/motion";
+import { again, discard, heldIn, type Starting as StartingNow, starts, textOf } from "../../start/starting";
 import { forMac, newId } from "../../compose/state";
-import { lists, thread } from "../../mac/mac";
+import { computers, lists, thread } from "../../mac/mac";
 import { ReplyImages } from "../../powers/View";
 import { sheet } from "../../sheets/open";
 import { settings } from "../../settings/state";
@@ -55,16 +58,53 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
     count.current = shown.length;
   });
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
-  return shown.map((each) => {
+  // New chat's message, its thread open before its session is: Starting… under it, or why it didn't and what next.
+  const start = useSyncExternalStore(starts.subscribe, () => starts.get().get(id));
+  const held = start && heldIn(start, session);
+  // In its thread already but its agent didn't confirm it (`logged`): why, Try again and Discard stay under it.
+  if (start && !start.back && !held) markSentDrawn(start.entry.cid);
+  const first = !start || start.back ? null : !held ? <View key={start.entry.cid} style={{ paddingTop: space(8) }}><Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} actions={<Starting start={start} />} /></View> : start.error ? <View key={start.entry.cid} style={{ paddingTop: space(2) }}><Starting start={start} /></View> : null;
+  const lastItem = session?.items.at(-1);
+  const afterUser = lastItem?.kind === "message" && lastItem.role === "user";
+  return [first, ...shown.map((each, index) => {
+    markSentDrawn(each.cid);
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };
+    const words = each.op[2] ?? plainText(each.draft.parts);
+    // Match UserBubble's gap and Copy row height so the real row takes its place without shifting.
+    const padTop = !dated && (index > 0 || afterUser) ? space(3) : space(8);
+    const actions = each.stuck || each.offline ? <OnItsWay id={id} entry={each} /> : <CopyButton text={words} copied="Message copied" size="xs" tint={color.mutedForeground} />;
     return (
-      <View key={each.cid} style={{ paddingTop: space(8) }}>
+      <View key={each.cid} style={{ paddingTop: padTop }}>
         {dated && <Text style={[s.row, s.label, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(each.at!)}</Text>}
-        <Bubble keep={each.cid} text={each.op[2] ?? plainText(each.draft.parts)} time={each.at} actions={<OnItsWay id={id} entry={each} />} />
+        <Bubble keep={each.cid} text={words} time={each.at} actions={actions} />
       </View>
     );
-  });
+  })];
+}
+
+/** Under a start's message: Starting…, waiting for its computer, or why it didn't go with Try again and Discard. */
+function Starting({ start }: { start: StartingNow }) {
+  if (start.error) {
+    return (
+      <View style={{ gap: 4, flexShrink: 1 }}>
+        <Text style={cs.error}>{start.error}</Text>
+        <View style={cs.actions}>
+          {start.entry.left ? null : <Link title="Try again" disabled={start.asking || start.busy} onPress={() => again(start.id)} />}
+          <Link title="Discard" disabled={start.asking || start.busy} onPress={() => discard(start.id)} />
+        </View>
+      </View>
+    );
+  }
+  if (start.entry.offline && !start.asking) {
+    return (
+      <View style={{ gap: 4, flexShrink: 1 }}>
+        <Text style={cs.muted}>{waitingFor(computers.get()[start.pk]?.name ?? "")}</Text>
+        <View style={cs.actions}><Link title="Discard" disabled={start.busy} onPress={() => discard(start.id)} /></View>
+      </View>
+    );
+  }
+  return <Shimmer style={cs.muted}>{start.delivered ? "Setting up…" : "Starting…"}</Shimmer>;
 }
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
@@ -265,10 +305,26 @@ function SaveAsNote({ text: words }: { text: string }) {
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   const still = useStill();
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (still) return;
+    pulse.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 850, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 850, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [still, pulse]);
+  const motion = still ? undefined : { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }], opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) };
   return (
     <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      {/* Brigadier's logo turning as the desktop's does; it stays while the words change [D187]. */}
-      <BrigadierMark spinning={!still} width={15} height={15} color={color.liveText} />
+      {/* Brigadier's colourful intro mark animating while the agent works [D187]. */}
+      <Animated.View style={motion}>
+        <BrigadierMark spinning={!still} spectrum width={15} height={15} />
+      </Animated.View>
       <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
     </View>
   );

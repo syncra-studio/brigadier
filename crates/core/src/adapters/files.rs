@@ -132,8 +132,8 @@ fn has_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
-/// Per-file in-process mutex so concurrent multi-deletes never race on `history.jsonl`.
-fn file_lock(path: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+/// Per-path in-process mutex so concurrent multi-deletes never race on shared CLI files or stores.
+pub(super) fn file_lock(path: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
     static LOCKS: Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());

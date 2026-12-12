@@ -52,6 +52,9 @@ export type HomeProps = {
   /** The base branch picked here; null: the checked-out one [D392]. */
   base: string | null;
   onBase: (branch: string) => void;
+  /** Whether the new worktree brings the checked-out branch's uncommitted work; `onCarry` only while it may. */
+  carry?: boolean;
+  onCarry?: (on: boolean) => void;
   /** The existing worktree picked here; `worktreeName`, a chat's own worktree's name [D152]. */
   worktree: string | null;
   worktreeName?: string;
@@ -180,7 +183,7 @@ export function HomeView(props: HomeProps) {
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
     <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
-      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
+      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
     </div>
   );
   // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.

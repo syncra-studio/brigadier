@@ -2,7 +2,7 @@
 
 use super::open::{apply_settings, open_session};
 use super::{
-    Pending, Shared, ask, elicitation, emit, notify, question, reply, settle,
+    Pending, Shared, ask, elicitation, emit, notify, question, reply, settle, steer,
     updates::flush_buffers, write_rpc,
 };
 use serde_json::{Value, json};
@@ -38,6 +38,7 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
                 compact: true,
                 turn,
                 retry: None,
+                steers: vec![],
             },
         );
         return Ok(());
@@ -65,17 +66,22 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
         return Ok(());
     };
     let prompt = payload["prompt"].as_array().cloned().unwrap_or_default();
-    // Mid-turn agy may not answer a setting till its prompt ends: a steer (or a turn racing a
-    // wakeup already open) goes as it is, at once, and counts as delivered once written.
+    // Mid-turn agy may not answer a setting till its prompt ends: a steer goes as it is, answered
+    // once agy reads it; a turn racing a wakeup already open, at once, delivered once written.
     {
         let mut st = state.lock().unwrap();
-        if st.in_turn && (is_steer || st.wake) {
+        if st.in_turn && is_steer {
             flush_buffers(&mut st);
-            let level = (!is_steer).then(|| st.level.clone());
+            steer::steer(&mut st, cid, prompt);
+            return Ok(());
+        }
+        if st.in_turn && st.wake {
+            flush_buffers(&mut st);
+            let level = st.level.clone();
             let sent = question::held(&mut st, &payload["prompt"])
                 || question::send(&mut st, prompt, String::new(), true);
             let err = (!sent).then(|| "Antigravity stopped taking requests".to_string());
-            reply(&cid, err, level.as_deref());
+            reply(&cid, err, Some(&level));
             return Ok(());
         }
     }
@@ -89,6 +95,7 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
     st.in_turn = true;
     st.wake = false;
     st.seen_tools.clear();
+    st.step_open = false;
     st.stopped = false;
     emit("brigadier.turn_start", json!({}));
     reply(&cid, None, Some(&st.level.clone()));
@@ -105,6 +112,7 @@ fn interrupt(state: &Shared) {
         notify(&mut st, "session/cancel", json!({"sessionId": sid}));
     }
     st.stopped = true;
+    steer::cancel(&mut st);
     elicitation::cancel(&mut st);
     super::perm::cancel(&mut st);
     st.flush_held = false;
@@ -153,7 +161,8 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
     );
     // agy rejects a follow-up session/prompt until its answered waiter finishes tearing down;
     // flush held blocks (images, steers, deny reasons) once agy emits the next progress event.
-    if sent.is_ok() && !st.held.is_empty() && st.elicit.is_none() && st.awaiting.is_empty() {
+    let held = !st.held.is_empty() || steer::unsent(&st);
+    if sent.is_ok() && held && st.elicit.is_none() && st.awaiting.is_empty() {
         st.flush_held = true;
     }
     reply(cid, sent.err(), None);

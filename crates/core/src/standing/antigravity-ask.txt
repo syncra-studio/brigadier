@@ -1,0 +1,1 @@
+Your question tool is `ask_question`. Its advice to ask yes/no questions in plain text doesn't apply here: every question or choice for the user goes through it. Don't ask to clarify or confirm when the user's intent is clear.

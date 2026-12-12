@@ -15,7 +15,7 @@ import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
 import { stopForAddress } from "./browserSignInRules";
 import { openerTab } from "./guestPopups";
-import { screenCall, screenInput, stopWatching, watching } from "./browserScreen";
+import { phoneInput, screenCall, screenInput, stopWatching, watching } from "./browserScreen";
 
 export { watchNetwork };
 
@@ -389,27 +389,7 @@ export function installBrowserAgent(): void {
         if (devToolsOpen(guest) && call.op.op !== "screen_stop") throw new Error("Close DevTools to watch this tab.");
         return screenCall(guest, call.op, () => held.has(guest.id));
       case "screenInput":
-        return screenInput(guest, call.op.token, async (send) => {
-          const op = call.op;
-          const zoom = guest.getZoomFactor();
-          const coordinate = (n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100_000;
-          if (op.kind === "click" && coordinate(op.x) && coordinate(op.y)) {
-            sending.set(guest.id, "mouseDown");
-            await send("Input.dispatchMouseEvent", mouse("mousePressed", op.x / zoom, op.y / zoom, 1));
-            await send("Input.dispatchMouseEvent", mouse("mouseReleased", op.x / zoom, op.y / zoom, 0));
-          } else if (op.kind === "type" && typeof op.text === "string" && op.text.length <= 65_536) {
-            await guest.insertText(op.text);
-          } else if (op.kind === "key" && typeof op.key === "string") {
-            const events = keyEvents(op.key, []);
-            sending.set(guest.id, "keyDown");
-            for (const each of events) guest.sendInputEvent(each);
-          } else if (op.kind === "scroll" && [op.x, op.y, op.dx, op.dy].every(coordinate)) {
-            await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x / zoom, y: op.y / zoom, deltaX: op.dx / zoom, deltaY: op.dy / zoom });
-          } else if (op.kind === "dialog" && typeof op.accept === "boolean" && typeof op.prompt === "string" && op.prompt.length <= 65_536) {
-            await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
-            setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));
-          } else throw new Error("Unknown phone input");
-        }, call.op.kind === "dialog").finally(() => sending.delete(guest.id));
+        return screenInput(guest, call.op.token, (send) => phoneInput(guest, call.op, send, (type) => sending.set(guest.id, type), keyEvents), call.op.kind === "dialog").finally(() => sending.delete(guest.id));
       case "script":
         if (call.op.kind === "sweep" || call.op.kind === "secretFill") throw new Error("Unknown agent call");
         if (call.op.kind === "eval") return evalOnPage(guest, String(call.op.script));

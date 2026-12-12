@@ -208,7 +208,7 @@ export function NoticeRow({ level, text, link, announce }: {
 }
 
 type Switch = Extract<Item, { kind: "switch" }>;
-const SWITCH_STATES = ["limit", "switching", "switched", "failed", "over"] as const;
+const SWITCH_STATES = ["limit", "next", "switching", "switched", "failed", "over"] as const;
 
 /** A switch's words with its agent's logo in place of its name, as the model pill shows it (D231); the name where no logo is listed. */
 function Marked({ words, tip, mark, logo }: { words: string; tip?: string; mark?: { agent: string }; logo?: string | null }) {
@@ -249,6 +249,8 @@ function switchLine(change: Switch, state: Switch["state"], from: string, action
           {actions}
         </>
       );
+    case "next":
+      return <Marked words={words} tip={tip} mark={mark} logo={logo} />;
     case "switching":
       // Under way till the new model runs, it shimmers as compaction's running line does (D59, D241).
       return (

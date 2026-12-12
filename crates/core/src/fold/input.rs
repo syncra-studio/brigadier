@@ -228,11 +228,9 @@ impl Fold {
             self.generation += 1;
         }
         // An input while the agent waits on a question is its answer, not a new turn.
-        if let Some(t) = self
-            .turn
-            .as_mut()
-            .filter(|t| t.question.is_some() && item["parts"]["a2ui"].is_null())
-        {
+        if let Some(t) = self.turn.as_mut().filter(|t| {
+            t.question.is_some() && item["steer"] != true && item["parts"]["a2ui"].is_null()
+        }) {
             t.question = None;
             let asked = t.asks.iter().filter(|(_, r)| r["items"].is_array());
             let asked: Vec<String> = asked.map(|(id, _)| id.clone()).collect();
@@ -286,7 +284,7 @@ impl Fold {
                 || item["switch"]["quiet"] == true,
             direct,
             took: item["took"] == true,
-            inbox: item["delivery"] == "queue",
+            inbox: item["delivery"] == "queue" || super::asks::reads_later(item),
             ..Default::default()
         };
         match mid {

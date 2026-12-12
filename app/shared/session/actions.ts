@@ -169,5 +169,6 @@ export function deleteAsk(rows: { title: string }[], running: number) {
   return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete session" : `Delete ${many}` };
 }
 /** Why a delete didn't go: what stayed first, else Rust's reason. */
-export const deleteFailed = (row: { title: string }, reply: Frame) =>
-  `Couldn't delete ${titleOf(row)}: ${reply.left?.[0] ?? (reply.error === "disconnected" ? "Brigadier isn't running" : (reply.message ?? reply.error ?? "it failed"))}`;
+export const deleteFailureReason = (reply: Frame) =>
+  String(reply.left?.[0] ?? (reply.error === "disconnected" ? "Brigadier isn't running" : (reply.message ?? reply.error ?? "it failed")));
+export const deleteFailed = (row: { title: string }, reply: Frame) => `Couldn't delete ${titleOf(row)}: ${deleteFailureReason(reply)}`;

@@ -110,9 +110,11 @@ pub(super) fn to_author(
             match sent["mid"].as_str().filter(|_| sent["ok"] == true) {
                 // Its fix turn reports in place of the turn it held [D3006].
                 Some(mid) => {
-                    (a.report, a.review["state"]) = (vec![mid.to_string()], "sent".into());
+                    let held = a.review["turn"].as_str().map(String::from);
+                    a.review["state"] = "sent".into();
                     a.review["fix"] = mid.into();
-                    let _ = save(data, of, a);
+                    let _ = stale::save_review(data, of, a, held.as_deref(), Some(mid));
+                    result::recheck(of);
                     return None;
                 }
                 None => {

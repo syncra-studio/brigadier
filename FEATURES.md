@@ -32,8 +32,10 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
 - Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
-  `Workers`, `Subagents`) and live view, never in your sidebar. Archive a session and its finished
-  workers go with it.
+  `Workers`, `Subagents`) and live view, never in your sidebar. Active workers, subagents, background
+  tasks, watches and reviews sit together in the **Live work** strip above the composer, alongside the
+  session's **Plan** strip in both main and worker tabs. Archive a session and its finished workers go
+  with it.
 - Sessions message each other across agents, and search and read past sessions.
 - Each worker's result carries Brigadier's verified record first—how it ended, disk-verified check status
   (`PASSED`, `STALE`, `FAILED`, `UNVERIFIED`), branch, commits, diff stat, merge state and review—followed
@@ -70,16 +72,22 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Start a session in a new worktree, your checkout or an existing one; type, paste clipboard images, or
-  dictate on-device with Apple Speech, and follow workers live.
+- Start a session in a new worktree, your checkout (switching its branch directly from the Local
+  checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
+  model sheet; type, paste clipboard images, or dictate on-device with Apple Speech, and follow workers
+  live.
 - Watch and drive live iOS Simulators and Android emulators directly on your phone (~60 fps H.264 with
   touch and keyboard input), and track running sessions from **Lock Screen** and **Dynamic Island**
-  Live Activities.
-- Queue, steer, fork and rewind; answer questions, approvals and interactive A2UI widgets; move a chat to another agent.
+  Live Activities with project icons and tag colors.
+- Queue, steer, fork and rewind; answer questions, approvals (with a **Hide** bar above the composer
+  that keeps in-progress answers intact while scrolling) and interactive A2UI widgets; pin sessions at
+  the top of **By projects** view; move a chat to another agent.
 - Review the last turn's diff file by file and comment on lines. Review, approve, comment on and merge
   **GitHub, GitLab and Bitbucket** pull/merge requests from the inbox, or open one from a session.
-- Tap the single **Stack** header button to switch between the agent's browser tab, Terminal, Background,
-  Plan, Pull requests, Sources, Find in chat, inline Mockups, and Send feedback; read files and PDFs in place.
+- Tap the single **Stack** header button to switch between full-screen rotatable live browser tabs (with
+  collapsible controls, native zoom/fit and Trackpad/Touch modes), Terminal, Background, Plan, Pull
+  requests, Sources, Find in chat, full-screen rotatable inline Mockups, and Send feedback; read files
+  and PDFs in place.
 - Rich encrypted push notifications with project name and question, approval or reply previews when a
   session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
 - Pair with a QR code. On your Wi-Fi it connects directly; away from home, through the free relay or
@@ -192,19 +200,20 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool. Actions
   settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
   effect is read back: the text in the field, the content moved, the words expected on screen.
-- **Point mode** (⇧⌘P), on a live device in a chat's tab or Devices panel: hover outlines an
-  element; click or drag and a numbered, cropped screenshot goes into your message with the
-  element's label, role and frame.
-- Each device in the panel, picture in picture over the chat, a tab, or a window of its own, in its real
-  model's body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate
-  (⇧⌘1) and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can
-  place a view themselves, and booted devices appear in the Devices panel automatically.
+- **Point mode** (⇧⌘P), on a live device in the Devices panel, picture in picture or a detached window:
+  hover outlines an element; click or drag and a numbered, cropped screenshot goes into your message with
+  the element's label, role and frame.
+- Each device in the panel, picture in picture over the chat, or a window of its own, in its real model's
+  body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate (⇧⌘1)
+  and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can place a
+  view themselves, and booted devices appear in the Devices panel automatically.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
   battery, signal, airplane mode, calls and SMS, each where the platform has it.
 - Developer tools: drop an .app or .apk on a view to install and start it, and grant, revoke or reset an
   app's permissions.
-- Each project keeps its own devices; removing a project deletes the emulators Brigadier made for it.
+- Every simulator and emulator on your machine lives in one shared pool with per-session views and clear
+  in-use handoffs; create or delete devices in **Capabilities › Simulators**.
 - Android sets up with one Install button in about 4 minutes: no Android Studio, no JDK.
 - Works with every agent you run in Brigadier. iOS needs an Apple silicon Mac with Xcode; Android runs
   on Mac, Windows and Linux.
@@ -213,14 +222,16 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 Quick visual options when you want them—no ceremony for everyday UI work. Ask for mockups or type
 `/mockup` (or answer a one-line question on big greenfield redesigns) to compare 1 to 6 fast,
-self-contained HTML pages or static image stills right inside your chat thread.
+self-contained HTML pages, live localhost preview URLs or static image stills right inside your chat
+thread, posted as each set is ready.
 [Mockups](https://brigadier.sh/docs/mockups)
 
 - Click any thumbnail in the thread to open a live, interactive Mockup tab, or click **Build** right under
   an option to send it straight to your agent.
 - Use **Annotate** on any mockup to drop numbered pins with comments (sent together with live crops to your
-  agent), and use **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and
-  Svelte component & `file:line` detection) when refining the built UI.
+  agent, routing into an open question card's **Other** field without dropping standing answers), and use
+  **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and Svelte component &
+  `file:line` detection) when refining the built UI.
 - Mockup reviews run in a normal agent browser tab with its live cursor and take-over, and close when done
   unless you take the tab over.
 - Everyday UI changes skip mockups completely: build on a branch, preview live in the Browser tab or
@@ -254,8 +265,11 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
   project also keeps where new chats work (a new worktree, your checkout or an existing one) and its
   default model.
 - Attach a pull or merge request to a session. Branches you've published are fetched in the background.
-- New worktrees get the env files you pick, and in a trusted project your setup script runs before the
-  first turn.
+- New worktrees start fresh by fast-forwarding a clean behind local base (or branching from
+  `origin/<base>` when the checkout is dirty or busy, with an optional **Include uncommitted changes**
+  switch), get the env files you pick, and run your setup script before the first turn in trusted
+  projects. Switch your local checkout's branch directly from its branch pill on desktop or iPhone, and
+  archived session branches tuck cleanly into `refs/brigadier/freed/` out of the default branch picker.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
 ## Capabilities
@@ -301,8 +315,9 @@ grouped under All projects and per project. [Capabilities](https://brigadier.sh/
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
   files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops
   the workers its dropped turns started and cleans up browser and computer-use state.
-- **Switch agents.** Move a chat to another agent or account mid-way; it applies cleanly on your next
-  message from a deterministic hand-off.
+- **Switch agents.** Move a chat to another agent or account mid-way; a calm **Next turn** line waits
+  until the next turn launches from a deterministic hand-off, and live working lines animate the Brigadier
+  mark in full spectrum.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
 - **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,

@@ -1,5 +1,5 @@
 import { type ActivityPush } from "./push";
-import { type Env, LIMITED, MALFORMED, NOT_ADMITTED, OPEN_PROOF, PASS, PUSH, REFUSED, doorRoom, now, parse, sha256, source, utf8 } from "./wire";
+import { type Env, LIMITED, MALFORMED, NOT_ADMITTED, OPEN_PROOF, PASS, PUSH, REFUSED, doorRoom, listed, now, parse, sha256, source, utf8 } from "./wire";
 
 export { Budget } from "./budget";
 export { Lookup } from "./lookup";
@@ -27,7 +27,7 @@ async function door(q: URLSearchParams, mac: boolean) {
   return given === null || given === room ? room : null;
 }
 
-const admitted = (env: Env, room: string) => (env.ROOMS ?? "").split(",").some((r) => r.trim() === room || r.trim() === "*");
+const admitted = (env: Env, room: string) => listed(env.ROOMS, room) || listed(env.ROOMS, "*");
 
 const ACTIVITY_STATES = new Set(["working", "needs", "done", "error"]);
 

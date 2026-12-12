@@ -3591,7 +3591,7 @@
     stroke-linejoin: round;
   }
 }
-/* A device's driver in its chat's project hue (sidebar/row.tsx TAGS, in order): its cursor's name, its bubble's ring. */
+/* A device's driver in its chat's project hue (sidebar/row.tsx TAGS, in order): its cursor's name. */
 [data-hue="0"] { --group: var(--color-tile-coral); }
 [data-hue="1"] { --group: var(--color-tile-mint); }
 [data-hue="2"] { --group: var(--color-tile-sunflower); }
@@ -3652,10 +3652,6 @@
   &[data-flip][data-small] {
     right: calc((1 - attr(data-x type(<number>), 0.5)) * 100% - 16px);
   }
-}
-/* A PiP shrunk to a bubble: ringed in its driver's hue, else the border's. */
-.device-bubble {
-  box-shadow: 0 0 0 3px var(--group, var(--color-border)), var(--shadow-overlay);
 }
 .brigadier-agent-name {
   margin: 14px 0 0 -3px;

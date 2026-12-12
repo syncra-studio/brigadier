@@ -4,7 +4,9 @@ import { doingWords, VERBS } from "../components/thread/tool";
 import { ParentName } from "../components/thread/cards";
 import { ask, type Row, useDaemon, useThread, view } from "../daemon";
 import { WorkerGlyph } from "../icons/worker-glyphs";
+import { type BackgroundProcess, useBackgroundStop, watchesOf } from "../panel/background";
 import { CardSection } from "../panel/card";
+import { openBackgroundHistory } from "../panel/open";
 import { Line } from "../panel/source/rows";
 import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
@@ -30,7 +32,7 @@ import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
  */
 
 export type { WorkerRow } from "../../../shared/rows";
-import type { WorkerRow } from "../../../shared/rows";
+import { isActiveBackground, type WorkerRow } from "../../../shared/rows";
 import { teamNamed, UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 
@@ -185,15 +187,16 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
 }
 
 /**
- * The strip over the composer: while the session uses the computer its row [4.23], then its workers still at work or
- * waiting [D3010], a worker at the computer saying its step there, then its subagents while they run; a mockup's is
- * its own strip.
+ * The strip over the composer: while the session uses the computer its row [4.23], then its workers and active
+ * reviewers still on hand [D3010], its running subagents, and active background commands, processes, or watches
+ * from the session and its active workers; a mockup's is its own strip.
  */
 export function SessionWorkersStrip({ id }: { id: string }) {
   const rows = useDaemon().rows ?? [];
   const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
+  // Active reviewers stay in the strip so a running review isn't invisible while spinning the session.
   const workers = useWorkers(id)
-    .filter((worker) => !reviewer(worker))
+    .filter((worker) => !reviewer(worker) || onHand(worker))
     .map((worker) => {
       const at = use(worker.id);
       return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
@@ -201,6 +204,14 @@ export function SessionWorkersStrip({ id }: { id: string }) {
   const mine = use(id);
   // Its Stop is named by the session it stops, a worker's by its own title.
   const chat = rows.find((each) => each.id === id);
+  const family = useFamily(id);
+  const allBackground: BackgroundProcess[] = [
+    ...[...(chat?.background ?? []).filter(isActiveBackground), ...watchesOf(chat)].map((job) => ({ ...job, session: id, owner: null })),
+    ...family
+      .filter(({ worker }) => onHand(worker))
+      .flatMap(({ worker, row }) => [...(row.background ?? []).filter(isActiveBackground), ...watchesOf(row)].map((job) => ({ ...job, session: row.id, owner: worker }))),
+  ];
+  const { jobs: background, stop: stopBackground } = useBackgroundStop(allBackground);
   const agents = useAgents(id);
   const subagents = useMemo(
     () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),
@@ -213,6 +224,9 @@ export function SessionWorkersStrip({ id }: { id: string }) {
         act={act(id)}
         subagents={subagents}
         openSubagent={(agent) => openTab(id, "subagents", agent)}
+        background={background}
+        onStopBackground={stopBackground}
+        onOpenBackground={() => openBackgroundHistory(chat?.worker?.root ?? id)}
         computer={mine && <ComputerRow id={id} chat={chat?.title || "Untitled"} use={mine} />}
       />
     </Opens>

@@ -34,7 +34,8 @@
     // The owner's relay before it is public: only the rooms listed in ROOMS (comma-separated) are admitted.
     // A free room carries CEILING bytes a month (0.15 GB); BUDGET_USD is a placeholder until the owner's figure;
     // FREE_OPEN "0" stops all free traffic, open streams included. PRICE_*: Cloudflare's dollars a million requests
-    // and a million GB-s, for the budget's estimate.
+    // and a million GB-s, for the budget's estimate. The owner's own computers are never paused: their rooms
+    // (the SHA-256 of each one's relay public key, in hex), comma-separated, are the secret OWNER_ROOMS (`wrangler secret put OWNER_ROOMS --env hosted`).
     "hosted": {
       // routes flips workers_dev's default to off, so it's set back on to keep the test address live (D158).
       "routes": [{ "pattern": "relay.brigadier.sh", "custom_domain": true }],

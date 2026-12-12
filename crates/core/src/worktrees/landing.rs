@@ -65,8 +65,8 @@ pub fn external_landing(
         && git(path, &["rev-parse", "HEAD"])? == head
         && git(path, &["status", "--porcelain", "--untracked-files=all"])?.is_empty();
     let repo = Path::new(&owned.repo);
-    let held = |base: String| git(repo, &["merge-base", "--is-ancestor", commit, &base]).is_ok();
-    if !same || !base_ref(repo, base).is_some_and(held) {
+    let held = |base: &str| git(repo, &["merge-base", "--is-ancestor", commit, base]).is_ok();
+    if !same || !base_refs(repo, base).iter().any(|b| held(b)) {
         return Ok(());
     }
     if owned
@@ -130,7 +130,15 @@ pub fn own_unlanded(dir: &Path) -> io::Result<Option<String>> {
     };
     let dirty = live(&owned).is_some_and(|p| status(p).map_or(true, |s| !s.is_empty()));
     let at = format!("refs/heads/{branch}");
-    Ok((dirty || !in_base(repo, &owned.base, &at, owned.landing.as_ref())).then_some(branch))
+    Ok((dirty
+        || !in_base(
+            repo,
+            &owned.base,
+            &owned.base_commit,
+            &at,
+            owned.landing.as_ref(),
+        ))
+    .then_some(branch))
 }
 
 /// Whether the session's commits are all in its base, its uncommitted files aside: "Merged into
@@ -150,44 +158,145 @@ fn own_merged(dir: &Path) -> io::Result<bool> {
         return Ok(true);
     };
     let repo = Path::new(&owned.repo);
-    let branch = owned.branch.filter(|b| has_branch(repo, b));
-    Ok(branch.is_none_or(|b| {
-        in_base(
-            repo,
-            &owned.base,
-            &format!("refs/heads/{b}"),
-            owned.landing.as_ref(),
-        )
-    }))
+    let Some(b) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
+        // One an archive tucked away, merged or not.
+        return Ok(owned
+            .freed
+            .as_ref()
+            .is_none_or(|f| f.unmerged(&owned).is_none()));
+    };
+    let at = format!("refs/heads/{b}");
+    Ok(in_base(
+        repo,
+        &owned.base,
+        &owned.base_commit,
+        &at,
+        owned.landing.as_ref(),
+    ))
 }
 
-fn oid(s: &str) -> bool {
+pub(super) fn oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// What a record's `base` names, in full, as git reads a short name as a tag first: one named in
-/// full already, a branch, an archived session's that went as its own base holds it, a remote's,
-/// one named past `refs/`, or a commit.
-fn base_ref(repo: &Path, base: &str) -> Option<String> {
-    (base.starts_with("refs/").then_some(""))
+fn push_unique(refs: &mut Vec<String>, r: String) {
+    if !refs.contains(&r) {
+        refs.push(r);
+    }
+}
+
+/// Adds the upstream of local branch `full` (e.g. `refs/heads/main` -> `refs/remotes/origin/main`),
+/// so commits merged on the remote count even before local `base` is pulled.
+fn add_upstream(repo: &Path, full: &str, refs: &mut Vec<String>) {
+    let Some(short) = full.strip_prefix("refs/heads/") else {
+        return;
+    };
+    let up = git(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--symbolic-full-name",
+            &format!("{full}@{{upstream}}"),
+        ],
+    )
+    .ok()
+    .filter(|r| !r.is_empty());
+    if let Some(up) = up {
+        push_unique(refs, up);
+    } else {
+        let origin = format!("refs/remotes/origin/{short}");
+        if git(repo, &["rev-parse", "--verify", "--quiet", &origin]).is_ok() {
+            push_unique(refs, origin);
+        }
+    }
+}
+
+/// Every ref that represents `base`: the resolved ref itself (`refs/heads/`, freed, remote,
+/// `refs/`, or OID), plus its upstream tracking branch when `base` is a local branch.
+pub(super) fn base_refs(repo: &Path, base: &str) -> Vec<String> {
+    let mut refs = vec![];
+    let found = (base.starts_with("refs/").then_some(""))
         .into_iter()
         .chain(["refs/heads/", super::freed::REFS, "refs/remotes/", "refs/"])
         .map(|at| format!("{at}{base}"))
         .find(|r| git(repo, &["rev-parse", "--verify", "--quiet", r]).is_ok())
-        .or_else(|| oid(base).then(|| base.into()))
+        .or_else(|| oid(base).then(|| base.into()));
+    if let Some(r) = found {
+        add_upstream(repo, &r, &mut refs);
+        refs.insert(0, r);
+    }
+    refs
+}
+
+/// Fallback when a recorded `base` branch (e.g. a deleted lead branch) no longer exists: the
+/// repository's default remote branch and the main checkout's current branch (with its upstream).
+fn default_base_refs(repo: &Path) -> Vec<String> {
+    let mut refs = vec![];
+    if let Ok(remote_head) = git(
+        repo,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    ) {
+        if let Some(short) = remote_head.strip_prefix("refs/remotes/origin/") {
+            let local = format!("refs/heads/{short}");
+            if git(repo, &["rev-parse", "--verify", "--quiet", &local]).is_ok() {
+                push_unique(&mut refs, local);
+            }
+        }
+        if git(repo, &["rev-parse", "--verify", "--quiet", &remote_head]).is_ok() {
+            push_unique(&mut refs, remote_head);
+        }
+    }
+    if let Ok(head) = git(repo, &["symbolic-ref", "--quiet", "HEAD"])
+        && git(repo, &["rev-parse", "--verify", "--quiet", &head]).is_ok()
+    {
+        push_unique(&mut refs, head.clone());
+        add_upstream(repo, &head, &mut refs);
+    }
+    refs
+}
+
+/// The base commit holding `at` (a branch's, or a freed one's), when `at` has no commits past
+/// `base_commit` or is in `base` (or its upstream, or the default branch when `base` is gone)
+/// by ancestry, a landing that still holds, or the base holding all its changes.
+pub(super) fn in_base_at(
+    repo: &Path,
+    base: &str,
+    base_commit: &str,
+    at: &str,
+    landing: Option<&Landing>,
+) -> Option<String> {
+    // Zero commits made on this branch beyond where it started.
+    if oid(base_commit) && git(repo, &["merge-base", "--is-ancestor", at, base_commit]).is_ok() {
+        return Some(base_commit.to_string());
+    }
+    let mut refs = base_refs(repo, base);
+    if refs.is_empty() {
+        refs = default_base_refs(repo);
+    }
+    let tip = landing.and_then(|_| git(repo, &["rev-parse", at]).ok());
+    for b in refs {
+        let held = git(repo, &["merge-base", "--is-ancestor", at, &b]).is_ok()
+            || landing.is_some_and(|l| tip.as_deref().is_some_and(|t| landed(repo, &b, t, l)))
+            || holds(repo, &b, at);
+        if held {
+            return Some(git(repo, &["rev-parse", &format!("{b}^{{commit}}")]).unwrap_or(b));
+        }
+    }
+    None
 }
 
 /// The ref `at` (a branch's, or a freed one's) is in `base`, by ancestry, a landing that still
 /// holds, or the base holding all its changes.
-pub(super) fn in_base(repo: &Path, base: &str, at: &str, landing: Option<&Landing>) -> bool {
-    let Some(base) = base_ref(repo, base) else {
-        return false;
-    };
-    git(repo, &["merge-base", "--is-ancestor", at, &base]).is_ok()
-        || landing.is_some_and(|l| {
-            git(repo, &["rev-parse", at]).is_ok_and(|tip| landed(repo, &base, &tip, l))
-        })
-        || holds(repo, &base, at)
+pub(super) fn in_base(
+    repo: &Path,
+    base: &str,
+    base_commit: &str,
+    at: &str,
+    landing: Option<&Landing>,
+) -> bool {
+    in_base_at(repo, base, base_commit, at, landing).is_some()
 }
 
 /// Whether `base` already holds all of `at`'s changes, however they got there (a squash, rebase or

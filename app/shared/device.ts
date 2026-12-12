@@ -39,7 +39,7 @@ export type SimPush = { sim: string } & (
   | { ev: "frame"; codec: "native"; w: number; h: number; rot?: number; turn?: number }
   /** The app's screens port couldn't take the screen: this view takes frames now. */
   | { ev: "native"; ok: false; error: string }
-  | { ev: "state"; state: DeviceState }
+  | { ev: "state"; state: DeviceState; lease?: string | null }
   | { ev: "logs"; lines: LogLine[] }
   | { ev: "input"; ok: true }
   | { ev: "input"; ok: false; error: string }
@@ -102,8 +102,8 @@ export type Toggles = { [toggle: string]: boolean | Battery | undefined; battery
 type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
 export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
-/** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
-export type Listed = Device & { booted: boolean; holder: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
+/** What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`) and the session holding its sticky lease (`lease`). */
+export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
@@ -150,8 +150,6 @@ export const DEVICE_WORDS = {
   openChat: "Open chat",
   waitsForYou: "waits for you",
   waits: "waits",
-  toBubble: "Make it a bubble",
-  fromBubble: (name: string) => `${name}: click to open, drag to move it`,
   bootTimedOut: "Boot timed out",
   helperFailed: "The device stopped responding",
   reconnecting: "Reconnecting…",
@@ -170,8 +168,11 @@ export const DEVICE_WORDS = {
     androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
   inUse: (session: string) => `“${session}” is using this device`,
-  inUseLine: "A device belongs to one session at a time. Pick another one, or open that session.",
+  inUseLine: "Each session keeps its own device lease. Switch it here, pick another device, or open that session.",
+  inUseBy: (session: string) => `In use · ${session}`,
+  useHere: "Use here",
   openSession: "Open session",
+  manageSimulators: "Manage simulators…",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
   addDevice: "Add a device",
@@ -182,10 +183,13 @@ export const DEVICE_WORDS = {
   // Add's chooser: what to make, then Create.
   newSimulator: "New simulator",
   newEmulator: "New emulator",
-  newLine: "It boots once it's made.",
+  newLine: "Available to all sessions once created.",
   model: "Model",
   system: "OS",
   create: "Create",
+  creating: "Creating…",
+  deleteDeviceTitle: (name: string) => `Delete ${name}?`,
+  deleteDeviceBody: "This stops the device if running and deletes it from disk.",
   readingChoices: "Reading what can be made…",
   bootingNow: "Booting",
   shutDown: (name: string) => `Shut down ${name}`,

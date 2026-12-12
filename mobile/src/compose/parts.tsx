@@ -303,11 +303,13 @@ export const st = StyleSheet.create({
   terminal: { position: "absolute", left: 8, top: 14, zIndex: 1 },
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },
   // + and the model 6 apart, as the mic and Send [D81].
-  footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  footer: { flexDirection: "row", alignItems: "center", gap: 6 },
+  // Empty, it takes back the card's gap above it.
+  notes: { gap: 2, marginTop: -4 },
   shellWords: { ...text.sm, color: color.link, paddingHorizontal: 8, height: spacing.controlSm, lineHeight: spacing.controlSm, flexShrink: 1 },
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   // Mic and Send 6 apart, as in the idle row.
-  end: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 1, minWidth: 0 },
+  end: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 0 },
   status: { ...text.xs, color: color.mutedForeground, flexShrink: 1, paddingHorizontal: 4 },
   send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   run: { height: spacing.controlSm, borderRadius: spacing.controlSm / 2, paddingHorizontal: 12, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },

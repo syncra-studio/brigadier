@@ -31,7 +31,7 @@ export function liveLine(state: string | undefined): "thinking" | "starting" | n
   if (state === "no_turn_started") return "starting";
   return state !== undefined && QUIET.has(state) ? null : "thinking";
 }
-const QUIET = new Set(["waiting_answer", "sign_in", "asking", "stalled", "retrying", "checking", "unresponsive", "reconnecting"]);
+const QUIET = new Set(["waiting_answer", "sign_in", "stalled", "retrying", "checking", "unresponsive"]);
 
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */
 export const STILL_STARTING = "Still starting";

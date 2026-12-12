@@ -33,10 +33,7 @@ public class SiteModule: Module {
             AsyncFunction("back") { (view: SiteView) in view.web?.goBack() }
             AsyncFunction("forward") { (view: SiteView) in view.web?.goForward() }
             AsyncFunction("stop") { (view: SiteView) in view.web?.stopLoading() }
-            AsyncFunction("fit") { (view: SiteView) in
-                guard let scroll = view.web?.scrollView else { return }
-                scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
-            }
+            AsyncFunction("fit") { (view: SiteView) in view.fit(animated: true) }
             AsyncFunction("go") { (view: SiteView, url: String) in
                 guard let to = URL(string: url) else { return }
                 view.allow(to)
@@ -104,6 +101,8 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     private(set) var web: WKWebView?
     private var loaded = ""
     private var pendingLoad = false
+    /// The width a desktop page was last fitted to: a rotation fits it again.
+    private var fitted: CGFloat = 0
 
     /// Coalesces React prop updates (session, url, html, desktop) onto the next main tick so `desktop` is always set before WKWebView creation.
     private func scheduleLoad() {
@@ -155,6 +154,23 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         web?.frame = bounds
+        if desktop, bounds.width > 0, bounds.width != fitted { fit(animated: false) }
+    }
+
+    /// A desktop page fits the view's width, zooms in to 4x that (at least 2x its own size), and comes back here.
+    /// A plain page goes back to its smallest zoom.
+    func fit(animated: Bool) {
+        guard let web else { return }
+        let scroll = web.scrollView
+        guard desktop, bounds.width > 0 else { return scroll.setZoomScale(scroll.minimumZoomScale, animated: animated) }
+        fitted = bounds.width
+        let least = min(1, bounds.width / 1280)
+        let most = max(least * 4, 2)
+        let script = "(function(){var d=document,m=d.querySelector('meta[name=viewport]');if(!m){m=d.createElement('meta');m.name='viewport';(d.head||d.documentElement).appendChild(m)}m.content='width=1280,initial-scale=\(least),minimum-scale=\(least),maximum-scale=\(most),user-scalable=yes'})()"
+        web.evaluateJavaScript(script) { _, _ in
+            // WebKit takes the new limits on its next layout; then the zoom goes back to the fitted width.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { scroll.setZoomScale(least, animated: animated) }
+        }
     }
 
     private func report(_ error: Error?) {
@@ -218,7 +234,10 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { report(nil) }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { report(nil) }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if desktop { fit(animated: false) }
+        report(nil)
+    }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { report(nil) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { report(error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { report(error) }

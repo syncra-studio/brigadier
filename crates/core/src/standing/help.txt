@@ -23,7 +23,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier browser …         your own tab in Brigadier's browser: open a page, read it, take a screenshot
   brigadier computer …        the user's desktop apps, in the background, when files, shell and CLIs can't
   brigadier sim …             iOS Simulators and Android emulators: boot, install, launch, tap, type, set conditions, read logs, show its view (prefer over xcrun simctl, open -a Simulator and emulator unless asked)
-  brigadier mockup --title "<name>" --option "<name>|<why>|<file>"…   show 1–6 HTML/image mockups inline and in a tab
+  brigadier mockup --title "<name>" --option "<name>|<why>|<file|url>"…   show 1–6 HTML/image mockups or local preview URLs inline and in a tab
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier instructions      the user's global rules and this project's rule files

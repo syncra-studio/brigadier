@@ -411,6 +411,17 @@ pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
 /// trip back) to call it off with nothing stopped or freed.
 const GRACE_MS: u64 = 5_000;
 
+/// Finishes an archive still in Undo's grace right away (e.g. a new local checkout session taking
+/// over the folder).
+pub(crate) fn finish_now(data: &Path, id: &str) {
+    let dir = core::session_dir(data, id);
+    if session::archiving(&dir)
+        && let Some(at) = session::lifecycle(&dir).1.get("at").and_then(Value::as_u64)
+    {
+        finish(data, id, at);
+    }
+}
+
 /// The archive of `id` begun `at`'s second half, under its family's lock: a restore, delete or
 /// archive again since leaves it be, the last with its own grace. Its host stops, its work is kept
 /// and its folder freed, then its finished workers go as it did; what failed is written for its

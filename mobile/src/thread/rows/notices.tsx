@@ -83,7 +83,7 @@ export function ChangeLine({ item }: { item: LineItem }) {
   const rows = useSyncExternalStore(lists.subscribe, rowsNow);
   const lead = item.reason === "stopped" && item.by === "lead" ? rows.find((row) => row.id === item.from) : undefined;
   const { words, tip } = lineWords(item, lead ? lead.title : null);
-  return <Divider icon={ICONS[item.reason]} tip={tip} live={item.reason === "model" && item.why === "changed" && item.live === true} after={item.reason === "stalled" && item.turnId ? <GoOn turn={item.turnId} /> : undefined}>{words}</Divider>;
+  return <Divider icon={ICONS[item.reason]} tip={tip} after={item.reason === "stalled" && item.turnId ? <GoOn turn={item.turnId} /> : undefined}>{words}</Divider>;
 }
 
 type Switch = Extract<Item, { kind: "switch" }>;

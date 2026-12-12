@@ -57,17 +57,18 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
     let dir = arg(args, 1)
         .map(|id| core::session_dir(data, id))
         .map_err(unsent)?;
-    // The mark holds the GitHub login its agent was launched with.
+    // The mark holds the GitHub login its agent was launched with; renaming it claims the warm
+    // session atomically while keeping its stale warm spec hidden until `core::create` replaces it.
     let gh = fs::read_to_string(dir.join(core::WARM)).unwrap_or_default();
-    let warmed = fs::remove_file(dir.join(core::WARM)).is_ok();
+    let warmed = fs::rename(dir.join(core::WARM), dir.join(core::CLAIMED)).is_ok();
     if !warmed && dir.join(core::SWEPT).exists() {
         return Err(unsent(io::Error::other(
             "That chat was closed. Send it again.",
         )));
     }
     let ready = ready(data, args, warmed).map_err(unsent);
-    if warmed && matches!(ready, Ok(Err(_))) {
-        let _ = fs::write(dir.join(core::WARM), &gh);
+    if warmed && !matches!(ready, Ok(Ok(_))) {
+        let _ = fs::rename(dir.join(core::CLAIMED), dir.join(core::WARM));
     }
     let (spec, parts) = match ready? {
         Ok(ready) => ready,
@@ -233,6 +234,9 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         };
         models::check_start(data, &spec, project.as_ref(), account)?;
         plugins::sync(data);
+        for old in core::share::archiving_local(data, project.as_ref(), &spec) {
+            crate::sessions::freed::finish_now(data, &old);
+        }
         core::share::one_local(data, project.as_ref(), &spec)?;
         // Marked before its record is written, so no list ever shows it.
         if warm {
@@ -240,7 +244,11 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             let login = project.as_ref().and_then(|p| p.github_account.clone());
             fs::write(dir.join(core::WARM), login.unwrap_or_default())?;
         }
-        core::create(data, &spec)?
+        let spec = core::create(data, &spec)?;
+        if warmed {
+            let _ = fs::remove_file(dir.join(core::CLAIMED));
+        }
+        spec
     } else {
         core::load(data, id)?
     };
@@ -266,6 +274,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         let _ = tabs::carry(data, id);
         if let Some(home) = flag(args, "--home") {
             crate::panel::carry(data, home, id);
+            crate::sim::views::carry(data, home, id);
         }
     }
     if let Some(dir) = &scratch {
@@ -273,12 +282,17 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     }
     let own = Path::new(&spec.cwd) == core::worktrees::path(data, id);
     if let Some(project) = project.filter(|_| worktree && own && !warm) {
-        let base = flag(args, "--base");
+        // A base behind its upstream starts fresh; `--carry-changes` brings the checkout's own work.
+        let carry = has(args, "--carry-changes");
+        let all = brigadier_frames::procs::all();
+        let busy = |id: &str| crate::sessions::working(data, id, &all);
+        let folder = Path::new(&project.folder);
+        let base = core::worktrees::update::fresh(data, &busy, folder, flag(args, "--base"), carry);
         let title = flag(args, "--text").map_or_else(
             || title::from(&fs::read_to_string(spec.dir.join("title")).unwrap_or_default()),
             title::from,
         );
-        let made = core::folder::ensure(&spec, &project, base, &title);
+        let made = core::folder::ensure(&spec, &project, base.as_deref(), &title, carry);
         // A fresh session it undid goes too, what it took back with its draft; on a retry it
         // keeps its log and first message [D35]. Home's book undoes its own, its chat's draft
         // taken first [C80].
@@ -311,15 +325,16 @@ pub fn sweep_warm(data: &Path) {
     *last = Some(std::time::Instant::now());
     static GOING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     for id in core::ids(data) {
-        let mark = fs::metadata(core::session_dir(data, &id).join(core::WARM));
-        let age = mark
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok());
         let dir = core::session_dir(data, &id);
-        let swept = (age.is_some_and(|age| age > WARM_FOR)
-            && fs::rename(dir.join(core::WARM), dir.join(core::SWEPT)).is_ok())
-            || dir.join(core::SWEPT).exists();
+        let stale = |file: &str| {
+            fs::metadata(dir.join(file))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > WARM_FOR)
+                && fs::rename(dir.join(file), dir.join(core::SWEPT)).is_ok()
+        };
+        let swept = stale(core::WARM) || stale(core::CLAIMED) || dir.join(core::SWEPT).exists();
         if swept && !GOING.lock().unwrap().contains(&id) {
             GOING.lock().unwrap().push(id.clone());
             let data = data.to_path_buf();

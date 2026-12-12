@@ -5,7 +5,7 @@
 
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
-use super::{act, android, asks, droid, emulator, helper, holder, lock, owners, records};
+use super::{act, android, asks, droid, emulator, helper, holder, lock, records};
 use crate::agent::refuse;
 mod known;
 mod list;
@@ -116,9 +116,9 @@ pub(super) fn run(
     }
 }
 
-/// The device a verb is for: `--device`'s name or UDID, else the one `me` holds, else the one
-/// booted device no other session holds.
-fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
+/// The device a verb is for: `--device`'s name or UDID, else the one `me`/`chat` holds or leases,
+/// else a booted free device (on `boot`, reusing a booted free device before booting a shut-down one).
+fn device(data: &Path, me: &str, chat: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
     if simctl::NO_IOS && w.verb == "boot" && w.rest.first() == Some(&"ios") {
         return Err(simctl::INTEL.into());
     }
@@ -133,31 +133,40 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
             .cloned()
             .ok_or(format!("No simulator {d}: brigadier sim list."));
     }
-    let mine = all
-        .iter()
-        .find(|x| holder::holder(&x.udid).as_deref() == Some(me));
-    let mut free: Vec<&Device> = (all.iter())
-        .filter(|x| x.booted && holder::holder(&x.udid).is_none_or(|h| h == me))
-        .collect();
-    // Seeing one (show, hide, a screenshot, logs) needs no hold, so another's will do; a shutdown's is refused naming it.
-    if free.is_empty() && (!acts(w.verb) || w.verb == "shutdown") {
-        free = all.iter().filter(|x| x.booted).collect();
-    }
-    // `boot android` or `boot ios`; else an iPhone, else an emulator: one that's down first.
+    let is_mine = |x: &&Device| {
+        holder::holder(&x.udid).as_deref() == Some(me)
+            || holder::active_lease(data, &x.udid).as_deref() == Some(chat)
+    };
+    let is_free = |x: &&Device| {
+        holder::holder(&x.udid).is_none_or(|h| h == me)
+            && holder::active_lease(data, &x.udid).is_none_or(|c| c == chat)
+    };
+    // `boot android` or `boot ios`; else an iPhone, else an emulator.
     let kind = w.rest.first().copied().unwrap_or("");
     let fits = |x: &&Device| match kind {
         "android" => x.android(),
         "ios" => !x.android() && x.name.starts_with("iPhone"),
         _ => x.android() || x.name.starts_with("iPhone"),
     };
-    // One held that isn't the platform named isn't the one asked for.
-    let mine = mine.filter(|m| w.verb != "boot" || kind.is_empty() || fits(m));
+    let mine_all: Vec<&Device> = all
+        .iter()
+        .filter(|x| is_mine(x) && (w.verb != "boot" || kind.is_empty() || fits(x)))
+        .collect();
+    let mine = mine_all
+        .iter()
+        .copied()
+        .find(|x| x.booted)
+        .or_else(|| mine_all.first().copied());
+    let mut free: Vec<&Device> = all.iter().filter(|x| x.booted && is_free(x)).collect();
+    // Seeing one (show, hide, a screenshot, logs) needs no lease, so another's will do; shutdown refuses naming it.
+    if free.is_empty() && (!acts(w.verb) || w.verb == "shutdown") {
+        free = all.iter().filter(|x| x.booted).collect();
+    }
     if let (None, "boot") = (mine, w.verb) {
-        let down = (all.iter())
-            .filter(fits)
-            .find(|x| !x.booted && holder::holder(&x.udid).is_none());
-        return (down.or(free.iter().copied().find(fits))).cloned().ok_or(format!(
-            "No free {} to boot: name one with --device (brigadier sim list), or install one in Extensions › Simulators. [Install]",
+        let up = free.iter().copied().find(fits);
+        let down = all.iter().filter(fits).find(|x| !x.booted && is_free(x));
+        return up.or(down).cloned().ok_or(format!(
+            "No free {} to boot: name one with --device (brigadier sim list), or add one in Extensions › Simulators.",
             match kind {
                 "android" => "Android emulator",
                 "ios" => "iPhone simulator",
@@ -168,7 +177,7 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
     match (mine, free.as_slice()) {
         (Some(d), _) => Ok(d.clone()),
         (None, [d]) => Ok((*d).clone()),
-        (None, []) => Err("No device of yours is booted: brigadier sim boot.".into()),
+        (None, []) => Err("No free device is booted: brigadier sim boot.".into()),
         (None, _) => Err(format!(
             "More than one device is booted: name one with --device ({}).",
             free.iter()
@@ -194,69 +203,65 @@ fn verb(
     let steps = (w.verb == "run")
         .then(|| batch::parse(&w.rest))
         .transpose()?;
-    // Only this project's devices and those no project has (owner, 2026-12-06).
-    let project = brigadier_core::load(data, me)
-        .ok()
-        .and_then(|s| s.project)
-        .unwrap_or_default();
+    let rows_now = rows();
+    let chat = place::chat_of(&rows_now, me);
     // The list as it was in the last 10 s, read afresh when it can't name the device or the verb
     // changes it.
     let named =
         |x: &Device, n: &str| x.udid.eq_ignore_ascii_case(n) || x.name.eq_ignore_ascii_case(n);
-    let mut listed = match ["list", "boot", "shutdown"].contains(&w.verb) {
+    let mut all = match ["list", "boot", "shutdown"].contains(&w.verb) {
         true => devices()?,
         false => known()?,
     };
-    // Unnamed, the device is the one `me` holds, else the one booted: a device booted since the
-    // list was read would make that two, so only one held lets the list stand.
     let miss = match w.get("--device") {
-        Some(n) => !listed.iter().any(|x| named(x, n) && x.booted),
-        None => {
-            !(listed.iter()).any(|x| x.booted && holder::holder(&x.udid).as_deref() == Some(me))
-        }
+        Some(n) => !all.iter().any(|x| named(x, n) && x.booted),
+        None => !all.iter().any(|x| {
+            x.booted
+                && (holder::holder(&x.udid).as_deref() == Some(me)
+                    || holder::active_lease(data, &x.udid).as_deref() == Some(chat.as_str()))
+        }),
     };
     if miss && w.verb != "list" {
-        listed = devices()?;
+        all = devices()?;
     }
-    let (all, others) = owners::visible(data, &project, listed);
     if w.verb == "list" {
-        return Ok(list(me, &all, rows));
-    }
-    if let Some(name) = w.get("--device") {
-        let is = |x: &Device| named(x, name);
-        if !all.iter().any(is)
-            && let Some((d, p)) = others.iter().find(|(x, _)| is(x))
-        {
-            return Err(owners::refusal(data, p, &d.name));
-        }
+        return Ok(list(data, me, &chat, &all, &rows_now));
     }
     let sees = ["snapshot", "screenshot", "logs", "show", "hide"];
     if !acts(w.verb) && !sees.contains(&w.verb) {
         return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
-    let d = device(me, w, &all)?;
+    let d = device(data, me, &chat, w, &all)?;
     let busy = holder::one_at_a_time(&d.udid);
     let _one = acts(w.verb).then(|| lock(&busy));
-    owners::check(data, &project, &d.udid)?;
     if ["show", "hide"].contains(&w.verb) {
-        return place::run(data, me, &project, &d, w, rows);
+        return place::run(data, &chat, &d, w);
     }
     if acts(w.verb) {
-        // A lead's boot and shutdown hold nothing, so its worker's first tap finds the device free.
+        // A lead's boot/shutdown holds no turn lock so its worker can drive right away, while
+        // respecting other sessions' leases and establishing its chat's lease on boot.
         let held = match lead && ["boot", "shutdown"].contains(&w.verb) {
-            true => holder::holder(&d.udid).filter(|h| h != me && w.verb == "shutdown"),
-            false => holder::take(me, &d.udid).err(),
+            true => {
+                let other_lease = holder::active_lease(data, &d.udid).filter(|c| c != &chat);
+                let other_drive = holder::holder(&d.udid).filter(|h| h != me);
+                match (w.verb, other_lease.or(other_drive)) {
+                    (_, Some(other)) => Some(other),
+                    ("boot", None) => holder::take_lease(data, &chat, &d.udid).err(),
+                    _ => None,
+                }
+            }
+            false => holder::take(data, me, &chat, &d.udid).err(),
         };
         if let Some(other) = held {
-            let title = place::title(&rows(), &other);
+            let title = place::title(&rows_now, &other);
             if w.verb == "shutdown" {
                 return Err(format!(
-                    "Not sent: {} is held by the session \"{title}\" till its turn ends; it can shut it down itself.",
+                    "Not sent: {} is in use by the session \"{title}\"; that session can shut it down.",
                     d.name
                 ));
             }
             return Err(format!(
-                "Not sent: the {} simulator is in use by the session \"{title}\". Boot another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
+                "Not sent: {} is in use by the session \"{title}\". Boot or pick another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
                 d.name
             ));
         }
@@ -271,9 +276,6 @@ fn verb(
     if w.verb == "snapshot" {
         holder::read(me, &d.udid);
     }
-    if w.verb == "boot" || d.booted {
-        owners::claim(data, &project, &d.udid)?;
-    }
     if w.verb == "boot" {
         let at = std::time::Instant::now();
         // The owner's boot may have finished while this call waited for the device.
@@ -285,7 +287,7 @@ fn verb(
             records::booted(data, &d.udid);
         }
         let _booting = super::create::Booting::start(&d.udid);
-        place::on_boot(data, me, &project, &d.udid, rows);
+        place::on_boot(data, &chat, &d.udid);
         match d.android() {
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
@@ -293,7 +295,7 @@ fn verb(
         }
         owed(data);
         forget();
-        let next = place::after_boot(lead, me, &d.udid, &rows());
+        let next = place::after_boot(lead, me, &d.udid, &rows_now);
         return Ok(format!(
             "Done: {} is booted and settled ({} s). {next}",
             label(&d),

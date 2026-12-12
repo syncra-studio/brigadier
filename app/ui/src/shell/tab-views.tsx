@@ -5,7 +5,7 @@ import { EmptyState } from "../components/empty-state";
 import { NavRow } from "../components/nav";
 import { Kbd } from "../components/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { useMainDevices } from "../device/views";
+import { useSessionDevices } from "../device/views";
 import { Dock, PullRequestOpen, StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
 import { useHomeProject } from "../home/start";
@@ -30,7 +30,6 @@ import { Pips } from "../device/places";
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
-const LazyDeviceView = lazy(() => import("../device/live").then((m) => ({ default: m.DeviceView })));
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 import { SummarySlot } from "./summary-card";
@@ -163,14 +162,12 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
-  // Its project's devices show (owner, 2026-12-06): Home's picked one, a chat's own, "" for Chats'.
-  const row = useRow(owner);
-  useMainDevices(owner, owner === HOME ? (home?.id ?? "") : row ? (row.project ?? "") : undefined);
+  useSessionDevices(owner);
   return (
     // Clipped sideways only: the right panel reaches up beside the tab bar, to the window's top.
     <main className="flex min-h-0 flex-1 overflow-x-clip rounded-t-content-card bg-background">
       <div className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-t-content-card", expanded && "hidden")}>
-        <Pips active={!expanded} below={tabs.some((tab) => tab.id === active && tab.kind === "device")} />
+        <Pips owner={owner} active={!expanded} />
         <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <SummarySlot owner={owner}>{children}</SummarySlot>
         </div>
@@ -209,8 +206,6 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
               ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
-              ) : tab.kind === "device" ? (
-                <LazyDeviceView owner={owner} id={tab.target} active={tab.id === active && !expanded} />
               ) : tab.kind === "mockup" ? (
                 <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
               ) : (

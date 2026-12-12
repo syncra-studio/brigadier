@@ -3,7 +3,7 @@
 import { type ReactNode, useState } from "react";
 import { GlassView } from "expo-glass-effect";
 import { Pressable, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { Check, ChevronRight, Pencil, X } from "../../../app/ui/src/icons";
+import { Check, ChevronRight, ChevronUp, Pencil, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { glass } from "../Glass";
 import { haptic } from "../haptics";
@@ -117,8 +117,8 @@ export function StepCounter({ noun, at, count, canBack, canForward, onStep }: {
   );
 }
 
-/** Subtle circular close/skip button aligned in the card header's trailing slot. */
-export function CloseButton({ label, onPress }: { label: string; onPress: () => void }) {
+/** Subtle circular close/skip button aligned in the card header's trailing slot; with ChevronDown, the card's Hide. */
+export function CloseButton({ label, onPress, icon = X }: { label: string; onPress: () => void; icon?: IconType }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -127,7 +127,23 @@ export function CloseButton({ label, onPress }: { label: string; onPress: () => 
       hitSlop={(touch - 28) / 2}
       style={({ pressed }) => [st.close, pressed && { backgroundColor: color.fillHover }]}
     >
-      <RowIcon icon={X} size={14} tint={color.mutedForeground} />
+      <RowIcon icon={icon} size={14} tint={color.mutedForeground} />
+    </Pressable>
+  );
+}
+
+/** A hidden card's one-line bar on the rail: tapping it shows the card again, its answers and words as they were. */
+export function HiddenCard({ icon, label, onPress }: { icon: IconType; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => (haptic.select(), onPress())}
+      style={({ pressed }) => [st.bar, pressed && { backgroundColor: color.fillHover }]}
+    >
+      <RowIcon icon={icon} size={15} tint={color.cardKind} />
+      <Text style={st.barText} numberOfLines={1}>{label}</Text>
+      <RowIcon icon={ChevronUp} size={15} tint={color.mutedForeground} />
     </Pressable>
   );
 }
@@ -172,6 +188,8 @@ const st = StyleSheet.create({
   counterText: { fontSize: 12, fontWeight: fontWeight.medium, fontVariant: ["tabular-nums"], color: color.foreground, paddingHorizontal: space(0.5) },
   arrow: { padding: space(0.5), borderRadius: radius.control },
   close: { width: 28, height: 28, borderRadius: radius.capsule, backgroundColor: color.fillSubtle, alignItems: "center", justifyContent: "center" },
+  bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(2), minHeight: touch },
+  barText: { flex: 1, fontSize: 15, fontWeight: fontWeight.medium, color: color.foreground },
   marker: { width: 22, height: 22, borderRadius: 7, borderWidth: 1, borderColor: color.marker, backgroundColor: color.fillSubtle, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   markerMulti: { borderRadius: 6 },
   markerOn: { borderColor: color.primary, backgroundColor: color.primary },

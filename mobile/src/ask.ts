@@ -9,8 +9,9 @@ import { glass } from "./Glass";
 
 /** What a confirm asks: its question, what it acts on and what changes, its one button. */
 export type Asked = { title: string; body?: string; shown?: string; rows?: readonly ConfirmRow[]; note?: string; confirm: string; destructive?: boolean; /** Its button greyed: it can't go yet, as `body` says. */ disabled?: boolean };
-/** What a picker offers: its rows' words, the one in use, each row's icon, a line under the list. */
-export type Picking = { title: string; options: readonly string[]; selected?: number; Icon?: ComponentType<IconProps>; note?: string };
+/** What a picker offers: its rows' words, the one in use, each row's icon, a line under the list; `lines`, a detail under
+ * each row; `more`, rows only a search shows, numbered on from `options`. */
+export type Picking = { title: string; options: readonly string[]; selected?: number; Icon?: ComponentType<IconProps>; note?: string; lines?: readonly (string | undefined)[]; more?: readonly string[] };
 type Ask = ({ kind: "menu"; title?: string; options: readonly string[]; done: (at: number | null) => void } & Options) | ({ kind: "pick"; done: (at: number | null) => void } & Picking) | { kind: "text"; title: string; initial?: string; message?: string; confirm?: string; done: (value: string | null) => void } | ({ kind: "confirm"; done: (ok: boolean) => void } & Asked);
 /** The one prompt or confirm up (`id` tells one from the next); a new one cancels it. */
 export const asking = store<(Ask & { id: number }) | null>(null);

@@ -196,8 +196,13 @@ fn delete_thread(codex: &Codex, spec: &Spec, resume: &str) -> Result<(), String>
 /// One thread: Codex's delete, then its prompt history and name by thread id, and a writer lock a
 /// killed process left; one a live writer holds stays, by Codex's own rule [D35].
 pub(super) fn forget_thread(codex: &Codex, spec: &Spec, id: &str) -> Result<(), String> {
-    delete_thread(codex, spec, id)?;
-    clear_records(spec, id);
+    {
+        // Serialize per CODEX_HOME so parallel deletes don't contend on Codex's SQLite database.
+        let lock = super::super::files::file_lock(&cli_home(spec, ".codex", ""));
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        delete_thread(codex, spec, id)?;
+        clear_records(spec, id);
+    }
     for (file, key) in [
         ("history.jsonl", "session_id"),
         ("session_index.jsonl", "id"),

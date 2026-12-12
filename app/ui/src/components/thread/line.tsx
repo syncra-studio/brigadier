@@ -65,8 +65,7 @@ export function ChangeLine({ item, action }: { item: Extract<Item, { kind: "line
   if (item.reason === "stopped" && item.by === "lead") return <StoppedBy item={item} />;
   const { words, tip } = lineWords(item);
   return (
-    // Under way till the new model draws a row, it shimmers as a switch's divider does (D241).
-    <ThreadLine icon={ICONS[item.reason]} tip={tip} live={item.reason === "model" && item.why === "changed" ? item.live : undefined}>
+    <ThreadLine icon={ICONS[item.reason]} tip={tip}>
       {words}
       {item.reason === "stalled" && action && <span className="ms-1.5">{action}</span>}
     </ThreadLine>

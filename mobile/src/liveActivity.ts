@@ -1,8 +1,9 @@
 import { AppState, Platform } from "react-native";
 import { closed } from "../../app/shared/session/actions";
-import type { Row } from "../../app/shared/rows";
+import type { Project, Row } from "../../app/shared/rows";
 import { store } from "../../app/shared/store";
 import Notify, { type LiveActivityPhase } from "../modules/notify";
+import { ensureProjectLogo, getProjectLogo, logoUri, subscribeLogos } from "./lists/logos";
 import { computers, shown, thread } from "./mac/mac";
 import { activityCanPush, clearActivitySent, forgetPush, registerActivity, unregisterActivity } from "./push";
 
@@ -96,8 +97,8 @@ function readEnabled(): boolean {
 
 export const liveActivitiesEnabled = store<boolean>(readEnabled());
 
-type Active = { mac: string; row: Row; project: string; priority: number };
-type Tracked = { mac: string; session: string; title: string; project: string; sig: string; startedAt: number; token: string };
+type Active = { mac: string; row: Row; project: string; of?: Project; priority: number };
+type Tracked = { mac: string; session: string; title: string; project: string; iconSig: string; sig: string; startedAt: number; token: string };
 
 let current: Tracked | null = null;
 let chain: Promise<void> = Promise.resolve();
@@ -202,8 +203,8 @@ function pickActive(): { winner: Active | null; pendingCount: number } {
       }
       const open = openId === row.id;
       const priority = row.mark === "needs" ? (open ? 0 : 1) : open ? 2 : 3;
-      const project = list.projects.find((p) => p.id === row.project)?.name ?? "";
-      active.push({ mac, row, project, priority });
+      const of = list.projects.find((p) => p.id === row.project);
+      active.push({ mac, row, project: of?.name ?? "", of, priority });
     }
     // Once a dismissed session leaves working/needs, allow it to show again next time it works.
     for (const key of [...dismissed.keys()]) {
@@ -223,6 +224,14 @@ function startedAtFor(mac: string, row: Row): number {
   const ts = sentS > 0 && sentS <= nowS && nowS - sentS < 6 * 3600 ? sentS : nowS;
   startedAtMap.set(key, ts);
   return ts;
+}
+
+/** A project's badge for the Live Activity: its emoji or tag, else its logo's file as the device keeps it (lists/logos.ts). */
+function iconOf(mac: string, of?: Project) {
+  const logo = of ? getProjectLogo(mac, of) : null;
+  if (of && !logo) void ensureProjectLogo(mac, of);
+  const projectIcon = of?.icon && !of.icon.startsWith("image:") ? of.icon : "";
+  return { projectIcon, projectIconUri: logo ? logoUri(mac, logo) : "", projectIconKind: logo?.kind ?? "", iconSig: `${projectIcon}|${logo?.hash ?? ""}` };
 }
 
 async function endCurrent(reason: "done" | "error" | "immediate", detail: string, policy: string) {
@@ -282,13 +291,14 @@ async function sync() {
     return;
   }
 
-  const { mac, row, project } = winner;
+  const { mac, row, project, of } = winner;
+  const { iconSig, ...icon } = iconOf(mac, of);
   const title = row.title || "Untitled";
   const state: LiveActivityPhase = row.mark === "needs" ? "needs" : "working";
   const detail = activeDetail(row);
   const startedAt = startedAtFor(mac, row);
   const stamp = turnStamp(row);
-  const sig = `${mac}|${row.id}|${project}|${title}|${state}|${detail}|${pendingCount}|${stamp}`;
+  const sig = `${mac}|${row.id}|${project}|${title}|${state}|${detail}|${pendingCount}|${stamp}|${iconSig}`;
 
   if (current && (current.mac !== mac || current.session !== row.id)) {
     const oldRow = all[current.mac]?.rows.find((r) => r.id === current!.session);
@@ -304,27 +314,27 @@ async function sync() {
   if (!current) {
     if (AppState.currentState === "background") return;
     const res = await Notify.liveActivityStart?.(
-      { mac, session: row.id, project, title },
+      { mac, session: row.id, project, title, ...icon },
       { state, detail, startedAt, pendingCount },
     );
     if (!res) return;
     setStarted(keyOf(mac, row.id), stamp);
-    current = { mac, session: row.id, title, project, sig, startedAt, token: res.token };
+    current = { mac, session: row.id, title, project, iconSig, sig, startedAt, token: res.token };
     if (res.token) void registerActivity(mac, row.id, res.token, startedAt);
     return;
   }
 
   if (current.sig === sig) return;
-  const attrsChanged = current.title !== title || current.project !== project;
+  const attrsChanged = current.title !== title || current.project !== project || current.iconSig !== iconSig;
   if (attrsChanged) {
     if (AppState.currentState === "background") return;
     const res = await Notify.liveActivityStart?.(
-      { mac, session: row.id, project, title },
+      { mac, session: row.id, project, title, ...icon },
       { state, detail, startedAt, pendingCount },
     );
     if (res) {
       setStarted(keyOf(mac, row.id), stamp);
-      current = { mac, session: row.id, title, project, sig, startedAt, token: res.token || current.token };
+      current = { mac, session: row.id, title, project, iconSig, sig, startedAt, token: res.token || current.token };
       if (current.token) void registerActivity(mac, row.id, current.token, startedAt);
     }
     return;
@@ -404,6 +414,7 @@ async function cleanupStale() {
         session: act.session,
         title: act.title,
         project: act.project,
+        iconSig: "",
         sig: "",
         startedAt: act.startedAt,
         token: act.token,
@@ -448,6 +459,7 @@ export function initLiveActivity(): () => void {
   initialized = true;
   const unsubComputers = computers.subscribe(scheduleSync);
   const unsubThread = thread.subscribe(scheduleSync);
+  const unsubLogos = subscribeLogos(scheduleSync);
   const tokenSub = Notify.addListener("liveActivityToken", (e) => {
     const key = keyOf(e.mac, e.session);
     if (current && current.mac === e.mac && current.session === e.session) {
@@ -476,6 +488,7 @@ export function initLiveActivity(): () => void {
     initialized = false;
     unsubComputers();
     unsubThread();
+    unsubLogos();
     tokenSub.remove();
     stateSub.remove();
     appSub.remove();

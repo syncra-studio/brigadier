@@ -7,8 +7,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { SelectTrigger } from "../components/select";
 import { Branch, Check, Folder } from "../icons";
 import { errorText, run } from "../onboarding/api";
+import { ask } from "../daemon";
+import { sourceArgs } from "../panel/git";
 import { FIELD_ICON, PickerSearch, type WorkIn } from "./pills";
-import { baseBranches, type RepoInfo } from "../../../shared/rows";
+import { aheadBehind, baseBranches, type RepoInfo } from "../../../shared/rows";
 import { HOME_WORDS } from "../../../shared/words";
 
 export type { RepoInfo };
@@ -45,10 +47,13 @@ const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) 
 type BranchChoice = {
   workIn: WorkIn;
   repo: RepoState;
+  /** The project's id: a local checkout's pick switches its folder. */
+  project?: string;
   /** The project's name. */
   name: string;
   /** The base picked here; null: the checked-out branch. */
   base: string | null;
+  /** The existing worktree picked here. */
   worktree: string | null;
   worktreeName?: string;
   onBase: (branch: string) => void;
@@ -65,25 +70,49 @@ export function branchLabel({ workIn, repo, base, worktree, worktreeName }: Pick
 
 /**
  * The branches or worktrees to pick from [D388, D392]. A new worktree's picks its base: a search (not focused on open), the
- * branches (checked-out first, ✓ on the pick) in a fixed-height list. An existing worktree's picks the folder to work
- * in, each with its branch. The local checkout's says the branch the project's folder has checked out. `onPicked`: after a pick.
+ * branches (checked-out first, ✓ on the pick, ahead/behind beside) in a fixed-height list. An existing worktree's picks the
+ * folder to work in, each with its branch. The local checkout's picks the branch the project's folder has checked out: a
+ * pick switches it, Rust refusing while an agent works there [D1021]. `onPicked`: after a pick.
  */
-export function BranchList({ workIn, repo, name, base, worktree, onBase, onWorktree, onPicked, box }: BranchChoice & { onPicked?: () => void; /** The list's box, focusable for ↑/↓ before its search is. */ box?: RefObject<HTMLDivElement | null> }) {
+export function BranchList({ workIn, repo, project, name, base, worktree, onBase, onWorktree, onPicked, box }: BranchChoice & { onPicked?: () => void; /** The list's box, focusable for ↑/↓ before its search is. */ box?: RefObject<HTMLDivElement | null> }) {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const list = useId();
   const { info, error } = repo;
   const existing = workIn === "existing";
-  const picked = existing ? worktree : (base ?? info?.current ?? null);
+  const local = workIn === "local";
+  const picked = existing ? worktree : local ? (switching ?? info?.current ?? null) : (base ?? info?.current ?? null);
   const rows = !info
     ? []
     : existing
       ? info.worktrees.map(({ path, branch }) => ({ key: path, label: folderName(path), detail: branch ?? "No branch" })).toSorted((a, b) => a.label.localeCompare(b.label))
-      : baseBranches(info).map((each) => ({ key: each, label: each, detail: undefined }));
+      : baseBranches(info, query)
+          .filter((each) => !local || info.branches.includes(each))
+          .map((each) => ({ key: each, label: each, detail: aheadBehind(info, each) }));
   const needle = query.trim().toLowerCase();
   const matches = rows.filter((row) => `${row.label} ${row.detail ?? ""}`.toLowerCase().includes(needle));
   const highlighted = Math.min(at, matches.length - 1);
+  const switchTo = (branch: string) => {
+    if (!project || branch === info?.current) return onPicked?.();
+    setSwitching(branch);
+    setFailure(null);
+    run(sourceArgs({ project }, "switch", branch)).then(
+      () => {
+        ask({ op: "git_refresh" });
+        repo.refresh();
+        setSwitching(null);
+        onPicked?.();
+      },
+      (cause) => {
+        setSwitching(null);
+        setFailure(errorText(cause));
+      },
+    );
+  };
   const pick = (key: string) => {
+    if (local) return switchTo(key);
     if (existing) onWorktree(key);
     else onBase(key);
     onPicked?.();
@@ -101,12 +130,6 @@ export function BranchList({ workIn, repo, name, base, worktree, onBase, onWorkt
       pick(matches[highlighted]!.key);
     }
   };
-  if (workIn === "local")
-    return (
-      <p className="px-2 py-1 text-sm text-muted-foreground">
-        {info?.current ? `The session works in ${name} on ${info.current}, the branch it has checked out.` : `${name} isn't on a branch. Check one out to work there.`}
-      </p>
-    );
   return (
     <div ref={box} tabIndex={-1} onKeyDown={onKeyDown} className="outline-none">
       <PickerSearch
@@ -118,8 +141,9 @@ export function BranchList({ workIn, repo, name, base, worktree, onBase, onWorkt
           setAt(0);
         }}
       />
-      <p className="px-2 py-1 text-sm text-muted-foreground">{existing ? "Worktrees" : "Local branches"}</p>
+      <p className="px-2 py-1 text-sm text-muted-foreground">{existing ? "Worktrees" : local ? `Switch ${name} to` : "Branches"}</p>
       <div id={list} role="listbox" aria-label={existing ? "Worktrees" : "Branches"} className="max-h-command-list overflow-y-auto">
+        {failure && <ErrorLine error={failure} className="px-2 py-1 text-xs" />}
         {error && <ErrorLine error={`${existing ? "Worktrees" : "Branches"} unavailable: ${error}`} className="px-2 py-1 text-xs" />}
         {!info && !error && <p className="px-2 py-1 text-sm text-muted-foreground">Reading the repository…</p>}
         {info && matches.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">{existing ? "No other worktrees" : "No branches found"}</p>}
@@ -165,7 +189,7 @@ export function BranchPicker(props: BranchChoice) {
           </SelectTrigger>
         }
       />
-      <PopoverContent side="bottom" align="end" initialFocus={box} className={local ? "w-72 max-w-full" : "w-80 max-w-full"}>
+      <PopoverContent side="bottom" align="end" initialFocus={box} className="w-80 max-w-full">
         <BranchList {...props} box={box} onPicked={() => setOpen(false)} />
       </PopoverContent>
     </Popover>

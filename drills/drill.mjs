@@ -5343,7 +5343,7 @@ async function l2Drill() {
 
 // A model picked on the same account mid-turn waits for the next turn [session-design-research D103]. An account
 // picked while the lead waits on its worker [session-design-research D92, D98, D99]: one row names the
-// agent and the account and says "switching" till the new account writes; nothing starts by itself; the worker's
+// agent and the account and says "next" until the new account's turn starts, then "switched" once it writes; nothing starts by itself; the worker's
 // result goes to the new account, in a fresh conversation. Before it, a CLI's own turn at its resume, taking none
 // of our input (Claude's for a background command's notice), doesn't end the turn of the message it resumed for.
 async function switchPick() {
@@ -5419,7 +5419,7 @@ async function switchPick() {
   verdict('switchpick', {
     notice_keeps_the_turn: r.notice.told && !!r.notice.m2 && r.notice.said.some(([t, x]) => t === r.notice.m2 && x.startsWith('line')) && !r.notice.turns.some(([, o]) => o === 'agent'),
     model_waits_for_the_next_turn: [r.model.during, r.model.ended].every((l) => l.length === 1 && l[0].live && l[0].to === 'fake-large') && r.model.next.length === 1 && !r.model.next[0].live && r.model.on?.split(' ')[2] === 'fake-large',
-    row_names_agent_and_account: r.waiting.rows.length === 1 && r.waiting.rows[0].login === 'Personal' && r.waiting.rows[0].state === 'switching',
+    row_names_agent_and_account: r.waiting.rows.length === 1 && r.waiting.rows[0].login === 'Personal' && r.waiting.rows[0].state === 'next',
     nothing_starts_by_itself: r.waiting.summaries === 0 && r.waiting.spawns === 0 && r.after.summaries === 0,
     result_goes_to_the_new_account: r.after.result?.fresh === true && on(last) === acct.account && all.filter((l) => sid(l) === sid(last)).length === 1,
     result_row_shown: r.after.finished,

@@ -107,3 +107,34 @@ pub fn beside(all: &[procs::Proc], child: i32) -> usize {
         .filter(|p| !p.zombie && !skip.contains(&p.pid))
         .count()
 }
+
+/// Never a helper or a job, by name (the one exception to `background.rs`'s "never by name"), as
+/// nothing else tells them: Windows' console host, which a console program started without one
+/// gets as its child and which ends with that console; and git's own file-system monitor, which a
+/// `git status` starts detached, which stays in the agent's job on Windows, and which git starts
+/// again when it's needed (#927).
+pub(super) fn console(p: &procs::Proc) -> bool {
+    let Some(exe) = procs::exe(p.pid) else {
+        return false;
+    };
+    let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let git = || {
+        procs::program_name(name).eq_ignore_ascii_case("git")
+            && procs::args(p.pid).is_some_and(|a| a.0.iter().any(|a| a == "fsmonitor--daemon"))
+    };
+    (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe")) || git()
+}
+
+/// A readable one-line label from a call in `fold.calls` when `fold.typed` has none.
+pub(in crate::fold) fn call_label(call: &serde_json::Value) -> Option<String> {
+    ["description", "command", "prompt", "input", "name"]
+        .into_iter()
+        .find_map(|k| {
+            call[k]
+                .as_str()?
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+        })
+        .map(|s| s.chars().take(200).collect())
+}

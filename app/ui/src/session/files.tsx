@@ -43,6 +43,11 @@ export const urlOf = (owner: string, id: string) => `/attachment/${owner === HOM
 const set = (owner: string, id: string, attachment: Attachment) => change(owner, (files) => ({ ...files, all: new Map(files.all).set(id, attachment) }));
 
 export const dropTiles = (draft: string) => change(draft, (now) => ({ ...now, tiles: [] }));
+/** Files stored in `owner`'s folder from elsewhere, as tiles on `draft` (a mockup's note crops on a question's field). */
+export function filedInto(owner: string, draft: string, files: readonly { id: string; name: string; mime: string }[]): void {
+  for (const { id, name, mime } of files) set(owner, id, { id, name, mime, state: "ready", url: urlOf(owner, id) });
+  change(draft, (now) => ({ ...now, tiles: [...now.tiles, ...files.map((each) => each.id)] }));
+}
 
 /** The files `draft` would go with: `owner`'s, the failed ones left out. */
 export const tilesOf = (owner: string, draft: string) => filesOf(draft).tiles.filter((id) => filesOf(owner).all.get(id)?.state !== "failed");

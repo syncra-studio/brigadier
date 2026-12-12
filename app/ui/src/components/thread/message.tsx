@@ -301,8 +301,8 @@ export function ThinkingLine({ heading, turn }: { heading?: string | null; turn:
   const words = heading || workingWord(turn);
   return (
     <p data-slot="working" className="flex w-fit max-w-full items-center gap-1.5 text-sm leading-5.25">
-      {/* Brigadier's logo turning as it does under the pointer on a new chat; it stays while the words change [D187]. */}
-      <BrigadierMark spinning className="size-3.5 shrink-0 text-live-text" />
+      {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
+      <BrigadierMark spinning spectrum className="size-3.5 shrink-0" />
       <span key={words} className="truncate shimmer">{words}</span>
     </p>
   );

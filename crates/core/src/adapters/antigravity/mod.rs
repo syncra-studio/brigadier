@@ -124,6 +124,15 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn steer_waits_for_ack(&self) -> bool {
+        true
+    }
+
+    /// A steer is answered once agy reads it, at its next model step.
+    fn confirm_ms(&self) -> u64 {
+        30_000
+    }
+
     fn helper(&self, args: &[String]) -> Result<(), String> {
         server::run(args)
     }
@@ -201,7 +210,9 @@ impl Adapter for Antigravity {
     fn timing(&self) -> Timing {
         Timing {
             silent_ms: 20_000,
-            stall_ms: 120_000,
+            // Antigravity runs subagents and background waits inside its language server without
+            // emitting intermediate ACP frames, so 2 minutes trips false Stalled lines.
+            stall_ms: 600_000,
             no_start_ms: 30_000,
         }
     }

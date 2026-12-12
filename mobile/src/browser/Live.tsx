@@ -1,11 +1,15 @@
-// Live computer browser tab on iPhone: pinch-to-zoom & pan, landscape support, continuous throttled scroll while
-// dragging, clean 44pt Liquid Glass top bar with Reload & Take over / Give back, auto-reconnect, and quick keys.
+// Live computer browser tab on iPhone, full screen in portrait or landscape. Trackpad mode glides a virtual pointer,
+// Touch mode taps where it lands (Trackpad.tsx); pinch zooms to 5x and two fingers scroll in both. A tab no agent
+// drives is taken over at once; a floating dock has Back, Forward, Reload, the mode, Right-click and Keys; the URL pill
+// opens an address; the HUD hides for edge-to-edge browsing.
 import { askText } from "../ask";
+import { Asks } from "../Asks";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ArrowLeft, Reload, X } from "../../../app/ui/src/icons";
+import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, type IconProps, Reload, X } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
@@ -14,10 +18,11 @@ import { linkOf, macNow, onClosed } from "../link";
 import { lists, thread } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, fontWeight, radius, space, touch } from "../theme";
+import { Round } from "../thread/Image";
+import { type Mode, Pad, type PadHandle } from "./Trackpad";
 
-const SCROLL_THROTTLE_MS = 80;
-const EXTRA_KEYS = ["Esc", "Tab", "↑", "↓"] as const;
-const KEY_NAME: Record<(typeof EXTRA_KEYS)[number], string> = { Esc: "Escape", Tab: "Tab", "↑": "ArrowUp", "↓": "ArrowDown" };
+const EXTRA_KEYS = ["Esc", "Tab", "↑", "↓", "Enter"] as const;
+const KEY_NAME: Record<(typeof EXTRA_KEYS)[number], string> = { Esc: "Escape", Tab: "Tab", "↑": "ArrowUp", "↓": "ArrowDown", Enter: "Enter" };
 
 export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; onBack: () => void; onClose: () => void }) {
   const pk = useRef(macNow()).current;
@@ -32,18 +37,20 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const [text, setText] = useState("");
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
-  const [zoomed, setZoomed] = useState(false);
+  const [mode, setMode] = useState<Mode>("cursor");
+  const [hud, setHud] = useState(true);
+  const [keys, setKeys] = useState(false);
+  const pad = useRef<PadHandle>(null);
   const active = useRef(false);
   const generation = useRef(0);
   const seq = useRef(-1);
   const loaded = useRef(-1);
   const drawn = useRef<string | null>(null);
-  const latest = useRef({ held, frame, width, height, zoomed });
-  latest.current = { held, frame, width, height, zoomed };
+  const latest = useRef({ held });
+  latest.current = { held };
   const inputs = useRef(Promise.resolve());
   const handing = useRef(false);
   const editing = useRef("");
-  const lastDrag = useRef({ dx: 0, dy: 0, at: 0 });
   const resetText = () => { editing.current = ""; setText(""); };
 
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
@@ -119,7 +126,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
 
   const input = (kind: string, ...values: string[]): Promise<void> => {
     if (handing.current && kind !== "dialog") return Promise.resolve();
-    if (kind === "click" || (kind === "key" && values[0] === "Tab")) resetText();
+    if (kind === "click" || kind === "rightclick" || (kind === "key" && values[0] === "Tab")) resetText();
     const gen = generation.current;
     const sendOp = async () => {
       if (!latest.current.held || !active.current || generation.current !== gen) return;
@@ -173,99 +180,66 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     setHint(true);
     setTimeout(() => setHint(false), 1800);
   };
-  // When zoomed in (> 1.05x), let native ScrollView handle panning and reserve single taps for clicks.
-  const gesture = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length === 1 && latest.current.held && !latest.current.zoomed,
-    onMoveShouldSetPanResponder: (e, g) => e.nativeEvent.touches.length === 1 && latest.current.held && !latest.current.zoomed && (Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4),
-    onPanResponderGrant: () => { lastDrag.current = { dx: 0, dy: 0, at: Date.now() }; },
-    onPanResponderMove: (_e, move) => {
-      const { frame, width, height } = latest.current;
-      if (!frame || !width || !height) return;
-      const now = Date.now();
-      if (now - lastDrag.current.at < SCROLL_THROTTLE_MS) return;
-      const ddx = move.dx - lastDrag.current.dx;
-      const ddy = move.dy - lastDrag.current.dy;
-      if (Math.abs(ddx) + Math.abs(ddy) < 4) return;
-      lastDrag.current = { dx: move.dx, dy: move.dy, at: now };
-      const scale = Math.min(width / frame.w, height / frame.h);
-      void input("scroll", String(-ddx / scale), String(-ddy / scale));
-    },
-    onPanResponderRelease: (event, move) => {
-      const { frame, width, height } = latest.current;
-      if (!frame || !width || !height) return;
-      const scale = Math.min(width / frame.w, height / frame.h);
-      if (Math.abs(move.dx) + Math.abs(move.dy) > 8) {
-        const ddx = move.dx - lastDrag.current.dx;
-        const ddy = move.dy - lastDrag.current.dy;
-        if (Math.abs(ddx) + Math.abs(ddy) > 2) void input("scroll", String(-ddx / scale), String(-ddy / scale));
-      } else {
-        const x = (event.nativeEvent.locationX - (width - frame.w * scale) / 2) / scale;
-        const y = (event.nativeEvent.locationY - (height - frame.h * scale) / 2) / scale;
-        if (x >= 0 && y >= 0 && x < frame.w && y < frame.h) void input("click", String(x), String(y));
-      }
-    },
-  })).current;
-
-  const tapAt = (lx: number, ly: number) => {
-    if (!held) return flashHint();
-    if (!frame || !width || !height) return;
-    const scale = Math.min(width / frame.w, height / frame.h);
-    const x = (lx - (width - frame.w * scale) / 2) / scale;
-    const y = (ly - (height - frame.h * scale) / 2) / scale;
-    if (x >= 0 && y >= 0 && x < frame.w && y < frame.h) void input("click", String(x), String(y));
+  // A tab no agent drives is the user's: taken over at once, once per stream.
+  const auto = useRef(-1);
+  useEffect(() => {
+    if (!frame || held || driver || busy || closed || auto.current === frame.generation) return;
+    auto.current = frame.generation;
+    void take();
+  }, [frame?.generation, held, driver, busy, closed]);
+  const go = async () => {
+    const typed = (await askText("Open address", address.current, { confirm: "Go" }))?.trim();
+    if (!typed) return;
+    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (scheme) => scheme.toLowerCase()) : `https://${typed}`;
+    if (/\s/.test(url)) return void setError("That isn't a web address.");
+    void input("navigate", url);
   };
+  const press = (kind: string) => {
+    void Haptics.selectionAsync();
+    if (!held) return flashHint();
+    void input(kind);
+  };
+  const showTake = !closed && (!!driver || !held);
 
   const leave = (to: () => void) => { stop(); to(); };
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" supportedOrientations={["portrait", "landscape"]} onRequestClose={() => leave(onBack)}>
-      <SafeAreaView style={styles.page} edges={["top", "bottom", "left", "right"]}>
-        <KeyboardAvoidingView style={styles.page} behavior="padding">
-          <View style={styles.bar}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back to Tabs" onPressIn={Keyboard.dismiss} onPress={() => leave(onBack)}>
-              <Glass interactive style={styles.round}><ArrowLeft width={17} height={17} color={color.foreground} /></Glass>
-            </Pressable>
-            <View style={styles.urlPill}>
-              <Text style={styles.title} numberOfLines={1}>
-                {cut < 0 ? bare || "Live view" : bare.slice(0, cut)}
-                {cut < 0 ? null : <Text style={styles.path}>{bare.slice(cut).replace(/^\/$/, "")}</Text>}
-              </Text>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Reconnect live view" onPress={() => { void Haptics.selectionAsync(); stop(); start(); }}>
-              <Glass interactive style={styles.round}><Reload width={16} height={16} color={color.foreground} /></Glass>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close live view" onPressIn={Keyboard.dismiss} onPress={() => leave(onClose)}>
-              <Glass interactive style={styles.round}><X width={17} height={17} color={color.foreground} /></Glass>
-            </Pressable>
-          </View>
+      <GestureHandlerRootView style={styles.page}>
+        <SafeAreaView style={styles.page} edges={hud ? ["top", "bottom", "left", "right"] : []}>
+          <KeyboardAvoidingView style={styles.page} behavior="padding">
+            {hud ? (
+              <View style={styles.bar}>
+                <Round icon={ArrowLeft} label="Back to Tabs" onPress={() => { Keyboard.dismiss(); leave(onBack); }} />
+                <Pressable style={styles.fill} accessibilityRole="button" accessibilityLabel="Open an address" disabled={!held} onPress={() => void go()}>
+                  <View style={styles.urlPill}>
+                    <Text style={styles.title} numberOfLines={1}>
+                      {cut < 0 ? bare || "Live view" : bare.slice(0, cut)}
+                      {cut < 0 ? null : <Text style={styles.path}>{bare.slice(cut).replace(/^\/$/, "")}</Text>}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setHud(false); }} />
+                <Round icon={X} label="Close live view" onPress={() => { Keyboard.dismiss(); leave(onClose); }} />
+              </View>
+            ) : null}
 
-          {!closed && (
-            <View style={styles.subBar}>
-              <Text style={styles.detail}>{hint ? "Tap Take over to interact" : held ? "You’re driving · pinch to zoom" : driver ? "Agent’s tab · pinch to zoom" : "Live tab · pinch to zoom"}</Text>
-              <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !active.current }} disabled={busy || !active.current} onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); void take(); }}>
-                <Glass interactive style={[styles.pill, held && styles.pillActive]}>
-                  <Text style={styles.label}>{busy ? "Changing…" : held ? (driver ? "Give back" : "Stop driving") : "Take over"}</Text>
-                </Glass>
-              </Pressable>
-            </View>
-          )}
+            {hud && (showTake || hint) ? (
+              <View style={styles.subBar}>
+                <Text style={styles.detail}>{hint ? "Tap Take over to interact" : driver ? (held ? "You’re driving the agent’s tab" : "An agent is driving this tab") : "Connecting…"}</Text>
+                {showTake ? (
+                  <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !active.current }} disabled={busy || !active.current} onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); void take(); }}>
+                    <Glass interactive style={[styles.pill, held && styles.pillActive]}>
+                      <Text style={styles.label}>{busy ? "Changing…" : held ? "Give back" : "Take over"}</Text>
+                    </Glass>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
 
-          <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }}>
-            <ScrollView
-              style={styles.fill}
-              contentContainerStyle={styles.zoomContent}
-              minimumZoomScale={1}
-              maximumZoomScale={5}
-              centerContent
-              bouncesZoom
-              showsHorizontalScrollIndicator={false}
-              showsVerticalScrollIndicator={false}
-              scrollEventThrottle={32}
-              onScroll={(e) => setZoomed((e.nativeEvent.zoomScale ?? 1) > 1.05)}
-            >
-              <Pressable onPress={(e) => tapAt(e.nativeEvent.locationX, e.nativeEvent.locationY)} style={{ width: Math.max(1, width), height: Math.max(1, height), justifyContent: "center", alignItems: "center" }} {...gesture.panHandlers}>
+            <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }}>
+              <Pad ref={pad} size={frame && { w: frame.w, h: frame.h }} width={width} height={height} mode={mode} held={held && !busy} send={input} onBlocked={flashHint}>
                 {frame ? (
                   <Image
-                    pointerEvents="none"
                     style={[StyleSheet.absoluteFill, closed && styles.dim]}
                     resizeMode="contain"
                     source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
@@ -278,66 +252,97 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
                     onError={() => { if (active.current && generation.current === frame.generation && seq.current === frame.seq) { stop(); setError("Couldn't display this frame. Try again."); } }}
                   />
                 ) : (
-                  <Text style={styles.detail}>{closed ? "" : error ? "Live view paused" : "Opening the computer’s tab…"}</Text>
+                  <View style={styles.center}><Text style={styles.detail}>{closed ? "" : error ? "Live view paused" : "Opening the computer’s tab…"}</Text></View>
                 )}
-              </Pressable>
-            </ScrollView>
+              </Pad>
 
-            {closed && (
-              <View style={styles.ended}>
-                <Text style={styles.endTitle}>This tab closed</Text>
-                <Text style={styles.endLine}>It closed on your computer.{frame ? " This is its last frame." : ""}</Text>
-                <Pressable accessibilityRole="button" onPress={() => leave(onBack)} style={styles.endButton}>
-                  <Glass interactive style={styles.pill}><Text style={styles.label}>Back to Tabs</Text></Glass>
-                </Pressable>
+              {closed && (
+                <View style={styles.ended}>
+                  <Text style={styles.endTitle}>This tab closed</Text>
+                  <Text style={styles.endLine}>It closed on your computer.{frame ? " This is its last frame." : ""}</Text>
+                  <Pressable accessibilityRole="button" onPress={() => leave(onBack)} style={styles.endButton}>
+                    <Glass interactive style={styles.pill}><Text style={styles.label}>Back to Tabs</Text></Glass>
+                  </Pressable>
+                </View>
+              )}
+              {!hud ? (
+                <SafeAreaView edges={["top", "right"]} style={styles.show} pointerEvents="box-none">
+                  <Round icon={Eye} label="Show controls" onPress={() => setHud(true)} />
+                </SafeAreaView>
+              ) : null}
+            </View>
+
+            {error && !closed && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}>
+                <Text style={styles.error}>{error} · Tap to retry</Text>
+              </Pressable>
+            )}
+
+            {hud && held && keys && (
+              <View style={styles.inputBar}>
+                <TextInput
+                  autoFocus
+                  editable={!busy}
+                  submitBehavior="submit"
+                  placeholderTextColor={color.placeholder}
+                  keyboardAppearance="dark"
+                  selectionColor={color.link}
+                  value={text}
+                  onChangeText={edit}
+                  placeholder="Type on the computer"
+                  accessibilityLabel="Type on the computer"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  onSubmitEditing={() => void input("key", "Enter")}
+                  onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace" && !editing.current) void input("key", "Backspace"); }}
+                  style={styles.input}
+                />
+                {EXTRA_KEYS.map((k) => (
+                  <Pressable key={k} accessibilityRole="button" accessibilityLabel={`${k} key`} onPress={() => { void Haptics.selectionAsync(); void input("key", KEY_NAME[k]); }} style={styles.miniKey}>
+                    <Text style={styles.miniKeyText}>{k}</Text>
+                  </Pressable>
+                ))}
               </View>
             )}
-          </View>
 
-          {error && !closed && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}>
-              <Text style={styles.error}>{error} · Tap to retry</Text>
-            </Pressable>
-          )}
-
-          {held && (
-            <View style={styles.inputBar}>
-              <TextInput
-                editable={!busy}
-                submitBehavior="submit"
-                placeholderTextColor={color.placeholder}
-                keyboardAppearance="dark"
-                selectionColor={color.link}
-                value={text}
-                onChangeText={edit}
-                placeholder="Type on the computer"
-                accessibilityLabel="Type on the computer"
-                autoCorrect={false}
-                autoCapitalize="none"
-                onSubmitEditing={() => void input("key", "Enter")}
-                onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace" && !editing.current) void input("key", "Backspace"); }}
-                style={styles.input}
-              />
-              {EXTRA_KEYS.map((k) => (
-                <Pressable key={k} accessibilityRole="button" accessibilityLabel={`${k} key`} onPress={() => { void Haptics.selectionAsync(); void input("key", KEY_NAME[k]); }} style={styles.miniKey}>
-                  <Text style={styles.miniKeyText}>{k}</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+            {hud && !closed ? (
+              <View style={styles.dockWrap}>
+                <Glass style={styles.dock}>
+                  <DockButton label="Back" icon={ChevronLeft} onPress={() => press("back")} />
+                  <DockButton label="Forward" icon={ChevronRight} onPress={() => press("forward")} />
+                  <DockButton label="Reload page" icon={Reload} onPress={() => press("reload")} />
+                  <DockButton
+                    label={mode === "cursor" ? "Trackpad mode, switch to Touch" : "Touch mode, switch to Trackpad"}
+                    text={mode === "cursor" ? "Trackpad" : "Touch"}
+                    onPress={() => { void Haptics.selectionAsync(); setMode((m) => (m === "cursor" ? "touch" : "cursor")); }}
+                  />
+                  {mode === "cursor" ? <DockButton label="Right-click" text="Right" onPress={() => { void Haptics.selectionAsync(); pad.current?.rightClick(); }} /> : null}
+                  <DockButton label="Keyboard" text="Keys" on={keys} onPress={() => { void Haptics.selectionAsync(); if (!held) return flashHint(); if (keys) Keyboard.dismiss(); setKeys(!keys); }} />
+                </Glass>
+              </View>
+            ) : null}
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+        <Asks />
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
+function DockButton({ label, icon: Icon, text, on, onPress }: { label: string; icon?: ComponentType<IconProps>; text?: string; on?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress} style={({ pressed }) => [styles.dockBtn, on && styles.dockOn, pressed && styles.pressed]}>
+      {Icon ? <Icon width={16} height={16} color={color.foreground} /> : <Text style={[styles.dockLabel, on && styles.dockLabelOn]}>{text}</Text>}
+    </Pressable>
+  );
+}
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.background },
   fill: { flex: 1 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center" },
   bar: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), paddingVertical: space(1.5) },
   subBar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingBottom: space(1.5) },
-  round: { width: touch, height: touch, borderRadius: touch / 2, alignItems: "center", justifyContent: "center" },
-  urlPill: { flex: 1, height: touch, borderRadius: touch / 2, backgroundColor: color.composer, paddingHorizontal: space(3), justifyContent: "center" },
+  urlPill: { height: touch, borderRadius: touch / 2, backgroundColor: color.composer, paddingHorizontal: space(3), justifyContent: "center" },
   title: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.foreground },
   path: { fontWeight: fontWeight.normal, color: color.mutedForeground },
   dim: { opacity: 0.35 },
@@ -349,11 +354,18 @@ const styles = StyleSheet.create({
   pill: { minHeight: 38, paddingHorizontal: space(3.5), borderRadius: radius.capsule, justifyContent: "center" },
   pillActive: { backgroundColor: color.fillActive },
   detail: { flex: 1, color: color.mutedForeground, fontSize: 13 },
-  screen: { flex: 1, justifyContent: "center", alignItems: "center" },
-  zoomContent: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
+  screen: { flex: 1, justifyContent: "center", alignItems: "stretch" },
+  show: { position: "absolute", top: 0, right: 0, paddingTop: space(1), paddingRight: space(3) },
   error: { color: color.destructive, fontSize: 13, textAlign: "center", padding: space(2) },
   inputBar: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), paddingVertical: space(2), borderTopWidth: 1, borderTopColor: color.border },
   input: { flex: 1, minHeight: 38, backgroundColor: color.composer, borderRadius: radius.control, paddingHorizontal: space(3), color: color.foreground, fontSize: 15 },
   miniKey: { minWidth: 34, height: 38, paddingHorizontal: 8, borderRadius: 10, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   miniKeyText: { fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
+  dockWrap: { alignItems: "center", paddingHorizontal: space(3), paddingVertical: space(2) },
+  dock: { flexDirection: "row", alignItems: "center", gap: space(1), paddingHorizontal: space(2), paddingVertical: space(1), borderRadius: radius.capsule },
+  dockBtn: { minWidth: 40, height: 36, paddingHorizontal: 10, borderRadius: radius.capsule, alignItems: "center", justifyContent: "center" },
+  dockOn: { backgroundColor: color.primary },
+  pressed: { opacity: 0.65 },
+  dockLabel: { fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
+  dockLabelOn: { color: color.primaryFg },
 });

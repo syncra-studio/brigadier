@@ -489,12 +489,3 @@ impl Thread {
         }
     }
 }
-
-/// The newest line that is bold alone (`**Reading the fold**`), as reasoning summaries head their parts.
-pub(super) fn heading(text: &str) -> Option<String> {
-    text.lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| l.len() > 4 && l.starts_with("**") && l.ends_with("**"))
-        .map(|l| l[2..l.len() - 2].to_string())
-}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
-import type { Session } from "./item";
-import { cameUnder, lineMaker, withSetup, type Line } from "./lines";
+import type { Session, Turn } from "./item";
+import { cameUnder, lineMaker, running as itemRunning, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
@@ -16,7 +16,7 @@ import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
-import { useRowState } from "../daemon";
+import { useRow } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { ScrollFade } from "../components/scroll-fade";
 
@@ -69,6 +69,27 @@ function Newer({ after, newer }: { after: number; newer?: () => void }) {
 function cacheOf(id: string | undefined, data: readonly { id: string }[]): CacheSnapshot | undefined {
   const known = id === undefined ? undefined : heights.get(id);
   return known && [data.map((line) => known.by.get(line.id) ?? -1), known.estimate];
+}
+
+/** Whether the thread's last row already draws a live working indicator, so Thread shouldn't draw a second one. */
+function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn: string | undefined): boolean {
+  if (!tail) return false;
+  if (tail.type === "setup") return tail.setup.state === "running";
+  if (tail.type === "work") return tail.open === false && tail.turn.id === last?.id;
+  if (tail.type === "marks") return false;
+  if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
+  const { item } = tail;
+  if (item.kind === "childAgent") return (tail.batch ?? [item]).some(itemRunning);
+  if (itemRunning(item)) return true;
+  if (item.kind === "reasoning") return item.streaming;
+  if (item.kind === "message") return item.role === "assistant" && item.streaming && item.text.trim() !== "";
+  if (item.kind === "approval") return item.decision === null;
+  if (item.kind === "question") return item.answer === null && !item.withdrawn;
+  if (item.kind === "switch") return item.state === "switching";
+  if (item.kind === "peer") return item.state === "sending" || (item.wait && item.state === "sent" && !item.waited);
+  if (item.kind === "browser_handoff") return item.status === "waiting";
+  if (item.kind === "notice" && "reason" in item && item.reason === "failed") return !item.resumed && reconnectTurn === item.turnId;
+  return false;
 }
 
 /** The space itself: an empty svg as tall as it, since our code sets no inline styles (D68). */
@@ -178,8 +199,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   if (running) ran.current = true;
   // The latest turn's phase, from its last row: an assistant message under way is its answer, anything else its work.
   const tail = all.at(-1);
-  // A finished setup under the newest message leaves it the turn's top, so Thinking shows under it.
-  const top = tail?.type === "setup" && tail.setup.state === "done" ? all.at(all.at(-2)?.type === "work" ? -3 : -2) : tail;
   const phase: Phase = !running ? "idle" : tail?.type === "marks" || (tail?.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant") ? "answer" : "work";
   // The newest user message: the latest turn's top.
   const newest = useMemo(() => {
@@ -200,22 +219,12 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     }
     return undefined;
   }, [all]);
-  // Thinking at once while nothing of the running turn is live at its end: under its message on its way, under a reply
-  // it carries on from (not one still being written [D147]), a turn the agent woke for with nothing of its own yet [D45],
-  // or a question or approval just answered, until the agent's next event [D327].
+  // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
+  // suppressed when Rust's state has its own card or status line [D170, D327].
   const last = turnList?.at(-1);
-  const tailTurn = tail && (tail.type === "item" || tail.type === "group" || tail.type === "marks" ? tail.item.turnId : tail.type === "work" ? tail.turn.id : undefined);
-  const answered = tail?.type === "item" && ((tail.item.kind === "question" && tail.item.answer !== null) || (tail.item.kind === "approval" && (tail.item.decision === "approved" || tail.item.decision === "denied")));
-  // By Rust's state: none while it waits on an answer or its stall, retry or safety hold says so below [D170].
-  const line = liveLine(useRowState(session?.id ?? id));
-  const thinking =
-    line !== null &&
-    after === null &&
-    running &&
-    (answered ||
-      (top?.type === "item" && top.item === newest) ||
-      (tail !== undefined && tail.type !== "setup" && tailTurn !== last?.id) ||
-      (tail?.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant" && !tail.item.streaming));
+  const row = useRow(session?.id ?? id);
+  const line = liveLine(row?.state);
+  const thinking = line !== null && after === null && running && !tailLive(tail, last, row?.reconnect?.turn);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);

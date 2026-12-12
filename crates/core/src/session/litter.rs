@@ -75,15 +75,20 @@ pub fn left(data: &Path, spec: &Spec) -> bool {
 pub const FREED: &str = "freed-done";
 
 /// Frees a finished worker's worktree when that loses nothing and commits nothing for it: its work
-/// merged, its folder as git has it, no session but it in there. Branch and record stay. Whether
-/// it went. The caller holds `lock`.
+/// merged, its folder as git has it, no session but it in there. Its branch is tucked away, best
+/// effort, and comes back with the folder; the record stays. Whether it went. The caller holds `lock`.
 pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
     if !freeable(data, spec) {
         return Ok(false);
     }
     fs::write(spec.dir.join(FREED), b"")?;
     match worktrees::free(&spec.dir) {
-        Ok(()) => Ok(true),
+        Ok(()) => {
+            if let Err(e) = worktrees::shed(&spec.dir) {
+                eprintln!("{}: {e}", spec.dir.display());
+            }
+            Ok(true)
+        }
         Err(e) => {
             let _ = fs::remove_file(spec.dir.join(FREED));
             Err(e)

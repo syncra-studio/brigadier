@@ -45,6 +45,7 @@ pub use landing::{
     Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
 };
 pub use missing::restore_missing;
+pub use prune::branches;
 
 pub const RECORD: &str = "worktree.json";
 /// Proposed: making or removing a worktree of a big repository can take a while.
@@ -168,12 +169,13 @@ pub fn base(dir: &Path) -> Option<String> {
 
 /// Makes the session's worktree unless it's whole: a start cut short before it was finishes it
 /// here, its unfinished create undone first. A failed create that undid itself leaves no `RECORD`;
-/// one it couldn't undo stays recorded [D35].
+/// one it couldn't undo stays recorded [D35]. `carry`: the checkout's uncommitted work comes too.
 pub fn ensure(
     spec: &Spec,
     project: &projects::Project,
     base: Option<&str>,
     title: &str,
+    carry: bool,
 ) -> io::Result<()> {
     {
         let _one = lock(&spec.dir)?;
@@ -186,13 +188,12 @@ pub fn ensure(
             None => {}
         }
     }
-    create(spec, project, base, None, title, None)
-}
-
-/// Home's branch pill [D388, D392]: the checked-out branch, the local branches, and the other worktrees a session
-/// can work in. A worktree Brigadier made for a session isn't offered: deleting that session would delete it.
-pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
-    prune::branches(data, repo)
+    create(spec, project, base, None, title, None)?;
+    if carry {
+        copy::carry(&spec.dir)
+    } else {
+        Ok(())
+    }
 }
 
 /// Makes the session's worktree from `base`, else the project's current branch, with its files to copy. A failure undoes what
@@ -288,7 +289,7 @@ fn make(
     branch: &str,
     picks: &[String],
     owned: &mut Owned,
-    names_lock: File,
+    names_lock: names::RepoLock,
 ) -> io::Result<()> {
     // Named before git makes it [D35].
     let made = made::token();

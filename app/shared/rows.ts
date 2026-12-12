@@ -156,6 +156,11 @@ export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?:
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
+/** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
+export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>
+  job.pid > 0 && (Boolean(job.copy) || job.apps.length > 0 || job.ports.length > 0);
+/** Active ephemeral background work (watch/monitor, background command, or plain process without ports/apps), shown in the live work strip. */
+export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
 
 /**
  * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions; `ready`, all
@@ -206,9 +211,21 @@ export type WorkerRow = {
 };
 
 /** What Rust read of a project's repository: `projects branches`. */
-export type RepoInfo = { current: string | null; branches: string[]; worktrees: { path: string; branch: string | null }[] };
-/** A new worktree's bases as both apps list them: the checked-out branch first, then by name. */
-export const baseBranches = (info: RepoInfo) => [...info.branches].sort((a, b) => Number(b === info.current) - Number(a === info.current) || a.localeCompare(b));
+/** The pill's read of a project's repository; `status` by branch, `upstreams` those a branch went apart from, `dirty` its checkout's uncommitted work. */
+export type RepoInfo = { current: string | null; branches: string[]; worktrees: { path: string; branch: string | null }[]; sessionBranches?: string[]; status?: Record<string, { upstream?: string; ahead: number; behind: number }>; dirty?: boolean; upstreams?: string[] };
+/** A new worktree's bases as both apps list them: the checked-out branch first, then by name. Sessions' own branches only on a search; each upstream a branch went apart from too. */
+export const baseBranches = (info: RepoInfo, query = "") => {
+  const own = new Set(query.trim() ? [] : info.sessionBranches);
+  const ups = (info.upstreams ?? []).filter((up) => !info.branches.includes(up));
+  return [...info.branches.filter((each) => each === info.current || !own.has(each)), ...ups].sort((a, b) => Number(b === info.current) - Number(a === info.current) || a.localeCompare(b));
+};
+/** How far a branch is from its upstream: "2 ahead · 5 behind"; nothing when even. */
+export const aheadBehind = (info: RepoInfo, branch: string) => {
+  const s = info.status?.[branch];
+  return [s?.ahead && `${s.ahead} ahead`, s?.behind && `${s.behind} behind`].filter(Boolean).join(" · ") || undefined;
+};
+/** Whether a new worktree from `base` (null: the checked-out branch) may bring the checkout's uncommitted work. */
+export const carries = (info: RepoInfo | null | undefined, base: string | null) => Boolean(info?.dirty && info.current && (base ?? info.current) === info.current);
 /** A session whose messages hold every word (`search`): the best message's snippet, and where the words are in it (UTF-16). */
 export type Hit = { id: string; snippet: string; at: [number, number][] };
 

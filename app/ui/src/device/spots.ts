@@ -1,8 +1,5 @@
-// Where a picture in picture snaps as it's dropped over the chat (places.tsx), and a bubble's size.
+// Where a picture in picture snaps as it's dropped over the chat (places.tsx).
 
-/** A bubble's circle, and its height with the name under it. */
-export const BUBBLE = 72;
-export const BUBBLE_TALL = 96;
 /** How near one of its spots a dropped PiP snaps to it; anywhere else it stays where it's dropped. */
 const PULL = 56;
 export type Spot = { x: number; y: number };

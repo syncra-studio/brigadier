@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ErrorLine } from "../components/error-line";
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Branch, Chats, ChevronRightAlt, Folder, Phone, StickyNote, Spinner } from "../icons";
+import { Branch, Chats, ChevronRightAlt, Folder, StickyNote, Spinner } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { LostLine } from "../sessions/archive";
 import type { Lost } from "../../../shared/session/actions";
@@ -160,8 +160,7 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
   const preview = look.state === "ready" ? look.preview : null;
   const sessions = preview?.sessions.length ?? 0;
   const notes = preview?.notes ?? 0;
-  const emulators = preview?.emulators ?? 0;
-  const anything = sessions > 0 || notes > 0 || emulators > 0 || (preview?.worktrees ?? 0) > 0 || (preview?.merged ?? 0) > 0;
+  const anything = sessions > 0 || notes > 0 || (preview?.worktrees ?? 0) > 0 || (preview?.merged ?? 0) > 0;
   const working = (preview?.working ?? []).map((id) => `“${titleOf(id)}”`);
   const one = working.length === 1;
   const blocked = working.length ? `${working.join(", ")} ${one ? "is" : "are"} working. Stop ${one ? "it" : "them"} or let ${one ? "it" : "them"} finish first.` : null;
@@ -190,7 +189,6 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
           <ul aria-label="What is deleted" className="flex flex-col divide-y divide-divider rounded-surface bg-fill-subtle">
             {sessions > 0 && <SummaryRow icon={<Chats />} label={plural(sessions, "session", "sessions")} detail="Can't be undone" />}
             {notes > 0 && <SummaryRow icon={<StickyNote />} label={plural(notes, "note", "notes")} detail="With their chats" />}
-            {emulators > 0 && <SummaryRow icon={<Phone />} label={plural(emulators, "Android emulator", "Android emulators")} detail="Created by Brigadier" />}
             {preview.worktrees > 0 && <SummaryRow icon={<Folder />} label={plural(preview.worktrees, "worktree", "worktrees")} detail={sizeOf(preview)} />}
             {preview.merged > 0 && (
               <SummaryRow

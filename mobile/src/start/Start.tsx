@@ -3,21 +3,21 @@
 // picks the worktree and the project's level. Refused, Rust gives the words back into this draft; nothing is sent again
 // by itself. Or a chat with no project in a Mac folder (`--cwd`, from Files' This Mac; D388): Home's own draft, the
 // folder shown whole and signed as the Mac resolved it (power (e)), no branch. With neither, a chat of its own
-// (`--scratch`), as the desktop's New chat [D26].
+// (`--scratch`), as the desktop's New chat [D26]. Sent, the chat's thread opens at once on its message (starting.ts).
 import { pick as picker } from "../ask";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardStickyView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Reanimated, { useAnimatedStyle } from "react-native-reanimated";
+import Reanimated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useLift } from "../thread/Thread";
 import { type Chip, type Draft, EMPTY_DRAFT, plainText } from "../../../app/shared/draft";
-import { baseBranches, type RepoInfo } from "../../../app/shared/rows";
+import { aheadBehind, baseBranches, carries, type RepoInfo } from "../../../app/shared/rows";
 import { latestOf, type ModelRow } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
-import { flagOf, type Going, loggedWhy, startOutcome, UNCONFIRMED } from "../../../app/shared/session/uncertain";
+import { UNCONFIRMED } from "../../../app/shared/session/uncertain";
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
@@ -37,78 +37,16 @@ import NativeLink, { type Mac } from "../../modules/link";
 import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
-import { Link, lostReply, st as cs, Tile } from "../compose/parts";
+import { Link, st as cs, Tile } from "../compose/parts";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
-import { canned, forMac, newId, pasteClipboard, type Picked, startDelivery } from "../compose/state";
+import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
 import { computers, lists, showProject } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
-
-/**
- * A kept start as the phone sends it: one the Mac's book brought back is its stored command (`--home` or `--slot` in
- * it, its draft not), so those go and its draft comes back; its session and command ids stay.
- */
-function phoneOp({ op, draft, rev }: Going): string[] {
-  const out = op.slice(0, 2);
-  for (let i = 2; i < op.length; i++) {
-    if (op[i] === "--text") out.push(op[i]!, op[++i] ?? "");
-    else if (["--home", "--slot", "--draft", "--draft-rev"].includes(op[i]!)) i++;
-    else out.push(op[i]!);
-  }
-  return [...out, "--draft", JSON.stringify({ parts: draft.parts, attachmentIds: draft.attachmentIds }), ...(typeof rev === "number" ? ["--draft-rev", String(rev)] : [])];
-}
-
-const textOf = (op: readonly string[]) => flagOf(op, "--text") ?? "";
-const titleOf = (op: readonly string[]) => textOf(op).split("\n")[0]!.slice(0, 80);
-type Landed = { id: string; title: string; error: string };
-/** What a start's page shows of its reply, while it's open: else its session's row in the list says how it went. */
-type Shown = { setError: (error: string | null) => void; setLanded: (landed: Landed) => void; onStarted: (id: string, title: string) => void };
-const landers = new Map<string, Shown>();
-/** A start's reply, read by its outcome as the desktop's `land`, never by the session merely existing; `key`, its draft's. */
-function landStart(pk: string, key: string, { entry, fresh }: { entry: Going; fresh: boolean }, reply: Record<string, any> | null, shown?: Shown) {
-  const { run, drafts, uncertain } = forMac(pk);
-  const { cid, op } = entry;
-  // Not sent (not signed), or refused before it ran (not from the phone, turned off).
-  const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left || reply.error === "closed");
-  if (!ran) {
-    if (reply) shown?.setError(failure(reply));
-    // Just from the field: its words go back there, above what's typed since.
-    if (fresh) drafts.takeBack(run, key, { cid, ...entry.draft });
-    else if (reply) uncertain.markGoing(key, cid, { stuck: failure(reply) });
-    return;
-  }
-  shown?.setError(null);
-  // The link closed before the Mac answered: the phone can't ask again by itself (each start is signed), so it says so.
-  if (lostReply(reply)) return uncertain.markGoing(key, cid, { stuck: `The connection to your computer ended before it answered, so it may have started.`, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
-  switch (startOutcome(reply)) {
-    case "back":
-      // Its session is gone, Rust says: its words are this draft's again, above what's typed, once whichever way they come.
-      if (reply.again || !Array.isArray(reply.parts)) {
-        uncertain.forget(key, cid);
-        drafts.resyncDraft(run, key);
-      } else drafts.takeBack(run, key, { cid: reply.cid ?? cid, parts: reply.parts, attachmentIds: reply.attachmentIds ?? [], error: reply.ok ? undefined : failure(reply), typed: reply.typed });
-      // A Discard's give-back is no refusal: nothing to say then.
-      return shown?.setError(reply.message || reply.error ? failure(reply) : null);
-    case "went":
-    case "delivered":
-      uncertain.forget(key, cid);
-      return shown?.onStarted(op[1]!, titleOf(op));
-    // In its session's log, its agent not confirming it: the session shows how it went.
-    case "logged":
-      uncertain.forget(key, cid);
-      return shown?.setLanded({ id: op[1]!, title: titleOf(op), error: loggedWhy(reply) });
-  }
-  uncertain.markGoing(key, cid, { stuck: failure(reply), booked: entry.booked || reply.unsettled === true || !!reply.session, reached: reply.unsettled === true, left: reply.left === true });
-}
-
-// Home's new chats sent with no connection go as Try again sends one, signed on the computer in front: one for another
-// waits for its turn there [D98].
-startDelivery.start = async (pk, key, entry) => {
-  if (pk !== macNow()) return;
-  forMac(pk).uncertain.markGoing(key, entry.cid, { offline: undefined });
-  landStart(pk, key, { entry, fresh: false }, await signed(phoneOp(entry)), landers.get(key));
-};
+import { again, begin, discard, starts, textOf } from "./starting";
+import { ModelSheet } from "../compose/ModelSheet";
+import { Switch, TopFade } from "../kit";
 
 type Files = { chips: Extract<Chip, { attachmentId: string }>[]; ids: string[] };
 const NO_FILES: Files = { chips: [], ids: [] };
@@ -128,8 +66,19 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const place = project ? ["--project", project] : folder ? ["--cwd", folder] : ["--scratch"];
   const lift = useLift();
   const keyboard = useReanimatedKeyboardAnimation();
+  // Under the see-through header, as the thread's: the hero keeps below it.
+  const top = useSafeAreaInsets().top;
+  const head = top + 52;
+  // The space over the composer and the hero's own height, so a squeezed hero shrinks, then fades, never under the header.
+  const room = useSharedValue(0);
+  const tall = useSharedValue(0);
   // It stays as the keyboard comes up, a little smaller, centred in the space left above the composer.
-  const rise = useAnimatedStyle(() => ({ transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }, { scale: 1 - 0.2 * keyboard.progress.value }] }));
+  const rise = useAnimatedStyle(() => {
+    const shift = keyboard.height.value + lift * keyboard.progress.value;
+    const fits = tall.value > 0 ? (room.value + shift - head) / tall.value : 1;
+    const scale = Math.max(0.6, Math.min(1 - 0.2 * keyboard.progress.value, fits));
+    return { opacity: interpolate(fits, [0.5, 0.75], [0, 1], Extrapolation.CLAMP), transform: [{ translateY: shift / 2 }, { scale }] };
+  });
   const { height } = useWindowDimensions();
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
@@ -156,25 +105,14 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const draftNow = (): Draft => ({ parts: [...(words$.current ? [words$.current] : []), ...files$.current.chips], attachmentIds: readyNow() });
   // A start refused while New chat was closed says why once it opens.
   const [error, setError] = useState<string | null>(() => drafts.givenError(key));
-  // The start being signed, as it goes; `fresh`: from the field just now, so a cancel puts its words back there.
-  /** The start being signed and sent, till its reply lands. */
-  const [asking, setAsking] = useState<{ entry: Going; fresh: boolean } | null>(null);
-  const go = (asked: { entry: Going; fresh: boolean }) => {
-    // Landed on the computer it went to, whichever is in front by then.
-    const pk = macNow();
-    setAsking(asked);
-    // Sent now, it's no longer the one waiting for its computer.
-    uncertain.markGoing(key, asked.entry.cid, { offline: undefined });
-    void signed(asked.entry.op).then((reply) => land(pk, asked, reply));
-  };
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
   // Rust's book's ones coming in with the draft's read: each with Try again (the same command, the same ids) and
   // Discard, the field free meanwhile [C65].
   const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(key));
-  const held = going.filter((each) => each.kind === "start" && !each.removing && each.cid !== asking?.entry.cid);
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  // One in its session's log that its agent didn't confirm or refused: why, and Open the session.
-  const [landed, setLanded] = useState<{ id: string; title: string; error: string } | null>(null);
+  const live = useSyncExternalStore(starts.subscribe, starts.get);
+  const held = going.filter((each) => each.kind === "start" && !each.removing && !live.get(each.op[1]!)?.asking);
+  // Each held one's thread shows how it goes; Try again opens it, Discard stays here for its words.
+  const keep = (entry: (typeof held)[number]) => begin(macNow(), key, { project, folder, name }, entry, false);
 
   useEffect(() => {
     fileStore.restore(HOME_DRAFT, files$.current.ids);
@@ -204,17 +142,25 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
 
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows) as ModelRow[];
-  const { groups, choice, model, agent, account, label: accountLabel, blocked: accountBlocked, pickModel, chooseAgent, canPick } =
-    useStartAgent(run, connected, projects.find((each) => each.id === project), latestOf(rows, project));
+  const { groups, choice, model, agent, account, blocked: accountBlocked, accounts, pick: pickChoice, logins, login, on, canPick } =
+    useStartAgent(run, connected, projects.find((each) => each.id === project), latestOf(rows, project ?? null));
 
   // The base branch, as the desktop's branch pill picks it: the project's branches, the checked-out one first; none
   // picked, the Mac starts from the checked-out one.
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [base, setBase] = useState<string | null>(null);
+  // The checkout's branch being switched to, shown at once till the Mac's list says it's out.
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [modelOpen, setModelOpen] = useState(false);
   useEffect(() => {
     if (connected && project) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
   }, [connected]);
+  // Sessions' own branches only on a search; the upstreams a branch went apart from too, never to switch to.
   const listed = repo ? baseBranches(repo) : [];
+  const more = repo ? baseBranches(repo, "*").filter((each) => !listed.includes(each)) : [];
+  const local = listed.filter((each) => repo?.branches.includes(each));
+  // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
+  const [carry, setCarry] = useState(false);
   // Work in, as the desktop's pill: a new worktree off a base, the project's checkout, or one of its worktrees.
   // The project's saved one first (an existing worktree that's gone: a new one); a pick here is saved as its own.
   const [picked, setPicked] = useState<{ workIn: WorkIn; worktree: string | null } | null>(null);
@@ -268,8 +214,23 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       if (at < byName.length) byName[at]!.id !== project && onProject({ id: byName[at]!.id, name: byName[at]!.name });
       else if (at === byName.length && (project || folder)) onProject(null);
     });
-  const pickBase = () =>
-    picker({ title: "Base branch", options: listed, selected: listed.indexOf(base ?? repo?.current ?? ""), Icon: Branch, note: "New work branches off the one you pick." }).then((at) => at !== null && listed[at] && setBase(listed[at]));
+  const switchBranch = () =>
+    picker({ title: "Branch", options: local, selected: local.indexOf(switching ?? repo?.current ?? ""), Icon: Branch, note: "Your project's checkout switches to the one you pick." }).then((at) => {
+      const next = at === null ? undefined : local[at];
+      if (!next || !project || next === repo?.current) return;
+      setSwitching(next);
+      setError(null);
+      void signed(["source", "--project", project, "switch", next]).then((reply) => {
+        if (!reply.ok) return (setSwitching(null), setError(failure(reply)));
+        void run(["projects", "branches", project]).then((fresh) => (fresh.ok && setRepo(fresh.repo), setSwitching(null)));
+      });
+    });
+  const pickBase = () => {
+    const all = [...listed, ...more];
+    const lines = all.map((each) => (repo ? aheadBehind(repo, each) : undefined));
+    void picker({ title: "Base branch", options: listed, more, lines, selected: all.indexOf(base ?? repo?.current ?? ""), Icon: Branch, note: "New work branches off the one you pick." }).then((at) => at !== null && all[at] && setBase(all[at]));
+  };
+  const carryShown = !!project && workIn === "worktree" && carries(repo, base);
 
   const start = () => {
     const message = words$.current.trim();
@@ -283,37 +244,16 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
-    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : base ? ["--base", base] : []), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
+    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     // With no connection it waits, kept, and goes in turn once the computer is back [D98].
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
     put("", NO_FILES);
     fileStore.sent(HOME_DRAFT, sentFiles);
     drafts.keepDraft(run, key, EMPTY_DRAFT);
-    if (connected) go({ entry, fresh: true });
-  };
-  const page: Shown = { setError, setLanded, onStarted };
-  useEffect(() => {
-    landers.set(key, page);
-    return () => void landers.delete(key);
-  });
-  const land = (pk: string, asked: { entry: Going; fresh: boolean }, reply: Record<string, any> | null) => {
-    setAsking(null);
-    landStart(pk, key, asked, reply, page);
-  };
-  /** Discard: Rust takes the start back (`drop`), its words into this draft; one it never had comes back from here. */
-  const discard = (entry: Going) => {
-    const pk = macNow();
-    setBusy((now) => new Set(now).add(entry.cid));
-    void run(["draft", key, "drop", entry.cid]).then((reply) => {
-      setBusy((now) => new Set([...now].filter((each) => each !== entry.cid)));
-      if (reply.given_back || reply.went) return land(pk, { entry, fresh: false }, reply);
-      // None to give back: its words come from here only if its session isn't on the Mac (it never landed); one that
-      // is went, settled already.
-      if (reply.ok && lists.get().rows.some((row) => row.id === entry.op[1])) return uncertain.forget(key, entry.cid);
-      if (reply.ok) return drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft });
-      uncertain.markGoing(key, entry.cid, { stuck: `Couldn't discard it: ${failure(reply)}` });
-    });
+    // Its thread opens now on the message; the start is signed and run behind it, as the desktop's.
+    const started = begin(macNow(), key, { project, folder, name }, entry, connected);
+    onStarted(started.id, started.title);
   };
 
   const blank = words.trim() === "" && files.ids.length + files.chips.length + home.tiles.length === 0;
@@ -323,7 +263,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const waits = !connected && project && workIn !== "local" ? COMPOSER_WORDS.reconnecting : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
   const off = blank || !choice || waits !== undefined;
   const inside = others.find((each) => each.path === worktree);
-  const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
+  const branch = workIn === "local" ? (switching ?? repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   // Dictated words go in at the caret, spaced off what's around them [D163]; ↑ while dictating starts the chat with them.
   const dictated = (said: string) => {
     const { next, caret: after } = spliceAt(words$.current, Math.min(caret.current, words$.current.length), said);
@@ -338,34 +278,27 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       {/* The composer at the bottom as the session's, the hero centred in the space above [D121]. */}
       {/* On the keyboard's own track as the session's [D48 D64]: the composer rides it, the hero half as far, staying centred above. */}
       {/* A tap on the space above puts the keyboard away, as the Claude app's. */}
-      <Pressable style={{ flex: 1 }} onPress={Keyboard.dismiss} accessible={false}>
+      <Pressable style={{ flex: 1, paddingTop: head }} onPress={Keyboard.dismiss} accessible={false} onLayout={({ nativeEvent: { layout } }) => (room.value = layout.height)}>
         <Reanimated.View style={[st.hero, rise]}>
-          <BrigadierMark className="size-16 text-foreground" />
-          {/* The project's name opens the project picker, as the desktop hero's dotted name. */}
-          <Text style={st.heroText}>{name ? <>{HOME_WORDS.buildIn} <Text accessibilityRole="button" accessibilityLabel={`Project: ${name}`} onPress={() => (haptic.soft(), pickProject())} style={st.heroName}>{name}</Text>?</> : HOME_WORDS.build}</Text>
+          <View style={st.heroBody} onLayout={({ nativeEvent: { layout } }) => (tall.value = layout.height)}>
+            <BrigadierMark className="size-16 text-foreground" />
+            {/* The project's name opens the project picker, as the desktop hero's dotted name. */}
+            <Text style={st.heroText}>{name ? <>{HOME_WORDS.buildIn} <Text accessibilityRole="button" accessibilityLabel={`Project: ${name}`} onPress={() => (haptic.soft(), pickProject())} style={st.heroName}>{name}</Text>?</> : HOME_WORDS.build}</Text>
+          </View>
         </Reanimated.View>
       </Pressable>
+      <TopFade top={top} head={head} />
       <KeyboardStickyView offset={{ opened: lift }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={cs.column}>
-        {landed && (
-          <View style={cs.going}>
-            <Text style={cs.goingText} numberOfLines={2}>{landed.title}</Text>
-            <Text style={cs.error}>{landed.error}</Text>
-            <View style={cs.actions}>
-              <Link title="Try again" disabled={!connected || !!asking} onPress={() => { const was = landed; void signed(["recover", was.id]).then((reply) => reply.ok ? (setLanded(null), onStarted(was.id, was.title)) : setError(failure(reply))); }} />
-              <Link title="Open the session" onPress={() => onStarted(landed.id, landed.title)} />
-            </View>
-          </View>
-        )}
         {held.map((entry) => (
           <View key={entry.cid} style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{textOf(entry.op) || plainText(entry.draft.parts)}</Text>
             {/* None held here is on its way: one kept with no answer (a relaunch mid-way) couldn't be confirmed. */}
             {entry.offline ? <Text style={cs.muted}>{waitingFor(computers.get()[macNow()]?.name ?? "")}</Text> : <Text style={cs.error}>{entry.stuck ?? UNCONFIRMED}</Text>}
             <View style={cs.actions}>
-              {!entry.left && <Link title="Try again" disabled={busy.has(entry.cid) || !connected || !!asking} onPress={() => go({ entry: { ...entry, op: phoneOp(entry) }, fresh: false })} />}
+              {!entry.left && <Link title="Try again" disabled={live.get(entry.op[1]!)?.busy || !connected} onPress={() => { const started = keep(entry); again(started.id); onStarted(started.id, started.title); }} />}
               {/* One no computer has heard of comes back into the field from here. */}
-              <Link title="Discard" disabled={busy.has(entry.cid) || (!connected && !entry.offline) || !!asking} onPress={() => (entry.offline && !connected ? drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }) : discard(entry))} />
+              <Link title="Discard" disabled={live.get(entry.op[1]!)?.busy || (!connected && !entry.offline)} onPress={() => (entry.offline && !connected ? drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }) : discard(keep(entry).id))} />
             </View>
           </View>
         ))}
@@ -380,7 +313,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         {accountBlocked ? (
           <View style={cs.going}>
             <Text style={cs.error} accessibilityLiveRegion="polite">{accountBlocked}</Text>
-            {canPick ? <View style={cs.actions}><Link title="Choose agent" onPress={chooseAgent} /></View> : null}
+            {canPick ? <View style={cs.actions}><Link title="Choose agent" onPress={() => setModelOpen(true)} /></View> : null}
           </View>
         ) : null}
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
@@ -397,11 +330,17 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
               </Pill>
             ) : null}
             <View style={!repo && { display: project ? "flex" : "none", opacity: 0 }} pointerEvents={repo ? "auto" : "none"}>
-              <Pill label={`${workIn === "existing" ? "Worktree" : "Branch"}: ${branch}`} disabled={workIn === "local" || (workIn === "existing" ? others.length === 0 : listed.length === 0)} onPress={workIn === "existing" ? pickWorktree : pickBase} style={{ maxWidth: space(80) }}>
+              <Pill label={`${workIn === "existing" ? "Worktree" : "Branch"}: ${branch}`} disabled={workIn === "existing" ? others.length === 0 : !!switching || (workIn === "local" && !connected) || listed.length === 0} onPress={workIn === "existing" ? pickWorktree : workIn === "local" ? switchBranch : pickBase} style={{ maxWidth: space(80) }}>
                 <Branch className="size-icon-md text-foreground" />
                 <Text style={st.pillText} numberOfLines={1}>{branch}</Text>
               </Pill>
             </View>
+            {carryShown ? (
+              <View style={st.carry}>
+                <Switch label={HOME_WORDS.carry} on={carry} onChange={setCarry} />
+                <Text style={st.effort} numberOfLines={1} onPress={() => setCarry(!carry)} accessible={false}>{HOME_WORDS.carry}</Text>
+              </View>
+            ) : null}
           </ScrollView>
         </Glass>
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
@@ -415,18 +354,20 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             </View>
           ) : null}
           <TextInput style={[cs.input, { maxHeight: height * 0.25 }, !words && { height: spacing.composer }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus onFocus={() => (NativeLink.setImagePasteEnabled?.(true), setFocused(true))} onBlur={() => (NativeLink.setImagePasteEnabled?.(false), setFocused(false))} value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          {/* Why there's no model, over the footer, so the footer stays one row. */}
+          {!error && !accountBlocked && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
           <View style={cs.footer}>
             <PlusButton onPress={() => setPlusOpen(true)} />
+            {/* The model alone, as the session's: its login is in the sheet, never on the pill [D127]. */}
             {choice || canPick ? (
-              <Pill label={accountLabel ? `${accountLabel} · ${model?.name ?? choice?.model ?? HOME_WORDS.pickModel}` : model?.name ?? choice?.model ?? HOME_WORDS.pickModel} disabled={!canPick} onPress={pickModel} style={{ ...filled, maxWidth: space(60) }}>
+              <Pill label={`Model: ${model?.name ?? choice?.model ?? HOME_WORDS.pickModel}${choice?.fast ? ", Fast" : ""}${choice?.effort ? `, ${effortLabel(choice.effort)}` : ""}`} open={modelOpen} disabled={!canPick} onPress={() => setModelOpen(true)} style={filled}>
                 <ProviderMark mark={agent?.mark} />
-                <Text style={st.pillText} numberOfLines={1}>{[accountLabel, model?.name ?? choice?.model].filter(Boolean).join(" · ") || HOME_WORDS.pickModel}</Text>
+                <Text style={st.pillText} numberOfLines={1}>{model?.name ?? choice?.model ?? HOME_WORDS.pickModel}</Text>
                 {choice?.fast ? <Bolt className="size-icon-xs text-glyph-5" /> : null}
                 {choice?.effort ? <Text style={st.effort} numberOfLines={1}>{effortLabel(choice.effort)}</Text> : null}
               </Pill>
             ) : null}
             <View style={cs.end}>
-              {!error && !accountBlocked && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
               {voice.mic}
               {/* Nothing typed: the mic alone, as the session composer [D164]. */}
               {blank ? null : <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }, under && { opacity: 0 }]}>
@@ -447,6 +388,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             night={{ on: overnight, disabled: !connected, toggle: () => setOvernight(!overnight) }}
           />
         ) : null}
+        {modelOpen && groups ? <ModelSheet groups={groups} value={choice ?? { provider: agent?.provider ?? "", model: "", effort: null }} accounts={accounts} logins={logins} on={on} onLogin={login} onPick={pickChoice} onClose={() => setModelOpen(false)} /> : null}
         {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
         {waits && !accountBlocked && waits !== COMPOSER_WORDS.reconnecting && !blank ? <Text style={cs.waits}>{waits}</Text> : null}
         {voice.notice}
@@ -458,7 +400,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
 
 const st = StyleSheet.create({
   // The hero: items-center gap-6 px-4; its words text-hero, normal, tracking-hero.
-  hero: { flex: 1, justifyContent: "center", alignItems: "center", gap: space(6), paddingHorizontal: space(4) },
+  hero: { flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: space(4) },
+  heroBody: { alignItems: "center", gap: space(6) },
   heroName: { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: color.mutedForeground },
   heroText: { ...text.hero, fontWeight: fontWeight.normal, letterSpacing: tracking.hero * text.hero.fontSize, color: color.foreground, textAlign: "center" },
   // UtilityBar: px-1 py-1.25, its pills gap-2.
@@ -466,4 +409,5 @@ const st = StyleSheet.create({
   // A rail pill's bright words (RAIL_PILL), and the model pill's as compose/Model.tsx draws them.
   pillText: { ...text.sm, color: color.foreground, flexShrink: 1 },
   effort: { ...text.sm, color: color.mutedForeground, flexShrink: 0 },
+  carry: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(1) },
 });

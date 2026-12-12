@@ -281,7 +281,6 @@ pub(super) fn serve(
                     use brigadier::sim::live::{self, WatchRequest};
 
                     let device = req["device"].as_str().unwrap_or("").to_string();
-                    let project = req["project"].as_str().unwrap_or("").to_string();
                     let side = req["side"].as_u64().map(|n| n as u32);
                     let native = match caller {
                         caller::Caller::App => req["native"].as_str().map(String::from),
@@ -290,12 +289,6 @@ pub(super) fn serve(
                     let again = req["again"] == true;
                     let (out, data) = (out.clone(), PathBuf::from(data));
                     thread::spawn(move || {
-                        if let Err(error) = brigadier::sim::owners::check(&data, &project, &device)
-                        {
-                            let _ = out
-                                .send(json!({"re": re, "ok": false, "error": error}).to_string());
-                            return;
-                        }
                         let request = WatchRequest {
                             device: &device,
                             side,
@@ -307,36 +300,31 @@ pub(super) fn serve(
                 }
             },
             "sim_devices" | "sim_boot" | "sim_launch" | "sim_control" | "sim_create"
-            | "sim_shape" | "sim_elements" => {
+            | "sim_delete" | "sim_lease" | "sim_shape" | "sim_elements" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
-                    use brigadier::sim::{control, live, owners, pointing, shape};
-                    let project = req["project"].as_str().unwrap_or("");
+                    use brigadier::sim::{control, live, pointing, shape};
+                    let session = req["session"].as_str().unwrap_or("");
                     let device = req["device"].as_str().unwrap_or("");
                     let op = req["op"].as_str().unwrap_or("");
-                    let allowed = match op {
-                        "sim_control" | "sim_shape" | "sim_elements" => {
-                            owners::check(&data, project, device)
-                        }
-                        _ => Ok(()),
-                    };
-                    let mut reply = match (allowed, op) {
-                        (Err(error), _) => json!({"ok": false, "error": error}),
-                        (_, "sim_boot") => control::boot(&data, project, device),
-                        (_, "sim_launch") => live::launch(&data, conn, &req),
-                        (_, "sim_control") => control::control(&data, &req),
-                        (_, "sim_create") => control::create(&data, &req),
-                        (_, "sim_shape") => shape::shape(&data, device),
-                        (_, "sim_elements") => {
+                    let mut reply = match op {
+                        "sim_boot" => control::boot(&data, session, device),
+                        "sim_launch" => live::launch(&data, conn, &req),
+                        "sim_control" => control::control(&data, &req),
+                        "sim_create" => control::create(&data, &req),
+                        "sim_delete" => control::delete(&data, &req),
+                        "sim_lease" => live::lease(&data, session, device),
+                        "sim_shape" => shape::shape(&data, device),
+                        "sim_elements" => {
                             pointing(&data, device, req["turn"].as_u64().unwrap_or(0))
                         }
-                        _ => live::devices(&data, project),
+                        _ => live::devices(&data),
                     };
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });
             }
-            // Where device views live, per project; each page hears the others' changes.
+            // Where device views live, per session; each page hears the others' changes.
             "sim_views" => brigadier::sim::views::views(data, conn, &req, &out),
             // In order on this connection, so a drag's moves never pass its down.
             "sim_input" => {

@@ -5,15 +5,17 @@ import { matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { viewImage } from "../image-viewer";
-import { ActionCard, ActionCardQuestion, ActionFreeText, ActionOption, actionButton, CodeSpans, cardKey, DismissButton, forgetCards, inField, StepCounter, useCardKeys } from "./decision-parts";
+import { ActionCard, ActionCardQuestion, ActionFreeText, ActionOption, actionButton, CodeSpans, cardKey, DismissButton, inField, StepCounter, useCardKeys } from "./decision-parts";
 import { openChip } from "../../session/commands";
 import type { Runner } from "../../session/composer";
-import { dropTiles, forgetTiles, tilesOf, useComposerFiles } from "../../session/files";
-import { type Draft, isEmpty, plainText } from "./draft";
+import { dropTiles, useComposerFiles } from "../../session/files";
+import { type Draft, isEmpty } from "./draft";
+import { asGiven, current, FRESH, focusing, forgetCard, type Kept, keptCards, put, redraws, shownParts, standing, tilesKey } from "./question-kept";
 import { type Given, optionLook, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
 import { type ComposerFieldHandle, ComposerField } from "./field";
 
 export type { Given, PendingQuestion, QuestionItem } from "../../../../shared/cards";
+export { forgetQuestions, standing } from "./question-kept";
 
 /** What goes under the card; a function's can send the round as it stands, what's open skipped: whether it was taken. `waits` says why it can't yet. */
 export type Footer = ReactNode | ((round: { finish: () => Promise<boolean>; waits?: string; busy: boolean }) => ReactNode);
@@ -23,54 +25,22 @@ const COMMIT_MS = 300;
 /** How far a press moves before it's a drag, not a click. */
 const DRAG_PX = 4;
 
-/** Where the user is on a card: an answer per question (undefined still open, null skipped), the draft typed (its tiles with the files), the lit and marked answers. */
-type Kept = {
-  page: number;
-  answers: readonly (Given | undefined)[];
-  drafts: readonly (Draft["parts"] | undefined)[];
-  lit: readonly (number | null | undefined)[];
-  marked: readonly (readonly number[] | undefined)[];
-};
-const FRESH: Kept = { page: 0, answers: [], drafts: [], lit: [], marked: [] };
-
-// Kept by session and card id outside the card: putting it aside or a visit to Settings unmounts it, and coming back
-// finds it as it was. Dropped once answered, or by `forgetQuestions`.
-const keptCards = new Map<string, Kept>();
-/** Drops the session's kept cards for questions no longer waiting. */
-export const forgetQuestions = (session: string, keep: ReadonlySet<string>) => {
-  forgetCards(keptCards, session, keep);
-  forgetTiles(session, keep);
-};
-const tilesKey = (card: string, at: number) => `${card}\n${at}`;
-
-/** The round's answers as they stand, sent or not: picked, typed with its files, or marked; null for what's still open. */
-export function standing(session: string, { id, items, held }: PendingQuestion): Given[] {
-  const key = cardKey(session, id);
-  const { answers, drafts, marked } = keptCards.get(key) ?? FRESH;
-  return items.map((item, at) => {
-    if (answers[at] !== undefined) return answers[at];
-    const draft = { parts: drafts[at] ?? [], attachmentIds: tilesOf(session, tilesKey(key, at)) };
-    if (!isEmpty(draft)) return held || draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && "attachmentId" in part) ? draft : plainText(draft.parts).trim();
-    return marked[at]?.length ? marked[at].map((one) => item.options[one]!.label).join(", ") : null;
-  });
-}
-
 function useKeptQuestion(id: string) {
   const [kept, setKept] = useState(() => keptCards.get(id) ?? FRESH);
+  // Changed from outside: the question shown draws again with it.
+  const [drawn, setDrawn] = useState(0);
+  useEffect(() => {
+    redraws.set(id, () => (setKept(keptCards.get(id) ?? FRESH), setDrawn((n) => n + 1)));
+    return () => void redraws.delete(id);
+  }, [id]);
   const keep = (change: (now: Kept) => Partial<Kept>) => {
     const now = keptCards.get(id) ?? FRESH;
     const next = { ...now, ...change(now) };
     keptCards.set(id, next);
     setKept(next);
   };
-  return [kept, keep] as const;
+  return [kept, keep, drawn] as const;
 }
-
-const put = <T,>(list: readonly T[], at: number, value: T): T[] => {
-  const next = [...list];
-  next[at] = value;
-  return next;
-};
 
 /**
  * A question card: its round one question at a time with "‹ 1 of 3 ›", every answer sent together after the
@@ -107,7 +77,7 @@ export function QuestionCard({
 }) {
   const { id, items } = question;
   const key = cardKey(session, id);
-  const [{ page, answers, drafts, lit, marked }, keep] = useKeptQuestion(key);
+  const [{ page, answers, drafts, lit, marked }, keep, drawn] = useKeptQuestion(key);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const at = Math.min(page, items.length - 1);
@@ -119,11 +89,7 @@ export function QuestionCard({
     setBusy(true);
     setError(null);
     return onAnswer(all)
-      .then(() => {
-        keptCards.delete(key);
-        items.forEach((_, index) => dropTiles(tilesKey(key, index)));
-        return true;
-      })
+      .then(() => (forgetCard(session, question), true))
       .catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : String(cause));
         return false;
@@ -133,30 +99,30 @@ export function QuestionCard({
   const answered = answers.filter((given) => given !== undefined).length;
   // Back to any question answered so far, or on to the first one still open.
   const reachable = (to: number) => to >= 0 && to < items.length && to <= answered;
-  const answer = (given: Given) => {
+  // The answers given so far as they stand now: one changed after paging back goes changed.
+  const given = (index: number) => (answers[index] === undefined ? undefined : current(session, key, items[index]!, keptCards.get(key) ?? FRESH, index, question.held));
+  const answer = (now: Given) => {
     // Its tiles stay with a draft, for paging back or a refusal, and go as its words do with any other answer.
-    if (given === null || typeof given === "string") dropTiles(tilesKey(key, at));
-    const next = items.map((_, index) => (index === at ? given : answers[index]));
+    if (now === null || typeof now === "string") dropTiles(tilesKey(key, at));
+    const next = items.map((_, index) => (index === at ? now : given(index)));
     const open = next.findIndex((each) => each === undefined);
     keep((now) => ({ answers: next, drafts: put(now.drafts, at, undefined), ...(open >= 0 && { page: open }) }));
     if (open < 0) void send(next.map((each) => each ?? null));
   };
-  const given = answers[at];
-  const picked = typeof given === "string" ? item.options.findIndex((option) => option.label === given) : -1;
+  const picked = item.options.findIndex((option) => option.label === answers[at]);
   const marks = marked[at];
-  const own = given && typeof given !== "string" ? given.parts : null;
-  const ownWords = typeof given === "string" && picked < 0 && !(item.multiSelect && marks?.map((index) => item.options[index]?.label).join(", ") === given);
   return (
     <QuestionPage
       // Each question of the round starts fresh, but keeps an answer given, or text typed, before paging away.
-      key={at}
+      key={`${at} ${drawn}`}
+      focus={focusing.has(key)}
       title={<CodeSpans text={item.text} />}
       kind={question.title && <CodeSpans text={question.title} />}
       item={item}
       held={question.held === true}
       kept={lit[at] ?? (picked >= 0 ? picked : null)}
       marked={item.multiSelect ? (marks ?? []) : undefined}
-      initial={drafts[at] ?? own ?? (ownWords ? [given] : [])}
+      initial={drafts[at] ?? shownParts(item, answers[at], marks)}
       files={{ owner: session, draft: tilesKey(key, at), ...files }}
       aside={
         <>
@@ -182,8 +148,8 @@ export function QuestionCard({
       onMarked={(indexes) => keep((now) => ({ marked: put(now.marked, at, indexes) }))}
       onDismiss={onDismiss}
       // ✕ skips what is still open in the round, so the asker hears and carries on.
-      onClose={() => void send(items.map((_, index) => answers[index] ?? null))}
-      onFinish={(now) => send(standing(session, question).map((each, index) => (index === at ? (now ?? answers[index] ?? null) : each)))}
+      onClose={() => void send(items.map((_, index) => given(index) ?? null))}
+      onFinish={(now) => send(standing(session, question).map((each, index) => (index === at ? (now ?? each) : each)))}
       busy={busy}
       error={error ?? refused}
       dismiss={dismiss}
@@ -204,6 +170,7 @@ function QuestionPage({
   kind,
   item,
   held,
+  focus,
   kept,
   marked: keptMarks,
   initial,
@@ -227,6 +194,8 @@ function QuestionPage({
   kind?: ReactNode;
   item: QuestionItem;
   held: boolean;
+  /** Its field takes the keyboard as it shows: words were just put in it from outside. */
+  focus: boolean;
   kept: number | null;
   /** Multi-select: the answers marked so far. */
   marked?: readonly number[];
@@ -277,6 +246,13 @@ function QuestionPage({
     else field.current?.focus();
   }, [pickable]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!focus) return;
+    focusing.clear();
+    // After the tab it's on shows.
+    const later = setTimeout(() => field.current?.focus());
+    return () => clearTimeout(later);
+  }, []);
   useEffect(() => {
     if (picked) field.current?.focus();
   }, [picked]);
@@ -329,7 +305,7 @@ function QuestionPage({
   const waits = filled ? files.hold(typed) : undefined;
   const now = (): Given => {
     // A held card's (Rust's own) words go as a draft, never a bare answer: typed "Use A" is words, not Use A.
-    if (filled) return held || draft.attachmentIds.length > 0 || typed.some((part) => typeof part !== "string" && "attachmentId" in part) ? draft : plainText(typed).trim();
+    if (filled) return asGiven(draft, held);
     return marked.length > 0 ? marked.map((index) => options[index]!.label).join(", ") : null;
   };
   const submit = () => {
