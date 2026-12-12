@@ -72,7 +72,7 @@ export const STATUS: Record<Status, { label: string; variant: "success" | "warni
 };
 
 /** Where an item is on, as its tag: "Global", a project's name, "3 projects"; null when it's in none. */
-export function chipOf(value: { projects: { id: string; name: string }[] }, item: Item): string | null {
+function chipOf(value: { projects: { id: string; name: string }[] }, item: Item): string | null {
   if ("all" in item.scope) return "Global";
   const names = item.scope.projects.map((id) => value.projects.find((project) => project.id === id)?.name ?? id);
   if (names.length === 0) return null;

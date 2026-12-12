@@ -55,7 +55,7 @@ export function SelectTrigger({
   );
 }
 
-export type SelectOption<T extends string> = {
+type SelectOption<T extends string> = {
   value: T;
   label: ReactNode;
   /** A grey line under the label. */

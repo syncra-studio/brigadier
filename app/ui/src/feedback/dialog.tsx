@@ -4,7 +4,7 @@ import { ScreenshotDesk } from "./desk";
 import { run } from "../onboarding/api";
 import { openLink } from "../browser/links";
 import { feedback, closeFeedback } from "./state";
-export { openFeedback } from "./state";
+;
 
 export function FeedbackDialog() {
   const { open, capture } = feedback.use();

@@ -39,7 +39,7 @@ import { takeWarm } from "./warm";
  * reason, until Discard. A made session that can't be deleted stays with the reason too [D35].
  */
 
-export type HomeDraft = {
+type HomeDraft = {
   /** The project this is the draft of; null: Chats', a chat in no project [D388]. */
   project: string | null;
   /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
@@ -169,7 +169,7 @@ export async function splitNewChat(projects: Shown[], rows: Row[]): Promise<void
 }
 
 /** `outcome` is Rust's for the message; `asking` while a command is out; `error` why it didn't go. */
-export type Starting = {
+type Starting = {
   id: string;
   cid: string;
   project: string | null;
@@ -312,7 +312,7 @@ async function restore(key: string): Promise<void> {
 
 export { sessionId };
 /** Where a project's session works: `base` for a new worktree, `worktree` for an existing one. */
-export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean };
+type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean };
 
 const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
   workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];

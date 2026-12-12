@@ -28,7 +28,7 @@ function hostBrandOf(host?: string): "github" | "gitlab" | "bitbucket" | null {
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 /** A button's reason why not as its tooltip while it can't be pressed. */
-export function Why({ why, children }: { why: string | null; children: ReactElement }) {
+function Why({ why, children }: { why: string | null; children: ReactElement }) {
   if (!why) return children;
   return (
     <Tooltip>

@@ -127,7 +127,7 @@ export function setPanelWidth(width: number) {
 }
 
 /** Opens `owner`'s side on this view: the device to itself, a card beside those shown. */
-export function setPanelView(owner: string, view: PanelView) {
+function setPanelView(owner: string, view: PanelView) {
   if (view === "device") setPanelSide(owner, { device: true, open: true });
   else setPanelSide(owner, { cards: [...memoryOf(own(owner)).cards, view], device: false, open: true });
 }

@@ -37,7 +37,7 @@ export function Information({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 /** Every agent that gets it, by mark and name: on an item's page, all of them [D579]. */
-export function WorksWith({ agents, marks }: { agents: string[]; marks: Record<string, string | null> }) {
+function WorksWith({ agents, marks }: { agents: string[]; marks: Record<string, string | null> }) {
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       {agents.map((agent) => (

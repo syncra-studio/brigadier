@@ -34,7 +34,7 @@ export type SessionRow = {
 
 export type Project = { id: string; name: string; folder: string; icon?: string | null; colour?: number | null };
 
-export { resetWords } from "../../../shared/words";
+;
 export { hueOf, projectInitials, statusWords } from "../../../shared/rows";
 import { resetAhead, statusWords } from "../../../shared/rows";
 

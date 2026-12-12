@@ -60,7 +60,7 @@ export const agentChipWords = (chip: AgentChip): { title: string; detail: string
 export const commentAt = (comment: DiffComment) => `${comment.path.slice(comment.path.lastIndexOf("/") + 1)}:${comment.start === comment.end ? comment.start : `${comment.start}–${comment.end}`}`;
 
 /** "line 19", "lines 29–31". */
-export const commentLines = (start: number, end: number) => (start === end ? `line ${start}` : `lines ${start}–${end}`);
+const commentLines = (start: number, end: number) => (start === end ? `line ${start}` : `lines ${start}–${end}`);
 
 /** The Review tab's comment words, for both apps. */
 export const COMMENT_WORDS = {

@@ -6,7 +6,7 @@ import { ROW_FILL } from "../components/nav";
 import { CheckCircle, ChevronDown, Spinner, Warning, X } from "../icons";
 import { PLAN_TITLE, planSaid } from "../../../shared/rows";
 
-export type Step = { text: string; status: string };
+type Step = { text: string; status: string };
 
 /** A step still to do: the done check's ring, empty. */
 const Ring = () => (

@@ -14,10 +14,10 @@ import { captured, type FileFlag, type LastRun, type NoTurn, type Review, type R
  * code by `Ticks`.
  */
 
-export type BriefLine = { text: string; tone: Tone };
+type BriefLine = { text: string; tone: Tone };
 
 /** "a test file lost 12 lines", "touches `package.json`, `Cargo.lock`". */
-export function flagWords(files: readonly ReviewFile[]): BriefLine[] {
+function flagWords(files: readonly ReviewFile[]): BriefLine[] {
   const flagged = files.filter((file) => file.flag);
   const lost = flagged.filter((file) => file.flag?.kind === "test" && !file.flag.deleted);
   const gone = flagged.filter((file) => file.flag?.deleted && file.flag.kind === "test");
@@ -48,7 +48,7 @@ function runFacts(run: LastRun): { result: string; since: string } {
 }
 
 /** "last run `cargo test`, exited 0, ran 9:02 AM · changed since: unknown" (D1188, D1192). */
-export function runWords(run: LastRun | null, now = Date.now()): BriefLine {
+function runWords(run: LastRun | null, now = Date.now()): BriefLine {
   if (!run) return { text: "No test or build run this session", tone: "quiet" };
   const { result, since } = runFacts(run);
   return { text: `last run \`${run.command}\`, ${result}, ran ${sentAt(run.at, now)} · ${since}`, tone: run.exit || run.changed ? "warn" : "quiet" };
@@ -60,7 +60,7 @@ export function noTurnWords(why: NoTurn): string {
 }
 
 /** What Last turn's or a night's diff doesn't cover, and how it was taken (D1192). */
-export function turnWords(review: Review): BriefLine[] {
+function turnWords(review: Review): BriefLine[] {
   const lines: BriefLine[] = [];
   const turn = review.turn;
   if (turn?.live) lines.push({ text: "The turn is still running: its start against now", tone: "quiet" });
@@ -78,7 +78,7 @@ export function turnWords(review: Review): BriefLine[] {
 }
 
 /** Words with `name`s drawn as code. */
-export function Ticks({ text }: { text: string }) {
+function Ticks({ text }: { text: string }) {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index} className="font-mono">{part}</code> : <Fragment key={index}>{part}</Fragment>));
 }
 

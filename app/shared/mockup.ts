@@ -5,7 +5,7 @@ export type MockupKind = "html" | "image" | "url";
 export type MockupViewport = "desktop" | "mobile";
 
 /** Default capture / frame sizes for desktop and mobile HTML mockups. */
-export const MOCKUP_VIEWPORTS: Record<MockupViewport, { width: number; height: number }> = {
+const MOCKUP_VIEWPORTS: Record<MockupViewport, { width: number; height: number }> = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 393, height: 852 },
 };

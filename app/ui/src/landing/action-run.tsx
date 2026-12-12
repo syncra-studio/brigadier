@@ -22,12 +22,12 @@ import { ago, duration as short, FRESH_MS } from "./pr-words";
  */
 
 import type { RunState, Run, Workflow, Found, Step, Job, Annotation, RunRead, LogLine } from "../../../shared/actions";
-export type { RunState, Run, Workflow, Found, Step, Job, Annotation, RunRead, LogLine } from "../../../shared/actions";
+export type {  Run, Workflow, Found,      } from "../../../shared/actions";
 
 /** Proposed: a run still going is read again this often while its page is open. */
 const LIVE_MS = 10_000;
 
-export const STATES: Record<RunState, { Icon: ComponentType<IconProps>; tint: string; words: string }> = {
+const STATES: Record<RunState, { Icon: ComponentType<IconProps>; tint: string; words: string }> = {
   success: { Icon: CheckCircle, tint: "text-success", words: "Success" },
   failure: { Icon: XCircle, tint: "text-destructive", words: "Failure" },
   cancelled: {

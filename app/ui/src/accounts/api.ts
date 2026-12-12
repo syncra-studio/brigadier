@@ -5,7 +5,7 @@ import type { Connections } from "../../../shared/words";
 import { showToast } from "../components/toast";
 import { checkAll, checkOne, errorText, readAgents, run } from "../onboarding/api";
 
-export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
+export type { Account,  SwitchAgent } from "../../../shared/accounts";
 
 // One shared 30s clock for Usage popover, Providers overview, and Provider detail so countdowns
 // and expired resets stay live without per-component timers.

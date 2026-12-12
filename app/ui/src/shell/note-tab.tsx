@@ -32,7 +32,7 @@ export function setNoteTitle(note: string, title: string): void {
   titles.set(note, title);
   for (const listener of listeners) listener();
 }
-export function setNoteEmoji(note: string, emoji: string | null): void {
+function setNoteEmoji(note: string, emoji: string | null): void {
   emojis.set(note, emoji);
   for (const listener of listeners) listener();
 }
@@ -46,12 +46,12 @@ const opened = new Set<string>();
 let listing = true;
 
 /** A note as Rust keeps it: its `# ` line as an emoji and a title, its body, and the revision read. */
-export type Content = { emoji: string | null; title: string; body: string };
+type Content = { emoji: string | null; title: string; body: string };
 type Read = Content & { revision: string; chat: string | null };
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null });
 
 /** On the Notes page, no tab: what takes a tab's moves, the sidebar its notes column [D913]. */
-export type NotePage = { open: (note: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void; own: (actions: { content: () => Content; remove: () => Promise<string | null> }) => () => void };
+type NotePage = { open: (note: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void; own: (actions: { content: () => Content; remove: () => Promise<string | null> }) => () => void };
 
 /**
  * A project's note as the old app's page in a tab: its emoji over its body, named by its first line until renamed

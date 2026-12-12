@@ -15,7 +15,7 @@ import { type Going, UNCONFIRMED, type Uncertain } from "./uncertain";
 /** What a message carries for Rust to give it back by. */
 export const draftArgs = (draft: Draft | undefined, rev: number | null) => (draft ? ["--draft", JSON.stringify(draft), ...(rev === null ? [] : ["--draft-rev", String(rev)])] : []);
 /** The chips a message takes as it goes. */
-export const chipArgs = (chips: readonly Chip[] = []) => (chips.length > 0 ? ["--chips", chips.map((chip) => chip.id).join(",")] : []);
+const chipArgs = (chips: readonly Chip[] = []) => (chips.length > 0 ? ["--chips", chips.map((chip) => chip.id).join(",")] : []);
 /** A queue add's command after `queue <id>`: at `slot`, with its draft's parts and its chips. */
 export const addArgs = (message: string, qid: string, slot: number | undefined, parts: string | undefined, chips?: readonly Chip[]) => [
   "add",

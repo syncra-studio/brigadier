@@ -16,7 +16,7 @@ export function duration(ms: number): string {
 }
 
 /** "14:32". */
-export const clock = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** A read younger than the watch's quickest pace isn't asked again on open or focus [D207]. */
 export const FRESH_MS = 30_000;

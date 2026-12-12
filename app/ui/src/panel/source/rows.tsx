@@ -8,7 +8,7 @@ import { Warning } from "../../icons";
 import { HIDE_ON_HOVER } from "../../sidebar/row";
 
 /** A card row, 28 tall at the sidebar row's radius, and its hover the sidebar row's (ROW_FILL). */
-export const ROW = "flex h-7 w-full min-w-0 items-center gap-2 rounded-row px-2 text-start text-label";
+const ROW = "flex h-7 w-full min-w-0 items-center gap-2 rounded-row px-2 text-start text-label";
 
 /**
  * One row of the card, 28 tall [D139]: an icon in a 20 wide slot, the words and what ends them.

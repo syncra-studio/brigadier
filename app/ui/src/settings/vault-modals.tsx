@@ -95,7 +95,7 @@ export function Primary({ children, ...props }: ComponentProps<typeof Button>) {
 }
 
 /** The vault's mark: a key on a raised tile. */
-export function VaultMark({ className = "size-16" }: { className?: string }) {
+function VaultMark({ className = "size-16" }: { className?: string }) {
   return (
     <span aria-hidden className={cx("flex shrink-0 items-center justify-center rounded-surface border border-divider bg-fill text-foreground shadow-material", className)}>
       <Key className="size-1/2" />

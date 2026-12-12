@@ -14,7 +14,7 @@ import {
   tightestScoped,
 } from "../../../shared/accounts";
 
-export { activeLimits, countdown, primaryLimit, resetsCompact, resetsWords, secondaryLabel, secondaryWindow, shortAgo, tightest, tightestScoped };
+export { activeLimits,  primaryLimit,  resetsWords,    tightest,  };
 
 /** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%; the model picker's too. */
 export function tone(used: number) {
@@ -64,7 +64,7 @@ export function LimitLine({ limit, now }: { limit: { name: string; used: number 
 }
 
 /** The sidebar's Usage row's figure, the old app's Share: a short bar and the share used. */
-export function Share({ limit }: { limit: Limit }) {
+function Share({ limit }: { limit: Limit }) {
   const { text, fill } = tone(limit.used);
   return (
     <span className="flex shrink-0 items-center gap-2 tabular-nums">
@@ -111,7 +111,7 @@ export function UsageMeter({
 }
 
 /** Short label for secondary windows ("Weekly 24%", "Opus 92%", "Flash 12%"). */
-export function shortWindow(limit: Limit): string {
+function shortWindow(limit: Limit): string {
   const tail = limit.name.includes(" · ") ? limit.name.split(" · ").at(-1)! : limit.name;
   return `${tail} ${limit.used}%`;
 }

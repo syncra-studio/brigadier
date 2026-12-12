@@ -35,7 +35,7 @@ export type ForkOffer = {
 };
 
 /** Where a pick sends the fork; `to`, another agent, model, effort or speed, goes by the one destination rule (proposed). */
-export type ForkPick = { where: "worktree" | "chat" } | { to: ModelChoice };
+type ForkPick = { where: "worktree" | "chat" } | { to: ModelChoice };
 
 /** The places a fork can go, from Rust's offer: under an answer and in a session's ⋯ menu alike. */
 export function ForkPlaces({ offer, onPick }: { offer: ForkOffer; onPick: (pick: ForkPick) => void }) {

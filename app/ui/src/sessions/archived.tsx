@@ -16,7 +16,7 @@ import type { SessionRow } from "../sidebar/words";
 import { hideDeleting, leaveIfOpen, usePicked } from "./archive";
 
 /** An archived row's menu, or one a delete left unfinished: what stayed, Restore, and Delete again [D35]. */
-export function ClosedMenuItems({ row }: { row: SessionRow }) {
+function ClosedMenuItems({ row }: { row: SessionRow }) {
   const left = row.lifecycle?.left;
   return (
     <>

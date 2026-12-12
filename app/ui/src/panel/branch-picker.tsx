@@ -5,7 +5,7 @@ import type { SourceData, SourceOps } from "./source/data";
 import { BranchNameBox, folderItems, QuickPick } from "./source/quick-pick";
 
 /** The quick pick or name box open under the branch: `from` lists branches to create one from. */
-export type Picker = "branch" | "create" | "from" | null;
+type Picker = "branch" | "create" | "from" | null;
 
 /**
  * The branch's quick pick, D1021's, anchored under `anchor` [D1150, D1262]: in your own folder real switching with its

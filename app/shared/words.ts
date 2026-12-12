@@ -132,7 +132,7 @@ export const REWIND_CANT: Record<string, string> = {
 };
 
 // Proposed words, shown to the owner on screen [D1068].
-export const FORK_FILES: Record<"snapshot" | "none" | "gone" | "sourceGone", string> = {
+const FORK_FILES: Record<"snapshot" | "none" | "gone" | "sourceGone", string> = {
   snapshot: "Files as they were at this message",
   none: "Today's files: this message has no snapshot",
   gone: "Files as they were · their commit is gone, so it starts from today's base",
@@ -140,7 +140,7 @@ export const FORK_FILES: Record<"snapshot" | "none" | "gone" | "sourceGone", str
 };
 
 // Proposed words: each repo of a folder chat by where its copy's files come from [D3105].
-export const FORK_REPO_FILES = [
+const FORK_REPO_FILES = [
   ["snapshot", "As they were at this message"],
   ["none", "Today's files, no snapshot of this message"],
   ["gone", "As they were, from today's base: their commit is gone"],
@@ -169,7 +169,7 @@ export const UNKNOWN_STEP = "This step isn’t shown yet · details inside";
 export const ORDER: StepKind[] = ["edit", "read", "list", "search", "run", "web", "agent", "skill", "other"];
 
 /** An MCP server as the user knows it, as the old app's: "atlassian" is "Atlassian". */
-export function connectorName(server: string): string {
+function connectorName(server: string): string {
   const words = server.replace(/[_-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "an integration";
 }
@@ -259,7 +259,7 @@ const ENDED: Record<Turn["status"], string> = {
 };
 
 /** "Working for 12s" while the turn runs (from `now`), "Worked for 3m 4s" once it's done. */
-export function workWords(turn: Turn, work: Work | undefined, now: number): string {
+function workWords(turn: Turn, work: Work | undefined, now: number): string {
   // Live, one clock from the turn's start that never resets [D128]; ended, like Rust's `Work.ms`, its waits on the user don't count.
   const live = turn.status === "running" || turn.held;
   const ms = work?.ms ?? (live ? now - turn.startedAt : (turn.endedAt ?? now) - turn.startedAt - (turn.waitedMs ?? 0));

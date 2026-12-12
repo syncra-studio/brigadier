@@ -59,9 +59,9 @@ declare global {
 
 /** Where a page shows, in the window's CSS pixels. */
 export type BrowserBounds = { x: number; y: number; width: number; height: number };
-export type BrowserFound = { found: boolean; current: number; total: number };
+type BrowserFound = { found: boolean; current: number; total: number };
 /** What a tab's page tells its tab. */
-export type BrowserEvent =
+type BrowserEvent =
   | { type: "load"; url: string; loading: boolean }
   | { type: "history"; canGoBack: boolean; canGoForward: boolean }
   | { type: "title"; title: string }
@@ -76,7 +76,7 @@ export type BrowserEvent =
   | { type: "permission"; request: number; origin: string; camera: boolean; microphone: boolean; location: boolean };
 
 /** Electron's <webview> element, as far as the layer uses it. */
-export type Webview = HTMLElement & {
+type Webview = HTMLElement & {
   src: string;
   getWebContentsId(): number;
   loadURL(url: string): Promise<void>;

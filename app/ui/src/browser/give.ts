@@ -20,7 +20,7 @@ const tabOf = (owner: string, id: string) => tabsOf(owner).tabs.find((tab) => ta
  * Gives tab `id` of session `owner` to that session's agent: only a web page that is the user's or already the
  * agent's; a worker's stays the worker's. False when it can't be given.
  */
-export function giveTab(owner: string, id: string): boolean {
+function giveTab(owner: string, id: string): boolean {
   const tab = tabOf(owner, id);
   const url = browserPage(id)?.url || tab?.target || "";
   // Home has no agent yet to give it to.
@@ -38,7 +38,7 @@ export function giveTabToChat(owner: string, id: string): void {
 }
 
 /** A tab's chip in the composer: its address, as the `@` menu names it (mention.rs). */
-export function tabChip(id: string, url: string): Chip {
+function tabChip(id: string, url: string): Chip {
   const shown = url.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "").slice(0, 80);
   return { kind: "mention", id, type: "tab", label: shown };
 }

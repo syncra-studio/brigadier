@@ -16,7 +16,7 @@ import { isScreenWatched } from "./screen";
  * <webview> in the layer (layer.ts). The page itself lives there, under the tab.
  */
 
-export type BrowserPage = {
+type BrowserPage = {
   url: string;
   title: string;
   loading: boolean;
@@ -44,7 +44,7 @@ export type BrowserPage = {
 export type BrowserAsking = { request: number; origin: string; camera: boolean; microphone: boolean; location?: boolean };
 export type OsRefused = "camera" | "microphone" | "location";
 export type LocationWhy = "off" | "restricted" | "unanswered" | "unavailable";
-export type PermissionAnswer = "once" | "visiting" | "never" | "dismiss";
+type PermissionAnswer = "once" | "visiting" | "never" | "dismiss";
 
 const pages = new Map<string, BrowserPage>();
 /** The tabs whose page the layer has made, so it is told where to go, not made again. */
@@ -85,7 +85,7 @@ function update(id: string, patch: Partial<BrowserPage>): void {
  * hash change, or a same-origin `pushState` once the page has loaded. While a new page loads, the
  * previous one's late favicons are refused; another origin's always are.
  */
-export function faviconFits(page: Pick<BrowserPage, "url" | "loading"> | undefined, url: string): boolean {
+function faviconFits(page: Pick<BrowserPage, "url" | "loading"> | undefined, url: string): boolean {
   if (!page) return false;
   if (url === page.url) return true;
   try {
@@ -209,7 +209,7 @@ export function syncZoom(id: string): void {
   if (made.has(id)) update(id, { zoom: zoom(id, null) });
 }
 
-export const zoomStep = (id: string, by: 1 | -1) => zoomPage(id, stepZoom(pages.get(id)?.zoom ?? 1, by));
+const zoomStep = (id: string, by: 1 | -1) => zoomPage(id, stepZoom(pages.get(id)?.zoom ?? 1, by));
 
 /** A load starts now (the page says so too, a moment later). */
 export const loadStarts = (id: string) => update(id, { loading: true });

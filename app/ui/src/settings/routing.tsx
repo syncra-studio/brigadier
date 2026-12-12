@@ -116,7 +116,7 @@ function RoutingPage({
 }
 
 /** A grey line under a card. */
-export function Note({ children }: { children: string }) {
+function Note({ children }: { children: string }) {
   return <p className="px-1 text-label text-quiet-foreground">{children}</p>;
 }
 

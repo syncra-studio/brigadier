@@ -116,7 +116,7 @@ export function WorkerDetails({ worker }: { worker: Worker }) {
 }
 
 /** The brief, as the thread's first bubble: three lines, then "Show brief" for the rest. */
-export function WorkerBrief({ id, text }: { id: string; text: string }) {
+function WorkerBrief({ id, text }: { id: string; text: string }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   const body = useRef<HTMLDivElement>(null);

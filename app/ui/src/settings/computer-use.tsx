@@ -14,7 +14,7 @@ import { SettingsPage, SettingsSection } from "./parts";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, WINDOWS_COMPUTER_USE_ROWS } from "../../../shared/settings";
 
 const windows = window.brigadier?.platform === "win32";
-export const computerUseRows = windows ? WINDOWS_COMPUTER_USE_ROWS : COMPUTER_USE_ROWS;
+const computerUseRows = windows ? WINDOWS_COMPUTER_USE_ROWS : COMPUTER_USE_ROWS;
 
 type Permission = "accessibility" | "screenRecording";
 type PermissionState = "granted" | "notGranted" | "unknown";

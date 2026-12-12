@@ -29,7 +29,7 @@ export type Device = {
 const LIVE_MS = 60_000;
 
 /** Signed in on a way now (a phone idle on a page asks nothing), or heard from lately. */
-export const liveNow = (device: Device, now = Date.now()) => !!device.via || (device.seen !== null && now - device.seen < LIVE_MS);
+const liveNow = (device: Device, now = Date.now()) => !!device.via || (device.seen !== null && now - device.seen < LIVE_MS);
 
 const lastSeen = (device: Device) => `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
 

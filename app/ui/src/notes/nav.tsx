@@ -43,14 +43,14 @@ const NONE_LABEL = "Chats without a project";
 /** Waits this long after typing before the search is asked, as the notes column does. */
 const SEARCH_AFTER_MS = 120;
 
-export type NoteRow = Listed & { project: string };
+type NoteRow = Listed & { project: string };
 
 // Hovered or focused, a row's badge gives way to its ⋯ over its end, the title making room for it.
 const ROOM_FOR_ONE = "group-hover/row:pe-8 group-has-focus-visible/row:pe-8 group-has-data-popup-open/row:pe-8";
 
 /** A note's row: its emoji or a note glyph, its title, and at its end what's given (its project's badge). Its ⋯ and a
  *  right-click open its tab's File actions, with Pin; Rename takes the name where it is. */
-export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: boolean; end?: ReactNode; onOpen: () => void }) {
+function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: boolean; end?: ReactNode; onOpen: () => void }) {
   const { emoji } = splitHead(note.head);
   const pins = usePins();
   const [renaming, setRenaming] = useState(false);
@@ -147,7 +147,7 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
 }
 
 /** The Notes list's search box. */
-export function NotesSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function NotesSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <label className="flex h-nav-search min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
         <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
@@ -194,7 +194,7 @@ function parseSavedPick(saved: string | null): string {
 }
 
 /** The projects the Notes page shows, the kept pick (all when it's gone, the project removed), and their ids (including projectless `""`). */
-export function useNotesProjects() {
+function useNotesProjects() {
   const projects = useProjects()?.filter((each) => !each.pending);
   const saved = useSyncExternalStore(subscribe, pickOf);
   const pick = parseSavedPick(saved);

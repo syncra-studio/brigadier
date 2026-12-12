@@ -142,9 +142,9 @@ export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"
   return `Allow commands that start with ${pattern} in this chat. ${kept}`;
 }
 
-export const WITHDRAWN = "withdrawn";
+const WITHDRAWN = "withdrawn";
 /** Withdrawn because its agent stopped (its process gone), not by the agent: it may ask again. */
-export const CUT = "withdrawn: its agent stopped";
+const CUT = "withdrawn: its agent stopped";
 
 /** The session that started a worker, which a request it answers names [D131], until its title is known. */
 export const PARENT = "Its parent";

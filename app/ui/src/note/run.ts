@@ -6,7 +6,7 @@ import { HOME } from "../shell/tab-store";
 import type { ModelChoice } from "../../../shared/session/model";
 
 // What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
-export type NoteChange = { note: string; project: string | null; owner: string };
+type NoteChange = { note: string; project: string | null; owner: string };
 const listeners = new Set<(change: NoteChange, from: unknown) => void>();
 const CHANGES = new Set(["write", "rename", "pin", "delete"]);
 

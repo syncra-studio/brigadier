@@ -22,7 +22,7 @@ export function ProviderMark({ mark, className }: { mark: string | null; classNa
 }
 
 /** What a select shows: mark, model, ⚡ while on Fast, effort (muted) [D84, D89]; the composer's pill, mark and model. */
-export function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md" }: { groups: ModelGroup[]; value: ModelChoice; efforts?: boolean; mark?: string }) {
+function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md" }: { groups: ModelGroup[]; value: ModelChoice; efforts?: boolean; mark?: string }) {
   const group = groups.find((entry) => entry.provider === value.provider);
   const model = group?.models.find((entry) => entry.id === value.model);
   const word = !efforts ? null : value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;

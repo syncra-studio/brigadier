@@ -29,7 +29,7 @@ export function failed(cause: unknown): void {
 }
 
 /** Pick on: the tab's agent lets go first, as the user's own use of the page. */
-export async function pickOn(id: string): Promise<void> {
+async function pickOn(id: string): Promise<void> {
   if (devOf(id).picking) return;
   // Read before userUsed, which pauses the tab: a paused tab isn't driven.
   const driven = isDriven(id);
@@ -58,7 +58,7 @@ export const togglePick = (id: string) => (devOf(id).picking ? pickOff(id) : voi
 export const spotAt = (id: string, x: number, y: number) => call<Omit<Spot, "box"> & { box: BrowserBounds } | null>("spot", id, { x, y });
 export const scrollOf = (id: string) => call<Scroll>("scroll", id);
 export const wheelOn = (id: string, at: { x: number; y: number; deltaX: number; deltaY: number }) => void call("wheel", id, at).catch(() => {});
-export const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
+const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
 
 /** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. */
 function chatOf(id: string): string | null {
@@ -108,7 +108,7 @@ export async function screenshot(id: string, whole: boolean, copy: boolean): Pro
 const AROUND = 16;
 
 /** The part of the page a pick's crop shows: its box and a little around it, inside what shows. */
-export function cropBox(box: BrowserBounds, room: { width: number; height: number }): BrowserBounds {
+function cropBox(box: BrowserBounds, room: { width: number; height: number }): BrowserBounds {
   const x = Math.max(0, box.x - AROUND);
   const y = Math.max(0, box.y - AROUND);
   return { x, y, width: Math.max(1, Math.min(room.width, box.x + box.width + AROUND) - x), height: Math.max(1, Math.min(room.height, box.y + box.height + AROUND) - y) };

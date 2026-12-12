@@ -25,7 +25,7 @@ export const NOTHING: Found = { ranges: [], more: false, before: 0, older: [], a
 export const countOf = (found: Found) => found.before + found.ranges.length + found.after;
 
 /** The first item with `n` at least `n`: items come in `n` order. */
-export function firstAt(items: readonly Item[], n: number): number {
+function firstAt(items: readonly Item[], n: number): number {
   let low = 0;
   let high = items.length;
   while (low < high) {

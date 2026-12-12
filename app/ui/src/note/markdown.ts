@@ -53,7 +53,7 @@ export const PAGE_NODES: Klass<LexicalNode>[] = [
   TableNode, TableRowNode, TableCellNode, HorizontalRuleNode, ImageNode,
 ];
 
-export const DIVIDER: ElementTransformer = {
+const DIVIDER: ElementTransformer = {
   dependencies: [HorizontalRuleNode],
   export: (node) => ($isHorizontalRuleNode(node) ? "---" : null),
   regExp: /^(?:---|\*\*\*|___)\s?$/,

@@ -44,7 +44,7 @@ export function LabelMenu({ row }: { row: SessionRow }) {
 }
 
 /** A row's or card's labels, as neutral badges. */
-export function Labels({ row, className }: { row: SessionRow; className?: string }) {
+function Labels({ row, className }: { row: SessionRow; className?: string }) {
   if (!row.labels?.length) return null;
   return (
     <span className={className}>

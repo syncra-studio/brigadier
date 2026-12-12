@@ -30,7 +30,7 @@ export function GitPage() {
 const AUTOSAVE_MS = 800;
 
 /** Git, the old app's page [D1224, D2004], now Configuration's last sections: Write with, the commit and pull request styles, co-author lines, the branch prefix. */
-export function GitSections() {
+function GitSections() {
   const settings = useSettings().value;
   const commitRules = useSave();
   const omit = useSave();

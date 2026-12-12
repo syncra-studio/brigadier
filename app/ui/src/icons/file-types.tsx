@@ -113,7 +113,7 @@ const EXTENSIONS: Record<string, Kind> = {
 const DEFAULT: Kind = ["default", "text-file-white"];
 
 /** The glyph and tint a file's name calls for. */
-export function fileKind(path: string): Kind {
+function fileKind(path: string): Kind {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
   // hasOwn: a file named "constructor" or "__proto__" must not reach Object.prototype
   const named = (Object.hasOwn(NAMES, name) ? NAMES[name] : undefined) ?? PREFIXES.find(([prefix]) => name.startsWith(prefix))?.[1];

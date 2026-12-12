@@ -21,10 +21,10 @@ import { ProfileDeleteDialog, ProfileDialog, useSessionIds } from "./browser-pro
 import { SettingsSection } from "./parts";
 
 /** How a profile started and how many sessions are on it. */
-export const profileLine = (sessions: number, importedFrom?: string): string =>
+const profileLine = (sessions: number, importedFrom?: string): string =>
   `${importedFrom ? `Imported from ${importedFrom}` : "Started empty"} · ${sessions === 0 ? "No sessions" : plural(sessions, "session")}`;
 
-export const profileHref = (id: string) => `#settings/browser/profile/${encodeURIComponent(id)}`;
+const profileHref = (id: string) => `#settings/browser/profile/${encodeURIComponent(id)}`;
 
 /** Settings › Browser's Profiles: the list to reorder and open, and which one new sessions start on. */
 export function ProfilesSection() {

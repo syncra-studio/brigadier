@@ -95,7 +95,7 @@ const FORMATS: { format: TextFormatType; label: string; shortcut: string; glyph:
 ];
 
 /** A link typed without a scheme opens as a web address. */
-export function linkTarget(typed: string): string | null {
+function linkTarget(typed: string): string | null {
   const text = typed.trim();
   if (!text) return null;
   if (/^(?:https?:|mailto:)/i.test(text)) return text;

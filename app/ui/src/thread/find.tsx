@@ -20,7 +20,7 @@ import type { Item, Session } from "./item";
  */
 
 /** What find reads and asks of the source: the session, its older pages, and Rust's count of the rows not loaded. */
-export type FindSource = { get(): Session | null; jump?(n: number): Promise<Paged>; findOlder?(query: string, limit: number): Promise<Older> };
+type FindSource = { get(): Session | null; jump?(n: number): Promise<Paged>; findOlder?(query: string, limit: number): Promise<Older> };
 
 const RERUN_MS = 150;
 const OLDER_MS = 150;
@@ -32,7 +32,7 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Where a key press belongs to something else (a terminal, another tab, a dialog or menu), as the old app's. */
 const ELSEWHERE = '[role="tabpanel"], .xterm, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
-export type FindProps = {
+type FindProps = {
   /** The session it finds in, whose bar and text come back with it. */
   id?: string;
   source: FindSource;
@@ -51,7 +51,7 @@ export type FindProps = {
 /** Each session's bar while open, by id, with its text: going back to the session opens it and searches again [D508]. */
 const remembered = new Map<string, string>();
 /** Opens the session's bar on `text` the next time it shows: the sidebar's message matches [D846]. */
-export const findOnOpen = (id: string, text: string) => remembered.set(id, text);
+const findOnOpen = (id: string, text: string) => remembered.set(id, text);
 
 /** The bar, over the thread's top right. */
 export function Find(props: FindProps) {

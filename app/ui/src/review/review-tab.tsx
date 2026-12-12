@@ -20,7 +20,7 @@ import type { DiffComment, FileContents, PatchContents, Review, ReviewFile, Revi
  * by default with split and wrap. Unwired: what it shows and what it asks come through props (D388).
  */
 
-export type ReviewTabProps = {
+type ReviewTabProps = {
   scope: ReviewScope;
   /** None where the scope is fixed (a PR's Files changed): no scope menu then. */
   onScope?: (scope: ReviewScope) => void;

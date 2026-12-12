@@ -5,7 +5,7 @@ import { ErrorLine } from "../error-line";
 import { Radio, RadioGroup } from "../radio";
 import { REWIND_CANT as CANT } from "../../../../shared/words";
 import { REWIND_WORDS as W, type RewindPreview, staysWords } from "../../../../shared/session/rewind";
-export { files, named } from "../../../../shared/words";
+export {  named } from "../../../../shared/words";
 
 /** A user message's rewind: `blocked` says why not right now; `look` asks Rust ahead, so the dialog opens whole. */
 export type RewindOffer = { blocked?: string; open: () => void; look?: () => void };

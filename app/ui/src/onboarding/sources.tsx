@@ -28,7 +28,7 @@ export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-
 const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
-export type Where = string;
+type Where = string;
 const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
 const ROW = cx(
   "flex h-10.5 w-full shrink-0 cursor-pointer items-center gap-3 rounded-surface px-3 text-start text-sm outline-none focus-visible:focus-ring",

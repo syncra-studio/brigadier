@@ -3,7 +3,7 @@ import type { IconProps } from ".";
 import { PullRequestClosed, PullRequestDraft, PullRequestMerged, PullRequestOpen } from "../landing/icons";
 
 // Shared with the landing views, which drew them first.
-export { Clock, PullRequestClosed, PullRequestMerged, PullRequestOpen, Sparkles } from "../landing/icons";
+export { Clock,   PullRequestOpen, Sparkles } from "../landing/icons";
 
 /** A PR's state as GitHub says it, in its icon, word and colour: Open, Draft, Merged, Closed [D202]. */
 export const PR_LOOK = {
@@ -13,7 +13,7 @@ export const PR_LOOK = {
   closed: { Icon: PullRequestClosed, tint: "text-destructive" },
 };
 /** Publish Branch: an arrow up out of a circle. */
-export function Publish(props: IconProps) {
+function Publish(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
       <path d="M4 12C4 7.58172 7.58172 4 12 4C16.4183 4 20 7.58172 20 12C20 16.4183 16.4183 20 12 20C7.58172 20 4 16.4183 4 12ZM12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2ZM16.2071 10.7929L12.7071 7.29289C12.3166 6.90237 11.6834 6.90237 11.2929 7.29289L7.79289 10.7929C7.40237 11.1834 7.40237 11.8166 7.79289 12.2071C8.18342 12.5976 8.81658 12.5976 9.20711 12.2071L11 10.4142V16C11 16.5523 11.4477 17 12 17C12.5523 17 13 16.5523 13 16V10.4142L14.7929 12.2071C15.1834 12.5976 15.8166 12.5976 16.2071 12.2071C16.5976 11.8166 16.5976 11.1834 16.2071 10.7929Z" />
@@ -22,7 +22,7 @@ export function Publish(props: IconProps) {
 }
 
 /** Sync Changes: two arrows round (apps-sdk-ui LoopXs without its play mark). */
-export function SyncGlyph(props: IconProps) {
+function SyncGlyph(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 18 18" fill="currentColor" aria-hidden {...props}>
       <path d="M3.5232 7.72593C4.09848 5.24525 6.31862 3.40002 8.9641 3.40002C10.407 3.40002 11.7225 3.94789 12.7148 4.85H12.3498C11.8528 4.85 11.4498 5.25294 11.4498 5.75C11.4498 6.24706 11.8528 6.65 12.3498 6.65H15.0998C15.5969 6.65 15.9998 6.24706 15.9998 5.75V3C15.9998 2.50294 15.5969 2.1 15.0998 2.1C14.6028 2.1 14.1998 2.50294 14.1998 3V3.50056C12.8394 2.20035 10.9952 1.40002 8.9641 1.40002C5.36475 1.40002 2.35508 3.90995 1.5749 7.27411C1.45014 7.81212 1.78513 8.3494 2.32314 8.47417C2.86115 8.59894 3.39843 8.26394 3.5232 7.72593Z" />

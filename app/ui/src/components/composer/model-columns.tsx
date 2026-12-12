@@ -24,7 +24,7 @@ const FAVORITES = "favorites";
 /** The cursor on the account row under the models. */
 const FOOT = "foot";
 
-export type ColumnsProps = PickerProps & { close: () => void };
+type ColumnsProps = PickerProps & { close: () => void };
 
 /** The menu's state: the agent browsed, the search, the row under the keyboard, picks. */
 function useColumns({ groups, value, onChange, close, asksSwitch = true }: ColumnsProps) {

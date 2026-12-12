@@ -31,7 +31,7 @@ import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
  * (its state word, times, receipt); this only maps it and wires Stop to Rust's `workers <id> stop`.
  */
 
-export type { WorkerRow } from "../../../shared/rows";
+;
 import { isActiveBackground, type WorkerRow } from "../../../shared/rows";
 import { teamNamed, UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
@@ -111,7 +111,7 @@ const stop = (parent: string, ids: readonly string[]) =>
   });
 
 /** The Agents tab on a worker of the session, or on a subagent of its agent CLI [D80]. */
-export type TeamKind = "workers" | "subagents";
+type TeamKind = "workers" | "subagents";
 
 /**
  * Opens a worker in its Workers tab: its chip in a message, or a message just sent to it [D81]. However deep, that's
@@ -139,7 +139,7 @@ export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "w
 }
 
 /** The parent's thread rows Rust builds from its notes and results [D3009, D3010]. */
-export type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
+type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
 export function TeamRow({ item }: { item: TeamItem }) {
   const owner = useThread()?.id ?? "";

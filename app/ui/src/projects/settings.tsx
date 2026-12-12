@@ -53,7 +53,7 @@ type SettingsSource = {
   repos(folder: string): Promise<string[]>;
 };
 
-export const daemonSettings: SettingsSource = {
+const daemonSettings: SettingsSource = {
   pick: daemonSource.pick,
   check: daemonSource.check,
   save: setProject,

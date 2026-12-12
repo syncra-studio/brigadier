@@ -13,7 +13,7 @@ export type Status = "sending" | "accepted" | "unknown" | "failed" | "unsent";
 export type Pending<C> = { attempt: string; command: C; status: Status; error: string | null };
 
 /** One row as drawn: the backend's item, or the user's own still waiting on it. `key` never changes. */
-export type Entry<I, C> = { key: string; item: I; pending: Pending<C> | null };
+type Entry<I, C> = { key: string; item: I; pending: Pending<C> | null };
 
 /** `order`: the rows' keys, the backend's first, then the user's own still waiting. */
 export type Head = { link: Link; loaded: boolean; run: Run; order: string[]; downSince: number | null };

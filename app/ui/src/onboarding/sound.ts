@@ -29,7 +29,7 @@ export function preloadWelcomeSound(): Promise<{ context: AudioContext; buffer: 
   return loading;
 }
 
-export type PlayedWelcomeSound = {
+type PlayedWelcomeSound = {
   /** Fades the track out and stops it. */
   stop: () => void;
   /** Elapsed seconds from the track's start, driven by the audio clock and continuing smoothly after playback ends. */

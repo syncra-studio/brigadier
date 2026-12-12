@@ -12,7 +12,7 @@ export type PeerRef = { session: string; title: string; message?: string; gone?:
 export type WordPart = string | PeerRef;
 
 /** How a message stands; wave 4 never holds one for the user's OK (approving `brigadier` is always safe, D2026). */
-export type PeerState = { type: "pending" | "delivered" | "seen" | "replied" | "declined" } | { type: "refused" | "dropped"; reason: string };
+type PeerState = { type: "pending" | "delivered" | "seen" | "replied" | "declined" } | { type: "refused" | "dropped"; reason: string };
 
 export type PeerSend = PeerRef & { state: PeerState };
 

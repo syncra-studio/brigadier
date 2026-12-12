@@ -12,9 +12,9 @@ import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
-export type { Daemon, Project, Row } from "../../shared/rows";
+export type {  Project, Row } from "../../shared/rows";
 
-export type View = {
+type View = {
   /** undefined until the first answer, then the running daemon or null. */
   daemon: Daemon | null | undefined;
   refused?: string;
@@ -48,7 +48,7 @@ let onGit: ((frame: Record<string, any>) => void) | undefined;
 let onBrowser: ((call: Record<string, any>) => void) | undefined;
 
 /** The open thread's request: what the view shows beside the rows (loading, not found, an error). */
-export type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
+type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
 // One open thread: its snapshot at N, then updates N+1, N+2… that replace rows by id [D40, D64].
 let thread: ThreadState | undefined;
 let session: Session | null = null;
@@ -380,7 +380,7 @@ export const useRowState = (id: string | undefined): string | undefined =>
   );
 
 /** O(1) lookup for a session's row without subscribing to all rows. */
-export const rowById = (id: string): Row | undefined => rows.get(id);
+const rowById = (id: string): Row | undefined => rows.get(id);
 
 /** One session's row by id, so consumers only redraw when that session changes. */
 export const useRow = (id: string | undefined): Row | undefined =>

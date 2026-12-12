@@ -140,7 +140,7 @@ export function projectAgentChoices(accounts: SwitchAgent[], agents: Agent[] | n
   });
 }
 
-export const projectDefaultValue = (project: Pick<Project, "default_agent" | "default_account">) =>
+const projectDefaultValue = (project: Pick<Project, "default_agent" | "default_account">) =>
   project.default_agent ? JSON.stringify([project.default_agent, project.default_account ?? null]) : INHERIT_ACCOUNT;
 
 export const AUTOMATIC_AGENT = { value: INHERIT_ACCOUNT, label: "Automatic", hint: "Use the project's last model when available" };

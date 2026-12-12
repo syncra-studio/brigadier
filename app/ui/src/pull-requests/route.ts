@@ -41,7 +41,7 @@ function kept<T>(key: string, initial: T) {
 
 export const pinned = kept<PrRow[]>("pullRequests.pinned", []);
 /** The PRs open as the page's tabs, in their order; a pasted link's is its bare ref until its row is known. */
-export const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
+const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
 /** Each PR's review chat, by ref: the session its first message started [D162]. */
 export const reviewChats = kept<Record<string, string>>("pullRequests.chats", {});
 
@@ -65,7 +65,7 @@ export function openPrPage(row: PrRow | string): void {
 }
 
 /** Closes PR `ref`'s tab; the one in front shows its left neighbour, else the list, as the session tab bar does. */
-export function closePrTab(ref: string, front: string): void {
+function closePrTab(ref: string, front: string): void {
   const now = prTabs.get();
   const at = now.findIndex((each) => each.ref === ref);
   prTabs.set(now.filter((each) => each.ref !== ref));

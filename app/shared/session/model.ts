@@ -83,7 +83,7 @@ export type ModelRow = Row & {
   setup_op?: string | null;
 };
 
-export type Rust = {
+type Rust = {
   provider: string;
   label: string;
   short: string | null;
