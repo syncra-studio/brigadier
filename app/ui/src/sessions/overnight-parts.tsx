@@ -13,9 +13,6 @@ import { duration, useSecond } from "../thread/words";
 import { type Overnight, overnight } from "./overnight";
 import { NIGHT_WORDS as N, nightProgress, OVERNIGHT_WORDS } from "../../../shared/session/composer";
 
-/** The composer's look while Overnight is on. */
-export const nightLook = (on: boolean) => (on ? "night-sky" : undefined);
-
 /** The Overnight pill, after the permission pill. */
 export function OvernightPill({ on, tip, onChange }: { on: boolean; tip?: string; onChange: (on: boolean) => void }) {
   return (
@@ -36,7 +33,7 @@ export function OvernightPill({ on, tip, onChange }: { on: boolean; tip?: string
 export function OvernightMoon({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <Tooltip>
-      <TooltipTrigger delay={0} render={<TooltipIconButton tip={false} tooltip={N.pill} look="bar" pressed={on} data-slot="overnight-pill" className={cx(on && "moonlit")} onClick={() => onChange(!on)} />}>
+      <TooltipTrigger delay={0} render={<TooltipIconButton tip={false} tooltip={N.pill} look="bar" pressed={on} data-slot="overnight-pill" className={cx("rounded-capsule!", on && "moonlit")} onClick={() => onChange(!on)} />}>
         <Moon />
       </TooltipTrigger>
       <TooltipContent side="bottom">

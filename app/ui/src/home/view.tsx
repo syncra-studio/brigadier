@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
-import { type RingAccounts, UsageRing } from "../accounts/usage-ring";
+import type { PickerUsage } from "../accounts/usage-menu";
 import { Button } from "../components/button";
 import { SharedComposer } from "../components/composer/composer";
 import { type Draft, isEmpty, plainText } from "../components/composer/draft";
@@ -24,7 +24,7 @@ import { type RepoState } from "./branch";
 import { type DraftProject, type WorkIn } from "./pills";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
-import { nightLook, OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
+import { OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
 
@@ -63,8 +63,8 @@ export type HomeProps = {
   onSetUp?: (provider: string) => void;
   /** Why the models can't be listed. */
   modelError?: string | null;
-  usageAccounts?: RingAccounts;
-  usageAccount?: string;
+  /** Each agent's account and usage, for the model picker's account row. */
+  usageFor?: (provider: string) => PickerUsage;
   pickerProvider?: string;
   accountBlocked?: string;
   accountWarning?: string;
@@ -179,7 +179,7 @@ export function HomeView(props: HomeProps) {
   const setUp = props.groups?.find((group) => group.unavailable);
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
-    <div className={projects ? "min-w-0" : "invisible min-w-0"}>
+    <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
       <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
     </div>
   );
@@ -188,8 +188,7 @@ export function HomeView(props: HomeProps) {
   const night = props.level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
-      <UsageRing provider={pickerModel.provider} model={pickerModel.model} account={props.usageAccount} accounts={props.usageAccounts} />
-      <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} />
+      <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
     </span>
   );
   const composer = (
@@ -270,7 +269,6 @@ export function HomeView(props: HomeProps) {
       }
       onDragOver={files.onDragOver}
       onDrop={files.onDrop}
-      look={nightLook(props.overnight === true)}
       tiles={files.tilesRow}
       plus={extras.plus}
       level={slim ? undefined : <>{props.level}{night}</>}

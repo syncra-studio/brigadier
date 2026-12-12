@@ -76,9 +76,9 @@ export function ComposerPill({ className, ...props }: Omit<BaseButton.Props, "cl
     <BaseButton
       type="button"
       className={cx(
-        "inline-flex h-control-sm min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2 text-sm text-muted-foreground",
+        "inline-flex h-control-xs min-w-0 shrink-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground",
         "transition-all hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
-        "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-md svg:shrink-0",
+        "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-sm svg:shrink-0",
         className,
       )}
       {...props}
@@ -111,13 +111,12 @@ export function SharedComposer({
   send,
   after,
   shell,
-  look,
   line,
   children,
   ...card
-}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** A class the whole composer wears, but as a shell command. */ look?: string }) {
+}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean }) {
   return (
-    <Composer className={shell ? undefined : look}>
+    <Composer>
       <ComposerRail>{rail}</ComposerRail>
       {above}
       <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>

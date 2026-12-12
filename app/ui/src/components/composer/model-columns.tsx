@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, u
 
 import { Check, ChevronDown, MagnifyingGlassSmSearch, Star, StarFilled } from "../../icons";
 import { useAccounts, useNow } from "../../accounts/api";
+import { UsageFoot, usageOf } from "../../accounts/usage-menu";
 import { tightest, tone } from "../../accounts/usage";
 import { accountName, maskEmails, visibleAccounts } from "../../../../shared/accounts";
 import { keysOf, matches } from "../../shortcuts";
@@ -20,6 +21,8 @@ import { SwitchAgentDialog } from "./switch-agent";
 type Row = { group: ModelGroup; model: Model };
 const keyOf = ({ group, model }: Row) => `${group.provider}/${model.id}`;
 const FAVORITES = "favorites";
+/** The cursor on the account row under the models. */
+const FOOT = "foot";
 
 export type ColumnsProps = PickerProps & { close: () => void };
 
@@ -53,7 +56,9 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   const setOlder = (open: boolean) => setOpened((now) => (open ? [...now, tab!] : now.filter((each) => each !== tab)));
   const shown = older ? rows : rows.filter((row) => !isOld(row));
   const found = shown.findIndex((row) => keyOf(row) === cursor);
-  const at = found < 0 && shown.length ? 0 : found;
+  const onFoot = cursor === FOOT;
+  const at = onFoot ? -1 : found < 0 && shown.length ? 0 : found;
+  const foot = () => root.current?.querySelector<HTMLElement>("[data-part=foot]");
   const inUse = (row: Row) => keyOf(row) === inUseKey;
 
   /** Picks a model and closes. Within the agent a new model keeps the effort when it has that level, else takes its own default. */
@@ -92,11 +97,12 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   useEffect(() => {
     root.current?.querySelector("[data-part=models] [data-highlighted]")?.scrollIntoView({ block: "nearest" });
   }, [cursor, tab, needle]);
-  /** In the search: ↑ ↓ the models, Enter picks, ← → the agents while it's empty, Esc clears it first. */
+  /** In the search: ↑ ↓ the models and the account row under them, Enter picks or opens it, ← → the agents while it's empty, Esc clears it first. */
   const searchKeys = (event: KeyboardEvent<HTMLInputElement>) => {
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    const next = shown[Math.min(shown.length - 1, Math.max(0, at + by))];
-    if (by) setCursor(next ? keyOf(next) : null);
+    const next = shown[Math.min(shown.length - 1, Math.max(0, (onFoot ? shown.length : at) + by))];
+    if (by) setCursor(by > 0 && (onFoot || at === shown.length - 1) && foot() ? FOOT : next ? keyOf(next) : null);
+    else if (onFoot && (event.key === "Enter" || event.key === "ArrowRight")) foot()?.click();
     else if (event.key === "Enter" && shown[at]) pick(shown[at]);
     else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !query) step(event.key === "ArrowLeft" ? -1 : 1);
     else if (event.key === "Escape" && query) {
@@ -114,7 +120,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
     } else return;
     event.preventDefault();
   };
-  return { id, stars, tab, browse, group, query, setQuery, needle, shown, hidden, older, setOlder, at, setCursor, used, inUse, pick, field, root, searchKeys, chipKeys, switching, setSwitching };
+  return { id, stars, tab, browse, group, query, setQuery, needle, shown, hidden, older, setOlder, at, onFoot, setCursor, used, inUse, pick, field, root, searchKeys, chipKeys, switching, setSwitching };
 }
 type Picker = ReturnType<typeof useColumns>;
 
@@ -131,7 +137,7 @@ function Search({ picker }: { picker: Picker }) {
         placeholder={MODEL_WORDS.search}
         aria-label={MODEL_WORDS.search}
         aria-controls={picker.id}
-        aria-activedescendant={picker.at >= 0 ? `${picker.id}-${picker.at}` : undefined}
+        aria-activedescendant={picker.onFoot ? `${picker.id}-foot` : picker.at >= 0 ? `${picker.id}-${picker.at}` : undefined}
         autoComplete="off"
         spellCheck={false}
         className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-placeholder"
@@ -184,8 +190,9 @@ const CHIP = cx(
 );
 
 /** The agents as round chips, Favorites first, each ringed by its usage; the one browsed shows its name and share. */
-function Chips({ picker, groups }: ColumnsProps & { picker: Picker }) {
+function Chips({ picker, groups, value, usageFor }: ColumnsProps & { picker: Picker }) {
   const quotas = useQuotas();
+  const accounts = useAccounts().agents;
   const now = useNow();
   const on = (id: string) => !picker.needle && picker.tab === id;
   const chip = (id: string, label: string, ring: ReactNode, tip: ReactNode, extra?: ReactNode, dim = false) => (
@@ -207,7 +214,11 @@ function Chips({ picker, groups }: ColumnsProps & { picker: Picker }) {
       {chip(FAVORITES, MODEL_WORDS.favorites, <Ring used={null}><Star className="size-3" /></Ring>, MODEL_WORDS.favorites)}
       {groups.map((group) => {
         const tops = (quotas(group) ?? []).map((quota) => ({ quota, top: topOf(quota, now) }));
-        const used = tops.reduce<number | null>((most, { top }) => (top && (most === null || top.used > most) ? top.used : most), null);
+        // The account the foot row names, where there is one; else the most used.
+        const mine = usageFor?.(group.provider);
+        const used = mine
+          ? (usageOf(accounts, group.provider, group.provider === value.provider ? value.model : null, mine.account, now).top?.used ?? null)
+          : tops.reduce<number | null>((most, { top }) => (top && (most === null || top.used > most) ? top.used : most), null);
         const tip = group.unavailable ? `${group.label}: ${group.unavailable === "install" ? "not installed" : "not signed in"}` : (
           <span className="flex flex-col">
             <span>{group.label}</span>
@@ -311,10 +322,29 @@ function NotSetUp({ group, onSetUp }: { group: ModelGroup; onSetUp?: (provider: 
   );
 }
 
-/** The chat's account on the agent browsed: its login, half hidden [D133], and the account picker where there is one. */
-function Account({ picker, login, accountPicker }: ColumnsProps & { picker: Picker }) {
+/**
+ * The account on the agent browsed, under its models: where the caller gives its usage, the row that opens the account
+ * menu (usage-menu); else its login, half hidden [D133], and the account picker where there is one.
+ */
+function Account({ picker, login, accountPicker, usageFor, value }: ColumnsProps & { picker: Picker }) {
   const group = !picker.needle ? picker.group : null;
   const name = group && login?.provider === group.provider ? login.name : null;
+  const usage = group && usageFor?.(group.provider);
+  if (group && usage) {
+    return (
+      <UsageFoot
+        id={`${picker.id}-foot`}
+        provider={group.provider}
+        model={group.provider === value.provider ? value.model : null}
+        usage={usage}
+        login={name ?? undefined}
+        container={beside(picker.root)}
+        back={picker.field}
+        highlighted={picker.onFoot}
+        onHover={() => picker.setCursor(FOOT)}
+      />
+    );
+  }
   const choose = group && accountPicker?.(group, picker.root);
   if (!name && !choose) return null;
   return (
@@ -328,7 +358,7 @@ function Account({ picker, login, accountPicker }: ColumnsProps & { picker: Pick
 /**
  * The model picker's menu [D84, D89, D91], the owner's drawing B: one search over every agent's models; the agents as
  * round chips ringed by their usage, Favorites first, opening on the chat's agent [D134]; that agent's models with
- * stars, ⌘1–9 and its Older models; and its account. A pick closes it. An agent not installed or not signed in is
+ * stars, ⌘1–9 and its Older models; and under them its account. A pick closes it. An agent not installed or not signed in is
  * dimmed, with Set up in place of its models. Another agent's model asks "Switch to X?" first. The effort and Fast are
  * their own menu (effort-menu): beside the composer's pill, else at this menu's foot.
  */
@@ -339,8 +369,8 @@ export function ModelColumns(props: ColumnsProps) {
     <div ref={picker.root} data-slot="model-picker" className="flex w-83 max-w-available flex-col p-1.5">
       <Search picker={picker} />
       <Chips picker={picker} {...props} />
-      <Account picker={picker} {...props} />
       <Models picker={picker} {...props} />
+      <Account picker={picker} {...props} />
       {efforts && !apart && picker.used && (
         <div className="mt-1 flex h-9 shrink-0 items-center justify-between gap-2 rounded-menu-item bg-fill-faint ps-2 pe-1 text-xs text-muted-foreground">
           {MODEL_WORDS.effort}
