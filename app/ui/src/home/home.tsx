@@ -4,7 +4,7 @@ import type { ModelChoice, ModelGroup } from "../components/composer/model-picke
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, nowOn } from "../../../shared/accounts";
+import { accountChoices, accountId, nowOn } from "../../../shared/accounts";
 import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
@@ -211,7 +211,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
       account: picked ?? fromProject,
       accounts: list ? {
         value: picked,
-        automatic: options.find((choice) => choice.value === inherited)?.label ?? "Account unavailable",
+        automatic: options.find((choice) => choice.value === (inherited != null ? accountId(own, inherited) : undefined))?.label ?? "Account unavailable",
         onPick: (value) => {
           const picks = { ...draft.accounts };
           if (value === undefined) delete picks[each];

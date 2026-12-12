@@ -232,6 +232,7 @@ impl Thread {
             "exited" => {
                 self.end_children("failed", ts);
                 self.settle_held(false);
+                self.switch_orphaned();
             }
             "stopped" => {
                 self.end_children("cancelled", ts);
@@ -354,6 +355,7 @@ impl Thread {
                 self.add(json!({"kind": "unknown", "raw": raw}));
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
+            "note" if item["event"] == "spawn_failed" => self.switch_orphaned(),
             // Send as new [D204]: a row per session started here, intent then result; never sent to the agent.
             "note" if item["event"] == "side" => {
                 let id = format!("side:{}", str_of("session"));

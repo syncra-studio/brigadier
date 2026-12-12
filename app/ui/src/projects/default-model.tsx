@@ -8,7 +8,7 @@ import { useDaemon } from "../daemon";
 import { X } from "../icons";
 import { run } from "../onboarding/api";
 import { asGroups } from "../session/model";
-import { accountChoices } from "../../../shared/accounts";
+import { accountChoices, accountId } from "../../../shared/accounts";
 import { AUTOMATIC_AGENT, PROJECT_WORDS } from "../../../shared/projects";
 import type { Project } from "./projects";
 
@@ -46,7 +46,8 @@ export function DefaultModel({ project, onSave }: { project: Project; onSave: (c
     const settings = settingsOf(provider);
     if (!settings) return null;
     const own = project.default_agent === provider ? project.default_account : null;
-    return picks[provider] ?? own ?? usable.find((group) => group.provider === provider)?.account ?? settings.accounts?.use ?? null;
+    const picked = picks[provider] ?? own ?? usable.find((group) => group.provider === provider)?.account ?? settings.accounts?.use ?? null;
+    return picked !== null ? accountId(settings, picked) : null;
   };
   const save = (choice: ModelChoice, account = accountOf(choice.provider)) =>
     onSave(

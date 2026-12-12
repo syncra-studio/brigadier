@@ -1,3 +1,4 @@
+import { accountId, type SwitchAgent } from "../accounts";
 import type { Row } from "../rows";
 import { store } from "../store";
 import type { Runner } from "./run";
@@ -144,17 +145,20 @@ export function setArgs(id: string, choice: ModelChoice, op: string, account?: s
   return args;
 }
 
-/** The login a chat's next message goes on, by id ("" the computer's): one picked, else its own [D226]. */
-export const loginOf = (row: ModelRow | undefined): string => (row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : (row?.account ?? ""));
+/** The login a chat's next message goes on, by id ("" the computer's, or its merged `own_login` row in `agent`): one picked, else its own [D226]. */
+export const loginOf = (row: ModelRow | undefined, agent?: SwitchAgent): string =>
+  accountId(agent, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : (row?.account ?? ""));
 
-/** A pick's pending line, named as the picker names them: another agent, or this one picked back, as a switch; none when nothing changes [D76]. */
+/** A pick's pending line, named as the picker names them: another agent or login as a switch; its own agent picked back cancels that pick, a model line only for another model; none when nothing changes [D76]. */
 export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined, choice: ModelChoice, op: string): { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null } | null {
   const shown = choiceOf(row);
   const group = (provider?: string) => groups?.find((each) => each.provider === provider);
   const name = (provider?: string, model?: string | null) => group(provider)?.models.find((each) => each.id === model)?.name ?? model ?? null;
   const to = name(choice.provider, choice.model) ?? choice.model;
-  const agent = choice.provider !== row?.backend || row?.picked ? (group(choice.provider)?.label ?? choice.provider) : undefined;
-  return agent || choice.model !== shown?.model ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(shown?.provider, shown?.model), to, agent, backend: choice.provider, effort: choice.effort } : null;
+  const agent = choice.provider !== row?.backend || row?.picked?.account != null ? (group(choice.provider)?.label ?? choice.provider) : undefined;
+  // The model its agent runs: one picked there, else its own, never another agent's picked one.
+  const was = row?.picked?.backend === choice.provider ? row.picked.model : row?.model;
+  return agent || choice.model !== was ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(choice.provider, was), to, agent, backend: choice.provider, effort: choice.effort } : null;
 }
 
 /**

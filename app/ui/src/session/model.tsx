@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
-import { accountChoices, maskEmails } from "../../../shared/accounts";
+import { accountChoices, accountId, maskEmails } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
 import type { PickerUsage } from "../accounts/usage-menu";
@@ -222,8 +222,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     told.dispatchEvent(new Event("change"));
   });
 
-  const login = pending?.account ?? loginOf(row);
-  const loginName = (account: string) => `${logins.find((each) => each.value === account)?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
+  const login = pending?.account !== undefined ? accountId(own, pending.account) : loginOf(row, own);
+  const currentLogin = accountId(own, row?.account ?? "");
+  const loginName = (account: string) => `${logins.find((each) => each.value === accountId(own, account))?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
   /** A model, or `account`, another login of the chat's agent; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
     // Any newer pick outdates a look still on its way.
@@ -233,7 +234,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     setPending({ op, choice, account });
     setError(null);
     const named = groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
-    const line = account !== undefined ? { op, from: loginName(login), to: named, agent: loginName(account) } : pickLine(groups, row, choice, op);
+    // Its own login picked back only cancels the login picked, as a model pick back to its agent does.
+    const back = account !== undefined && accountId(own, account) === currentLogin;
+    const line = account !== undefined && !back ? { op, from: loginName(login), to: named, agent: loginName(account), backend: choice.provider, effort: choice.effort } : pickLine(groups, back && row ? { ...row, picked: null } : row, choice, op);
     if (line) pick(id, line);
     run(setArgs(id, choice, op, account)).then(() => settle(id, op), (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
@@ -248,7 +251,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const pickLogin = (account: string) => {
     if (!real) return;
     const mine = ++looked.current;
-    if (account === (row?.account ?? "")) return change(real, account);
+    if (account === currentLogin) return change(real, account);
     setChecking(true);
     run(setArgs(id, real, newId(), account, true)).then((reply) => {
       if (mine !== looked.current) return;
