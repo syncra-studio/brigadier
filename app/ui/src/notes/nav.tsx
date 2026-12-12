@@ -25,7 +25,7 @@ import { BackToApp } from "../settings/shell";
 import { setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
 import { HIDE_ON_HOVER, ProjectBadge } from "../sidebar/row";
-import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
+import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { useStored } from "../sidebar/sidebar";
 import { Starters } from "./starters";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
@@ -76,6 +76,7 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
       void run(["delete", note.id]).then((reply) => {
         if (!reply.ok) return;
         deletedNotes.add(note.id);
+        dropNotePin(note.id);
         if (current) openNote();
       });
     }

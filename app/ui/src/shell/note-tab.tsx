@@ -12,7 +12,7 @@ import { useNoteChanges, useNoteRun, useNotesProject } from "../note/run";
 import { NoteEditor, exportNote, focusNoteStart } from "../note/editor";
 import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
-import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
+import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import "../note/page.css";
 import { deletedNotes } from "../notes/route";
@@ -219,6 +219,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
       bodyDirty.current = false;
       // Gone from any place it's open, so Back never brings it back blank.
       deletedNotes.add(note);
+      dropNotePin(note);
       if (page) page.gone();
       else closeTab(owner, tabId);
       return null;

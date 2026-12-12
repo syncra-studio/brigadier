@@ -226,6 +226,20 @@ fn reply(saved: &Saved) -> Value {
     json!({"ok": true, "rev": saved.rev, "pins": saved.pins})
 }
 
+pub(crate) fn drop_note(data: &Path, note: &str) -> io::Result<()> {
+    let _lock = projects::lock(data, "pins.lock")?;
+    let mut saved = read(data)?;
+    let before = saved.pins.len();
+    saved
+        .pins
+        .retain(|each| !matches!(each, Pin::Note { note: id, .. } if id == note));
+    if saved.pins.len() != before {
+        saved.rev += 1;
+        save(data, &saved)?;
+    }
+    Ok(())
+}
+
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args.len() == 1 {
         return Ok(reply(&read(data)?));

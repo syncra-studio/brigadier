@@ -127,6 +127,10 @@ export function toggleNotePin(project: string, note: string, label: string, emoj
   else pinNote(project, note, label, emoji);
 }
 
+export function dropNotePin(note: string): void {
+  for (const pin of shown) if (pin.kind === "note" && pin.note === note) unpin(pin.id);
+}
+
 // The Pull requests tile's count: the open PRs waiting on your review, the page's own read.
 const REVIEW = ["is:open user-review-requested:@me"];
 const PIN_DRAG = "application/x-brigadier-pin";
