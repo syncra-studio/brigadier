@@ -6,7 +6,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { TitlebarTips } from "../components/tooltip";
 import { useViews } from "../device/views";
 import { justStarted } from "../home/start";
-import { Folder, Phone, Tasks } from "../icons";
+import { FolderOpen, Phone, Tasks } from "../icons";
 import { ListBullets, Settings } from "../icons/sidebar";
 import type { PanelView } from "../panel/memory";
 import { openSettings } from "../settings/shell";
@@ -14,7 +14,7 @@ import { keysOf } from "../shortcuts";
 import { toggleSide, useSide } from "./right-panel";
 
 const NAMES: Record<PanelView, string> = { device: "Device", files: "Files", plan: "Plan", summary: "Summary" };
-const ICONS = { device: Phone, files: Folder, plan: ListBullets, summary: Tasks };
+const ICONS = { device: Phone, files: FolderOpen, plan: ListBullets, summary: Tasks };
 
 /**
  * The row's end: plain icon buttons, the tab bar's own 28 square as its "+", in order: the phone where Simulators is
