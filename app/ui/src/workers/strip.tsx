@@ -275,18 +275,12 @@ function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: Backgr
           onClick={() => (job.owner ? open(job.owner.id) : onOpen?.(job))}
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
+          {/* A command reads apart from a worker: the Terminal icon, its command in mono, muted, never shimmering. */}
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
-            {job.owner ? <WorkerGlyph id={job.owner.id} className="size-4 shrink-0" /> : <Terminal className="size-4 shrink-0 text-row-foreground" />}
-            <span className={cx("shrink-0 text-tool-box-text", lone && BRIGHTENS)}>{watch ? "Watch" : "Background"}</span>
-            <span aria-hidden className="text-row-object">·</span>
-            {job.owner && (
-              <>
-                <span className={cx("max-w-1/3 shrink-0 truncate text-row-foreground", lone && BRIGHTENS)}>{job.owner.name}</span>
-                <span aria-hidden className="text-row-object">·</span>
-              </>
-            )}
-            <span className="min-w-0 flex-1 truncate shimmer">{label}</span>
+            <Terminal className="size-4 shrink-0 text-row-foreground" />
+            <span className={cx("min-w-0 flex-1 truncate text-muted-foreground", !watch && "font-mono", lone && BRIGHTENS)}>{label}</span>
             {time && <span className="shrink-0 text-faint-foreground tabular-nums">{time}</span>}
+            {job.owner && <span className="max-w-20 shrink-0 truncate text-faint-foreground">{job.owner.name}</span>}
           </span>
         </button>
         {job.pid > 0 && onStop && (
@@ -397,6 +391,7 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
           <StripRow key={worker.id} worker={worker} lone={lone} act={act} subagent />
         ))}
       </WorkersPanel.Provider>
+      {background.length > 0 && ordered.length + subagents.length > 0 && <li role="separator" className="mx-2 my-1 border-t border-border" />}
       {background.map((job) => (
         <BackgroundStripRow key={processKey(job)} job={job} lone={lone} onStop={onStopBackground} onOpen={onOpenBackground} />
       ))}
