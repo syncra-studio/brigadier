@@ -164,16 +164,43 @@ export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space
   return <Tray className={cx("shrink-0", size)} />;
 }
 
-/** The line under the favourites: Clear archives the space's finished sessions, saying how many on hover (iKtFT). */
+/** The line under the favourites: Clear archives the space's finished sessions, saying how many on hover and asking in its place first (iKtFT). */
 export function ClearLine({ rows }: { rows: SessionRow[] }) {
   const done = rows.filter(finished);
+  const [asking, setAsking] = useState(false);
+  if (asking && done.length > 0)
+    return (
+      <div
+        role="group"
+        aria-label="Clear finished sessions"
+        className="my-2.5 flex h-4 shrink-0 animate-fade-in items-center gap-1 px-2.5 text-2xs text-muted-foreground motion-reduce:animate-none"
+        onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), setAsking(false))}
+        onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setAsking(false)}
+      >
+        <span className="min-w-0 flex-1 truncate">Clear {done.length} finished?</span>
+        <button type="button" className="sidebar-clear-answer" onClick={() => setAsking(false)}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          autoFocus
+          className="sidebar-clear-answer text-foreground"
+          onClick={() => {
+            setAsking(false);
+            archiveRows(done);
+          }}
+        >
+          Clear
+        </button>
+      </div>
+    );
   return (
-    <div className="flex h-4 shrink-0 items-center gap-2 px-2.5">
+    <div className="my-2.5 flex h-4 shrink-0 items-center gap-2 px-2.5">
       <span aria-hidden className="h-px flex-1 bg-border" />
       <button
         type="button"
         disabled={done.length === 0}
-        onClick={() => archiveRows(done)}
+        onClick={() => setAsking(true)}
         aria-keyshortcuts={keysOf("clear")[0]}
         className="sidebar-clear group/clear"
       >

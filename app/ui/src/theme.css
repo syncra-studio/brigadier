@@ -2077,11 +2077,29 @@
   font-size: var(--text-2xs);
   cursor: pointer;
   transition: color var(--duration-sidebar-clear);
+  & > svg {
+    transition: transform var(--duration-sidebar-clear) var(--ease-sidebar-quick);
+  }
   &:hover:not(:disabled) {
     color: var(--color-foreground);
+    & > svg {
+      transform: translateY(2px);
+    }
   }
   &:disabled {
     cursor: default;
+  }
+  &:focus-visible {
+    @apply focus-ring;
+  }
+}
+/* Cancel and Clear, once the line asks in its place. */
+@utility sidebar-clear-answer {
+  padding-inline: var(--spacing);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  &:hover {
+    background: var(--color-fill-hover);
   }
   &:focus-visible {
     @apply focus-ring;
