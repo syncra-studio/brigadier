@@ -81,7 +81,7 @@ export function rowChoices(row: Row, mac: string, opens?: Opens): Choice[] {
   ];
   return [
     // Pin is available in both phone list views [D66].
-    ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => actions.pin(row, !row.pinned)) }] : []),
+    ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => (haptic.select(), actions.pin(row, !row.pinned))) }] : []),
     ...(!closed(row) && (row.reset?.held === "unbegun" || row.reset?.held === "unconfirmed") ? [{label: "Try starting again", icon: "Reload", run: act(() => void signed(["recover", row.id]).then((r) => r.ok || Alert.alert(failure(r))))}] : []),
     ...(closed(row) ? [] : [
       { label: "Rename", icon: "Pencil", run: act(() => rename(row, mac)) },
@@ -107,7 +107,7 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
   return [
     { label: "New chat", icon: "ComposeEditSquare", run: open.chat },
     { label: "Settings", icon: "Settings", run: () => (front(mac), open.settings()), cut: true },
-    { label: project.pinned ? "Unpin" : "Pin", icon: project.pinned ? "Unpin" : "Pin", run: sign(["projects", "pin", project.id, ...(project.pinned ? ["--off"] : [])], { pinned: project.pinned ? null : Date.now() }) },
+    { label: project.pinned ? "Unpin" : "Pin", icon: project.pinned ? "Unpin" : "Pin", run: () => (haptic.select(), sign(["projects", "pin", project.id, ...(project.pinned ? ["--off"] : [])], { pinned: project.pinned ? null : Date.now() })()) },
     {
       label: "Rename",
       icon: "Pencil",
