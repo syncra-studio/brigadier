@@ -1860,7 +1860,7 @@
   /* While the Library is open, the top row hides and the content card rises to the top inset. Once settled,
      visibility: hidden also drops the fixed header from Electron's drag regions over the Library's top controls. */
   & > :is(.titlebar-nav, .session-tab-bar) {
-    opacity: clamp(0, 1 - var(--sidebar-page) * (1 - var(--sidebar-fold)) / 0.55, 1);
+    opacity: clamp(0, 1 - var(--sidebar-page) * (1 - var(--sidebar-fold)) / 0.45, 1);
   }
   &[data-library-open][data-state="expanded"] > :is(.titlebar-nav, .session-tab-bar) {
     pointer-events: none;
@@ -1918,17 +1918,19 @@
 }
 /* The sidebar's room: its width, narrowing to a Library narrower than it as the page goes (a wider one pushes the
    content card instead, sidebar-push), and to none as it hides, sliding out to the left. Under the Library the sidebar
-   stays put, fading over the first 55% of the way and clipped to the room; the Library slides in over it from the
-   left, the window's edge hiding it. */
+   fades over the first 45% of the way and drifts after the content card at a fifth of its speed; the Library slides
+   in from the left, the window's edge hiding it [Arc's recording, measured]. */
 @utility sidebar-room {
   width: calc((var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
 }
 @utility sidebar-page {
-  opacity: clamp(0, 1 - var(--sidebar-page) / 0.55, 1);
-  clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 calc(var(--sidebar-page) * var(--spacing-rail)));
-  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
+  opacity: clamp(0, 1 - var(--sidebar-page) / 0.45, 1);
+  clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
+  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1 + var(--sidebar-push) * 0.2) 0;
 }
+/* The Library stays clear until the sidebar has faded, then comes in as it lands, and the other way back. */
 @utility library-page {
+  opacity: clamp(0, (var(--sidebar-page) - 0.45) / 0.55, 1);
   translate: calc((var(--sidebar-page) - 1 - var(--sidebar-fold)) * var(--spacing-rail)) 0;
 }
 /* The page's own spring moves the room, tabs and pane: they don't ease meanwhile. */
