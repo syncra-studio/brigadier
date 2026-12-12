@@ -429,15 +429,20 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     let has = |id: &String| left.iter().any(|j| j.task.as_ref() == Some(id));
     let watches = (fold.pending.ids.iter())
         .filter(|id| child.is_some() && !has(id))
-        .map(|id| {
-            let call = fold.calls.iter().find(|c| c["id"] == id.as_str());
-            let said = (fold.tasks.iter().find(|(_, t)| t == id).map(|t| t.0))
-                .or_else(|| call.and_then(|c| c["at"].as_u64()));
-            let label = (fold.typed.get(id).map(|s| s.trim()).filter(|s| !s.is_empty()))
+        .filter_map(|id| {
+            let call = (fold.calls.iter()).find(|c| c["id"] == id.as_str() && c["step"] != "agent");
+            let task = fold.tasks.iter().find(|(_, t)| t == id).map(|t| t.0);
+            let typed = fold.typed.get(id).map(|s| s.trim()).filter(|s| !s.is_empty());
+            // Skip pending ids not tied to a background task or non-agent call (e.g. subagents).
+            if typed.is_none() && task.is_none() && call.is_none() {
+                return None;
+            }
+            let said = task.or_else(|| call.and_then(|c| c["at"].as_u64()));
+            let label = typed
                 .map(String::from)
                 .or_else(|| call.and_then(call_label))
                 .unwrap_or_else(|| "Background task".into());
-            (id.clone(), label, said)
+            Some((id.clone(), label, said))
         })
         .collect();
     Live {
