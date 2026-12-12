@@ -12,7 +12,9 @@ export interface Env {
   LOOKUPS: RateLimit;
   // The rooms admitted, comma-separated, "*" for all (none when unset). Bytes a free room may carry a month (none
   // when unset); the relay's monthly budget in dollars (none when unset); "0" stops all free traffic at once.
+  // OWNER_ROOMS: the owner's own rooms, comma-separated, which no ceiling, budget or FREE_OPEN pauses.
   ROOMS?: string;
+  OWNER_ROOMS?: string;
   CEILING?: string;
   BUDGET_USD?: string;
   FREE_OPEN?: string;
@@ -91,6 +93,9 @@ export function frame(stream: number, kind: number, body: Uint8Array = new Uint8
   f.set(body, 5);
   return f;
 }
+
+// Whether a comma-separated list of rooms names this one.
+export const listed = (rooms: string | undefined, room: string) => (rooms ?? "").split(",").some((r) => r.trim() === room);
 
 // A JSON object with a string `t`, or null.
 export function parse(text: string | ArrayBuffer): Record<string, unknown> | null {
