@@ -290,19 +290,19 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
           <div
             className={cx(
               "relative flex min-h-0 overflow-hidden rounded-surface border border-border bg-background shadow-mockup-control",
-              activeOption.kind === "html"
+              activeOption.kind !== "image"
                 ? isMobile
                   ? "h-full w-full max-w-100"
                   : "size-full"
                 : "max-h-full max-w-full",
             )}
           >
-            {activeOption.kind === "html" ? (
+            {activeOption.kind !== "image" ? (
               <iframe
                 key={activeOption.url}
                 src={activeOption.url}
                 title={`${activeOption.key} · ${activeOption.name}`}
-                sandbox="allow-scripts allow-forms"
+                sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
                 className="size-full border-0 bg-background"
               />
             ) : (

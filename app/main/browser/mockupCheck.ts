@@ -24,10 +24,22 @@ const SIZES: Record<Viewport, { width: number; height: number }> = {
 
 const heard = new Map<number, string[]>();
 
+/** A page on this computer: localhost, 127.0.0.1 or [::1], by http or https. */
+function loopback(url: string): boolean {
+  try {
+    const { protocol: scheme, hostname } = new URL(url);
+    return (scheme === "http:" || scheme === "https:") && ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  } catch {
+    return false;
+  }
+}
+
 function checkSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setPermissionRequestHandler((_page, _permission, answer) => answer(false));
   ses.setPermissionCheckHandler(() => false);
+  // A local preview loads its own bundles from this computer; nothing else reaches the network.
+  ses.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: /^(https?|wss?):/i.test(url) && !loopback(url.replace(/^ws/i, "http")) }));
   ses.webRequest.onErrorOccurred(({ webContentsId, url, error }) => {
     if (webContentsId !== undefined) heard.get(webContentsId)?.push(`${error} loading ${url}`);
   });
@@ -40,7 +52,7 @@ function checkSession() {
 let made: Electron.Session | null = null;
 
 async function check(url: string, viewport: Viewport = "desktop"): Promise<Checked> {
-  if (!/^mockup:/i.test(url)) return { ok: false, blank: true, errors: [`unsupported mockup address: ${url}`], png: null };
+  if (!/^mockup:/i.test(url) && !loopback(url)) return { ok: false, blank: true, errors: [`unsupported mockup address: ${url}`], png: null };
   made ??= checkSession();
   const size = SIZES[viewport === "mobile" ? "mobile" : "desktop"];
   const page = new BrowserWindow({
@@ -138,12 +150,17 @@ export function serveMockupPages(dataDir: string): void {
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);
 }
 
-/** Guards sandboxed `mockup:` iframes hosted inside the app page. */
+/** Guards sandboxed `mockup:` iframes and local preview iframes hosted inside the app page. */
 export function guardMockupFrames(contents: Electron.WebContents): void {
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   contents.on("will-frame-navigate", (details) => {
     const own = details.frame?.url ?? "";
-    if (details.isMainFrame || !(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;
+    if (details.isMainFrame) return;
+    if (loopback(own)) {
+      if (!loopback(details.url)) (console.warn("A local preview frame's navigation refused:", own, "to", details.url), details.preventDefault());
+      return;
+    }
+    if (!(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;
     if (details.initiator === contents.mainFrame || details.url === own) return;
     console.warn("A mockup frame's navigation refused:", own, "to", details.url);
     details.preventDefault();

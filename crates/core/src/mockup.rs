@@ -1,4 +1,4 @@
-//! A session's lightweight visual mockups: 1–6 self-contained HTML pages or static images kept
+//! A session's lightweight visual mockups: 1–6 self-contained HTML pages, static images or local preview URLs kept
 //! under `sessions/<id>/mockups/<mid>/` and pushed with the session's thread. Only Rust writes
 //! them; everything lives inside the session folder and goes away on delete.
 
@@ -7,13 +7,15 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// What an option renders: a self-contained HTML page (`mockup://…`) or a static image.
+/// What an option renders: a self-contained HTML page (`mockup://…`), a static image, or a local
+/// preview URL (`http://localhost:<port>/…`) kept with a captured PNG for when the server stops.
 #[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     #[default]
     Html,
     Image,
+    Url,
 }
 
 /// The target frame aspect ratio for HTML capture and preview framing.
@@ -39,7 +41,8 @@ pub struct OptionItem {
     /// Full disk path so the agent can read the exact file when implementing a chosen option.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// Live URL: `mockup://<session>/<id>/<key>?<at>` for HTML, `/attachment/<session>/<att>?v=<at>` for images.
+    /// Live URL: `mockup://<session>/<id>/<key>?<at>` for HTML, `/attachment/<session>/<att>?v=<at>` for images,
+    /// the loopback address itself for a local preview.
     pub url: String,
     /// Thumbnail image URL (`/attachment/<session>/<att>?v=<at>`) for the inline card and Compare grid.
     #[serde(skip_serializing_if = "Option::is_none")]
