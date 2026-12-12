@@ -6,6 +6,7 @@ import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { Pencil } from "../icons";
 import { ImageSquare } from "../icons/tab";
 import { Undo } from "../icons/thread";
 import { ProjectBadge, TAGS } from "../sidebar/row";
@@ -72,11 +73,17 @@ export function IconPicker({
   const triggerIcon = icon || (colour !== undefined ? fallbackTag : icon);
   return (
     <Popover open={open} onOpenChange={(next) => !disabled && setPopover(next)}>
-      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size={big ? "icon-code" : "icon-md"} disabled={disabled} className={cx("aria-expanded:bg-fill", triggerClassName)} />}>
+      <PopoverTrigger render={<TooltipIconButton tooltip="Change icon" size={big ? "icon-code" : "icon-md"} disabled={disabled} className={cx("aria-expanded:bg-fill", big && "relative", triggerClassName)} />}>
         {previewUrl && icon?.startsWith("image:") ? (
           <img aria-hidden alt="" src={previewUrl} className="size-5 shrink-0 rounded-badge object-cover" />
         ) : (
           <ProjectBadge id={id || undefined} name={name || "N"} icon={triggerIcon} size={big ? "size-8 text-xs" : "size-5 text-badge"} />
+        )}
+        {/* At rest, so the tile reads as something you can change. */}
+        {big && (
+          <span aria-hidden className="absolute -end-0.5 -bottom-0.5 flex size-4.5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
+            <Pencil className="size-2.5" />
+          </span>
         )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">

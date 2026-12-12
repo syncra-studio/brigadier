@@ -172,7 +172,7 @@ function WorkInRow({ project, error, onSave }: { project: Project; error?: strin
 
 type Group = "project" | "setup" | "remove";
 const GROUPS = [
-  { id: "project", label: "Project", line: "Where it is and the GitHub account it uses", icon: Folder, tone: "bg-group-blue" },
+  { id: "project", label: "General", line: "Where it is and the GitHub account it uses", icon: Folder, tone: "bg-group-blue" },
   { id: "setup", label: "Setup", line: "Secret files and scripts for each new worktree", icon: Terminal, tone: "bg-group-orange" },
   { id: "remove", label: "Remove", line: "Take it out of Brigadier", icon: Trash, tone: "bg-group-red" },
 ] as const;
