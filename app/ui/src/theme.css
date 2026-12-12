@@ -1959,7 +1959,8 @@
     height: var(--spacing-icon-xs);
   }
 }
-/* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 34px wide,
+/* The pinned places under the pill (data-count tiles): each row filled, 4 to a row and none under 34px wide, or as
+   many more as fit at 47px when the sidebar is wider,
    in rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pins.tsx springs
    each tile to its slot. */
 @utility sidebar-tiles {
@@ -1982,6 +1983,21 @@
     }
     @container (width < 4.75rem) {
       --tiles-most: 1;
+    }
+    @container (width >= 16.6875rem) {
+      --tiles-most: 5;
+    }
+    @container (width >= 20.125rem) {
+      --tiles-most: 6;
+    }
+    @container (width >= 23.5625rem) {
+      --tiles-most: 7;
+    }
+    @container (width >= 27rem) {
+      --tiles-most: 8;
+    }
+    @container (width >= 30.4375rem) {
+      --tiles-most: 9;
     }
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
