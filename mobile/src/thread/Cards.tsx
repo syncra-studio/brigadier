@@ -28,9 +28,9 @@ type Approval = PendingApproval & { session?: string; parent?: string };
  */
 export function useWaiting(id: string, approvals: readonly PendingApproval[] = [], questions: readonly PendingQuestion[] = []): { question: ReactNode; approval: ReactNode; bars: ReactNode[]; asking: boolean } {
   const session = id;
-  // The cards hidden, by id: one not hidden before shows open, so a new ask is never missed.
+  // The cards waiting when the user hid them, by id: any other coming shows its kind open, so a new ask is never missed.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const hide = (card: string, on: boolean) => setHidden((was) => (on ? new Set(was).add(card) : new Set([...was].filter((each) => each !== card))));
+  const hide = (cards: string[], on: boolean) => setHidden((was) => (on ? new Set([...was, ...cards]) : new Set([...was].filter((each) => !cards.includes(each)))));
   const all = useSyncExternalStore(answering.subscribe, answering.get);
   const { workers, seen } = useWorkerApprovals(session);
   const mine = (owner: string) => all.get(owner) ?? new Map();
@@ -56,13 +56,15 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const approvalError = approval.card ? answer(owner, approval.card.id)?.error : undefined;
   const questionError = question.card ? answer(session, question.card.id)?.error : undefined;
   const approvalKey = approval.card ? `${owner}:${approval.card.id}` : "";
-  const questionHidden = question.card !== undefined && hidden.has(question.card.id);
-  const approvalHidden = approval.card !== undefined && hidden.has(approvalKey);
+  const questionIds = shownQuestions.map((card) => card.id);
+  const approvalKeys = shownApprovals.map((card) => `${card.session ?? session}:${card.id}`);
+  const questionHidden = questionIds.length > 0 && questionIds.every((each) => hidden.has(each));
+  const approvalHidden = approvalKeys.length > 0 && approvalKeys.every((each) => hidden.has(each));
   const items = question.card?.items.length ?? 0;
   const itemAt = question.card ? Math.min(kept.get(`${session}\n${question.card.id}`)?.at ?? 0, items - 1) : 0;
   const bars = [
-    questionHidden ? <HiddenCard key="question" icon={QuestionMarkCircle} label={["Question", items > 1 ? `${itemAt + 1} of ${items}` : "", "Tap to answer"].filter(Boolean).join(" · ")} onPress={() => hide(question.card!.id, false)} /> : null,
-    approvalHidden ? <HiddenCard key="approval" icon={ICONS[approval.card!.action] ?? Key} label={["Approval needed", shownApprovals.length > 1 ? `${approval.at + 1} of ${shownApprovals.length}` : "", "Tap to review"].filter(Boolean).join(" · ")} onPress={() => hide(approvalKey, false)} /> : null,
+    questionHidden ? <HiddenCard key="question" icon={QuestionMarkCircle} label={["Question", items > 1 ? `${itemAt + 1} of ${items}` : "", "Tap to answer"].filter(Boolean).join(" · ")} onPress={() => hide(questionIds, false)} /> : null,
+    approvalHidden ? <HiddenCard key="approval" icon={ICONS[approval.card!.action] ?? Key} label={["Approval needed", shownApprovals.length > 1 ? `${approval.at + 1} of ${shownApprovals.length}` : "", "Tap to review"].filter(Boolean).join(" · ")} onPress={() => hide(approvalKeys, false)} /> : null,
   ].filter(Boolean);
   return {
     bars,
@@ -75,7 +77,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
           session={session}
           error={questionError}
           onDismiss={questionError && !listed.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
-          onHide={() => hide(question.card!.id, true)}
+          onHide={() => hide(questionIds, true)}
         />
         {shownQuestions.length > 1 && (
           <View style={st.more}>
@@ -95,7 +97,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
         error={approvalError}
         onDismiss={approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
         step={{ index: approval.at, total: shownApprovals.length, onStep: approval.show }}
-        onHide={() => hide(approvalKey, true)}
+        onHide={() => hide(approvalKeys, true)}
       />
     ) : null,
   };
