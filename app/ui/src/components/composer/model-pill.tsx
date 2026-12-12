@@ -2,17 +2,19 @@ import { useEffect, useRef } from "react";
 
 import { matches } from "../../shortcuts";
 import { ComposerPill } from "./composer";
-import { ModelPicker, modelWords, type PickerProps } from "./model-picker";
+import { EffortMenu } from "./effort-menu";
+import { named } from "./model-keys";
+import { ModelPicker, type PickerProps } from "./model-picker";
 
 /**
- * The model pill in the composer's footer: mark, model, ⚡ on Fast, effort; no chevron [D84]. It or ⌘. opens and closes
- * the menu over it, as does `asked` going up; the keyboard then goes back to the field.
+ * The model pill in the composer's footer: mark and model, no chevron [D84], and the effort's own menu beside it. It or ⌘.
+ * opens and closes the menu over it, as does `asked` going up; the keyboard then goes back to the field.
  */
 export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabled?: boolean; asked?: number }) {
   const box = useRef<HTMLSpanElement>(null);
   // Its mark shows the agent; the name is for a screen reader, and the login is in the menu [D127, D129].
   const context = picker.groups.find((each) => each.provider === picker.value.provider)?.label ?? picker.value.provider;
-  const label = `${context}, ${picker.value.model ? modelWords(picker.groups, picker.value) : "Choose model"}`;
+  const label = `${context}, ${picker.value.model ? `Model: ${named(picker.groups, picker.value.provider, picker.value.model)}` : "Choose model"}`;
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       const pill = box.current?.querySelector("button");
@@ -31,7 +33,8 @@ export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabl
         disabled={disabled}
         asked={asked}
         providerNames
-        side="top"
+        apart
+        side="bottom"
         align="end"
         finalFocus={() => box.current?.closest("[data-slot=composer]")?.querySelector<HTMLElement>("[contenteditable=true]") ?? true}
         trigger={({ children, ...props }) => (
@@ -40,6 +43,7 @@ export function ModelPill({ disabled, asked, ...picker }: PickerProps & { disabl
           </ComposerPill>
         )}
       />
+      <EffortMenu groups={picker.groups} value={picker.value} onChange={picker.onChange} disabled={disabled} />
     </span>
   );
 }
