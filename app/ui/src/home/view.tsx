@@ -24,7 +24,7 @@ import { type RepoState } from "./branch";
 import { type DraftProject, type WorkIn } from "./pills";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
-import { nightLook, OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
+import { OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
 
@@ -179,7 +179,7 @@ export function HomeView(props: HomeProps) {
   const setUp = props.groups?.find((group) => group.unavailable);
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
-    <div className={projects ? "min-w-0" : "invisible min-w-0"}>
+    <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
       <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} />
     </div>
   );
@@ -270,7 +270,6 @@ export function HomeView(props: HomeProps) {
       }
       onDragOver={files.onDragOver}
       onDrop={files.onDrop}
-      look={nightLook(props.overnight === true)}
       tiles={files.tilesRow}
       plus={extras.plus}
       level={slim ? undefined : <>{props.level}{night}</>}

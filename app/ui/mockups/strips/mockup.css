@@ -1,0 +1,7 @@
+@import "../../src/theme.css";
+/* The mockup pages' own classes, which theme.css doesn't scan for. */
+@source "./";
+/* The space colour Home tints with. */
+main {
+  --tint: var(--color-tile-sky);
+}

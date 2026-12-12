@@ -33,7 +33,7 @@ import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
 import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeOver } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
-import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
+import { NightReady, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import type { Runner } from "../../../shared/session/run";
@@ -420,7 +420,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       // Kept while an approval has its place, so the draft and its caret stay.
       hidden={approval}
       shell={shell && !toWorker}
-      look={nightLook(night !== null)}
       onDragOver={files.onDragOver}
       onDrop={files.onDrop}
       tiles={
