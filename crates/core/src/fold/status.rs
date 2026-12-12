@@ -113,7 +113,10 @@ pub fn works(fold: &Fold, live: &Live) -> bool {
     let t = adapters::get(&turn.backend).map(|a| a.timing());
     let quiet_ms = t.map_or(30_000, |t| [t.no_start_ms, t.stall_ms][turn.began as usize]);
     let silence = live.now.saturating_sub(fold.last_out.max(delivered));
-    silence < quiet_ms || (!turn.tools.is_empty() && live.running_below > 0)
+    silence < quiet_ms
+        || !fold.agents.is_empty()
+        || fold.pending.wakes()
+        || (!turn.tools.is_empty() && live.running_below > 0)
 }
 
 /// How long after a limit an automatic switch counts as on its way; one not made by then found
@@ -465,7 +468,11 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if silence < timing.silent_ms {
         return ("working", Value::Null);
     }
-    if !turn.tools.is_empty() && live.running_below > 0 {
+    if (!turn.tools.is_empty() && live.running_below > 0)
+        || !fold.agents.is_empty()
+        || fold.pending.wakes()
+        || live.jobs > 0
+    {
         return (
             "working",
             json!({"tool_running": true, "silent_ms": silence}),

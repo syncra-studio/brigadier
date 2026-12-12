@@ -1,5 +1,6 @@
-import { type RefObject, type SVGProps, useEffect, useRef, useState } from "react";
+import { type RefObject, type SVGProps, useEffect, useId, useRef, useState } from "react";
 
+import { PROJECT_SPECTRUM } from "../../../shared/projects";
 import { cx } from "../components/cx";
 
 /*
@@ -40,33 +41,42 @@ function setRect(el: SVGRectElement | null, cx: number, width: number, height: n
   el.setAttribute("rx", String(w / 2));
 }
 
+/** Double-cycle spectrum so translating 0..-256 loops seamlessly across the 256-unit mark. */
+const SPECTRUM_STOPS = [...PROJECT_SPECTRUM, ...PROJECT_SPECTRUM, PROJECT_SPECTRUM[0]];
+
 /** Animates the SVG bars directly in the DOM on rAF (zero React re-renders), pausing when offscreen or hidden. */
 function useDirectSpin(
   svgRef: RefObject<SVGSVGElement | null>,
   stripeRefs: RefObject<(SVGRectElement | null)[]>,
   coreRefs: RefObject<(SVGRectElement | null)[]>,
+  gradRef: RefObject<SVGLinearGradientElement | null>,
   spinning: boolean,
+  spectrum: boolean,
   enabled: boolean,
 ): void {
   const spinningRef = useRef(spinning);
   const visibleRef = useRef(true);
   const frame = useRef<number | null>(null);
-  const state = useRef({ at: 0, speed: 0, last: 0 });
+  const state = useRef({ at: 0, speed: 0, last: 0, elapsed: 0 });
 
   useEffect(() => {
     spinningRef.current = spinning;
     if (!enabled || typeof document === "undefined") return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
-    const apply = (offset: number) => {
+    const apply = (offset: number, elapsed: number) => {
       const t = offset / COLUMN_GAP;
+      const wave = spectrum ? Math.min(1, state.current.speed / SPIN_SPEED) : 0;
       for (let i = 0; i < COLUMNS.length; i++) {
         const column = COLUMNS[i]!;
         const x = FIRST_COLUMN_X + column * COLUMN_GAP + offset;
-        const sh = (STRIPES[column] ?? 0) * (1 - t) + (STRIPES[column + 1] ?? 0) * t;
-        const ch = (CORE_BARS[column] ?? 0) * (1 - t) + (CORE_BARS[column + 1] ?? 0) * t;
+        const sh = ((STRIPES[column] ?? 0) * (1 - t) + (STRIPES[column + 1] ?? 0) * t) * (1 + wave * 0.22 * Math.sin(elapsed * 6.5 - i * 0.5));
+        const ch = ((CORE_BARS[column] ?? 0) * (1 - t) + (CORE_BARS[column + 1] ?? 0) * t) * (1 + wave * 0.1 * Math.sin(elapsed * 6.5 - i * 0.6 + 1.2));
         setRect(stripeRefs.current[i] ?? null, x, 4.4, sh);
         setRect(coreRefs.current[i] ?? null, x, 9.6, ch);
+      }
+      if (spectrum && gradRef.current) {
+        gradRef.current.setAttribute("gradientTransform", `translate(${-((elapsed * 96) % 256)} 0)`);
       }
     };
 
@@ -76,17 +86,18 @@ function useDirectSpin(
       const s = state.current;
       const dt = Math.min(now - s.last, 50) / 1000;
       s.last = now;
+      s.elapsed += dt;
       if (spinningRef.current) s.speed = Math.min(SPIN_SPEED, s.speed + (SPIN_SPEED / SPIN_RAMP_S) * dt);
       else s.speed = Math.max(SPIN_CRAWL, Math.min(s.speed, Math.sqrt(2 * SPIN_BRAKE * (COLUMN_GAP - s.at))));
       s.at += s.speed * dt;
       if (!spinningRef.current && s.at >= COLUMN_GAP) {
         s.at = 0;
         s.speed = 0;
-        apply(0);
+        apply(0, 0);
         return;
       }
       s.at %= COLUMN_GAP;
-      apply(s.at);
+      apply(s.at, s.elapsed);
       frame.current = requestAnimationFrame(step);
     };
 
@@ -123,13 +134,13 @@ function useDirectSpin(
       io?.disconnect();
       stop();
     };
-  }, [spinning, enabled, svgRef, stripeRefs, coreRefs]);
+  }, [spinning, spectrum, enabled, svgRef, stripeRefs, coreRefs, gradRef]);
 }
 
 /** A vertical bar with round ends centred on (`cx`, 128); one shorter than it is wide narrows to a dot. */
-const bar = (key: string, cx: number, width: number, height: number, ref: (el: SVGRectElement | null) => void) => {
+const bar = (key: string, cx: number, width: number, height: number, fill: string, ref: (el: SVGRectElement | null) => void) => {
   const w = Math.min(width, height);
-  return <rect key={key} ref={ref} x={w > 0 ? cx - w / 2 : 0} y={w > 0 ? 128 - height / 2 : 0} width={w > 0 ? w : 0} height={w > 0 ? height : 0} rx={w > 0 ? w / 2 : 0} />;
+  return <rect key={key} ref={ref} fill={fill} x={w > 0 ? cx - w / 2 : 0} y={w > 0 ? 128 - height / 2 : 0} width={w > 0 ? w : 0} height={w > 0 ? height : 0} rx={w > 0 ? w / 2 : 0} />;
 };
 
 /**
@@ -166,38 +177,51 @@ function SmallCut({ size }: { size: number }) {
 export function BrigadierMark({
   spinOnHover = false,
   spinning = false,
+  spectrum = false,
   pixels,
   under2x,
   ...props
-}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; pixels?: number; under2x?: number }) {
+}: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; spectrum?: boolean; pixels?: number; under2x?: number }) {
   // shortcut: read at render, so a window dragged to a screen of another scale redraws it on its next render.
   const ratio = typeof window !== "undefined" && typeof window.devicePixelRatio === "number" ? window.devicePixelRatio : 2;
   const small = pixels ?? (ratio < 2 ? under2x : undefined);
   const grid = small && (ratio < 2 ? Math.max(2, Math.round((small * ratio) / 2) * 2) : small);
   const extent = grid && ratio < 2 ? grid / ratio : undefined;
   const [hovered, setHovered] = useState(false);
+  const gradId = `bm-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const gradRef = useRef<SVGLinearGradientElement | null>(null);
   const stripeRefs = useRef<(SVGRectElement | null)[]>([]);
   const coreRefs = useRef<(SVGRectElement | null)[]>([]);
-  useDirectSpin(svgRef, stripeRefs, coreRefs, spinning || (spinOnHover && hovered), !grid);
+  useDirectSpin(svgRef, stripeRefs, coreRefs, gradRef, spinning || (spinOnHover && hovered), spectrum, !grid);
+  const fill = spectrum ? `url(#${gradId})` : "currentColor";
   const mark = (
     <svg
       ref={svgRef}
       viewBox="0 0 256 256"
-      fill="currentColor"
+      fill={fill}
       aria-hidden
       onPointerEnter={spinOnHover ? () => setHovered(true) : undefined}
       onPointerLeave={spinOnHover ? () => setHovered(false) : undefined}
       {...props}
       {...(extent && { width: extent, height: extent, className: "size-auto shrink-0" })}
     >
+      {spectrum && (
+        <defs>
+          <linearGradient ref={gradRef} id={gradId} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={512} y2={0}>
+            {SPECTRUM_STOPS.map((colour, index) => (
+              <stop key={`${colour}-${index}`} offset={index / (SPECTRUM_STOPS.length - 1)} stopColor={`var(--color-tile-${colour.toLowerCase()})`} />
+            ))}
+          </linearGradient>
+        </defs>
+      )}
       {grid ? (
         <SmallCut size={grid} />
       ) : (
         <>
-          {COLUMNS.map((column, i) => bar(`s${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 4.4, STRIPES[column] ?? 0, (el) => { stripeRefs.current[i] = el; }))}
-          <circle cx={128} cy={128} r={59} />
-          {COLUMNS.map((column, i) => bar(`c${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 9.6, CORE_BARS[column] ?? 0, (el) => { coreRefs.current[i] = el; }))}
+          {COLUMNS.map((column, i) => bar(`s${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 4.4, STRIPES[column] ?? 0, fill, (el) => { stripeRefs.current[i] = el; }))}
+          <circle cx={128} cy={128} r={59} fill={fill} />
+          {COLUMNS.map((column, i) => bar(`c${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 9.6, CORE_BARS[column] ?? 0, fill, (el) => { coreRefs.current[i] = el; }))}
         </>
       )}
     </svg>

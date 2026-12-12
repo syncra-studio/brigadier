@@ -2,10 +2,10 @@
 // files this JSX runtime (metro.config.js), which swaps their svg tags for react-native-svg's and their Tailwind
 // classes for the theme's values.
 import { Fragment, jsx as reactJsx, jsxs as reactJsxs } from "react/jsx-runtime";
-import { Circle, Path, Rect, Svg, Text } from "react-native-svg";
+import { Circle, Defs, G, LinearGradient, Path, Rect, Stop, Svg, Text } from "react-native-svg";
 import { color, colorOf, opacity, space, spacing } from "./theme";
 
-const TAGS: Record<string, unknown> = { svg: Svg, path: Path, circle: Circle, rect: Rect, text: Text };
+const TAGS: Record<string, unknown> = { svg: Svg, path: Path, circle: Circle, rect: Rect, text: Text, defs: Defs, linearGradient: LinearGradient, stop: Stop, g: G };
 const camel = (s: string) => s.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
 /** The classes an icon carries, as the props they mean; the rest (shrink-0, a CSS hook) draws nothing here. */
@@ -28,6 +28,11 @@ function props(tag: string, given: Record<string, unknown>) {
   if (out.height === "1em") out.height = spacing.iconMd;
   // The desktop's currentColor is the text's around it; react-native-svg's is black, so the text's own default.
   if (tag === "svg" && out.color === undefined) out.color = color.foreground;
+  // Resolve CSS token variables (e.g. var(--color-tile-coral)) for shared SVG gradients.
+  if (typeof out.stopColor === "string") {
+    const token = /^var\(--color-([a-z0-9-]+)\)$/.exec(out.stopColor)?.[1];
+    if (token) out.stopColor = colorOf(token);
+  }
   // react-native-svg has no pathLength: a circle's dashes are scaled to its real length instead.
   if (pathLength !== undefined && tag === "circle" && typeof out.strokeDasharray === "string") {
     const scale = (2 * Math.PI * Number(out.r)) / Number(pathLength);
