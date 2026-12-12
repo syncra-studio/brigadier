@@ -101,10 +101,10 @@ export function newChatIn(project: string, worktree: string, name: string): void
   selectTab(HOME, CHAT);
 }
 
-/** New chat, from anywhere: the draft last open, as it was left; with one open already, nothing changes. */
+/** New chat, from anywhere: Home in the sidebar's space (by its own key and Inbox id: sidebar/space.tsx imports this file); in the Inbox, the draft last open. */
 export function newChat(): void {
-  if (window.location.hash === "") return;
-  newSession(draft.get().project);
+  const space = JSON.parse(localStorage.getItem("sidebar.space") ?? '"all"') as string;
+  newSession(space === "all" ? draft.get().project : space);
 }
 
 const keyOf = (project: string | null) => draftKey({ project });

@@ -2931,6 +2931,22 @@
     transition: none;
   }
 }
+/* Home alone takes a little of the space's colour (frame-ground's tint), as Arc's empty page; threads and pages stay neutral. */
+@utility home-tint {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--tint) 13%, transparent) 0%, color-mix(in srgb, var(--tint) 5%, transparent) 70%);
+}
+/* Home's composer is the page's one bar: the glass ⌘K has, its words ⌘K's size. */
+@utility home-composer {
+  & [data-slot="composer-card"] {
+    background-color: var(--color-material);
+    backdrop-filter: blur(var(--blur-material)) saturate(170%);
+    box-shadow: var(--shadow-material);
+  }
+  & [data-slot="composer-field"] {
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+  }
+}
 /* Home's mark brightening under the pointer. */
 @utility hero-mark {
   transition-property: opacity;

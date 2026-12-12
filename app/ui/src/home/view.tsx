@@ -306,8 +306,8 @@ export function HomeView(props: HomeProps) {
   // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
   if (props.review) return composer;
   return (
-    <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero and its starter pills centred in the space above the composer, pinned at the bottom. */}
+    <div className="home-tint scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {/* The hero, the composer under it as the page's one glass bar, then the starter pills, centred together. */}
       <div className="flex min-h-fit flex-1 flex-col items-center justify-center gap-6 px-4 py-8">
         <div className="flex flex-col items-center gap-5 select-none">
           <BrigadierMark spinOnHover className="hero-mark size-14 text-foreground opacity-60 hover:opacity-100" />
@@ -327,6 +327,7 @@ export function HomeView(props: HomeProps) {
             )}
           </h1>
         </div>
+        <div className="home-composer -mb-3 w-full">{composer}</div>
         <HomeDiscover
           fresh={Boolean(props.fresh)}
           onTry={(prompt) => {
@@ -336,7 +337,6 @@ export function HomeView(props: HomeProps) {
           }}
         />
       </div>
-      <div className="shrink-0">{composer}</div>
     </div>
   );
 }

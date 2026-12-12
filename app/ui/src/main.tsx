@@ -95,7 +95,7 @@ function App() {
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
   useDeviceWindows();
-  // ⌘N and File › New Chat: the draft last open, from anywhere [D184].
+  // ⌘N and File › New Chat: Home in the space showing, from anywhere [D184].
   useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
     if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
@@ -230,6 +230,8 @@ function Shell({ hash, active, rows, prs, notes, children }: { hash: string; act
   // The Pull Requests page lights its tile [D194].
   const pulls = hash.startsWith("#pull-requests");
   const home = active === null && prs === undefined && notes === undefined;
+  // Home is the space's: switching spaces on Home shows that project's draft; the Inbox keeps the one open.
+  useEffect(() => void (home && space !== ALL && setHomeDraft({ project: space })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const page = home ? "home" : pulls ? "pulls" : notes !== undefined ? "notes" : null;
   const { pane } = useLibrary();
