@@ -7,7 +7,7 @@ import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ask, useDaemon } from "../daemon";
 import { newSession } from "../home/start";
-import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Plugin, Plus, Settings, Sidebar as SidebarIcon, Unarchive } from "../icons";
+import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, Settings, Unarchive } from "../icons";
 import { Stack, StickyNote } from "../icons/tab";
 import { errorText, run, store } from "../onboarding/api";
 import { nextProjectTint, useCandidates } from "../projects/adding";
@@ -275,7 +275,7 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
                           className={cx("me-1", kept ? "text-link hover:text-link" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100")}
                           onClick={() => toggle(each)}
                         >
-                          <SidebarIcon />
+                          {kept ? <PinFilled /> : <Pin />}
                         </CardButton>
                       </li>
                     );
