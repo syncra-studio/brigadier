@@ -224,7 +224,12 @@ const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; colour:
 /** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
 export function PageChip({ page }: { page: AppPagePinId }) {
   const { icon, colour } = PAGE_TILES[page];
-  return <NavBadge icon={icon} tone={`bg-group-${colour}`} />;
+  // The colour by attribute, as the tile has it: a built class name would not be generated.
+  return (
+    <span data-group-color={colour} className="contents">
+      <NavBadge icon={icon} tone="bg-(--group)" />
+    </span>
+  );
 }
 
 /** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */

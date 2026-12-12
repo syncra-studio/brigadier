@@ -2064,7 +2064,7 @@
     color: var(--color-foreground);
   }
   /* A coloured tile (look B): its group's colour, the picture white and 20 across, lit with a white ring inside,
-     hovered a touch brighter. */
+     hovered a touch brighter; the focus ring sits just outside, on the sidebar, so it shows on a blue tile too. */
   &[data-group-color] {
     background-color: var(--group);
     color: var(--color-chat-title);
@@ -2075,6 +2075,9 @@
     }
     &:hover {
       filter: brightness(1.07);
+    }
+    &:focus-visible {
+      outline-offset: var(--focus-ring-width);
     }
     &[aria-current="page"] {
       box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-chat-title) 90%, transparent);

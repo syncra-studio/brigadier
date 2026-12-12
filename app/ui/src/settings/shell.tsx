@@ -260,7 +260,7 @@ const onHash = (listener: () => void) => {
 
 /**
  * The Settings window's page: the lights' row, then its nav at the left and the page at the right, as the owner's
- * drawing (mockup C). Extensions keeps its own nav, with its way back to the rest. It loads what its pages read, as
+ * drawing (mockup C). It loads what its pages read, as
  * the main window does at start.
  */
 export function SettingsWindow() {

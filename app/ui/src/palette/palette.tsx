@@ -93,7 +93,6 @@ const COMMANDS: { id: string; title: string; page?: AppPagePinId }[] = [
   { id: "settings", title: "Settings" },
   ...APP_PAGES.map((each) => ({ id: `page:${each.page}`, title: each.label, page: each.page })),
 ];
-const SETTINGS = settingsPage("general");
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
 const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
@@ -193,7 +192,7 @@ const end = (detail: ReactNode, verb = "Open") => (
 function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") {
-    const icon = result.page ? <PageChip page={result.page} /> : result.id === "settings" ? <NavBadge icon={SETTINGS.icon} tone={SETTINGS.tone} /> : <PlayTriangle />;
+    const icon = result.page ? <PageChip page={result.page} /> : result.id === "settings" ? <SettingsChip /> : <PlayTriangle />;
     return <MenuRow icon={icon} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
   }
   if (result.kind === "project") {
@@ -435,4 +434,10 @@ export function GlobalSearch() {
       onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
     />
   );
+}
+
+// Looked up on draw: SETTINGS_PAGES is not built yet when this module loads (import cycle).
+function SettingsChip() {
+  const { icon, tone } = settingsPage("general");
+  return <NavBadge icon={icon} tone={tone} />;
 }
