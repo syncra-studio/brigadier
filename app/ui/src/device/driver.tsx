@@ -82,7 +82,8 @@ export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { 
       </span>
     );
   return (
-    <span data-slot="device-driver" className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-menu border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
+    // The pen's agent pill (brigadier.pen Q5726): one glass capsule, the hand back as blue words.
+    <span data-slot="device-driver" className="glass flex max-w-full min-h-control-md shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-capsule py-1 ps-3 pe-1 text-xs">
       <span className="flex min-w-0 items-center gap-1.5 pe-1">
         <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
         <span className="min-w-12 truncate font-medium">{driving.title}</span>
@@ -101,7 +102,7 @@ export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { 
           </Button>
         )}
         {hand && (
-          <Button size="xs" onClick={hand}>
+          <Button size="xs" variant="link-blue" className="font-semibold" onClick={hand}>
             {driving.waiting ? W.continue : W.takeOver}
           </Button>
         )}

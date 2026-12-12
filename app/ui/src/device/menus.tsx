@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
-import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, MenuRow } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
-import { Check, ChevronDown, ExternalLink, Spinner } from "../icons";
+import { Check, ChevronDown, DotsHorizontal, ExternalLink, Phone, Spinner } from "../icons";
 import { PictureInPicture } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { cx } from "../components/cx";
@@ -100,7 +100,6 @@ function Accurate({ on }: { on: DeviceActions }) {
 
 // Each menu under its trigger, at the side it opens from, shifted only as far as the window needs (never flipped, nor beside it; a tall list scrolls).
 export const KEEP = { align: "shift", fallbackAxisSide: "none" } as const;
-const MENU_TRIGGER = "rounded-control px-2 py-1 outline-none hover:bg-fill data-popup-open:bg-fill";
 const item = (title: string, onClick?: () => void, keys?: string) => (
   <DropdownMenuItem onClick={onClick}>
     {title}
@@ -118,6 +117,7 @@ export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: stri
   const plain = (each: Device) => (
     <DropdownMenuItem key={each.id} onClick={() => pick(each.id)}>
       {each.name}
+      <span className="ms-auto ps-3 text-xs text-link">{W.boot}</span>
     </DropdownMenuItem>
   );
   return KINDS.map((kind) => {
@@ -126,7 +126,10 @@ export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: stri
     if (!newest) return null;
     return (
       <DropdownMenuSub key={kind}>
-        <DropdownMenuSubTrigger>{kind}</DropdownMenuSubTrigger>
+        <DropdownMenuSubTrigger>
+          <Phone />
+          {kind}
+        </DropdownMenuSubTrigger>
         <DropdownMenuSubContent className={SURFACE}>
           <DropdownMenuLabel>{newest}</DropdownMenuLabel>
           {all.filter((each) => each.os === newest).map(plain)}
@@ -145,15 +148,19 @@ export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: stri
 
 type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null };
 
-/** A device still booting has a spinner in place of the booted dot. */
-export function BootingRow({ device, onClick }: { device: Device; onClick: () => void }) {
+/** A running device's row in the pickers: the phone, its name over its runtime and state, a mark at the end. */
+export function DeviceRow({ name, detail, icon = <Phone />, end, warn, onClick }: { name: string; detail: string; icon?: ReactNode; end?: ReactNode; warn?: boolean; onClick: () => void }) {
   return (
     <DropdownMenuItem onClick={onClick}>
-      <span className="flex w-4 shrink-0 justify-center"><Spinner className="size-icon-xs text-muted-foreground motion-safe:animate-spin" /></span>
-      <span className="min-w-0 flex-1 truncate">{device.name}</span>
-      <DropdownMenuShortcut>{device.os}</DropdownMenuShortcut>
+      <MenuRow twoLine icon={icon} title={name} detail={<span className={cx(warn && "text-warning")} title={detail}>{detail}</span>} />
+      {end && <span className="ms-auto flex shrink-0 ps-2 pe-0.5">{end}</span>}
     </DropdownMenuItem>
   );
+}
+
+/** A device still booting has a spinner in place of the phone. */
+export function BootingRow({ device, onClick }: { device: Device; onClick: () => void }) {
+  return <DeviceRow name={device.name} detail={`${device.os} · ${W.bootingNow}`} icon={<Spinner className="motion-safe:animate-spin" />} onClick={onClick} />;
 }
 
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
@@ -166,30 +173,27 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   const row = (each: Shown) => {
     const otherLease = each.lease && each.lease !== session ? sessionTitle(each.lease) : undefined;
     return (
-      <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
-        <span className="flex w-4 shrink-0 justify-center">
-          {each.id === device.id ? <Check className="size-icon-sm" /> : each.booted ? <span className={cx("size-1.5 rounded-full", otherLease ? "bg-warning" : "bg-success")} /> : null}
-        </span>
-        <span className="min-w-0 flex-1 truncate">{each.name}</span>
-        <DropdownMenuShortcut className="max-w-36 truncate" title={otherLease ? W.inUseBy(otherLease) : each.os}>
-          {otherLease ? W.inUseBy(otherLease) : each.os}
-        </DropdownMenuShortcut>
-      </DropdownMenuItem>
+      <DeviceRow
+        key={each.id}
+        name={each.name}
+        detail={otherLease ? W.inUseBy(otherLease) : `${each.os} · ${W.booted}`}
+        warn={Boolean(otherLease)}
+        end={each.id === device.id && <Check className="size-icon-md" />}
+        onClick={() => on.device?.(each.id)}
+      />
     );
   };
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex min-w-0 items-center gap-1 rounded-control px-1.5 py-1 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
+      <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule ps-2.5 pe-2 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
+        <Phone className="size-icon-sm shrink-0 text-muted-foreground" />
         <span className="truncate font-medium">{device.name}</span>
-        <span className="shrink-0 text-muted-foreground">{device.os}</span>
-        <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
+        <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
-        {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
         {booting.map((each) => (
           <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />
         ))}
-        {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
         {booted.map(row)}
         {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
         <Unbooted devices={rest} pick={(id) => on.device?.(id)} />
@@ -207,9 +211,9 @@ type MenuProps = { ios: boolean; flags: Flags; on: DeviceActions; run: (name: Ke
 
 export function EditMenu({ ios, flags, on, run }: MenuProps) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.edit}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{W.edit}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-60", SURFACE)}>
         {item(W.undo, () => run("undo"), SHOWN.undo)}
         {item(W.redo, () => run("redo"), SHOWN.redo)}
         <DropdownMenuSeparator />
@@ -225,8 +229,8 @@ export function EditMenu({ ios, flags, on, run }: MenuProps) {
         {/* Xcode 27.2 syncs the Mac's clipboard into a simulator itself, so iOS has no Get (D81). */}
         {!ios && item(W.getClipboard, on.getClipboard)}
         {item(W.sendClipboard, on.sendClipboard)}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 
@@ -378,9 +382,9 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
     void on.toggles?.().then((state) => n === asked.current && setKnown((was) => ({ ...was, state })));
   };
   return (
-    <DropdownMenu onOpenChange={(open) => open && read(true)}>
-      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.deviceMenu}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
+    <DropdownMenuSub onOpenChange={(open) => open && read(true)}>
+      <DropdownMenuSubTrigger>{W.deviceMenu}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-60", SURFACE)}>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.appearance}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className={SURFACE}>
@@ -445,16 +449,16 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
         <Buttons ios={ios} action={action} on={on} />
         {known.names.length > 0 && <DropdownMenuLabel>{W.conditions}</DropdownMenuLabel>}
         <Conditions ios={ios} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 
 export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & { place: Place }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger className={MENU_TRIGGER}>{W.view}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{W.view}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-60", SURFACE)}>
         {item(W.zoomIn, () => run("zoomIn"), SHOWN.zoomIn)}
         {item(W.zoomOut, () => run("zoomOut"), SHOWN.zoomOut)}
         {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
@@ -466,6 +470,25 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
           <DropdownMenuSubTrigger>{W.openIn}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className={SURFACE}>{places(place, on)}</DropdownMenuSubContent>
         </DropdownMenuSub>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/** The pill's More (the pen's simulators design has no room for the rest): Screenshot and Record, then Edit, Device and View. */
+export function MoreMenu({ ios, action, flags, apps, app, place, on, run, className }: MenuProps & { action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; className?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip="More" size="icon-md" className={className} />}>
+        <DotsHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-56", SURFACE)}>
+        {item(W.screenshot, () => run("screenshot"), SHOWN.screenshot)}
+        {item(flags.recording ? W.stopRecording : W.record, () => run("record"), SHOWN.record)}
+        <DropdownMenuSeparator />
+        <EditMenu ios={ios} flags={flags} on={on} run={run} />
+        <DeviceMenu ios={ios} action={action} flags={flags} apps={apps} app={app} on={on} run={run} />
+        <ViewMenu place={place} on={on} run={run} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
