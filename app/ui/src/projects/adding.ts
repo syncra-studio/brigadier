@@ -216,11 +216,11 @@ async function withWho(dest: string, who?: GitIdentity) {
   if (!known.set) throw new Asks(known);
 }
 
-/** Starts an empty project named `name` in the usual folder; the name's problem, if any. */
-export function startEmpty(name: string, tint: number): string | null {
+/** Starts an empty project named `name` in `parent`, the usual folder unless another was chosen; the name's problem, if any. */
+export function startEmpty(name: string, tint: number, parent = parentFolder()): string | null {
   const problem = folderProblem(name.trim());
   if (problem) return problem;
-  const dest = `${parentFolder()}${name.trim()}`;
+  const dest = `${parent.replace(/\/*$/, "/")}${name.trim()}`;
   const id = start(newProjectId(), dest, ADD_WORDS.starting, { tint }, async (id, look, who) => (await withWho(dest, who), addProject(dest, ["init", dest], id, look)));
   land(id);
   return null;
