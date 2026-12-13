@@ -9,7 +9,7 @@
 import "../spaces/shim";
 import "../../src/panel/git";
 
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
@@ -111,7 +111,7 @@ function Page() {
   const owner = home ? HOME : active;
   return (
     <div className="fixed inset-0">
-      <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={here.colour} style={view.soft ? ({ "--tint-strength": "18%" } as CSSProperties) : undefined} data-library="projects">
+      <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={here.colour} data-intensity={view.soft ? 40 : undefined} data-library="projects">
         <Sidebar />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">
           <TabbedMain owner={owner} archived={false}>
