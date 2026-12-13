@@ -5,6 +5,8 @@ import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
+import { MAC } from "../device/menus";
+import { pressOf } from "../shortcuts";
 import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Reload, Search, Sparkle, Spinner, X } from "../icons";
 import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, useBrowserFind } from "./find";
@@ -100,10 +102,10 @@ export function FindBar({ id, input, onClose }: { id: string; input: RefObject<H
         <span data-slot="browser-find-count" aria-live="polite" className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums select-none">
           {label}
         </span>
-        <TooltipIconButton tooltip="Previous match" shortcut="⇧↵" size="icon-xs" disabled={!find.found} onClick={() => step(true)}>
+        <TooltipIconButton tooltip="Previous match" shortcut={MAC ? "⇧↵" : pressOf("Shift+Enter")} size="icon-xs" disabled={!find.found} onClick={() => step(true)}>
           <ChevronUp />
         </TooltipIconButton>
-        <TooltipIconButton tooltip="Next match" shortcut="↵" size="icon-xs" disabled={!find.found} onClick={() => step(false)}>
+        <TooltipIconButton tooltip="Next match" shortcut={MAC ? "↵" : pressOf("Enter")} size="icon-xs" disabled={!find.found} onClick={() => step(false)}>
           <ChevronDown />
         </TooltipIconButton>
         <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
