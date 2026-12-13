@@ -12,7 +12,7 @@ const START_LEAD_S = 0.05;
 /** How long it fades out over when the welcome closes before it has finished. */
 const FADE_S = 0.6;
 /** How long it fades out over by itself, from the moment the Continue button has landed. */
-const OUTRO_S = 3;
+const OUTRO_S = 5;
 
 let loading: Promise<{ context: AudioContext; buffer: AudioBuffer }> | null = null;
 
