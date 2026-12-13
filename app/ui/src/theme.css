@@ -1864,6 +1864,10 @@
   &[data-library-open][data-state="expanded"]:not([data-paging]) > :is(.titlebar-nav, .session-tab-bar) {
     visibility: hidden;
   }
+  /* Shut and settled, the Library lies under the sidebar and card: hidden, so its drag regions don't take their clicks. */
+  &:not([data-library-open]):not([data-paging]) .library-page {
+    visibility: hidden;
+  }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
     margin-top: calc(var(--spacing-tab-bar) - (var(--spacing-tab-bar) - var(--spacing) * 2.5) * var(--sidebar-page) * (1 - var(--sidebar-fold)));

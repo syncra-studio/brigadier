@@ -14,7 +14,8 @@ function early<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => fetch().then((page) => ({ default: page })));
   requestIdleCallback(() => void fetch());
   return (props: P) => {
-    const Page = got ?? Lazy;
+    // Kept once mounted: switching from Lazy to the loaded page would mount it afresh.
+    const [Page] = useState(() => got ?? Lazy);
     return <Page {...props} />;
   };
 }

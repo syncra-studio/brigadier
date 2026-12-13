@@ -149,7 +149,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
         <KeptPanes panes={VALID_PANES} pane={pane}>
           {(each) =>
             each === "projects" ? (
-              <ProjectsPane spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
+              <ProjectsPane shown={each === pane} spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
             ) : each === "archive" ? (
               <ArchivePane onClose={close} />
             ) : (
@@ -171,7 +171,8 @@ const lastUsed = (each: Space) => Math.max(each.project!.added, ...each.rows.map
  * Projects: a search over one list of the projects added, in sections (each space's, then the rest newest first), each row
  * with its sidebar toggle; beside it the chosen project's sessions and Open, which lands on its space. ↑↓ choose, ↵ opens.
  */
-function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpace, onClose }: {
+function ProjectsPane({ shown, spaces, space, active, offline, onOpen, onRename, onSpace, onClose }: {
+  shown: boolean;
   spaces: Space[];
   space: string;
   active: string | null;
@@ -187,8 +188,8 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
   const side = useRef<HTMLDivElement>(null);
   // The search takes the keys as Projects shows, not when it's mounted hidden.
   useEffect(() => {
-    if (library) side.current?.querySelector("input")?.focus({ preventScroll: true });
-  }, [library]);
+    if (library && shown) side.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [library, shown]);
   const typed = query.trim().toLowerCase();
   const found = spaces.filter((each) => each.project?.name.toLowerCase().includes(typed));
   // Those in the sidebar under their space's name (no name with one space), then the rest newest first.
