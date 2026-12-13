@@ -10,7 +10,7 @@
 // The light theme is the mockups' own (theme.css's theme-light), which has no thread yet: look at it on Home and ⌘K.
 import "../spaces/shim";
 import "../../src/panel/git";
-import { useEffect, useState } from "react";
+import { createRef, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
@@ -29,7 +29,7 @@ import { Lights } from "../pages/project";
 import { WorkingLine } from "../../src/components/thread/work";
 import { SessionComposer } from "../../src/session/composer";
 import type { Item, Turn } from "../../src/thread/item";
-import { type Source, Thread } from "../../src/thread/thread";
+import { type Source, Thread, type ThreadHandle } from "../../src/thread/thread";
 import { Caption, Foot, Header } from "../spaces/parts";
 import { ALL_ROWS, row, rowsInSpace, WORK } from "../space-shape/data";
 import { Column, SpaceList } from "../space-shape/parts";
@@ -79,11 +79,31 @@ const SOURCE: Source = (() => {
   return { subscribe: () => () => {}, get: () => session };
 })();
 
+const thread = createRef<ThreadHandle>();
+
 function ChatBody() {
+  useEffect(() => {
+    // Mid-scroll: the last Rust block's top just under the composer's card's, the rest under it. Kept there as rows are
+    // drawn and measured (a tab opened behind another draws them only as it shows) till the viewer's first wheel, key,
+    // press or touch. By the thread's own scrollBy, as a user's scroll up: it stops following the end.
+    const hold = setInterval(() => {
+      const top = document.querySelector<HTMLElement>(".content-card [data-slot=composer-card]")?.getBoundingClientRect().top ?? 0;
+      const code = [...document.querySelectorAll<HTMLElement>(".content-card .thread-edge-mask pre")].findLast((each) => each.textContent?.includes("fn retry"));
+      const by = code ? code.getBoundingClientRect().top - top - 36 : 0;
+      if (Math.abs(by) >= 1) thread.current?.scrollBy(by);
+    }, 300);
+    const stop = () => clearInterval(hold);
+    const by = ["wheel", "keydown", "pointerdown", "touchstart"];
+    for (const type of by) addEventListener(type, stop, { capture: true, once: true });
+    return () => {
+      stop();
+      for (const type of by) removeEventListener(type, stop, { capture: true });
+    };
+  }, []);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">
-        <Thread id="s1" source={SOURCE} footer={<WorkingLine state="live">Reading the export code</WorkingLine>} />
+        <Thread ref={thread} id="s1" source={SOURCE} footer={<WorkingLine state="live">Reading the export code</WorkingLine>} />
       </div>
       <SessionComposer id="s1" row={row("s1") as unknown as Parameters<typeof SessionComposer>[0]["row"]} offline={false} source={SOURCE} />
     </div>
@@ -106,16 +126,6 @@ function Page() {
     loadProfile();
     setTimeout(() => setReady(true), 150);
     if (at === "new") setTimeout(openSearch, 400);
-    // Mid-scroll: the last code block above the composer's card, and the words above it, under the card. Again as rows
-    // are measured, which moves the end the thread follows.
-    if (chat)
-      for (const wait of [900, 2000, 3500])
-        setTimeout(() => {
-          const scroller = document.querySelector<HTMLElement>(".content-card .thread-edge-mask");
-          const top = document.querySelector<HTMLElement>(".content-card [data-slot=composer-card]")?.getBoundingClientRect().top ?? 0;
-          const code = [...(scroller?.querySelectorAll<HTMLElement>("pre") ?? [])].findLast((each) => each.getBoundingClientRect().top < top + 40);
-          if (scroller && code) scroller.scrollTop += code.getBoundingClientRect().top - top - 36;
-        }, wait);
   }, []);
   const owner = active ?? HOME;
   return (
