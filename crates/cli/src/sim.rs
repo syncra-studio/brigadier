@@ -182,14 +182,46 @@ pub(super) fn settle(data: &Path, devices: Vec<String>) {
 fn let_go_stale(data: &Path) -> Vec<String> {
     let mut devices = vec![];
     for id in records::sessions(data, "used") {
-        let dir = brigadier_core::session_dir(data, &id);
-        let dead = !dir.join("session.json").exists()
-            || matches!(brigadier_core::session::lifecycle(&dir), (Some(_), Value::Null));
-        if !id.starts_with("@home") && dead {
+        if stale(data, &id) {
             devices.extend(records::let_go(data, &id));
         }
     }
     devices
+}
+
+/// Whether a `used` record's session is gone or archived; a Home draft's never is.
+fn stale(data: &Path, id: &str) -> bool {
+    let dir = brigadier_core::session_dir(data, id);
+    !id.starts_with("@home")
+        && (!dir.join("session.json").exists()
+            || matches!(brigadier_core::session::lifecycle(&dir), (Some(_), Value::Null)))
+}
+
+/// How many running devices removing `sessions` would shut down: those Brigadier booted that they
+/// use and no other live session does (`projects remove --check`).
+pub fn stopping(data: &Path, sessions: &[String]) -> usize {
+    use std::collections::HashSet;
+    let ours: Vec<String> = sessions.iter().map(|s| s.replace(':', "_")).collect();
+    let (mut mine, mut kept) = (HashSet::new(), HashSet::new());
+    for (id, devices) in records::all_used(data) {
+        if ours.contains(&id) {
+            mine.extend(devices);
+        } else if !stale(data, &id) {
+            kept.extend(devices);
+        }
+    }
+    let mine: Vec<String> = (records::all_booted(data).into_iter())
+        .filter(|d| mine.contains(d) && !kept.contains(d))
+        .collect();
+    if mine.is_empty() {
+        return 0;
+    }
+    match verbs::devices() {
+        Ok(all) => (all.iter())
+            .filter(|d| (d.booted || d.booting) && mine.contains(&d.udid))
+            .count(),
+        Err(_) => mine.len(),
+    }
 }
 
 /// The daemon's start: what a crash, an offline delete or an older build left is put right. The

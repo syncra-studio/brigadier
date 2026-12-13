@@ -369,8 +369,15 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         // one session's time instead of their sum, so the dialog can open with it [D463].
         let all = &all;
         let by = std::time::Instant::now() + SIZE_FOR;
-        let (facts, lost) = std::thread::scope(|t| {
+        let (facts, lost, simulators) = std::thread::scope(|t| {
             let lost = t.spawn(|| core::worktrees::lost::losses(data, &ids, true));
+            // Its Home draft's devices and its note chats' go with it too.
+            let simulators = t.spawn(|| {
+                let mut all = ids.clone();
+                all.extend(chats.iter().cloned());
+                all.push(format!("@home:{id}"));
+                crate::sim::stopping(data, &all)
+            });
             let mut facts = vec![];
             for chunk in ids.chunks(16) {
                 let each: Vec<_> = (chunk.iter())
@@ -390,7 +397,8 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
                     .collect();
                 facts.extend(each.into_iter().map(|h| h.join().expect("check thread")));
             }
-            (facts, lost.join().expect("check thread"))
+            let simulators = simulators.join().expect("check thread");
+            (facts, lost.join().expect("check thread"), simulators)
         });
         let (mut worktrees, mut bytes, mut over, mut merged, mut branches, mut working) =
             (0, 0, false, 0, vec![], vec![]);
@@ -417,7 +425,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
             "worktrees": worktrees, "bytes": bytes, "over": over, "merged": merged, "branches": branches,
-            "removing": project.removing, "lost": lost}),
+            "removing": project.removing, "lost": lost, "simulators": simulators}),
         );
     }
     // Settling needs a host, which is refused once the project is marked as being removed.
