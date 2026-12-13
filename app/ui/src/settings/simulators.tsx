@@ -242,7 +242,7 @@ function SimulatorsView({
               <Button variant="soft-destructive" size="sm" onClick={() => setAsking(true)}>
                 {W.remove}…
               </Button>
-              <ConfirmDialog open={asking} onOpenChange={setAsking} title={W.removeTitle} description={W.removeBody(kept)} confirm={W.remove} destructive busy={busy} onConfirm={remove} />
+              <ConfirmDialog open={asking} onOpenChange={setAsking} title={W.removeTitle} description={W.removeBody(kept, MAC)} confirm={W.remove} destructive busy={busy} onConfirm={remove} />
             </SetupRow>
           </SettingsCard>
         </SettingsSection>

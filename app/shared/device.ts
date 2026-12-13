@@ -337,7 +337,10 @@ export const SIMULATOR_WORDS = {
   helperReady: (size: number) => `Downloaded · ${mb(size)}`,
   remove: "Remove",
   removeTitle: "Remove Brigadier Simulator?",
-  removeBody: (kept: string) => `Its devices stop, and the download and Brigadier's Android tool and JDK are deleted. Xcode, its iOS runtimes and the Android SDK stay: they're your tools, ${kept}.`,
+  removeBody: (kept: string, mac: boolean) =>
+    mac
+      ? `Its devices stop, and the download and Brigadier's Android tool and JDK are deleted. Xcode, its iOS runtimes and the Android SDK stay: they're your tools, ${kept}.`
+      : `Its devices stop, and Brigadier's Android tool and JDK are deleted. The Android SDK and its emulators stay: they're your tools, ${kept}.`,
   xcode: "Xcode",
   runtime: "iOS runtime",
   androidSdk: "Android SDK",
