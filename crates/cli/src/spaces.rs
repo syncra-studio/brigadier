@@ -58,6 +58,15 @@ fn put(s: &mut Saved, f: &Folder, chats: &[(String, Option<String>)]) -> io::Res
     Ok(())
 }
 
+/// Folders gone, deleted or with their project, take their favorites' pins.
+pub(crate) fn drop_gone_folders(data: &Path) -> io::Result<()> {
+    let folders = spaces::read(data)?.folders;
+    crate::pins::drop_where(data, |each| match each {
+        crate::pins::Pin::Folder { folder, .. } => !folders.iter().any(|f| &f.id == folder),
+        _ => false,
+    })
+}
+
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let saved = match (args[0].as_str(), arg(args, 1)?) {
         ("space", "add") => {
@@ -291,7 +300,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // Its chats and folders go up a level.
         ("folder", "delete") => {
             let id = arg(args, 2)?;
-            spaces::change(data, |s| {
+            let saved = spaces::change(data, |s| {
                 let up = s.folder_mut(id)?.parent.clone();
                 for f in s
                     .folders
@@ -309,7 +318,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 });
                 s.folders.retain(|f| f.id != id);
                 Ok(())
-            })?
+            })?;
+            drop_gone_folders(data)?;
+            saved
         }
         ("folder", "put") if arg(args, 2)? == "--out" => {
             let held = chats(data, &args[3..])?;

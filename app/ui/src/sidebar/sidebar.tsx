@@ -17,6 +17,7 @@ import { HeldChip } from "./held";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
+import { pinOut } from "./pin-drag";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem, tintOf, TAGS } from "./row";
@@ -328,7 +329,7 @@ export function AppSidebar({
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
           <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
           <Pins active={active} rows={shown} />
-          <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
+          <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
             {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
             <div className="sidebar-slides flex min-w-0 flex-1">
               <div ref={track} className="flex h-full w-full will-change-transform">

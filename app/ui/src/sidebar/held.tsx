@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { store } from "../onboarding/api";
+import { useDragEnd } from "./drop";
 
 /*
  * What a drag in the sidebar holds (a chat, a project), drawn small, up and right of the pointer, so it never covers
@@ -32,22 +33,15 @@ export function HeldChip() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => setHeld((was) => was && { ...was, x, y }));
     };
-    const end = () => {
-      cancelAnimationFrame(frame);
-      setHeld(null);
-      heldLabel.set(null);
-    };
     addEventListener("dragstart", start);
     addEventListener("dragover", over);
-    addEventListener("dragend", end);
-    addEventListener("drop", end);
     return () => {
+      cancelAnimationFrame(frame);
       removeEventListener("dragstart", start);
       removeEventListener("dragover", over);
-      removeEventListener("dragend", end);
-      removeEventListener("drop", end);
     };
   }, []);
+  useDragEnd(held !== null, () => (setHeld(null), heldLabel.set(null)));
   if (!held) return null;
   const at = { "--held-x": `${held.x}px`, "--held-y": `${held.y}px` } as CSSProperties;
   return createPortal(
