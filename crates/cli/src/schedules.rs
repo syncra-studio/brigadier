@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
 const MIN: u64 = 60_000;
@@ -22,7 +23,7 @@ const NAME_MAX: usize = 120;
 /// Past this, a due time started late: the daemon was closed or the computer asleep.
 const LATE: u64 = 2 * MIN;
 /// How often the daemon's pass reads the list.
-const EVERY: u64 = 5_000;
+const EVERY: Duration = Duration::from_secs(5);
 const GONE: &str = "Its project is gone, so it was turned off.";
 
 /// When it runs, in local time: `time` "HH:MM", `days` 0 (Sunday) to 6, `at` unix ms.
@@ -315,15 +316,15 @@ fn launch(data: &Path, id: &str, sid: &str, due: u64, start: &[String]) -> Optio
 /// newest only.
 pub fn pass(data: &Path) {
     // The daemon's first pass, and its last.
-    static SEEN: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+    static SEEN: Mutex<Option<(u64, Option<Instant>)>> = Mutex::new(None);
     let now = log::now_ms();
     let started = {
         let mut seen = SEEN.lock().unwrap();
-        let (started, last) = seen.get_or_insert((now, 0));
-        if now.saturating_sub(*last) < EVERY {
+        let (started, last) = seen.get_or_insert((now, None));
+        if last.is_some_and(|l| l.elapsed() < EVERY) {
             return;
         }
-        *last = now;
+        *last = Some(Instant::now());
         *started
     };
     let due = change(data, |saved| {
@@ -444,12 +445,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 }
                 if let Some(when) = given.when {
                     s.when = check_when(when)?;
+                    if s.on {
+                        s.next = next_after(&s.when, now);
+                    }
                 }
                 if given.name.is_some() {
                     s.name = named(given.name, &s.start);
-                }
-                if s.on {
-                    s.next = next_after(&s.when, now);
                 }
             }
             "on" => {
