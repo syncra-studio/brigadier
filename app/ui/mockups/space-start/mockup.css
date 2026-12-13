@@ -1,5 +1,0 @@
-@import "../space-manage/mockup.css";
-/* This folder's own classes, which theme.css doesn't scan for. */
-@source "./";
-/* A frame of the page at 1440x900, the app's window, for looking and screenshots. */
-.shot-frame { width: calc(var(--spacing) * 360); height: calc(var(--spacing) * 225); border: 0; }

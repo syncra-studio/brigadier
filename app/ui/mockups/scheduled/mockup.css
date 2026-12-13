@@ -1,5 +1,0 @@
-@import "../../src/theme.css";
-/* The mockup pages' own classes, which theme.css doesn't scan for. */
-@source "./";
-/* The side panel isn't answered by the fake daemon, as in pages/mockup.css. */
-[data-slot="side"] { display: none; }
