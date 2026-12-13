@@ -186,7 +186,7 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   return (
     <DropdownMenu>
       <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule ps-2.5 pe-2 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
-        <Phone className="size-icon-sm shrink-0 text-muted-foreground @max-sm:hidden" />
+        <Phone className="size-icon-sm shrink-0 text-muted-foreground @max-dialog:hidden" /> {/* The theme has no `sm`; `dialog` is its 24rem. */}
         <span className="truncate font-medium">{device.name}</span>
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
