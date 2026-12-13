@@ -109,7 +109,7 @@ impl Thread {
             quiet: t.quiet,
             joins: None,
             after: None,
-            wake: t.origin == "agent" || t.origin.starts_with("result:"),
+            wake: !t.quiet && (t.origin == "agent" || t.origin.starts_with("result:")),
             phase: 0,
             phase_closed: false,
         });

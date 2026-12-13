@@ -43,18 +43,22 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
-        let Some(turn) = self.turn_id() else {
-            return;
-        };
-        let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
-        let key = |id: String| (super::work::root(&turn).to_string(), id);
         // The agent's next output ends a wait on the user [D77].
         if matches!(
             kind,
             "text" | "text_delta" | "reasoning" | "tool" | "tool_done" | "compaction" | "unknown"
         ) {
             self.end_wait(ts);
+            // Its question withdrawn or steered past: what it does next is a block of its own.
+            if kind != "tool_done" {
+                self.reopen(None, ts);
+            }
         }
+        let Some(turn) = self.turn_id() else {
+            return;
+        };
+        let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
+        let key = |id: String| (super::work::root(&turn).to_string(), id);
         // A step after the cut: the carry-on's text is a reply of its own.
         if let (Some(o), "tool" | "compaction") = (self.open.as_mut(), kind) {
             o.joins = None;

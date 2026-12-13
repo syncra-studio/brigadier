@@ -61,7 +61,8 @@ impl Thread {
     /// A worker of the running or newest held block waits on the user: the block waits from `ts`.
     pub(super) fn worker_waits(&mut self, ts: u64) {
         let held = self.held.values_mut().map(|(o, _)| o).max_by_key(|o| o.at);
-        if let Some(o) = self.open.as_mut().or(held).filter(|o| o.wait.is_none()) {
+        let open = self.open.as_mut().filter(|o| !o.phase_closed);
+        if let Some(o) = open.or(held).filter(|o| o.wait.is_none()) {
             o.wait = Some(ts);
             self.turns[o.at]["waitingSince"] = ts.into();
             self.changed_turns.insert(o.at);

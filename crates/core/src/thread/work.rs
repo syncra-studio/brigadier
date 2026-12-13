@@ -16,7 +16,7 @@ pub(super) fn root(turn: &str) -> &str {
 /// A row of `block`, or of a phase of it after a question was answered.
 pub fn in_block(row: &Value, block: &str) -> bool {
     let id = row["turnId"].as_str().unwrap_or("");
-    id == block || id.strip_prefix(block).is_some_and(|p| p.starts_with(":a"))
+    !id.is_empty() && root(id) == root(block)
 }
 
 impl Thread {
@@ -123,8 +123,10 @@ impl Thread {
             (true, Some(first)) => self.worked(&o.id, first, n - 1, o.kept_till(n), denied),
             _ => Value::Null,
         };
-        let ms = ts.saturating_sub(o.started).saturating_sub(o.waited);
+        let waited = o.waited + o.wait.map_or(0, |since| ts.saturating_sub(since));
+        let ms = ts.saturating_sub(o.started).saturating_sub(waited);
         let turn = &mut self.turns[o.at];
+        turn["waitedMs"] = waited.into();
         turn["status"] = "done".into();
         turn["endedAt"] = ts.into();
         turn["waitingSince"] = Value::Null;
@@ -134,7 +136,7 @@ impl Thread {
             self.push_work(work, ms);
         }
         let o = self.open.as_mut().unwrap();
-        (o.phase_closed, o.wake) = (true, false);
+        (o.phase_closed, o.wake, o.wait, o.waited) = (true, false, None, waited);
     }
 
     /// The question its closed block asked was answered (`at`, when known, is its row): what the
