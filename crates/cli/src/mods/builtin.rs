@@ -128,8 +128,13 @@ fn simulators_entry(data: &Path) -> Value {
         "name": "Simulators",
         "version": env!("CARGO_PKG_VERSION"),
         "tier": "first_party",
-        "line": "Drive iOS Simulators and Android emulators live.",
-        "about": "Streams iOS Simulators and Android emulators inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds.",
+        // iOS Simulators run only on a Mac; elsewhere this is Android's alone.
+        "line": if cfg!(target_os = "macos") { "Drive iOS Simulators and Android emulators live." } else { "Drive Android emulators live." },
+        "about": if cfg!(target_os = "macos") {
+            "Streams iOS Simulators and Android emulators inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds."
+        } else {
+            "Streams Android emulators inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds."
+        },
         "maker": "Brigadier",
         "installed": installed,
         "on": on,
