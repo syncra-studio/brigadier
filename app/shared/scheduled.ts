@@ -35,6 +35,8 @@ export const SCHEDULE_WORDS = {
   view: "View",
   /** The prompt is needed before the schedule can be made. */
   prompt: "Write what each run should do first.",
+  /** Rust refuses a start that carries files: said as soon as one is added, before Save. */
+  files: "A scheduled chat can't carry attached files. Remove them to save it.",
   scheduled: (first: string | null) => (first ? `Scheduled. First run ${first}.` : "Scheduled."),
   failed: (error: string) => `Couldn't change the schedule: ${error}`,
   loadFailed: "Couldn't load the schedules.",
