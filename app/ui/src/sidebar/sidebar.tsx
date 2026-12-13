@@ -3,12 +3,12 @@ import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffec
 import { cx } from "../components/cx";
 import { SidebarPanel } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
-import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
+import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
 import { useCommandHeld } from "../shell/tab-keys";
-import { blocked } from "../shell/titlebar";
-import { askRename, pin, rename, useShown } from "./actions";
+import { blocked, tabsBlocked } from "../shell/titlebar";
+import { askRename, pin, rename, unread, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { placeOf, useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
@@ -20,8 +20,8 @@ import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
-import { SessionRowItem, tintOf } from "./row";
-import { lay, Slide } from "./slide";
+import { SessionRowItem, tintOf, TAGS } from "./row";
+import { lay, Slide, snoozedOpen } from "./slide";
 import { ALL, finished, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
@@ -159,7 +159,8 @@ export function AppSidebar({
   }, [space, draft]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen)), [slides, active, more, seen]);
+  const snoozeOpen = snoozedOpen.use();
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -228,8 +229,8 @@ export function AppSidebar({
 
   // Holding ⌘: the first nine rows' ⌘1–9.
   const commandHeld = useCommandHeld();
-  const latestRef = useRef({ order, active, activeRow, onOpen, current, slides });
-  latestRef.current = { order, active, activeRow, onOpen, current, slides };
+  const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
+  latestRef.current = { order, active, activeRow, onOpen, current, slides, pickedList };
   const reveal = useCallback((id: string) => requestAnimationFrame(() => viewport.current?.querySelector(`[data-space-active] [data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" })), []);
   useEffect(() => {
     if (activeRow) reveal(activeRow.id);
@@ -254,6 +255,28 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
       };
+      // U and E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
+      // the picked rows, else the focused one; never under the commander, a sheet, a dialog or a menu.
+      const focused = document.activeElement?.closest("[data-sidebar=sidebar] [data-row-id]")?.getAttribute("data-row-id");
+      const triage = !!focused && !typing(document.activeElement) && !tabsBlocked();
+      const targets = cur.pickedList.length > 0 ? cur.pickedList : cur.order.filter((each) => each.id === focused);
+      const markUnread = () => {
+        const done = targets.filter((each) => each.finished > 0);
+        const on = !done.every((each) => each.mark === "unread");
+        for (const each of done) unread(each, on);
+      };
+      // The row below the last of them, else above the first: the keyboard stays in the list.
+      const archiveNext = () => {
+        const gone = new Set(targets.map((each) => each.id));
+        const at = cur.order.findLastIndex((each) => gone.has(each.id));
+        const next = cur.order.slice(at + 1).find((each) => !gone.has(each.id)) ?? cur.order.slice(0, at).findLast((each) => !gone.has(each.id));
+        archiveRows(targets);
+        if (!next || at < 0) return;
+        cur.onOpen(next.id);
+        reveal(next.id);
+        // Focus follows, so the next E or U lands on it.
+        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > div > button`)?.focus());
+      };
       // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
       const digit = Number(event.key);
       const nth = cur.order[digit - 1];
@@ -266,6 +289,8 @@ export function AppSidebar({
         clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
+        "mark-unread": triage && targets.length > 0 && markUnread,
+        "archive-next": triage && targets.length > 0 && archiveNext,
       }).find(([id, run]) => run && matches(event, id))?.[1];
       if (!action) return;
       event.preventDefault();

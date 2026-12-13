@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 import { cx } from "../components/cx";
+import { ChevronDown } from "../icons";
+import { store } from "../onboarding/api";
 import { Skeleton } from "../components/skeleton";
 import { newChat, newSession } from "../home/start";
 import { AddStrip } from "../projects/next-space";
@@ -22,14 +24,19 @@ import type { SessionRow } from "./words";
 
 /** One of a space's pinned, by its pin's order (`key`, high first). */
 export type Pinned = { id: string; key: number } & ({ row: SessionRow } | { group: Laid } | { folder: FolderEntry });
-export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; groups: Laid[]; order: SessionRow[] };
+export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; groups: Laid[]; order: SessionRow[]; snoozed: SessionRow[] };
 
-/** A slide's sorted parts and its keyboard order, top to bottom as drawn. */
-export function lay(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
+/** The Inbox's Snoozed open, in this window; folded till opened. */
+export const snoozedOpen = store(false);
+
+/** A slide's sorted parts and its keyboard order, top to bottom as drawn; the Inbox's Snoozed in it while `open`. */
+export function lay(each: Space, active: string | null, more: string[], seen: Spaces, open = false): Lay {
   const sorted = each.rows.toSorted(byLastSend);
   const chats = sorted.filter((row) => row.pinned).toSorted(byPin);
-  const rest = sorted.filter((row) => !row.pinned);
   if (!each.space) {
+    // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
+    const rest = sorted.filter((row) => !row.pinned && !row.snoozed);
+    const snoozed = sorted.filter((row) => !row.pinned && row.snoozed).toSorted((a, b) => a.snoozed! - b.snoozed!);
     const needs = rest.filter(needsYou);
     const working = rest.filter((row) => row.mark === "working");
     const quiet = rest.filter((row) => !needsYou(row) && row.mark !== "working");
@@ -38,8 +45,9 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
       ["Working", working],
       ["Quiet", quiet],
     ];
-    return { sections, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), groups: [], order: [...chats, ...needs, ...working, ...quiet] };
+    return { sections, snoozed, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), groups: [], order: [...chats, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
   }
+  const rest = sorted.filter((row) => !row.pinned);
   // A pinned folder leaves its list, however deep, its chats with it.
   const folders: FolderEntry[] = [];
   const nested = (project: string | null) => pluck(nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project), folders);
@@ -57,7 +65,7 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
     ...folders.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder })),
   ].sort((a, b) => b.key - a.key);
   const top = pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)));
-  return { sections: [], pinned, groups, order: [...top, ...groups.flatMap((laid) => laid.shown)] };
+  return { sections: [], snoozed: [], pinned, groups, order: [...top, ...groups.flatMap((laid) => laid.shown)] };
 }
 
 export function Slide({ each, laid, here, slides, active, loading, projects, naming, onSpace, row, zone }: {
@@ -75,7 +83,8 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
   row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
   zone: DropZone;
 }) {
-  const { pinned, sections, groups } = laid;
+  const { pinned, sections, groups, snoozed } = laid;
+  const snoozeOpen = snoozedOpen.use();
   const space = each.space;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
   const only = slides.length === 2;
@@ -134,6 +143,20 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
                   </ul>
                 </section>
               ))}
+              {snoozed.length > 0 && (
+                <section>
+                  <button type="button" aria-expanded={snoozeOpen} onClick={() => snoozedOpen.set(!snoozeOpen)} className="flex w-full">
+                    <SectionLabel>
+                      <span className="flex items-center gap-1">
+                        Snoozed
+                        <span className="font-normal tracking-normal">{snoozed.length}</span>
+                        <ChevronDown className={cx("size-3 transition-transform", !snoozeOpen && "-rotate-90")} />
+                      </span>
+                    </SectionLabel>
+                  </button>
+                  {snoozeOpen && <ul className="flex flex-col gap-px">{snoozed.map((item) => row(item, true))}</ul>}
+                </section>
+              )}
               <QuietRow onClick={newChat}>New chat</QuietRow>
             </>
           )
@@ -146,11 +169,12 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
               <>
                 <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
                 <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "min-h-2")}>
-                  {pinned.map((item) =>
+                  {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
+                  {pinned.map((item, at) =>
                     "row" in item ? (
                       row(item.row, true)
                     ) : "group" in item ? (
-                      <LaidGroup key={item.id} laid={item.group} className="not-first:mt-2 not-last:mb-2" space={space.id} active={active} row={row} drop={drop} />
+                      <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} space={space.id} active={active} row={row} drop={drop} />
                     ) : (
                       <FolderItem key={item.id} entry={item.folder} depth={0} space={space.id} project={item.folder.folder.project} active={active} row={row} drop={drop} zone={`f:${item.id}`} />
                     ),

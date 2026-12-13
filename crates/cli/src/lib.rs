@@ -269,6 +269,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .map_err(|_| io::Error::other(format!("bad time {at:?}")))?;
             core::load(data, id)?;
             let dir = core::session_dir(data, id);
+            // Mark unread: seen up to the end before its last, so that last one is news again.
+            if has(args, "--unread") {
+                core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
+                return Ok(json!({"ok": true, "at": index::touched(&dir)}));
+            }
             core::host::opened(&dir)?;
             let old: u64 = fs::read_to_string(dir.join("seen"))
                 .ok()
@@ -283,7 +288,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // answers the folder's time after the write: the row that shows it has `touched` as late.
         // `pin --at` and `place` are a drag's: the place it was let go in its list, a sort key as
         // the list's own (pin time, last send). A place holds until the next send moves it up.
-        "rename" | "pin" | "place" | "join" => {
+        "rename" | "pin" | "place" | "join" | "snooze" => {
             let id = arg(args, 1)?;
             let mut spec = core::load(data, id)?;
             let dir = core::session_dir(data, id);
@@ -302,6 +307,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
                 }
                 "place" if has(args, "--off") => remove(&dir.join("placed"))?,
+                // Out of the Inbox's way till `until` (ms), or back now [snooze].
+                "snooze" if has(args, "--off") => remove(&dir.join("snoozed"))?,
+                "snooze" => core::write_atomic(
+                    &dir.join("snoozed"),
+                    key(arg(args, 2)?)?.to_string().as_bytes(),
+                )?,
                 "place" => {
                     let at = key(arg(args, 2)?)?;
                     core::write_atomic(

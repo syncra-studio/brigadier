@@ -29,11 +29,12 @@ import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
 import { sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
+import { expanded } from "./groups";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
 import { usePinDrag } from "./pin-drag";
 import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
-import { editFolder, foldProject, useSpaces } from "./spaces";
+import { editFolder, editSpace, foldProject, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 export * from "./pin-store";
@@ -111,6 +112,7 @@ function PinTile({
   reviews,
   liveIcon,
   lifted,
+  hidden,
   onOpen,
   drag,
 }: {
@@ -119,6 +121,7 @@ function PinTile({
   reviews: number;
   liveIcon: string | null;
   lifted: boolean;
+  hidden: boolean;
   onOpen: () => void;
   drag: { onDragStart: (event: DragEvent) => void; onDragEnd: () => void };
 }) {
@@ -188,7 +191,7 @@ function PinTile({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} {...drag} />}>
+      <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} hidden={hidden} {...drag} />}>
         <Tooltip>
           <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-coloured={tone ? "" : undefined} className={`sidebar-tile w-full ${tone ?? ""}`} onClick={onOpen} />}>
             {icon}
@@ -300,10 +303,13 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(at.id, { open: true });
       const project = every.projects?.find((each) => each.id === folder.project);
       if (project && spaces.folded(project)) void foldProject(project, false);
+      if (!folder.project && spaces.list.find((each) => each.id === folder.space)?.folded) void editSpace(folder.space, { folded: false });
+      const group = folder.project ?? `chats:${folder.space}`;
+      if (!expanded.get().includes(group)) expanded.set([...expanded.get(), group]);
     } else window.location.hash = prPageHash(pin.ref);
   };
 
-  const { nav, lift, laid, onDragOver, onDragLeave, onDrop, tileDrag } = usePinDrag(pins);
+  const { nav, lift, laid, out, onDragOver, onDragLeave, onDrop, tileDrag } = usePinDrag(pins);
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -353,13 +359,14 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     <nav
       ref={nav}
       aria-label={PIN_WORDS.listLabel}
-      data-count={pins.length + 1}
+      data-count={laid.length + 1}
       className="sidebar-tiles shrink-0"
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      {laid.map((pin, index) => (
+      {/* One taken off the grid stays, hidden, so its drag's end still comes. */}
+      {(out ? [...laid, out] : laid).map((pin, index) => (
         <PinTile
           key={pin.id}
           pin={pin}
@@ -367,6 +374,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           reviews={reviews}
           liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
           lifted={lift?.id === pin.id}
+          hidden={pin === out}
           onOpen={() => openPin(pin)}
           drag={tileDrag(pin, index)}
         />
