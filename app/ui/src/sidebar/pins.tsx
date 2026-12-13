@@ -19,10 +19,10 @@ import { ProjectBadge } from "./row";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
-import { newChat, newSession, useHomeDraft } from "../home/start";
+import { newSession, useHomeDraft } from "../home/start";
 import { BarChart, Clock, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
-import { BarChartFilled, ClockFilled, GlobeFilled, HouseFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
-import { House, StickyNote } from "../icons/tab";
+import { BarChartFilled, ClockFilled, GlobeFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
+import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
@@ -119,12 +119,11 @@ function useTileMotion(nav: RefObject<HTMLElement | null>): void {
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-const PAGE_ICONS: Record<AppPagePinId, ComponentType<IconProps>> = { home: House, pulls: PullRequestOpen, notes: StickyNote, scheduled: Clock, extensions: Plugin, usage: BarChart };
+const PAGE_ICONS: Record<AppPagePinId, ComponentType<IconProps>> = { pulls: PullRequestOpen, notes: StickyNote, scheduled: Clock, extensions: Plugin, usage: BarChart };
 const pageIcon = (page: AppPagePinId): ReactNode => createElement(PAGE_ICONS[page]);
 
 // A tile's colour (a theme group's, over its plain fill) and its filled white picture, 20 across.
 const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: string }> = {
-  home: { icon: HouseFilled, tone: "bg-group-blue!" },
   pulls: { icon: PullRequestFilled, tone: "bg-group-green!" },
   notes: { icon: StickyNoteFilled, tone: "bg-group-yellow!" },
   scheduled: { icon: ClockFilled, tone: "bg-group-teal!" },
@@ -142,7 +141,6 @@ export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PA
 
 /** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */
 export function openAppPage(page: AppPagePinId): void {
-  if (page === "home") return void (newChat(), selectTab(HOME, CHAT));
   const { hash } = appPageInfo(page);
   const settings = settingsPageOf(hash);
   if (settings === null) window.location.hash = hash;
@@ -304,9 +302,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
 
   const currentAppPage: AppPagePinId | null = extensionsOpen
     ? "extensions"
-    : hash === "" && !frontTab
-      ? "home"
-      : hash.startsWith("#pull-requests")
+    : hash.startsWith("#pull-requests")
         ? "pulls"
         : hash.startsWith("#scheduled")
           ? "scheduled"
