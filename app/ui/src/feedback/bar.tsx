@@ -39,7 +39,7 @@ const sumOf = (text: string) => {
 };
 
 /** What goes with the note, exactly: each one to leave out, and opened to its text. */
-function SentList() {
+function SentList({ locked }: { locked: boolean }) {
   const state = feedback.use();
   const evidence = evidenceOf(state);
   const [shown, show] = useState<EvidenceName | null>(null);
@@ -50,7 +50,7 @@ function SentList() {
       {sentNames(state).map((name) => (
         <div key={name} className="flex flex-col rounded-control px-2.5 py-1.5 hover:bg-fill-subtle">
           <div className="flex items-center gap-2.5">
-            <Checkbox aria-label={name} checked={!state.left.includes(name)} onCheckedChange={(on) => toggle(name, on)} />
+            <Checkbox aria-label={name} disabled={locked} checked={!state.left.includes(name)} onCheckedChange={(on) => toggle(name, on)} />
             <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-start focus-visible:focus-ring" onClick={() => show(shown === name ? null : name)}>
               <span className="shrink-0 text-label">{name}</span>
               <span className="ms-auto truncate text-xs text-muted-foreground">{sumOf(evidence[name]!)}</span>
@@ -104,7 +104,7 @@ export function FeedbackBar() {
   const [listing, list] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const going = phase.at === "busy" || phase.at === "signin" || phase.at === "offline";
-  const markup = marking && shot !== null;
+  const markup = marking && !going && shot !== null;
   const names = sentNames(state).filter((name) => !state.left.includes(name));
   const primary = () =>
     phase.at === "error" && phase.withoutShot ? void sendFeedback(true) : phase.at === "write" || phase.at === "duplicate" || phase.at === "error" ? void sendFeedback() : undefined;
@@ -181,7 +181,7 @@ export function FeedbackBar() {
                       face={<img src={shot.image} alt="" className="h-11 w-18 shrink-0 rounded-surface object-cover object-top-left" />}
                       title="Screenshot"
                       detail={state.marks.length ? `${state.marks.length} ${state.marks.length === 1 ? "mark" : "marks"}` : "Click to mark it up"}
-                      onOpen={() => mark(true)}
+                      onOpen={() => !going && mark(true)}
                       onRemove={going ? undefined : () => feedback.set({ ...state, shot: null, marks: [] })}
                     />
                   )}
@@ -197,7 +197,7 @@ export function FeedbackBar() {
                     onOpen={() => list(!listing)}
                   />
                 </div>
-                {listing && <SentList />}
+                {listing && <SentList locked={going} />}
               </>
             )}
             {phase.at === "duplicate" && (
@@ -262,7 +262,7 @@ export function FeedbackBar() {
                   </>
                 }
               >
-                {handoffMessage(phase.posted, phase.duplicate)}
+                {handoffMessage(phase.posted, phase.duplicate, !!shot)}
               </Panel>
             )}
             {phase.at === "busy" ? (
