@@ -19,6 +19,27 @@ fn git(dir: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// Its own commits' changes, summed, where others' work merged into it makes one diff hold theirs
+/// too: their `--numstat` lines, and a `--shortstat` line of them.
+pub(super) fn summed_stat(cwd: &str, commits: &[String]) -> (String, String) {
+    let mut args = vec!["show", "--numstat", "--format="];
+    args.extend(commits.iter().map(String::as_str));
+    let num = git(cwd, &args).unwrap_or_default();
+    let files: HashSet<&str> = num.lines().filter_map(|l| l.split('\t').nth(2)).collect();
+    let n = |i: usize| -> u64 {
+        (num.lines())
+            .filter_map(|l| l.split('\t').nth(i)?.parse::<u64>().ok())
+            .sum()
+    };
+    let stat = format!(
+        "{} files changed, {} insertions(+), {} deletions(-) in its own commits",
+        files.len(),
+        n(0),
+        n(1)
+    );
+    (num, stat)
+}
+
 /// Millisecond mtime of `path`, or `None` if unreadable.
 fn mtime_ms(path: &Path) -> Option<u64> {
     fs::metadata(path)

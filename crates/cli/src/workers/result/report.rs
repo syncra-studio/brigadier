@@ -1,7 +1,7 @@
 //! The text one result writes [D3006]: how it ended, its branch and commits, the diff stat,
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
-use super::measured::measured_in;
+use super::measured::{measured_in, summed_stat};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, take};
 use crate::owner;
@@ -193,33 +193,12 @@ pub(in crate::workers) fn write_as(
         // its own commits' changes, summed.
         let merges = git(&cwd, &["rev-list", "--merges", &format!("{own}..HEAD")]);
         let summed = merged && merges.is_some_and(|m| !m.is_empty());
-        let num = match summed {
-            true => {
-                let mut args = vec!["show", "--numstat", "--format="];
-                args.extend(list.iter().map(String::as_str));
-                git(&cwd, &args)
-            }
-            false => git(&cwd, &["diff", "--numstat", &format!("{own}...HEAD")]),
-        }
-        .unwrap_or_default();
-        let stat = match summed {
-            true => {
-                let files: HashSet<&str> =
-                    num.lines().filter_map(|l| l.split('\t').nth(2)).collect();
-                let n = |i: usize| -> u64 {
-                    (num.lines())
-                        .filter_map(|l| l.split('\t').nth(i)?.parse::<u64>().ok())
-                        .sum()
-                };
-                format!(
-                    "{} files changed, {} insertions(+), {} deletions(-) in its own commits",
-                    files.len(),
-                    n(0),
-                    n(1)
-                )
-            }
+        let range = format!("{own}...HEAD");
+        let (num, stat) = match summed {
+            true => summed_stat(&cwd, &list),
             false => {
-                git(&cwd, &["diff", "--shortstat", &format!("{own}...HEAD")]).unwrap_or_default()
+                let diff = |w| git(&cwd, &["diff", w, &range]).unwrap_or_default();
+                (diff("--numstat"), diff("--shortstat"))
             }
         };
         if !stat.trim().is_empty() {
