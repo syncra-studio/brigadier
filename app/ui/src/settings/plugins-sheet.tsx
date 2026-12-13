@@ -1,10 +1,12 @@
 import { type ComponentType, useEffect, useState } from "react";
 
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { Sheet } from "../components/dialog";
 import { NavList, NavRow, NavSection } from "../components/nav";
 import { ChevronRight, Globe, type IconProps, Mcp, Plugin, ToolsSkills } from "../icons";
 import type { ModItem } from "../../../shared/mods";
+import { PinMenuItem } from "../sidebar/pin-menu";
 import { SearchField } from "./archived-toolbar";
 import { ExtensionsPage, matches, PLUGINS_ROWS, type Plugins, usePlugins } from "./plugins";
 import { MOD_STYLE } from "./plugins-integrations";
@@ -98,15 +100,23 @@ function Inside({ detail }: { detail: string | null }) {
                 <NavSection key={section.title} title={section.title}>
                   <NavList>
                     {shown.map((row) => (
-                      <li key={row.id}>
-                        <NavRow aria-current={row.id === picked ? "page" : undefined} onClick={row.pick}>
-                          <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", row.tone)}>
-                            <row.icon aria-hidden className="size-3.5" />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                          {row.warn ? <span aria-label="Needs you" className="me-1 size-1.5 shrink-0 rounded-full bg-warning" /> : <span className="shrink-0 text-xs text-faint-foreground">{row.word}</span>}
-                        </NavRow>
-                      </li>
+                      <ContextMenu key={row.id}>
+                        <ContextMenuTrigger render={<li />}>
+                          <NavRow aria-current={row.id === picked ? "page" : undefined} onClick={row.pick}>
+                            <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", row.tone)}>
+                              <row.icon aria-hidden className="size-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                            {row.warn ? <span aria-label="Needs you" className="me-1 size-1.5 shrink-0 rounded-full bg-warning" /> : <span className="shrink-0 text-xs text-faint-foreground">{row.word}</span>}
+                          </NavRow>
+                        </ContextMenuTrigger>
+                        {/* Only a mod's page is a route of its own to pin. */}
+                        {row.id.startsWith("mod:") && (
+                          <ContextMenuContent>
+                            <PinMenuItem place={{ kind: "settings", route: `plugins/${encodeURIComponent(row.id)}`, label: row.name }} />
+                          </ContextMenuContent>
+                        )}
+                      </ContextMenu>
                     ))}
                   </NavList>
                 </NavSection>

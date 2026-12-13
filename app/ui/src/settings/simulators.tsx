@@ -10,6 +10,7 @@ import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { showToast } from "../components/toast";
+import { dropDevicePin } from "../sidebar/pin-store";
 import { ask, useDaemon } from "../daemon";
 import { useAddDevice } from "../device/add";
 import { MAC } from "../device/menus";
@@ -100,6 +101,7 @@ export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}
       ask({ op: "sim_delete", device: device.id }, (reply) => {
         if (reply.ok) {
           showToast(`Deleted ${device.name}`, { tone: "success" });
+          dropDevicePin(device.id);
           listDevices();
         } else {
           showToast(String(reply.error), { tone: "error" });
