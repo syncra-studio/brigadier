@@ -99,9 +99,9 @@ pub(super) fn remove(
     let lease = holder::active_lease(data, &d.udid).filter(|c| c != chat);
     if let Some(other) = lease.or(holder::holder(&d.udid).filter(|h| h != me)) {
         return Err(format!(
-            "Not sent: {} is in use by the session \"{}\"; it can be {}d once that session lets it go.",
+            "Not sent: {} is in use by {}; it can be {}d once that session lets it go.",
             d.name,
-            place::title(rows, &other),
+            place::who(data, rows, me, chat, &other),
             w.verb
         ));
     }
