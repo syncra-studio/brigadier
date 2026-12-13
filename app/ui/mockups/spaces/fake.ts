@@ -1,5 +1,5 @@
-// Mockup only: the Spaces drawings' made-up projects, spaces, folders and sessions, and a fake daemon (scheduled/fake.ts's,
-// copied) that also answers New space's nearby folders. Not the app.
+// Mockup only: the Spaces drawings' made-up projects, spaces, folders and chats, and a fake daemon (scheduled/fake.ts's,
+// copied) that also answers the New project page's nearby folders. Not the app.
 import type { Project } from "../../../shared/rows";
 import type { SessionRow } from "../../src/sidebar/words";
 
@@ -14,11 +14,13 @@ export const PROJECTS: Project[] = [
 ];
 export const projectOf = (id: string) => PROJECTS.find((each) => each.id === id)!;
 
-// B's and C's made spaces: no folder of their own, only a name, an icon and a colour, drawn with a project's badge.
+// The user's spaces: no folder of their own, only a name, an icon and a tint, drawn with a project's badge. Main is the
+// one everyone starts with; Work was made, and brigadier, website and relay moved into it.
 const space = (id: string, name: string, icon: string | null, colour: number): Project => ({ ...project(id, name, 9, { colour }), folder: "", icon });
+export const MAIN = space("main", "Main", "emoji:🏠", 6);
 export const WORK = space("work", "Work", "emoji:💼", 8);
-export const PERSONAL = space("personal", "Personal", "emoji:🏡", 6);
-export const CLIENT = space("client", "Client work", null, 5);
+export const UNTITLED = space("untitled", "Untitled", null, 9);
+export const IN_WORK = ["brigadier", "website", "relay"];
 
 const now = Date.now();
 const min = 60_000;
@@ -30,11 +32,10 @@ const question = { state: "waiting_answer", mark: "needs", reason: "Keep the old
 const approval = { state: "waiting_answer", mark: "needs", reason: { approval: "a1" } };
 const failed = { state: "failed", mark: "amber", error: "The agent exited: out of memory" };
 const unread = { mark: "unread" };
-const pinned = { pinned: now - hour };
 
 export const ROWS: SessionRow[] = [
   row("s1", "Split invoice export", "brigadier", 12 * min, working),
-  row("b1", "Release notes for 0.3", "brigadier", 3 * 24 * hour, pinned),
+  row("b1", "Release notes for 0.3", "brigadier", 3 * 24 * hour),
   row("b2", "Sidebar folders", "brigadier", 25 * min, question),
   row("b3", "Space switcher keys", "brigadier", 30 * min, working),
   row("b4", "Notarize the build", "brigadier", 40 * min, working),
@@ -43,7 +44,7 @@ export const ROWS: SessionRow[] = [
   row("b7", "Theme tokens audit", "brigadier", 26 * hour),
   row("w1", "Landing page hero", "website", 15 * min, working),
   row("w2", "Pricing table on mobile", "website", 6 * hour, unread),
-  row("w3", "Docs search", "website", 30 * hour, pinned),
+  row("w3", "Docs search", "website", 30 * hour),
   row("m1", "Push notification sound", "mobile", 45 * min, approval),
   row("m2", "TestFlight build 214", "mobile", 9 * hour),
   row("r1", "Relay timeouts on slow Wi-Fi", "relay", 50 * min, working),
@@ -51,9 +52,14 @@ export const ROWS: SessionRow[] = [
   row("d1", "Write the spaces guide", "docs", 3 * hour, unread),
   row("d2", "Fix broken links", "docs", 50 * hour),
   row("f1", "Tidy zsh startup", "dotfiles", 70 * hour),
+  // Chats with no project, loose in the space they were started in: c1 to c3 in Work, c4 in Main.
   row("c1", "What's a good name for a CLI flag?", null, 20 * min, unread),
   row("c2", "Summarise this RFC", null, 70 * min, working),
+  row("c3", "Draft the launch post", null, 17 * min),
+  row("c4", "Plan the Lisbon trip", null, 35 * min, question),
 ];
+/** Which space a chat is in: its project's, or for a loose chat the one it was started in. */
+export const spaceIdOf = (each: SessionRow) => (each.project ? (IN_WORK.includes(each.project) ? "work" : "main") : each.id === "c4" ? "main" : "work");
 export const rowsOf = (...ids: string[]) => ids.map((id) => ROWS.find((each) => each.id === id)!);
 export const rowsIn = (projectId: string | null) => ROWS.filter((each) => each.project === projectId);
 
