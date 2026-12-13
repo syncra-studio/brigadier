@@ -3373,17 +3373,19 @@ async function asksDrill() {
   r.build_sent = (await waitFor(() => asksTold('m0', build), 15000)).ok
   r.build_left_card = !!mc && !asksResolved('m0', mc) && (await asksShown('m0')).includes(mc)
 
-  // A card raised before a hand-off: it survives it, and its answer reaches the fresh conversation.
+  // A card raised past the renewal line: it stays open across another turn, and once answered
+  // the deferred hand-off runs and delivers the decision to the fresh conversation.
   await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
   await eval_('h0', 'h=1')
   const [hc] = asksCards('h0').map((c) => c.id)
   await asksIdle('h0')
   cli(['send', 'h0', 'next say:1'])
+  await waitFor(() => asksTold('h0', 'next say:1'), 15000)
   await asksIdle('h0')
-  const reborn_h = rebirths('h0').length
   const shownAfter = (await asksShown('h0')).includes(hc)
   cli(['answer', 'h0', hc, 'allow'])
   await waitFor(() => asksTold('h0', '[decision] The user said yes'), 15000)
+  const reborn_h = rebirths('h0').length
   // Which conversation each message went to, as the fake agent saw it.
   const seen = fs.readFileSync(`${DATA}/ledger`, 'utf8').split('\n').map((l) => l.split(' ')).filter((p) => p[0] === 'recv')
   // The newest [decision] is h0's: the fresh conversation's, not the one that asked.
