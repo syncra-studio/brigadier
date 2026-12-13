@@ -222,34 +222,7 @@ pub(super) fn run(
         let all = record::all(&owner_dir);
         // What was picked comes from the thread's marks, as the app's Mockups tab has it.
         let thread = crate::a2ui::read(&owner_dir).unwrap_or_default();
-        let picked = |id: &str| {
-            let mark = thread.mockup_marks().iter().find(|(m, _)| m == id);
-            mark.and_then(|(_, m)| m.picked.as_deref())
-                .map_or(String::new(), |key| format!(" · picked {key}"))
-        };
-        let text = if all.is_empty() {
-            "No mockups in this session.".to_string()
-        } else {
-            all.iter()
-                .map(|m| {
-                    let opts: Vec<String> = m
-                        .items
-                        .iter()
-                        .map(|o| {
-                            format!(
-                                "  {} · {} ({})",
-                                o.key,
-                                o.name,
-                                o.path.as_deref().unwrap_or(&o.url)
-                            )
-                        })
-                        .collect();
-                    let pick = picked(&m.id);
-                    format!("{} · {}{pick}\n{}", m.id, m.title, opts.join("\n"))
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        };
+        let text = record::listing(&all, thread.mockup_marks());
         let mockups = record::marked(all, thread.mockup_marks());
         return json!({"ok": true, "mockups": mockups, "text": text});
     }

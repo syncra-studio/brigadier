@@ -140,3 +140,31 @@ pub fn marked(list: Vec<Mockup>, marks: &[(String, MockupMark)]) -> Value {
         })
         .collect()
 }
+
+/// The session's mockups as `brigadier mockup list` prints them, each set with what was picked.
+pub fn listing(list: &[Mockup], marks: &[(String, MockupMark)]) -> String {
+    if list.is_empty() {
+        return "No mockups in this session.".to_string();
+    }
+    list.iter()
+        .map(|m| {
+            let opts: Vec<String> = m
+                .items
+                .iter()
+                .map(|o| {
+                    format!(
+                        "  {} · {} ({})",
+                        o.key,
+                        o.name,
+                        o.path.as_deref().unwrap_or(&o.url)
+                    )
+                })
+                .collect();
+            let picked = marks.iter().find(|(id, _)| *id == m.id);
+            let picked = picked.and_then(|(_, mark)| mark.picked.as_deref());
+            let picked = picked.map_or(String::new(), |key| format!(" · picked {key}"));
+            format!("{} · {}{picked}\n{}", m.id, m.title, opts.join("\n"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
