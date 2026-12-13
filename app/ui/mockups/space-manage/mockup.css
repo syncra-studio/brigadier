@@ -1,0 +1,24 @@
+@import "../space-shape/mockup.css";
+/* This folder's own classes, which theme.css doesn't scan for. */
+@source "./";
+/* Intensity, drawn: the window's tint softened by laying the plain ground over it, fading out down the window as the
+   tint does. Proposed, not a token yet: the real one would scale frame-ground's three mixes. */
+.tint-soft {
+  isolation: isolate;
+}
+.tint-soft::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--color-ground);
+  opacity: 0.6;
+}
+/* A field focused, held so in a screenshot. */
+.held-focus {
+  outline: var(--focus-ring-width) solid var(--color-ring);
+}
+/* The light drawings' filled button: theme-light darkens the fill but keeps the dark theme's ink; the page's ground
+   is the ink here, no new colour. */
+.theme-light { --color-primary-fg: var(--color-background); }
