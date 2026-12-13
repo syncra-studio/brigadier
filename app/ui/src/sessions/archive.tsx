@@ -87,8 +87,8 @@ export function LostLine({ lost, whose }: { lost: Lost; whose: string }) {
   );
 }
 
-/** A field that types text keeps ⌘⌫ for itself. */
-const typing = (target: EventTarget | null) =>
+/** A field that types text keeps ⌘⌫ for itself, and the sidebar's one-letter keys. */
+export const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "checkbox"));
 
 /** The archive keys and Esc, mounted once by the sidebar: `order` is its rows top to bottom. */
@@ -147,7 +147,7 @@ export function ArchiveMenuItem({ row }: { row: SessionRow }) {
     <DropdownMenuItem onClick={() => archiveRows(target.rows)}>
       <Archive />
       {target.rows.length > 1 ? target.label : "Archive"}
-      <DropdownMenuShortcut>{keysOf("archive")[0]}</DropdownMenuShortcut>
+      <DropdownMenuShortcut>{keysOf("archive-next")[0]}</DropdownMenuShortcut>
     </DropdownMenuItem>
   );
 }

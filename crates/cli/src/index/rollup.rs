@@ -167,6 +167,19 @@ impl Rollup {
                 other => other,
             };
             row["mark"] = effective.into();
+            // Snoozed till a time to come, a full pass bringing it back once that passes; or at
+            // once when it starts needing the user.
+            let now = brigadier_frames::log::now_ms();
+            let mut snoozed = entry
+                .and_then(|e| e.marks.snoozed)
+                .filter(|&until| until > now);
+            let raised = |m: Option<&str>| matches!(m, Some("needs" | "amber"));
+            let was = rows.get(&root).map(|r| r["mark"].as_str());
+            if raised(effective) && was.is_some_and(|m| !raised(m)) && snoozed.is_some() {
+                let _ = fs::remove_file(brigadier_core::session_dir(data, &root).join("snoozed"));
+                snoozed = None;
+            }
+            row["snoozed"] = snoozed.into();
             row["workersBusy"] = busy.into();
             row["workerNeeds"] = needs.into();
             row["workerBg"] = bg.into();

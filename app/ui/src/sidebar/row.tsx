@@ -18,6 +18,7 @@ import { isApproval } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
 import { Clock } from "../icons/source";
+import { snoozedWords } from "../../../shared/snooze";
 import { PictureInPicture } from "../icons/note";
 import { useElsewhere } from "../windows/windows";
 import { useScheduledRun } from "../scheduled/store";
@@ -263,6 +264,11 @@ export const SessionRowItem = memo(function SessionRowItem({
               ) : elsewhere ? (
                 <span role="img" aria-label="Open in another window" className={cx(ROW_SLOT, "text-muted-foreground")}>
                   <PictureInPicture className="size-icon-sm" />
+                </span>
+              ) : row.snoozed && !mark ? (
+                // Snoozed, it keeps its place in a space, with this.
+                <span role="img" aria-label={snoozedWords(row.snoozed)} className={cx(ROW_SLOT, "text-faint-foreground")}>
+                  <Clock className="size-icon-sm" />
                 </span>
               ) : (
                 <SidebarMark mark={mark} label={words ?? ""} row={row} />

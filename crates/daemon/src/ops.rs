@@ -20,7 +20,7 @@ use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 66] = [
+const ROUTED: [&str; 67] = [
     // Computer use [D913], Simulators, Voice [D151], Warm [D202], and routed CLI verbs.
     "computer",
     "sim",
@@ -39,6 +39,7 @@ const ROUTED: [&str; 66] = [
     "seen",
     "rename",
     "pin",
+    "snooze",
     "pins",
     "space",
     "folder",

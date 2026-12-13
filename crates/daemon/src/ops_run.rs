@@ -120,6 +120,7 @@ pub(super) fn execute(
                     | "answer"
                     | "stop"
                     | "pin"
+                    | "snooze"
                     | "place"
                     | "join"
                     | "rename"
