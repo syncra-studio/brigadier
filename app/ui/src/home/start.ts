@@ -354,9 +354,9 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
+  const kept = keepSpace(); // A new space is kept by its first chat, before the chat opens and starts in it.
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
-  // A new space is kept by its first chat, before the chat starts in it.
-  carryHome(id, () => void keepSpace().then(() => runStart(entry)));
+  carryHome(id, () => void kept.then(() => runStart(entry)));
   if (!place.review) {
     carryViews(key, id);
     carryPanel(key, id);
@@ -479,8 +479,8 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   if (mine.length === 0) return named;
   return [
     ...named,
-    ...mine.map(({ id, project, model, title, sent, error, outcome, fork }) => ({
-      id, title, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
+    ...mine.map(({ id, project, model, title, sent, error, outcome, fork, args }) => ({
+      id, title, space: flagOf(args, "--space") ?? undefined, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
       mark: error ? ("amber" as const) : ("working" as const), resets: null, sent: sent ?? loaded, finished: 0,
       project, backend: model?.provider ?? "", updated: sent ?? loaded, items: 0, error: error ?? null, forkOf: fork?.source ?? null,
     })),

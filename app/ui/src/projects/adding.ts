@@ -5,7 +5,9 @@ import { connected, useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
+import { ALL, spaceHere } from "../sidebar/here";
 import { tintOf } from "../sidebar/row";
+import { keepDraft, putProject } from "../sidebar/spaces";
 import { ADD_WORDS, cloneUrl, folderFromUrl, folderProblem, SHORTHAND } from "../../../shared/projects";
 import { addProject, baseName, holdProject, keepInSidebar, newProjectId, type Project, setProject, type Shown, useProjects } from "./projects";
 import { daemonSource, type GitHub, type GitIdentity, openAddProject, showProject } from "./store";
@@ -192,7 +194,10 @@ export function dropAdd(id: string): void {
 type Look = { tint: number; name?: string };
 
 function start(id: string, folder: string, doing: string, { tint, name }: Look, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
-  const look = { colour: tint, ...(name && { name }) };
+  // It shows pending in the space it was added from, a new one kept by it, and Rust puts it there once it's made.
+  const space = spaceHere() !== ALL ? spaceHere() : null;
+  const kept = space ? keepDraft() : null;
+  const look = { colour: tint, ...(name && { name }), ...(space && { space }) };
   const ghost: Shown = { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look };
   holdProject(id, ghost);
   works.set(id, {
@@ -200,6 +205,7 @@ function start(id: string, folder: string, doing: string, { tint, name }: Look, 
     doing,
     work: async (who) => {
       const project = await work(id, look, who);
+      if (space) void kept!.then((ok) => ok && putProject(project, space));
       // Its colour, as it showed while pending.
       await setProject(project, look, ["--icon", `tag:${tint}`, ...(name ? ["--name", name] : [])]).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }));
     },

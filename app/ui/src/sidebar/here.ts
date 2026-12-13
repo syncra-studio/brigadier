@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
 /** The Inbox: every space's chats. */
 export const ALL = "all";
 const KEY = "sidebar.space";
-// Before spaces the key held JSON ("\"all\""); now the bare id.
+// JSON, as windows/ and the stored settings read it; a bare id, as an earlier build wrote, still reads.
 const read = (raw: string | null) => (raw?.startsWith('"') ? (JSON.parse(raw) as string) : raw);
 let here = read(sessionStorage.getItem(KEY)) ?? read(localStorage.getItem(KEY));
 const listeners = new Set<() => void>();
@@ -20,8 +20,8 @@ export const spaceHere = () => here;
 export function setSpaceHere(id: string): void {
   if (id === here) return;
   here = id;
-  sessionStorage.setItem(KEY, id);
-  localStorage.setItem(KEY, id);
+  sessionStorage.setItem(KEY, JSON.stringify(id));
+  localStorage.setItem(KEY, JSON.stringify(id));
   for (const listener of listeners) listener();
 }
 

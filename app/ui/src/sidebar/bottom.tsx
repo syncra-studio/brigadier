@@ -54,6 +54,7 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, 
     let as: Drop["as"];
     let label: string | null = null;
     if (types.includes(SPACE_DRAG)) {
+      if (each.id === draft) return;
       const box = event.currentTarget.getBoundingClientRect();
       as = event.clientX < box.left + box.width / 2 ? "before" : "after";
     } else if (types.includes(PROJECT_DRAG) && heldProject.id) {
@@ -114,9 +115,7 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, 
                   data-space-icon={each.id}
                   className="sidebar-space-icon"
                   onClick={() => onSpace(each.id)}
-                  onDragOver={over(each)}
-                  onDragLeave={leave}
-                  onDrop={dropped(each)}
+                  {...(each.space && { onDragOver: over(each), onDragLeave: leave, onDrop: dropped(each) })}
                   {...own}
                 />
               }
