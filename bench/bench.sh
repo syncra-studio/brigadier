@@ -41,6 +41,8 @@ for m in ${BENCH_MODELS//,/ }; do
 done
 for o in ${BENCH_OPT_IN//,/ }; do [[ $o == sim || $o == desktop ]] || { echo "BENCH_OPT_IN entry \"$o\": sim or desktop" >&2; exit 2; }; done
 
+for t in git cargo node python3; do command -v $t >/dev/null || { echo "$t is not on PATH: see BENCHMARKS.md" >&2; exit 2; }; done
+
 # A run is one commit: the tree must be clean, and everything is built and run from that commit's own files.
 if [[ -n $(git -C "$SRC" status --porcelain --untracked-files=no) ]]; then
   echo "the tree has uncommitted changes: commit them, so the run measures one commit" >&2
