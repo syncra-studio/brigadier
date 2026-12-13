@@ -117,10 +117,6 @@ const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 export const percent = (done: number, size: number) => `${Math.floor((done * 100) / size)}%`;
 
 export const DEVICE_WORDS = {
-  name: "Device",
-  device: "Device",
-  app: "App",
-  noApp: "No app open",
   rotate: "Rotate right",
   home: "Home",
   back: "Back",
@@ -141,7 +137,6 @@ export const DEVICE_WORDS = {
   unnamed: "Device",
   starting: "Starting up",
   startingLine: "The device is settling. Agent calls wait until it's ready.",
-  working: (driver: string) => `${driver} is working here`,
   stop: "Stop",
   paused: (driver: string) => `You're using this device, so ${driver} is waiting.`,
   continue: "Continue",
@@ -175,11 +170,8 @@ export const DEVICE_WORDS = {
   manageSimulators: "Manage simulators…",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
-  addDevice: "Add a device",
   booted: "Booted",
   available: "Available (will boot)",
-  addSimulator: "Add simulator…",
-  addEmulator: "Add emulator…",
   // Add's chooser: what to make, then Create.
   newSimulator: "New simulator",
   newEmulator: "New emulator",
@@ -286,10 +278,6 @@ export const DEVICE_WORDS = {
   zoomFit: "Zoom to fit",
   physical: "Point accurate",
   pixelAccurate: "Pixel accurate",
-  fit: "Fit",
-  point: "Point",
-  pixel: "Pixel",
-  toPanel: "Show in the Devices panel",
   screenshot: "Save screenshot",
   record: "Record video",
   stopRecording: "Stop recording",
@@ -307,7 +295,6 @@ export const DEVICE_WORDS = {
   backToPanel: "Back to the panel",
   openIn: "Open in",
   inPanel: "Devices panel",
-  inTab: "Tab",
   inWindow: "New window",
   backToBrigadier: "Back to Brigadier",
   close: "Close",
@@ -316,14 +303,11 @@ export const DEVICE_WORDS = {
   keepRunning: "Keep running",
   dontAskAgain: "Don't ask again",
   expand: "Expand",
-  collapse: "Collapse",
   shownElsewhere: "Shown in its own window",
   shownElsewhereLine: (name: string) => `${name} is open in a window of its own.`,
   showHere: "Show here",
   shutDownTitle: "Shut down",
-  shutDownLine: (name: string) => `${name} isn't running. Agents can boot it too.`,
   noDevices: "No devices here yet",
-  noMore: "Every device is open",
   noDevicesLine: "Add one with +, or from an agent's brigadier sim boot.",
 };
 
