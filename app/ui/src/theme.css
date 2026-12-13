@@ -1380,6 +1380,10 @@
   --hole-colour: attr(data-hole-colour type(<color>), transparent);
   background: var(--hole-bands) !important;
 }
+/* A tinted card's, the tint as it is now, not as it was when the screen was cut: a space swipe moves it. */
+.space-tint[data-screen-hole] {
+  --hole-colour: var(--tint-ground);
+}
 [data-screen-under] {
   --hole-colour: #000;
   mask: var(--hole-bands);
