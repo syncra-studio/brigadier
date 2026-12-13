@@ -145,12 +145,12 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
 /// The caller's side, before the daemon: an option's relative file found in the caller's folder
 /// goes as its full path; one not there stays as typed, for the session's folder.
 pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
-    let Ok(here) = std::env::current_dir() else {
-        return args;
-    };
     if args.first().map(String::as_str) != Some("mockup") {
         return args;
     }
+    let Ok(here) = std::env::current_dir() else {
+        return args;
+    };
     let values = spec("mockup").map_or(&[][..], |s| s.1);
     // `file` the whole value (`--file`), else the last of "<name>|<why>|<file>".
     let full = |raw: &str, whole: bool| {
