@@ -69,6 +69,9 @@ const wordsOf = (start: string[]): Draft => {
   return parts ? (JSON.parse(parts) as Draft) : { parts: [flagValue(start, "--text") ?? ""], attachmentIds: [] };
 };
 
+// What Rust's check_start refuses: a tile, an image or paste in the text, a note kept as sent.
+const carriesFiles = (draft: Draft) => draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && ("attachmentId" in part || "kept" in part));
+
 /** New schedule and Edit: a name, Home's own composer on a draft of its own, and when, as wide as Home's composer. */
 export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => void }) {
   const home = useHomeDraft().project;
@@ -93,6 +96,7 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
   };
   const schedule = () => {
     if (!words.current || isEmpty(words.current)) return setError(W.prompt);
+    if (carriesFiles(words.current)) return setError(W.files);
     setError(null);
     submit.current?.();
   };
@@ -117,7 +121,7 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
               set: (change) => setDraft((now) => ({ ...now, ...change })),
               key: KEY,
               words: words.current,
-              onWords: (next) => ((words.current = next), setError(null)),
+              onWords: (next) => ((words.current = next), setError(carriesFiles(next) ? W.files : null)),
               onStart,
               submit,
             }}
