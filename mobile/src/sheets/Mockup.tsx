@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
-  buildOptionMessage,
   type Mockup as MockupRecord,
   type MockupOption,
   optionPicture,
@@ -19,6 +18,8 @@ import { Glass } from "../Glass";
 import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { Round, ThreadImage } from "../thread/Image";
+import { sendBuild } from "../thread/rows/moments";
+import { ErrorLine } from "../thread/rows/parts";
 import { sheet } from "./open";
 
 function attachmentId(url: string | null | undefined): string | null {
@@ -82,11 +83,11 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
     };
   }, [sourceSession, mockup?.id, option?.key, option?.kind]);
 
+  const [error, setError] = useState<string | null>(null);
   const build = () => {
     if (!mockup || !option || !owner) return;
-    const { run, sends } = forMac();
-    void sends.sendMessage(run, owner, buildOptionMessage(mockup, option));
-    onClose();
+    setError(null);
+    void sendBuild(owner, mockup, option).then((refused) => (refused ? setError(refused) : onClose()));
   };
 
   const comment = () => {
@@ -158,6 +159,7 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
             <SafeAreaView edges={["bottom", "left", "right"]} style={st.bottom} pointerEvents="box-none">
               <Glass style={st.dock}>
                 {option.why ? <Text style={st.why} numberOfLines={2}>{option.why}</Text> : null}
+                <ErrorLine error={error} xs />
                 <View style={st.actions}>
                   <DialogButton title="Comment" variant="secondary" size="sm" onPress={comment} />
                   <DialogButton Icon={Check} title={mockup.items.length === 1 ? "Build this" : `Build ${option.key}`} variant="default" size="sm" onPress={build} />

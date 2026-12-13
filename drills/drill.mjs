@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, skeleton, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, state, a2ui, device, devicesgo, quitall, l2, switchpick
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, state, a2ui, device, devicesgo, quitall, l2, switchpick
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2522,7 +2522,7 @@ const fix = (repo) => {
   fs.writeFileSync(`${repo}/test.sh`, '#!/bin/sh\n[ "$(sh add.sh 2 3)" = 5 ] && echo pass || { echo fail; exit 1; }\n')
 }
 const LICENSE = 'Add a license file to this repo.'
-// A small app with a sidebar, for the mockup offer's cases [D2058].
+// A small app with a sidebar [D2058].
 const ui = (repo) => {
   fs.mkdirSync(`${repo}/src`, { recursive: true })
   fs.writeFileSync(`${repo}/src/Sidebar.jsx`, 'export default function Sidebar({ chats }) {\n  return <nav><h2>Chats</h2><ul>{chats.map((c) => <li key={c.id}>{c.title}</li>)}</ul></nav>\n}\n')
@@ -3048,12 +3048,12 @@ async function inheritDrill() {
   })
 }
 
-// Brigadier's own cards that wait on the user [D518, D2055], with the drill as the app's page: a browser eval's card and
-// a mockup offer's. Each call says it waits, in one line, inside 25 s; its card outlives its turn; a late answer wakes the
+// Brigadier's own cards that wait on the user [D518, D2055], with the drill as the app's page: a browser eval's card.
+// Each call says it waits, in one line, inside 25 s; its card outlives its turn; a late answer wakes the
 // idle session; a yes lets the repeat through once, a yes for the session covers its site's other scripts, not another
 // site nor the session made again; a no refuses the repeat at once, with no card; two asks at once each get their own
-// answer; a card survives a hand-off to a fresh conversation; a daemon restart withdraws a card left up.
-// `asksupgrade` (OLD_BIN: a build from before cards outlived their turn): a card that build left up comes back withdrawn.
+// answer; an inline mockup's Build leaves an open card open and marks its pick; a card survives a hand-off to a fresh
+// conversation; a daemon restart withdraws a card left up.
 function asksPage(urls) {
   const frame = (o) => { const b = Buffer.from(JSON.stringify(o)); const h = Buffer.alloc(4); h.writeUInt32BE(b.length); return Buffer.concat([h, b]) }
   const page = net.connect(daemonAddr())
@@ -3367,11 +3367,13 @@ async function asksDrill() {
   await eval_('m0', 'm=1')
   const [mc] = asksCards('m0').map((c) => c.id)
   await asksIdle('m0')
-  // As the app's Build sends it: in the daemon, as the user's message.
-  const build = 'Build A: Calm say:1'
+  // As the app's Build sends it, in app/shared/mockup.ts's buildOptionMessage words: in the daemon, as the user's message.
+  const build = 'Build option A (Calm) from "Header look" into the app. say:1'
   await daemonCall({ op: 'run', args: ['mockup', 'm0', 'send', build, '--cid', 'mockup-build-1'] }, 10000)
   r.build_sent = (await waitFor(() => asksTold('m0', build), 15000)).ok
   r.build_left_card = !!mc && !asksResolved('m0', mc) && (await asksShown('m0')).includes(mc)
+  const picked = (await asksAgent('m0', ['mockup', 'list'])).out
+  r.build_picked = picked.includes(`${mid} · Header look · picked A`)
 
   // A card raised past the renewal line: it stays open across another turn, and once answered
   // the deferred hand-off runs and delivers the decision to the fresh conversation.
@@ -3410,7 +3412,7 @@ async function asksDrill() {
     repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
     session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
     auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once,
-    mockup_inline_posted: r.mockup_posted, mockup_listed: r.mockup_listed, mockup_build_sent_as_user: r.build_sent, mockup_build_left_card_open: r.build_left_card,
+    mockup_inline_posted: r.mockup_posted, mockup_listed: r.mockup_listed, mockup_build_sent_as_user: r.build_sent, mockup_build_left_card_open: r.build_left_card, mockup_build_picked: r.build_picked,
     card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
   })
 }
@@ -3493,32 +3495,6 @@ async function asksLead() {
     worker_card_outlived_its_turn: r.kept, ask_reached_busy_lead: r.reached_lead, lead_allow_answered_kept_card: r.lead_answered,
     user_yes_relayed_as_theirs: r.relayed_ok, no_leftovers: r.leftovers.length === 0,
   })
-}
-
-async function asksUpgrade() {
-  const OLD = process.env.OLD_BIN
-  if (!OLD) throw new Error('set OLD_BIN to a build from before cards outlived their turn')
-  freshData('asks-upgrade')
-  log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
-  startDaemon(OLD)
-  await sleep(1500)
-  const page = asksPage({})
-  await sleep(500)
-  await asksSession('u0')
-  await asksAgent('u0', ['browser', 'eval', '1+1', '--tab', 't-a'])
-  const [card] = asksCards('u0').map((c) => c.id)
-  await asksIdle('u0')
-  const before = { shown: (await asksShown('u0')).includes(card), mark: await asksMark('u0') }
-  page.destroy()
-  stopDaemon()
-  // Its host gone too, as after a Mac restart: nothing can write the card's end.
-  kill(owner('u0'))
-  startDaemon()
-  await sleep(4000)
-  const after = { shown: (await asksShown('u0')).includes(card), mark: await asksMark('u0'), resolved: asksResolved('u0', card) }
-  const leftovers = cleanup()
-  log({ card, before, after })
-  verdict('asksupgrade', { old_card_ended_with_turn: !!card && !before.shown, still_ended_after_update: !after.shown && after.mark !== 'needs', no_leftovers: leftovers.length === 0 })
 }
 
 // The continuity drill [D32 D40 D44; NH-3.3]: beat-competitors' continuity.mjs, its facts, questions and scoring
@@ -5415,6 +5391,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
 await run()

@@ -4,7 +4,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
-import { buildOptionMessage, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
+import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
@@ -93,7 +93,14 @@ function attachmentId(url: string | null | undefined): string | null {
   return parts[0] === "attachment" && parts[2] ? parts[2] : null;
 }
 
+/** Build's message, sent plainly: never the answer to a question waiting on its card, which stays open. Its refusal, or null. */
+export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): Promise<string | null> {
+  const args = ["mockup", owner, "send", buildOptionMessage(mockup, option), "--cid", crypto.randomUUID()];
+  return forMac().run(args).then((reply) => (reply.ok ? null : String(reply.message ?? reply.error)));
+}
+
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
+  const [error, setError] = useState<string | null>(null);
   const mockup = item.mockup;
   if (!mockup) {
     if (!item.text) return null;
@@ -108,8 +115,8 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
   const build = (key: string) => {
     const opt = mockup.items.find((each) => each.key === key);
     if (!owner || !opt) return;
-    const { run, sends } = forMac();
-    void sends.sendMessage(run, owner, buildOptionMessage(mockup, opt));
+    setError(null);
+    void sendBuild(owner, mockup, opt).then(setError);
   };
   return (
     <View style={st.mockupCard}>
@@ -146,6 +153,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
           );
         })}
       </View>
+      <ErrorLine error={error} />
     </View>
   );
 }
