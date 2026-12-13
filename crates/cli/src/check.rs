@@ -18,7 +18,10 @@ use std::process::{Command, Stdio};
 use std::sync::{Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod kept;
 mod seen;
+use kept::list;
+pub use kept::{kept_at, kept_by};
 use seen::seen;
 
 pub const HELP: &str = include_str!("check.txt");
@@ -166,8 +169,16 @@ fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
     // Made before it starts: a log that can't be written never leaves a check running untold.
     let mut out = std::fs::File::create(log)?;
     let (mut read, write) = io::pipe()?;
+    // The login shell's PATH after the caller's own, so `cargo` in `~/.cargo/bin` is found.
+    let mut path = env::var_os("PATH").unwrap_or_default();
+    let login = brigadier_core::adapters::setup::login().path;
+    if !login.is_empty() {
+        path = env::join_paths(env::split_paths(&path).chain(env::split_paths(&login)))
+            .unwrap_or(path);
+    }
     let mut child = Command::new(shell)
         .args([flag, cmd])
+        .env("PATH", path)
         .stdin(Stdio::null())
         .stdout(write.try_clone()?)
         .stderr(write)
@@ -370,6 +381,11 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
     let head = top_and_head(&top).map(|(_, h, _)| h).filter(|_| held);
     let mut cache = lock.lock().unwrap();
     let said = match (ours(cache.get(key)), head) {
+        // A command not found says nothing of the tree: never kept, so the next run tries again.
+        (true, Some(_)) if exit == 127 => {
+            cache.remove(key);
+            "Not credited: exit 127, a command wasn't found; nothing is kept.".to_string()
+        }
         (true, Some(head)) => {
             let head10 = &head[..head.len().min(10)];
             // A failure is kept too, so it isn't run again, but it's no credit.
@@ -406,55 +422,6 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
     };
     ready.notify_all();
     json!({"ok": true, "said": said})
-}
-
-/// `check --list`: the checks kept for `dir`'s commit, for a lead or reviewer before it reports [D23].
-fn list(dir: &Path) -> Value {
-    let Some((_, head, _)) = top_and_head(dir) else {
-        return json!({"ok": false, "error": "This folder isn't in a git checkout, so no check is kept for it."});
-    };
-    let head10 = &head[..head.len().min(10)];
-    let kept = kept_at(dir, &head);
-    let text = match kept.is_empty() {
-        true => format!(
-            "No check is kept for HEAD {head10} in this repository. Results are kept a day, for a clean tree only."
-        ),
-        false => format!(
-            "Kept for HEAD {head10} in this repository:\n- {}",
-            kept.join("\n- ")
-        ),
-    };
-    json!({"ok": true, "head": head, "kept": kept, "text": text})
-}
-
-/// The checks kept for `dir`'s repository at commit `head`, each by its command, its folder in the
-/// checkout and its exit: for a reviewer's brief [D45, D149].
-pub fn kept_at(dir: &Path, head: &str) -> Vec<String> {
-    let Some((_, _, repo)) = top_and_head(dir) else {
-        return vec![];
-    };
-    let cache = CACHE.0.lock().unwrap();
-    let mut lines: Vec<String> = (cache.values())
-        .filter_map(|s| match s {
-            Slot::Done {
-                head: h,
-                what: (r, place, cmd),
-                exit,
-                ..
-            } if *r == repo && h == head => {
-                let at = match place.as_os_str().is_empty() {
-                    true => "its top folder".to_string(),
-                    false => format!("`{}`", place.display()),
-                };
-                // The command as it was, not a shell line: each CLI's shell quotes it its own way.
-                Some(format!("`{cmd}` in {at}, which exited {exit}"))
-            }
-            _ => None,
-        })
-        .collect();
-    lines.sort();
-    lines.dedup();
-    lines
 }
 
 /// The checkout's top folder, its HEAD and its repository (the git folder its worktrees share), for

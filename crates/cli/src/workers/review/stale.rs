@@ -37,7 +37,10 @@ pub(super) fn save_review(
     }
     cur.review = review;
     if let Some(t) = drop_turn.filter(|t| !t.is_empty()) {
-        cur.report.retain(|r| r != t);
+        // A turn carried on (rebirth, limit switch) is the same turn under its new id.
+        let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
+        let t = carried(&f, t);
+        cur.report.retain(|r| carried(&f, r) != t);
     }
     if let Some(t) = add_turn.filter(|t| !t.is_empty())
         && !cur.report.iter().any(|r| r == t)

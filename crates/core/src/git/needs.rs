@@ -222,7 +222,9 @@ pub fn needs(spans: &[Span], run: Option<&Run>, asked: Option<&str>) -> Need {
     // Its author's ask, the last line of its last message: holds even with nothing counted.
     let last = asked.and_then(|m| m.lines().rev().map(str::trim).find(|l| !l.is_empty()));
     if let Some(why) = last.and_then(|l| l.strip_prefix("Review: wanted")) {
-        let why = why.trim_start_matches([' ', '—', '–', '-', ':']).trim();
+        let why = why
+            .trim_start_matches([' ', '—', '–', '-', ':', '.', ','])
+            .trim();
         return Need::Review(match why {
             "" => "its author asked for one".into(),
             why => format!("its author asked: {why}"),
