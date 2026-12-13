@@ -60,6 +60,25 @@ export const ROWS: SessionRow[] = [
   row("c3", "Draft the launch post", null, 17 * min),
   row("c4", "Plan the Lisbon trip", null, 35 * min, question),
 ];
+// Morning triage's runs, kept in its live folder, newest first: chats like any, named by their day and what they found.
+export const RUNS: SessionRow[] = [
+  row("t1", "Today · 3 new, 1 urgent", "brigadier", 3 * hour, unread),
+  row("t2", "Thu · Close issue 412 as a dupe?", "brigadier", 72 * hour, { ...question, reason: "Close issue 412 as a duplicate?" }),
+  row("t3", "Wed · 2 new, both labelled", "brigadier", 96 * hour),
+  row("t4", "Tue · Nothing new", "brigadier", 120 * hour),
+  row("t5", "Mon · 5 new, 2 duplicates", "brigadier", 144 * hour),
+];
+/** Work's schedules, for the Live folder menu. */
+export const SCHEDULES = ["Morning triage", "Update dependencies"];
+/** Pull requests waiting on you in Work's projects: drawn, not the real PrRow. */
+export type Pull = { number: number; title: string; state: "open" | "draft"; fresh?: boolean };
+export const PULLS: Pull[] = [
+  { number: 214, title: "Move projects", state: "open", fresh: true },
+  { number: 88, title: "Pricing on phones", state: "open" },
+  { number: 209, title: "Keep schedules", state: "draft" },
+  { number: 41, title: "Wi-Fi backoff", state: "open" },
+];
+
 /** Which space a chat is in: its project's, or for a loose chat the one it was started in. */
 export const spaceIdOf = (each: SessionRow) => (each.project ? (IN_WORK.includes(each.project) ? "work" : "main") : each.id === "c4" ? "main" : "work");
 export const rowsOf = (...ids: string[]) => ids.map((id) => ROWS.find((each) => each.id === id)!);

@@ -109,16 +109,20 @@ type FolderProps = {
   held?: ReactNode;
   /** Mid-drag, the drop line before its chat at `at`. */
   insert?: { at: number; bar: ReactNode };
+  /** A live folder: its icon carries `mark`, its row a quiet `count`, `tip` shows on resting (here held open), and `items`
+   *  are its own rows in place of `rows`'. */
+  live?: { mark: ReactNode; count: number; tip?: string; items?: ReactNode };
 };
 
 /** A folder of chats: its icon and name; open, its chats under it a step in; closed, only the open chat peeks out, and
  *  what's hidden rolls into one mark on its row. */
-export function FolderRow({ name, open, rows, badged = false, naming = false, lit = false, peek = false, menu, menuOpen = false, held, insert }: FolderProps) {
+export function FolderRow({ name, open, rows, badged = false, naming = false, lit = false, peek = false, menu, menuOpen = false, held, insert, live }: FolderProps) {
   const shown = open ? rows : rows.filter((each) => each.id === ACTIVE);
   const field = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => void (naming && setTimeout(() => field.current?.select(), 300)), [naming]);
-  const icon = open ? <FolderOpen className="text-muted-foreground" /> : <Folder className="text-muted-foreground" />;
+  const plain = open ? <FolderOpen className="text-muted-foreground" /> : <Folder className="text-muted-foreground" />;
+  const icon = live ? <LiveIcon folder={plain} mark={live.mark} /> : plain;
   return (
     <li className="flex flex-col gap-px">
       <div ref={box} className="group/row relative">
@@ -128,17 +132,20 @@ export function FolderRow({ name, open, rows, badged = false, naming = false, li
             <input ref={field} defaultValue={name} spellCheck={false} aria-label="Name the folder" className="h-full min-w-0 flex-1 bg-transparent outline-none" />
           </div>
         ) : (
-          <NavRow aria-expanded={open} className={cx(Boolean(menu) && "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "drop-anchor bg-fill-active ring-2 ring-link ring-inset")}>
-            {icon}
-            <span className="min-w-0 truncate">{name}</span>
-            <Chevron open={open} />
-            <span className="flex-1" />
-            {!open && (
-              <span className={cx("me-0.5 flex shrink-0 empty:hidden", Boolean(menu) && HIDE_ON_HOVER)}>
-                <Rolled rows={rows} />
-              </span>
-            )}
-          </NavRow>
+          <Tip words={live?.tip}>
+            <NavRow aria-expanded={open} className={cx(Boolean(menu) && "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "drop-anchor bg-fill-active ring-2 ring-link ring-inset", live?.tip && "bg-fill")}>
+              {icon}
+              <span className="min-w-0 truncate">{name}</span>
+              <Chevron open={open} />
+              <span className="flex-1" />
+              {(!open || Boolean(live?.count)) && (
+                <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", Boolean(menu) && HIDE_ON_HOVER)}>
+                  {Boolean(live?.count) && <span className="text-2xs text-faint-foreground">{live!.count}</span>}
+                  {!open && <Rolled rows={rows} />}
+                </span>
+              )}
+            </NavRow>
+          </Tip>
         )}
         {menu && (
           <RowActionsSlot thread className="end-1">
@@ -149,7 +156,7 @@ export function FolderRow({ name, open, rows, badged = false, naming = false, li
         )}
         {held}
       </div>
-      {shown.length > 0 && (
+      {open && live?.items ? <ul className="flex flex-col gap-px">{live.items}</ul> : shown.length > 0 && (
         <ul className="flex flex-col gap-px">
           {shown.map((each, at) => (
             <span key={each.id} className="contents">
@@ -176,6 +183,27 @@ export function FolderRow({ name, open, rows, badged = false, naming = false, li
         </Popover>
       )}
     </li>
+  );
+}
+
+/** A live folder's icon: the folder, a corner cut away (mockup.css's live-cut), and its small mark (sized size-2.5) in the corner. */
+function LiveIcon({ folder, mark }: { folder: ReactNode; mark: ReactNode }) {
+  return (
+    <span className="relative flex shrink-0">
+      <span className="live-cut flex">{folder}</span>
+      <span className="absolute -end-0.5 -bottom-0.5 flex text-muted-foreground">{mark}</span>
+    </span>
+  );
+}
+
+/** A tooltip held open on what it wraps, as resting on it shows; nothing when no `words`. */
+function Tip({ words, children }: { words?: string; children: ReactNode }) {
+  if (!words) return children;
+  return (
+    <Tooltip open>
+      <TooltipTrigger render={<div className="flex" />}>{children}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={() => spacingPx() * 3}>{words}</TooltipContent>
+    </Tooltip>
   );
 }
 
