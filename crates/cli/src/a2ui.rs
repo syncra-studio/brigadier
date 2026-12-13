@@ -149,7 +149,7 @@ fn parse_fallback(rest: &[String], usage: &str) -> io::Result<Option<String>> {
     }
 }
 
-fn read(dir: &Path) -> io::Result<Thread> {
+pub(crate) fn read(dir: &Path) -> io::Result<Thread> {
     let mut saved = core::thread::Saved::view(dir);
     for _ in 0..3 {
         saved.advance(dir, false)?;

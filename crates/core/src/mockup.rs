@@ -2,7 +2,9 @@
 //! under `sessions/<id>/mockups/<mid>/` and pushed with the session's thread. Only Rust writes
 //! them; everything lives inside the session folder and goes away on delete.
 
+use crate::thread::MockupMark;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -118,4 +120,23 @@ pub fn all(session: &Path) -> Vec<Mockup> {
         .collect();
     items.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
     items
+}
+
+/// The session's mockups as the app shows them: each with its card's row (`n`), to go back to, and
+/// the option a Build message picked, both from the thread.
+pub fn marked(list: Vec<Mockup>, marks: &[(String, MockupMark)]) -> Value {
+    list.into_iter()
+        .map(|mockup| {
+            let mark = marks
+                .iter()
+                .find(|(id, _)| *id == mockup.id)
+                .map(|(_, m)| m);
+            let mut shown = json!(mockup);
+            if let Some(mark) = mark {
+                shown["n"] = mark.n.into();
+                shown["picked"] = json!(mark.picked);
+            }
+            shown
+        })
+        .collect()
 }

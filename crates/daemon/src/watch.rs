@@ -2,8 +2,8 @@
 
 use super::store::Store;
 use brigadier_core::fold;
-use brigadier_core::mockup::Mockup;
-use brigadier_core::thread::{MockupMark, Saved, Thread};
+use brigadier_core::mockup::marked;
+use brigadier_core::thread::{Saved, Thread};
 use brigadier_core::{check_id, session_dir};
 use brigadier_frames::log::now_ms;
 use brigadier_frames::procs;
@@ -198,23 +198,4 @@ pub(super) fn watch(
             }
         }
     }
-}
-
-/// The session's mockups as the app shows them: each with its card's row (`n`), to go back to, and
-/// the option a Build message picked, both from the thread.
-fn marked(list: Vec<Mockup>, marks: &[(String, MockupMark)]) -> Value {
-    list.into_iter()
-        .map(|mockup| {
-            let mark = marks
-                .iter()
-                .find(|(id, _)| *id == mockup.id)
-                .map(|(_, m)| m);
-            let mut shown = json!(mockup);
-            if let Some(mark) = mark {
-                shown["n"] = mark.n.into();
-                shown["picked"] = json!(mark.picked);
-            }
-            shown
-        })
-        .collect()
 }
