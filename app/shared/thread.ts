@@ -385,7 +385,8 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     ...session,
     items,
     turns,
-    work: work.length ? [...(session.work ?? []), ...work] : session.work,
+    // A block carried on comes again by its turn id: its new work replaces its old.
+    work: work.length ? [...(session.work ?? []).filter((each) => !work.some((w) => w.turnId === each.turnId)), ...work] : session.work,
     setup: "setup" in frame ? frame.setup : session.setup,
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,

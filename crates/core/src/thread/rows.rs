@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 impl Thread {
     /// A tool's row by id: in this turn, or a subagent still running from an earlier one.
     pub(super) fn row_of(&self, turn: &str, id: &str) -> Option<usize> {
-        let found = self.keys.get(&(turn.to_string(), id.to_string()));
+        let found = (self.keys).get(&(super::work::root(turn).to_string(), id.to_string()));
         found.or_else(|| self.children.get(id)).copied()
     }
 
@@ -47,7 +47,7 @@ impl Thread {
             return;
         };
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
-        let key = |id: String| (turn.clone(), id);
+        let key = |id: String| (super::work::root(&turn).to_string(), id);
         // The agent's next output ends a wait on the user [D77].
         if matches!(
             kind,
@@ -227,6 +227,7 @@ impl Thread {
                 }
                 self.unwait(&str_of("id"));
                 self.end_wait(ts);
+                self.reopen(None, ts);
             }
             // A process gone ends its background subagents with it, and no wake can come for them.
             "exited" => {

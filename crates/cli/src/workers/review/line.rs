@@ -167,7 +167,7 @@ pub(crate) fn said_in(data: &Path, id: &str, turn: &str) -> Option<String> {
     let said: Vec<&str> = (*from..to)
         .map(|at| &thread.items[at])
         .filter(|i| {
-            i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == block.as_str()
+            i["kind"] == "message" && i["role"] == "assistant" && core::thread::in_block(i, block)
         })
         .filter_map(|i| i["text"].as_str())
         .collect();

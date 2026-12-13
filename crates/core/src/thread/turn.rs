@@ -109,6 +109,9 @@ impl Thread {
             quiet: t.quiet,
             joins: None,
             after: None,
+            wake: t.origin == "agent" || t.origin.starts_with("result:"),
+            phase: 0,
+            phase_closed: false,
         });
     }
 
@@ -236,17 +239,7 @@ impl Thread {
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
         let carried = self.cids.contains(&t.id);
-        let resumed = (self.ended.take())
-            .filter(|o| o.at + 1 == self.turns.len())
-            .filter(|o| match back {
-                true => self.turns[o.at]["status"] == "done",
-                // A stopped worker's result, let go after the turn, follows on in its block [D316].
-                false => {
-                    carried
-                        || ((t.origin == "agent" || t.origin.starts_with("result:stopped:"))
-                            && !self.held.contains_key(&o.id))
-                }
-            });
+        let resumed = (self.ended.take()).filter(|o| self.resumes(o, t, back, carried));
         let resuming = resumed.is_some();
         let held = last
             .filter(|_| wakes && !resuming)
@@ -259,6 +252,9 @@ impl Thread {
                 // A worker's ask its parent answers stays out of the block it carries on [D329].
                 o.quiet = t.quiet;
                 self.turns[o.at]["backend"] = t.backend.clone().into();
+                if resuming {
+                    self.skip_idle(&mut o, ts);
+                }
                 self.rejoin(o);
                 // Its reply may go on in the row its cut left mid-way [D124].
                 let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());

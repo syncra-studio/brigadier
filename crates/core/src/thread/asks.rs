@@ -38,15 +38,19 @@ impl Thread {
         let question = self.items[at]["kind"] == "question";
         if question {
             self.retain_reply(true, at);
+            self.close_phase(at, ts);
         }
-        let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
+        let turn = self.items[at]["turnId"].as_str().unwrap_or("");
         // Or the turn held for the subagent that asks: it waits on the user as a running one [D128].
-        let held = self.held.get_mut(&turn).map(|(o, _)| o);
+        let held = (self.held_key(turn))
+            .and_then(|k| self.held.get_mut(&k))
+            .map(|(o, _)| o);
         if let Some(o) = self.open.as_mut().or(held) {
             if question {
                 o.kept.push(at as u64 + 1);
             }
-            if o.wait.is_none() {
+            // A block its question closed waits no more: its answer starts the next.
+            if o.wait.is_none() && !o.phase_closed {
                 o.wait = Some(ts);
                 self.turns[o.at]["waitingSince"] = ts.into();
                 self.changed_turns.insert(o.at);
@@ -250,6 +254,7 @@ impl Thread {
             c["at"] = ts.into();
             self.claims.insert(cid, (at, c));
             self.end_wait(ts);
+            self.reopen(Some(at), ts);
         }
     }
 
@@ -360,10 +365,8 @@ impl Thread {
         else {
             return;
         };
-        let key = (
-            row["turnId"].as_str().unwrap_or("").to_string(),
-            tool.to_string(),
-        );
+        let turn = super::work::root(row["turnId"].as_str().unwrap_or(""));
+        let key = (turn.to_string(), tool.to_string());
         let Some(&tool) = self.keys.get(&key) else {
             return;
         };
