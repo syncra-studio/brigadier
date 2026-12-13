@@ -1,4 +1,4 @@
-brigadier new "<first message>" [--fork | --branch] [--title T] [--model M [--agent A]] [--effort E] [--json]
+brigadier new "<first message>" [--fork | --branch] [--title T] [--model M [--agent A]] [--effort E] [--space S] [--json]
 
 Starts an ordinary session of the user's on its first message, with its own row in the sidebar. Run it
 only when the user asks for a new session or a fork in their own words; a job you split off yourself
@@ -13,3 +13,5 @@ It runs on your agent, model, effort and permission level; name another only whe
 It returns at once with the session's id, while it starts. Brigadier tells you here if setup fails.
 The new session works for the user in its own chat: its questions, approvals and results go to them
 there, so don't wait for it; `send` and `read` reach it. At most 3 between two of the user's messages.
+--space puts a fresh chat outside any project in that space, by id or name (`brigadier spaces` lists
+them); without it, it goes in the first space. A project's chats live in its project's space.

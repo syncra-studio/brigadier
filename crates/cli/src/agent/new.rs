@@ -147,7 +147,8 @@ fn start(
         value("--title"),
         value("--model"),
         value("--agent"),
-        value("--effort")
+        value("--effort"),
+        value("--space")
     ]);
     let recent: Vec<Record> = (records(data, me).into_iter())
         .filter(|r| r.at > since && r.state != "failed")
@@ -254,6 +255,15 @@ fn reserve(
             break id;
         }
     };
+    // A loose chat's space; a project's chats live in its project's space.
+    let space = value("--space").map(|word| match (fork, &parent.project) {
+        (true, _) => Err(refuse("--space is for a fresh chat: leave it out of a fork.")),
+        (_, Some(_)) => Err(refuse(
+            "This chat is in a project, and a project's chats live in its project's space: leave out --space.",
+        )),
+        _ => (core::spaces::read(data).map_err(said)).and_then(|s| super::spaces::space_id(&s, &word)),
+    });
+    let space = space.transpose()?;
     let given = value("--title")
         .map(|t| title::clean(&t).map_err(|e| refuse(&e)))
         .transpose()?;
@@ -306,6 +316,7 @@ fn reserve(
             push("--model", run.model.clone());
             push("--effort", run.effort.clone());
             push("--level", level.clone());
+            push("--space", space);
             if branch {
                 let on = workers::git(&parent.cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
                     .filter(|_| parent.project.is_some())

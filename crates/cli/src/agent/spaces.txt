@@ -1,0 +1,28 @@
+brigadier spaces [list] [--json]
+brigadier spaces show <space> [--json]
+
+How Brigadier sorts the user's work. Spaces sit in a row in the sidebar's foot; the user sees one at
+a time. A space holds projects, each with its chats and folders, and loose chats that belong to no
+project. A project lives in one space: moving it moves its chats and folders too. New loose chats
+land in the first space. With only one space, it is the default space everything lands in, an inbox.
+A folder groups chats inside one project, or inside a space's loose chats, and may hold folders.
+A live folder fills itself, with the space's pull requests (pulls) or a schedule's runs (runs), and
+takes nothing put in by hand.
+`list` says where this session sits, then every space in order (yours marked *), with its projects,
+folders and loose chats. `show` gives one space's whole tree with each chat's id, title and state.
+A space is named by its id or its name; a project by its id or name.
+
+Only create, rename, move, or delete spaces and folders when the user asks. Only a lead may:
+brigadier spaces create "<name>" [--icon emoji:<e>|glyph:<name>] [--colour 0-7] [--intensity 0-100] [--project <p>]...
+brigadier spaces edit <space> [--name "…"] [--icon …] [--colour N] [--intensity N] [--fold <project> on|off]
+brigadier spaces order <space> <space> ...     the new order; spaces left out go last
+brigadier spaces delete <space>                its contents go to the space before it; the last space stays
+brigadier spaces move project <project> <space>
+brigadier spaces move chat <chat-id> <space>   a loose chat; a project's chat moves with its project
+brigadier spaces folder create "<name>" [--space <space>] [--project <p>] [--parent <folder>] [--live pulls|runs:<schedule>] [--chat <id>]...
+brigadier spaces folder edit <folder> [--name "…"] [--open true|false]
+brigadier spaces folder move <folder> [--space <space>] [--project <p>] [--parent <folder>]
+brigadier spaces folder delete <folder>        its chats and folders go up a level
+brigadier spaces folder put <folder> <chat-id>...
+brigadier spaces folder remove <chat-id>...
+The user's sidebar shows each change at once.
