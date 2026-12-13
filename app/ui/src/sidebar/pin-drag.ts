@@ -43,7 +43,7 @@ function useTileMotion(nav: RefObject<HTMLElement | null>): void {
     if (!list) return;
     const box = list.getBoundingClientRect();
     if (!box.width) return;
-    const slots = [...list.children] as HTMLElement[];
+    const slots = ([...list.children] as HTMLElement[]).filter((slot) => !slot.hidden);
     const at = new Map<string, DOMRect>();
     for (const slot of slots) {
       const r = slot.getBoundingClientRect();
@@ -106,6 +106,7 @@ export function usePinDrag(pins: Pin[]) {
   const moving = lift?.pin ?? pins[from];
   const rest = from < 0 ? pins : pins.toSpliced(from, 1);
   const laid = moving && lift!.at >= 0 ? rest.toSpliced(lift!.at, 0, moving) : rest;
+  const out = lift && lift.at < 0 ? pins[from] : undefined;
   useTileMotion(nav);
   const drop = () => ((dragging.current = null), (heldPin.id = ""), setLift(null));
   useDragEnd(lift !== null, drop);
@@ -152,7 +153,7 @@ export function usePinDrag(pins: Pin[]) {
   const onDragLeave = (event: DragEvent<HTMLElement>) => {
     if (!lift || event.currentTarget.contains(event.relatedTarget as Node)) return;
     // Its own tile, off the grid: a chat, project or folder's leaves its slot, any other goes back to its own.
-    if (dragging.current === lift.id) liftTo({ id: lift.id, at: OUT.has(pins[from]!.kind) ? -1 : from });
+    if (dragging.current === lift.id && pins[from]) liftTo({ id: lift.id, at: OUT.has(pins[from].kind) ? -1 : from });
     else setLift(null);
   };
 
@@ -179,5 +180,5 @@ export function usePinDrag(pins: Pin[]) {
     onDragEnd: drop,
   });
 
-  return { nav, lift, laid, onDragOver, onDragLeave, onDrop, tileDrag };
+  return { nav, lift, laid, out, onDragOver, onDragLeave, onDrop, tileDrag };
 }
