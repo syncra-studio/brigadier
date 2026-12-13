@@ -17,6 +17,7 @@ import { Trash } from "../icons/thread";
 import { StarterCard } from "../notes/starters";
 import { useModelGroups } from "../session/model";
 import { useMark } from "../session/turn";
+import { leavePlace } from "../sidebar/in-place";
 import { ProjectBadge, SidebarMark } from "../sidebar/row";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
 import { LEVEL_WORDS } from "../../../shared/session/composer";
@@ -200,7 +201,7 @@ function SessionRun({ row, run, said }: { row: SessionRow; run: ScheduleRun; sai
   const took = mark !== "working" && row.finished > row.sent ? `${Math.max(1, Math.round((row.finished - row.sent) / 60_000))} min` : null;
   return (
     <li>
-      <NavRow onClick={() => void (window.location.hash = `#thread/${encodeURIComponent(row.id)}`)}>
+      <NavRow onClick={() => (leavePlace(), void (window.location.hash = `#thread/${encodeURIComponent(row.id)}`))}>
         <span className="flex w-5.25 shrink-0 justify-center">
           <SidebarMark mark={mark} label={words ?? ""} row={row} />
         </span>

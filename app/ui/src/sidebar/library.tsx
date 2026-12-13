@@ -115,7 +115,10 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
   const label = PARTS.find((each) => each.pane === pane)!.label;
   const close = () => setLibrary(false);
   return (
-    <div className="flex h-full pe-2.5">
+    <div
+      className="flex h-full pe-2.5"
+      onKeyDown={(event) => event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node) && close()}
+    >
       <nav aria-label="Library" className="app-drag library-rail flex shrink-0 flex-col items-center gap-3.5">
         {PARTS.map((each) => (
           <button
