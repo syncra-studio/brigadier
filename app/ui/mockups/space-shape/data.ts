@@ -17,6 +17,9 @@ const MORE: SessionRow[] = [
   like("p2", "c4", "Translate the lease clauses", 26 * 60 * min),
 ];
 export const ALL_ROWS = [...ROWS, ...MORE];
+/** The second round's: a pinned chat in website, and two older chats about the launch, so a filter finds three groups. */
+export const PINNED_CHAT = like("x2", "w3", "Weekly metrics digest", 5 * 60 * min, { pinned: now });
+export const ROUND_TWO = [...ALL_ROWS, PINNED_CHAT, like("l1", "b7", "Launch week build flags", 5 * 24 * 60 * min), like("l2", "w3", "Launch banner copy", 4 * 24 * 60 * min)];
 export const row = (id: string) => ALL_ROWS.find((each) => each.id === id)!;
 
 /** A space of loose chats only: no project yet. */

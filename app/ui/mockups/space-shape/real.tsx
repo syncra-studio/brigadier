@@ -12,6 +12,7 @@
 //   v=pill-gone, pill-gone-chat   no pill: Search in the strip after Back and Forward, the branch in the title bar
 //   v=pill-new, pill-new-chat     the pill is New chat ⌘N with Search at its end; no New chat row
 //   v=pill-kept, pill-kept-chat   the pill as today
+// The second round, the top as the space's own control: top.tsx's views.
 import "../spaces/shim";
 import "../../src/panel/git";
 import { type ReactNode, useEffect, useState } from "react";
@@ -35,17 +36,19 @@ import { Held } from "../spaces/folders";
 import { Caption, type FootIcon, Foot, Header, HeldChat } from "../spaces/parts";
 import { ALL_ROWS, fakeDaemon, MAIN, PERSONAL, row, rowsInSpace, WORK } from "./data";
 import { BranchPill, Column, type Layout, NewChatPill, SpaceList, StripSearch, TitleBranch } from "./parts";
+import { isTop, TOP_CAPTIONS, topActive, topHere, TopSidebar, topStripSearch } from "./top";
 
 const v = new URLSearchParams(location.search).get("v") ?? "chats-first";
+const second = isTop(v);
 const pill = v.startsWith("pill-") ? v.split("-")[1]! : "kept";
 const open = !v.startsWith("pill-") || v.endsWith("-chat");
 const folded = v === "chats-folded";
 /** The chat showing: none on Home; in Chats while it's folded, so it peeks out; else brigadier's running one. */
-const active = !open ? null : folded ? "c1" : v === "only-loose" ? "p1" : v === "no-loose" ? "m2" : "s1";
+const active = second ? topActive : !open ? null : folded ? "c1" : v === "only-loose" ? "p1" : v === "no-loose" ? "m2" : "s1";
 const BRANCH = "sam/split-invoice-export-by-month";
 const layout: Layout = v === "today" ? "today" : v === "chats-last" ? "last" : "first";
 
-const here: Project = v === "no-loose" ? MAIN : v === "only-loose" ? PERSONAL : WORK;
+const here: Project = second ? topHere() : v === "no-loose" ? MAIN : v === "only-loose" ? PERSONAL : WORK;
 const spaceOf = (project: Project): Space => ({ id: project.id, project, rows: rowsInSpace(project.id) });
 const SPACES: Space[] = [{ id: ALL, rows: ALL_ROWS }, spaceOf(MAIN), spaceOf(WORK), spaceOf(PERSONAL)];
 const foot: FootIcon[] = SPACES.map((space) => {
@@ -117,7 +120,7 @@ function Page() {
   // A step taken once the fake daemon is up, so the composer's first asks aren't refused as disconnected.
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!open) setHomeDraft({ project: null });
+    if (!active) setHomeDraft({ project: null });
     setTimeout(() => setReady(true), 150);
   }, []);
   const owner = active ?? HOME;
@@ -125,7 +128,7 @@ function Page() {
   return (
     <div className="fixed inset-0">
       <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={tintOf(here)} data-library="projects">
-        <Sidebar />
+        {second ? <TopSidebar /> : <Sidebar />}
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">
           <TabbedMain owner={owner} archived={false}>
             {ready && body}
@@ -135,9 +138,9 @@ function Page() {
         <TitlebarNav hash={active ? `#thread/${active}` : ""} rows={ALL_ROWS} />
       </SidebarProvider>
       <Lights className="fixed top-4 left-4" />
-      {pill === "gone" && <StripSearch />}
-      {pill !== "kept" && open && ready && <TitleBranch branch={BRANCH} />}
-      <Caption>{CAPTIONS[v] ?? `No view ${v}`}</Caption>
+      {(second ? topStripSearch : pill === "gone") && <StripSearch />}
+      {(second ? active : pill !== "kept" && open) && ready && <TitleBranch branch={BRANCH} />}
+      <Caption>{TOP_CAPTIONS[v] ?? CAPTIONS[v] ?? `No view ${v}`}</Caption>
     </div>
   );
 }
