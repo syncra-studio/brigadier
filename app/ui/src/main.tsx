@@ -305,6 +305,8 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
         <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
+        {/* In the sidebar's reach: the tour opens and closes the Library. */}
+        <TourHost home={home} />
       </SidebarProvider>
       {sheet}
       <ProjectSettingsHost />
@@ -313,7 +315,6 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
       {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
       <CloseDeviceDialog />
       <FolderDrop />
-      <TourHost home={home} />
     </div>
   );
 }

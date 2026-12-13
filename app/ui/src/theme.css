@@ -1288,15 +1288,6 @@
   width: min(100% - --spacing(6), 62vw);
   margin-inline: auto;
 }
-/* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
-   placed where it measures that part [D3109]. */
-@utility tour-spot {
-  left: attr(data-left px, 0px);
-  top: attr(data-top px, 0px);
-  width: attr(data-width px, 0px);
-  height: attr(data-height px, 0px);
-  box-shadow: 0 0 0 100vmax var(--color-dialog-backdrop);
-}
 /* What draws over a variant's live page, on its frame's box in the window (mockup/frame.tsx). */
 @utility mockup-over {
   left: attr(data-left px, 0px);
@@ -3386,6 +3377,212 @@
 [data-brand="antigravity"] {
   --agent-card: linear-gradient(in oklab to bottom, #3186ff 10%, #1d4ed8 88%);
   --agent-card-ink: #fff;
+}
+
+/* The first-run tour (onboarding/tour.tsx, tour-stage.tsx) [D3109]: the intro's ground and mark, then the window
+   dimmed and blurred round the part it lights (a hole cut in the veil, so the part still takes clicks), a ring and
+   the mark in the stop's colour (data-tint), and a line in the intro headline's motion. Under the app's popups, so
+   the palette and menus it asks for come up over it. */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-index-popup) - 1);
+  pointer-events: none;
+  color: var(--color-intro-white);
+  & > * {
+    position: absolute;
+  }
+}
+.tour-ground {
+  inset: 0;
+  pointer-events: auto;
+  background: linear-gradient(160deg, var(--color-intro-bg-0), var(--color-intro-bg-1) 35%, var(--color-intro-bg-2) 80%);
+  transition: opacity 0.7s var(--intro-ease);
+  .tour[data-film="wake"] & {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.tour-veil {
+  inset: 0;
+  background: color-mix(in srgb, var(--color-intro-bg-2) 62%, transparent);
+  backdrop-filter: blur(8px) saturate(0.8);
+  clip-path: path(evenodd, attr(data-hole));
+  opacity: 0;
+  transition:
+    opacity 0.7s var(--intro-ease),
+    clip-path 0.8s var(--intro-ease);
+  .tour[data-veil] & {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.tour-catch {
+  inset: 0;
+  pointer-events: auto;
+}
+.tour-ring {
+  left: attr(data-left px, 0px);
+  top: attr(data-top px, 0px);
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
+  border: 1.5px solid var(--tint-hue, transparent);
+  border-radius: attr(data-r px, 0px);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 30%),
+    0 0 44px 2px color-mix(in srgb, var(--tint-hue, transparent) 33%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--tint-hue, transparent) 9%, transparent);
+  opacity: 0;
+  transition:
+    opacity 0.6s,
+    left 0.8s var(--intro-ease),
+    top 0.8s var(--intro-ease),
+    width 0.8s var(--intro-ease),
+    height 0.8s var(--intro-ease),
+    border-radius 0.8s var(--intro-ease),
+    border-color 0.6s,
+    box-shadow 0.6s;
+  .tour[data-veil] &[data-on] {
+    opacity: 1;
+  }
+}
+.tour-mark {
+  left: calc(attr(data-x px, 0px) - attr(data-size px, 0px) / 2);
+  top: calc(attr(data-y px, 0px) - attr(data-size px, 0px) / 2);
+  width: attr(data-size px, 0px);
+  height: attr(data-size px, 0px);
+  transition:
+    left 1s var(--intro-ease),
+    top 1s var(--intro-ease),
+    width 1s var(--intro-ease),
+    height 1s var(--intro-ease),
+    color 0.45s ease,
+    opacity 0.5s,
+    filter 0.6s;
+  &[data-tint] {
+    color: var(--tint-hue);
+    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--tint-hue) 66%, transparent));
+  }
+  &[data-home] {
+    color: var(--color-foreground);
+  }
+  .tour[data-film="dark"] & {
+    opacity: 0;
+    filter: blur(8px);
+  }
+}
+.tour-say {
+  left: attr(data-left px, 0px);
+  top: attr(data-top px, auto);
+  bottom: attr(data-bottom px, auto);
+  max-width: min(36rem, calc(100vw - attr(data-left px, 0px) - 2rem));
+  font-family: var(--font-display);
+  &[data-centre] {
+    translate: -50% 0;
+    text-align: center;
+  }
+  &[data-plain] {
+    color: var(--color-foreground);
+  }
+}
+.tour-title {
+  font-size: 2.5rem;
+  line-height: 1.12;
+  letter-spacing: var(--welcome-title-tracking);
+  font-weight: 700;
+  [data-plain] > & {
+    font-size: 1.75rem;
+  }
+}
+.tour-word {
+  display: inline-block;
+  animation: tour-word 0.75s cubic-bezier(0.3333, 1, 0.6667, 1) both;
+  animation-delay: calc(attr(data-i type(<number>), 0) * 0.11s);
+}
+.tour-line {
+  margin-top: 0.6rem;
+  font-size: 1.25rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--color-intro-subtitle);
+  animation: tour-in 0.6s var(--intro-ease) 0.55s both;
+}
+.tour-foot {
+  left: 0;
+  right: 0;
+  bottom: 1.625rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--color-intro-subtitle);
+  transition: opacity 0.4s;
+  & > i {
+    width: 1.375rem;
+    height: 0.1875rem;
+    border-radius: 0.1875rem;
+    background: rgb(255 255 255 / 18%);
+    transition:
+      background 0.4s,
+      width 0.4s var(--intro-ease);
+    &[data-done] {
+      background: rgb(255 255 255 / 55%);
+    }
+    &[data-tint] {
+      width: 2.125rem;
+      background: var(--tint-hue);
+    }
+  }
+  & > button {
+    pointer-events: auto;
+    height: 1.75rem;
+    padding-inline: 0.75rem;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+  .tour[data-film] &,
+  .tour[data-aside] & {
+    opacity: 0;
+  }
+}
+.tour-hint {
+  margin-inline: 0.75rem 0.25rem;
+}
+.tour-skip:hover {
+  color: var(--color-intro-white);
+}
+.tour-next {
+  background: var(--color-intro-white);
+  color: var(--color-intro-bg-2);
+}
+.tour[data-aside] > :not(.tour-veil) {
+  opacity: 0;
+}
+@keyframes tour-word {
+  from {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translate(0.18em, 0.35em) rotate(4deg);
+  }
+}
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(6px);
+  }
+}
+@keyframes tour-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour * {
+    transition-property: opacity !important;
+    animation-name: tour-fade !important;
+  }
 }
 
 @keyframes onboarding-in {
