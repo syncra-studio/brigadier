@@ -3353,51 +3353,25 @@ async function asksDrill() {
   r.two = { yes: yes.out.slice(0, 60), no: no.out.slice(0, 60) }
   r.two_at_once = asksCards('p0').length === 2 && yes.out.startsWith('The user was asked first') && yes.out.endsWith('two') && no.out.startsWith('The user said no')
 
-  // A mockup offer: the same wait in one line, and a Skip picked once its turn ended reaches the agent as a turn.
+  // An inline mockup: two HTML options in the thread and in `mockup list`; its Build goes as the user's plain message
+  // and leaves an open card open.
   await asksSession('m0')
-  const offer = await asksAgent('m0', ['mockup', 'Redesign the header', '--title', 'Header look'])
-  const mid = asksItems('m0').find((i) => i.event === 'mockup' && i.phase === 'asked')?.id
-  r.offer = { ms: offer.ms, out: offer.out.slice(0, 60), mid }
-  r.offer_waits = offer.ms < 25000 && offer.out.split('\n').length === 1 && offer.out.startsWith('No pick yet')
-  r.offer_ended = (await asksIdle('m0')).ok
-  // As the app answers it: in the daemon, which holds the offer.
-  await daemonCall({ op: 'run', args: ['answer', 'm0', mid, '--answers', JSON.stringify(['Skip, build it'])] }, 10000)
-  r.skip_woke = (await waitFor(() => asksTold('m0', '[decision] The user skipped the mockup'), 15000)).ok
-
-  // A mockup's round card [D77]: words typed on it go to the lead, never as notes to the worker; the lead's --note draws
-  // the next round, whose clicked "Build A" is the pick, and each answer reads as the user's own row.
-  await asksSession('k0')
-  await asksAgent('k0', ['mockup', 'Redesign the header', '--title', 'Header look', '--count', '2'])
-  const kdir = `${DATA}/sessions/k0/mockups`
-  const krec = () => { try { return JSON.parse(fs.readFileSync(`${kdir}/${fs.readdirSync(kdir)[0]}`, 'utf8')) } catch { return null } }
-  await waitFor(() => krec()?.worker && fs.existsSync(`${DATA}/sessions/${krec().worker}/grant`), 20000)
-  const kw = krec()?.worker
-  const page_ = `${DATA}/variant.html`
-  fs.writeFileSync(page_, '<!doctype html><title>Header</title><h1>Header</h1>')
-  const draw = (n) => Promise.all(['A', 'B'].map((l) => asksAgent(kw, ['mockup', '--round', String(n), '--variant', l, '--name', `Look ${l}`, '--why', 'A calmer header.', '--file', page_])))
-  const pickCard = (n) => asksItems('k0').find((i) => String(i.request?.id ?? '').startsWith(`mockup-pick-${kw}-${n}`))
-  r.drawn1 = await draw(1)
-  const k1 = (await waitFor(() => pickCard(1), 20000)).ok && pickCard(1)
-  r.round_card = { id: k1?.request?.id, labels: (k1?.options ?? k1?.request?.items?.[0]?.options ?? []).map((o) => o.label) }
-  const typed = 'Looks good, build it'
-  await daemonCall({ op: 'run', args: ['answer', 'k0', k1?.request?.id ?? '', '--answers', JSON.stringify([{ parts: [typed], attachmentIds: [] }])] }, 10000)
-  r.typed_to_lead = (await waitFor(() => asksTold('k0', "[mockup] The user typed on round 1's card"), 15000)).ok
-  await sleep(1500)
-  r.typed_not_to_worker = !asksItems(kw).some((i) => i.kind === 'input' && String(i.text ?? '').includes(typed)) && krec()?.rounds?.length === 1 && !krec()?.pick
-  await asksIdle('k0')
-  await asksAgent('k0', ['mockup', '--note', 'A bigger title', '--of', kw])
-  await waitFor(() => krec()?.rounds?.length === 2, 15000)
-  await draw(2)
-  const k2 = (await waitFor(() => pickCard(2), 20000)).ok && pickCard(2)
-  const krows = () => (cli(['thread', 'k0']).out.items ?? []).filter((i) => i.kind === 'mockup' && !i.hidden).map((i) => i.text)
-  // As a person would: the card's round shown drawn before its Build is clicked.
-  await waitFor(() => krows().includes('Round 2 drawn'), 10000)
-  await daemonCall({ op: 'run', args: ['answer', 'k0', k2?.request?.id ?? '', '--answers', JSON.stringify(['Build A'])] }, 10000)
-  r.clicked = (await waitFor(() => krec()?.pick?.letter === 'A', 15000)).ok
-  await waitFor(() => krows().some((t) => t.startsWith('You picked A')), 10000)
-  r.mockup_rows = krows()
-  r.round_card_ok = !!k1 && r.round_card.labels.join() === 'Build A,Build B'
-  r.rows_ok = r.mockup_rows.includes(`You said: “${typed}”`) && r.mockup_rows.includes('You picked A · building it') && r.mockup_rows.includes('Round 2 drawn')
+  const looks = ['Calm', 'Bold'].map((n) => { const f = `${DATA}/look-${n}.html`; fs.writeFileSync(f, `<!doctype html><title>${n}</title><h1>${n} header</h1>`); return `${n}|A ${n.toLowerCase()} header.|${f}` })
+  const posted = await asksAgent('m0', ['mockup', '--title', 'Header look', ...looks.flatMap((o) => ['--option', o])])
+  const mid = posted.out.match(/\((m-\d+)\)/)?.[1]
+  const shownRow = () => (cli(['thread', 'm0']).out.items ?? []).find((i) => i.kind === 'mockup' && i.mockup?.id === mid)
+  const listed = (await asksAgent('m0', ['mockup', 'list'])).out
+  r.mockup = { out: posted.out.slice(0, 80), mid, keys: shownRow()?.mockup?.items?.map((o) => o.key), listed: listed.slice(0, 120) }
+  r.mockup_posted = !!mid && posted.out.startsWith('Shown mockup "Header look"') && r.mockup.keys?.join() === 'A,B'
+  r.mockup_listed = listed.includes(`${mid} · Header look`) && listed.includes('A · Calm') && listed.includes('B · Bold')
+  await eval_('m0', 'm=1')
+  const [mc] = asksCards('m0').map((c) => c.id)
+  await asksIdle('m0')
+  // As the app's Build sends it: in the daemon, as the user's message.
+  const build = 'Build A: Calm say:1'
+  await daemonCall({ op: 'run', args: ['mockup', 'm0', 'send', build, '--cid', 'mockup-build-1'] }, 10000)
+  r.build_sent = (await waitFor(() => asksTold('m0', build), 15000)).ok
+  r.build_left_card = !!mc && !asksResolved('m0', mc) && (await asksShown('m0')).includes(mc)
 
   // A card raised before a hand-off: it survives it, and its answer reaches the fresh conversation.
   await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
@@ -3433,9 +3407,8 @@ async function asksDrill() {
     returned_in_25s_one_line: r.returned, turn_ended: r.ended, card_outlived_turn: r.kept, late_yes_woke_idle: r.woke,
     repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
     session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
-    auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
-    mockup_round_card: r.round_card_ok, mockup_typed_to_lead: r.typed_to_lead, mockup_typed_not_to_worker: r.typed_not_to_worker,
-    mockup_clicked_build_picks: r.clicked, mockup_rows_say_user: r.rows_ok,
+    auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once,
+    mockup_inline_posted: r.mockup_posted, mockup_listed: r.mockup_listed, mockup_build_sent_as_user: r.build_sent, mockup_build_left_card_open: r.build_left_card,
     card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
   })
 }
@@ -5139,8 +5112,8 @@ async function l2Drill() {
       return p.project?.id ?? ''
     }
     const rrepo = gitRepo('l2-reuse')
-    // A crate, an npm project with a lockfile, 20,000 tracked files, ignored output and two ignored includes, one a link.
-    must(`mkdir -p src dep big && printf '[package]\\nname = "r"\\nversion = "0.1.0"\\nedition = "2021"\\n' > Cargo.toml && echo 'fn main() { print!("{}", include_str!("../v.txt").trim()); }' > src/main.rs && echo 1 > v.txt && printf '{"name":"r","version":"1.0.0","dependencies":{"dep":"file:./dep"}}' > package.json && printf '{"name":"dep","version":"1.0.0"}' > dep/package.json && npm install -s --no-audit --no-fund && for i in $(seq 20000); do echo $i > big/f$i; done && printf 'target/\\nnode_modules/\\ndist/\\n.env.local\\nlink-inc\\n' > .gitignore && printf '.env.local\\nlink-inc\\n' > .worktreeinclude && ${cargo} build -q && git add . && git commit -qm project && echo repo > .env.local && ln -s /etc/hosts link-inc`, rrepo)
+    // A crate, an npm project with a lockfile, 20,000 tracked files, ignored notes (not build output) and two ignored includes, one a link.
+    must(`mkdir -p src dep big && printf '[package]\\nname = "r"\\nversion = "0.1.0"\\nedition = "2021"\\n' > Cargo.toml && echo 'fn main() { print!("{}", include_str!("../v.txt").trim()); }' > src/main.rs && echo 1 > v.txt && printf '{"name":"r","version":"1.0.0","dependencies":{"dep":"file:./dep"}}' > package.json && printf '{"name":"dep","version":"1.0.0"}' > dep/package.json && npm install -s --no-audit --no-fund && for i in $(seq 20000); do echo $i > big/f$i; done && printf 'target/\\nnode_modules/\\nnotes/\\n.env.local\\nlink-inc\\n' > .gitignore && printf '.env.local\\nlink-inc\\n' > .worktreeinclude && ${cargo} build -q && git add . && git commit -qm project && echo repo > .env.local && ln -s /etc/hosts link-inc`, rrepo)
     const nrepo = gitRepo('l2-reuse-nolock')
     must(`printf '{"name":"n"}' > package.json && printf 'node_modules/\\n' > .gitignore && git add . && git commit -qm project`, nrepo)
     const leads = {}
@@ -5156,11 +5129,11 @@ async function l2Drill() {
     const dir = make(`${ROOT}/reuse-files`)
     const merge = (lead) => `git -C '${leads[lead].wt}' merge -q --no-edit "$(git branch --show-current)"`
     const commit = (f) => `echo ${f} > ${f}.txt && git add ${f}.txt && git commit -qm ${f}`
-    const facts = (f) => `printf 'target=%s dist=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e dist && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
+    const facts = (f) => `printf 'target=%s notes=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e notes && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
     const scripts = {
       a: `${cargo} build -q && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
       b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
-      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p dist && echo old > dist/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
+      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p notes && echo old > notes/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
       lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
       n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
       y: `${facts('y$1')} && ${commit('y$1')} && git -C "$2" merge -q --no-edit "$(git branch --show-current)"`,
