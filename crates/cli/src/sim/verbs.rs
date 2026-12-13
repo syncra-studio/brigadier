@@ -34,6 +34,8 @@ const VALUED: [&str; 14] = [
 const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
 const LEAD_ACTS: [&str; 6] = ["boot", "shutdown", "install", "uninstall", "launch", "terminate"];
+/// The verbs that only read, list or create.
+const SEES: [&str; 9] = ["list", "create", "snapshot", "screenshot", "logs", "show", "hide", "apps", "wait"];
 
 fn acts(verb: &str) -> bool {
     ACTS.split(' ').any(|a| a == verb)
@@ -106,6 +108,10 @@ pub(super) fn run(
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
+    // An unknown verb is answered as one, before a lead is told to hand driving to a worker.
+    if !acts(w.verb) && !SEES.contains(&w.verb) {
+        return refuse(&format!("No verb `{}`: brigadier sim --help.", w.verb));
+    }
     if let Some(line) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
         return refuse(line);
     }
@@ -163,10 +169,6 @@ fn verb(
     }
     if w.verb == "list" {
         return Ok(list(data, me, &chat, &all, &rows_now));
-    }
-    let sees = ["snapshot", "screenshot", "logs", "show", "hide", "apps", "wait"];
-    if !acts(w.verb) && !sees.contains(&w.verb) {
-        return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
     let d = pick::device(data, me, &chat, w, &all)?;
     if ["delete", "erase"].contains(&w.verb) {
