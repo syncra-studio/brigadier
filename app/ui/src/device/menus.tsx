@@ -186,14 +186,12 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   return (
     <DropdownMenu>
       <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule ps-2.5 pe-2 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
-        <Phone className="size-icon-sm shrink-0 text-muted-foreground" />
+        <Phone className="size-icon-sm shrink-0 text-muted-foreground @max-sm:hidden" />
         <span className="truncate font-medium">{device.name}</span>
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
-        {booting.map((each) => (
-          <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />
-        ))}
+        {booting.map((each) => <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />)}
         {booted.map(row)}
         {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
         <Unbooted devices={rest} pick={(id) => on.device?.(id)} />
@@ -381,6 +379,7 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
     }
     void on.toggles?.().then((state) => n === asked.current && setKnown((was) => ({ ...was, state })));
   };
+  const appearance = (value: "light" | "dark" | "toggle") => (value !== "toggle" && setKnown((was) => ({ ...was, state: { ...was.state, appearance: value } })), on.control?.({ control: "appearance", value }, () => read(false)));
   return (
     <DropdownMenuSub onOpenChange={(open) => open && read(true)}>
       <DropdownMenuSubTrigger>{W.deviceMenu}</DropdownMenuSubTrigger>
@@ -388,9 +387,10 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.appearance}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className={SURFACE}>
-            {item(W.light, () => control({ control: "appearance", value: "light" }))}
-            {item(W.dark, () => control({ control: "appearance", value: "dark" }))}
-            {item(W.toggle, () => control({ control: "appearance", value: "toggle" }))}
+            <DropdownMenuRadioGroup value={known.state.appearance ?? ""} onValueChange={(value: "light" | "dark") => appearance(value)}>
+              {(["light", "dark"] as const).map((each) => <DropdownMenuRadioItem key={each} value={each}>{W[each]}</DropdownMenuRadioItem>)}
+            </DropdownMenuRadioGroup>
+            {item(W.toggle, () => appearance("toggle"))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSub>

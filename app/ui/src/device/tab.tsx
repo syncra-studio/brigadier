@@ -131,7 +131,7 @@ export function DeviceTab({
   /** The screen's native pixels to a device point, for Pixel accurate. */
   scale?: number;
   flags?: Flags;
-  point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
+  point?: { available: boolean; pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
@@ -278,9 +278,11 @@ export function DeviceTab({
             </span>
             {logsButton}
             {point && (
-              <Icon round tip={point.pointing ? "Stop pointing" : "Point at things for the chat"} keys={SHOWN.point} pressed={point.pointing} className={cx(point.pointing && "text-link")} onClick={point.toggle}>
-                <Cursor />
-              </Icon>
+              <span className={cx("flex shrink-0", !point.available && "pointer-events-none opacity-disabled")}>
+                <Icon round tip={point.pointing ? "Stop pointing" : "Point at things for the chat"} keys={SHOWN.point} pressed={point.pointing} className={cx(point.pointing && "text-link")} onClick={point.toggle}>
+                  <Cursor />
+                </Icon>
+              </span>
             )}
             <MoreMenu live={live} ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} place={place} on={on} run={run} className="rounded-capsule" />
             {place === "panel" && (

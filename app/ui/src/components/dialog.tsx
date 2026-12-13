@@ -93,7 +93,9 @@ export function DialogContent({ className, children, showCloseButton = true, con
   );
   return (
     <BaseDialog.Portal container={container}>
+      {/* Forced for one opened from another (a sheet's), which Base UI leaves undimmed, so it reads as in front. */}
       <BaseDialog.Backdrop
+        forceRender
         data-slot="dialog-overlay"
         className="fixed inset-0 isolate z-popup bg-dialog-backdrop backdrop-motion"
       />

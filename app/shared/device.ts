@@ -98,7 +98,7 @@ export type Control =
   | { control: "button"; name: DeviceButton };
 /** The Conditions rows the device has, and its toggles as it has them (Rust's control/state.rs); a read that failed is absent. */
 export type Conditions = { names: string[]; state: Toggles };
-export type Toggles = { [toggle: string]: boolean | Battery | undefined; battery?: Battery };
+export type Toggles = { [toggle: string]: boolean | Battery | "light" | "dark" | undefined; battery?: Battery; appearance?: "light" | "dark" };
 type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
 export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
@@ -177,6 +177,7 @@ export const DEVICE_WORDS = {
   newEmulator: "New emulator",
   newLine: "Available to all sessions once created.",
   model: "Model",
+  name: "Name",
   system: "OS",
   create: "Create",
   creating: "Creating…",
@@ -309,6 +310,8 @@ export const DEVICE_WORDS = {
   shutDownTitle: "Shut down",
   noDevices: "No devices here yet",
   noDevicesLine: "Add one with +, or ask an agent to boot one.",
+  stillRunning: "Still running",
+  show: "Show",
 };
 
 export const SIMULATOR_WORDS = {
@@ -352,7 +355,7 @@ export const SIMULATOR_WORDS = {
   installXcode: "Open App Store",
   androidInstall: "Install · about 7 GB",
   androidAbsent: "Platform-tools, the emulator, one Google APIs image and a phone to run it, in the standard SDK folder.",
-  androidTools: "Brigadier's Android tools, kept in its data folder",
+  androidTools: "Installed in Brigadier's data folder",
   buildTools: "Build tools",
   buildToolsAbsent: "A JDK for Gradle builds: JetBrains Runtime 21, the one Android Studio uses, in Brigadier's data folder. Gradle fetches the rest under the SDK licence.",
   buildToolsInstall: "Install · about 300 MB",

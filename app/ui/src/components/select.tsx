@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactNode, useId, useState } from "react";
 
 import { Check, ChevronDown } from "../icons";
 import { cx } from "./cx";
@@ -104,8 +104,10 @@ export function Select<T extends string>({
   collisionAvoidance?: Menu.Positioner.Props["collisionAvoidance"];
 }) {
   const chosen = options.find((option) => option.value === value);
+  // Held here too, so a pick always closes it, as a native select does.
+  const [opened, setOpened] = useState(false);
   return (
-    <Menu.Root modal={false} open={open}>
+    <Menu.Root modal={false} open={open ?? opened} onOpenChange={setOpened}>
       <Menu.Trigger
         disabled={disabled}
         render={
@@ -117,7 +119,7 @@ export function Select<T extends string>({
       <Menu.Portal container={container}>
         <Menu.Positioner className="z-popup outline-none" align={align} sideOffset={spacingPx} collisionAvoidance={collisionAvoidance}>
           <Menu.Popup data-slot="select-content" className={cx(menuSurface, "max-h-select max-w-select min-w-anchor overflow-y-auto")}>
-            <Menu.RadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
+            <Menu.RadioGroup value={value} onValueChange={(next) => (setOpened(false), onChange(next as T))}>
               {options.map((option) => (
                 <DropdownMenuRadioItem
                   key={option.value}

@@ -2,6 +2,7 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
+import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
@@ -13,18 +14,19 @@ import { TabFace } from "../shell/other-tab";
 import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W } from "../../../shared/device";
-import { askClose } from "./close";
+import { askClose, shutDown } from "./close";
 import { DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { nearest, type Spot, spotsIn } from "./spots";
 import { MenusShown } from "./menus";
-import { DevicePanelPicker } from "./panel-picker";
+import { DevicePanelPicker, useDevices } from "./panel-picker";
 import {
   type Corner,
   placePip,
   reorderTabs,
   setExpanded,
   showTab,
+  toPanel,
   toPip,
   useDeviceName,
   useEveryWindow,
@@ -130,7 +132,33 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
           ))}
         </div>
       ) : (
-        <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
+        <Empty active={active} />
+      )}
+    </div>
+  );
+}
+
+/** The panel with no tab: what's still running on this machine (a tab closed with Keep running), each to show again or shut down. */
+function Empty({ active }: { active: boolean }) {
+  const [listed, list] = useDevices(active);
+  const running = Array.isArray(listed) ? listed.filter((each) => each.booted || each.booting) : [];
+  return (
+    <div className="m-auto flex w-full max-w-80 flex-col gap-4 px-4">
+      <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} />
+      {running.length > 0 && (
+        <section aria-label={W.stillRunning} className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">{W.stillRunning}</span>
+          <ul className="flex flex-col divide-y divide-divider rounded-surface bg-fill-subtle">
+            {running.map((each) => (
+              <li key={each.id} className="flex items-center gap-2 py-1.5 ps-3 pe-1.5 text-label">
+                <Phone className="size-icon-sm shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate" title={`${each.name} · ${each.os}`}>{each.name}</span>
+                <Button size="xs" variant="soft" onClick={() => toPanel(each.id)}>{W.show}</Button>
+                <Button size="xs" variant="ghost" onClick={() => shutDown(each.id, list)}>{W.shutDownTitle}</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
+import { Input } from "../components/input";
 import { Select } from "../components/select";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
@@ -21,7 +22,7 @@ export function useBootFrom(device: Listed | undefined, bootAt: number | undefin
 
 /** Add simulator / emulator dialog used in Settings › Simulators. */
 export function useAddDevice(onCreated?: () => void): { open: (platform: Platform) => void; dialog: ReactNode } {
-  const [asked, setAsked] = useState<{ platform: Platform; choices?: Choices; error?: string; runtime?: string; kind?: string; creating?: boolean }>();
+  const [asked, setAsked] = useState<{ platform: Platform; choices?: Choices; error?: string; runtime?: string; kind?: string; name?: string; creating?: boolean }>();
   const open = (platform: Platform) => {
     const request = { platform };
     setAsked(request);
@@ -36,7 +37,7 @@ export function useAddDevice(onCreated?: () => void): { open: (platform: Platfor
   const create = () => {
     if (!asked || !runtime || !kind || asked.creating) return;
     setAsked((was) => was && { ...was, creating: true, error: undefined });
-    ask({ op: "sim_create", platform: asked.platform, runtime: runtime.id, kind: kind.id }, (reply) => {
+    ask({ op: "sim_create", platform: asked.platform, runtime: runtime.id, kind: kind.id, ...(asked.name?.trim() && { name: asked.name.trim() }) }, (reply) => {
       if (!reply.ok) {
         setAsked((was) => was && { ...was, creating: false, error: String(reply.error) });
         return;
@@ -87,6 +88,16 @@ export function useAddDevice(onCreated?: () => void): { open: (platform: Platfor
                 value={shown.kind ?? ""}
                 options={(shownRuntime?.kinds ?? []).map((each) => ({ value: each.id, label: each.name }))}
                 onChange={(id) => setAsked((was) => was && { ...was, kind: id })}
+              />
+            </Row>
+            <Row label={W.name}>
+              <Input
+                aria-label={W.name}
+                className="h-control-sm!"
+                placeholder={shownRuntime?.kinds.find((each) => each.id === shown.kind)?.name}
+                value={shown.name ?? ""}
+                onChange={(event) => setAsked((was) => was && { ...was, name: event.target.value })}
+                onKeyDown={(event) => event.key === "Enter" && create()}
               />
             </Row>
           </div>

@@ -14,7 +14,7 @@ import { BootingRow, DeviceRow, KEEP, SURFACE, Unbooted } from "./menus";
 import { showTab, toPanel, useDeviceList, useDeviceName, useEveryWindow, useViews, whereIs, type Where } from "./views";
 
 /** Every device on this machine, listed afresh when asked. */
-function useDevices(active: boolean) {
+export function useDevices(active: boolean) {
   const { daemon } = useDaemon();
   const [listed, list] = useDeviceList();
   useEffect(() => {
