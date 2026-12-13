@@ -58,7 +58,7 @@ const VIEWS: Record<string, () => View> = {
   icon: () => ({ page: <CreatePage look={EMOJI_RESEARCH} open={icon(EMOJI_RESEARCH, "emoji")} />, look: EMOJI_RESEARCH, fresh: EMOJI_RESEARCH, home: true, caption: "2b: the icon well opens icon and colour together: Emoji, as today" }),
   "icon-icons": () => ({ page: <CreatePage look={RESEARCH} open={icon(RESEARCH, "icons")} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2b: Icons: our own set, drawn on the space's tint" }),
   "icon-image": () => ({ page: <ManagePage look={WORK_IMAGE} open={icon(WORK_IMAGE, "image")} />, look: WORK_IMAGE, caption: "2b: Image: your own, kept square and rounded to the badge; seen at the sizes it shows" }),
-  look: () => ({ page: <CreatePage look={RESEARCH} open={open("icon", <LookBody look={RESEARCH} tab="icons" mode={mode} />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2c (recommended): one surface for the whole look, the badge on top, then its icon, then its theme" }),
+  look: () => ({ page: <CreatePage look={RESEARCH} mode={mode} open={open("icon", <LookBody look={RESEARCH} tab="icons" mode={mode} />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2c (recommended): one surface for the whole look, the badge on top, then its icon, then its theme" }),
   "look-in-place": () => ({ look: WORK_IMAGE, switcher: true, caption: "After: Work's own image in its header, the switcher and the foot; Research wears one of our icons" }),
   "manage-rest": () => ({ header: { state: "rest" }, caption: "3a, 3b at rest: the settings slider sits faint at the header's end, so it's found without hunting" }),
   "manage-hover": () => ({ header: { state: "hover" }, caption: "3a, 3b pointed at: the row lights and the slider names itself" }),
@@ -72,7 +72,8 @@ const VIEWS: Record<string, () => View> = {
 
 const view: View = (VIEWS[v] ?? (() => ({ caption: `No view ${v}` })))();
 const here = view.look ?? WORK;
-const SPACES: Look[] = [DEFAULT, here.id === "work" ? here : WORK, PERSONAL, ...(v === "look-in-place" ? [RESEARCH] : [])];
+// The pull starts from the last space, so Work sits last there.
+const SPACES: Look[] = view.pull ? [DEFAULT, PERSONAL, WORK] : [DEFAULT, here.id === "work" ? here : WORK, PERSONAL, ...(v === "look-in-place" ? [RESEARCH] : [])];
 const active = "s1";
 const projects = [
   { id: "brigadier", open: true },
