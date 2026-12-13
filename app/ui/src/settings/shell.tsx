@@ -15,6 +15,7 @@ import { errorText, loadProfile, replayIntro } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
+import { scheduledPageOf } from "../scheduled/route";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
@@ -40,7 +41,7 @@ export const inSettingsWindow = new URLSearchParams(location.search).has("settin
 const sheetHere = !inSettingsWindow && !new URLSearchParams(location.search).has("device");
 
 // The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
-const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null;
+const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null && scheduledPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
   if (inApp(window.location.hash)) app = window.location.hash;
@@ -105,7 +106,7 @@ export function listenToSettingsKeys(): void {
     if (command === "go" && args?.[0] !== undefined) window.location.hash = args[0];
     else if (command === "tour") startTour();
     else if (command === "replay-intro") replayIntro().catch((cause) => showToast(errorText(cause), { tone: "error" }));
-    else if (command === "feedback") void openFeedback();
+    else if (command === "feedback") void openFeedback(args?.[0]);
     else if (command === "open-profile" && args?.length === 2) openProfile(args[0]!, args[1]!);
     else if (command === "reload-profile" && args?.[0] !== undefined) reloadProfileTabs(args[0]);
     else if (command === "extensions" && args?.[0] !== undefined) openExtensionsSheet(args[0], args[1] || undefined);

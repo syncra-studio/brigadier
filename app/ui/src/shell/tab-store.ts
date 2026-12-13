@@ -2,12 +2,11 @@ import { type ComponentType, useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, PlayCircle, StickyNote } from "../icons";
+import { Compare, Dock, Document, FileDocument, Globe, Grid, ImageSquare, PlayCircle, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
 import { TERMINAL_WORDS } from "../../../shared/terminal";
 import { MOCKUPS_WORDS } from "../../../shared/mockup";
-import { Grid } from "../icons/tab";
 import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
 
@@ -190,6 +189,13 @@ export function useTabsFromRust(owner: string): void {
     read(key);
     for (const each of slots.keys()) pump(each);
   }, [key, daemon, touched]);
+  // Another window on the same Home may have changed them: Rust's again as this one comes to the front.
+  useEffect(() => {
+    if (!daemon) return;
+    const again = () => read(key);
+    addEventListener("focus", again);
+    return () => removeEventListener("focus", again);
+  }, [key, daemon]);
 }
 
 export const tabsOf = (owner: string): Tabs => slotOf(own(owner)).shown;

@@ -272,11 +272,11 @@ export function IntegrationDetailsPage({
   );
 }
 
-/** The page's own Pin to sidebar, as its row's menu offers it. */
+/** The page's own Add to favorites, as its row's menu offers it. */
 function PinButton({ place }: { place: Place }) {
   const pinned = findPin(usePins(), place);
   return (
-    <TooltipIconButton tooltip={pinned ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar} pressed={!!pinned} onClick={() => togglePin(place)}>
+    <TooltipIconButton tooltip={pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} pressed={!!pinned} onClick={() => togglePin(place)}>
       {pinned ? <PinFilled aria-hidden /> : <Pin aria-hidden />}
     </TooltipIconButton>
   );

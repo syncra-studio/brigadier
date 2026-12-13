@@ -13,13 +13,14 @@ import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Select } from "../components/select";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
-import { DotsHorizontal, Folder, MagnifyingGlassSearch, Plus, XCircleFilled } from "../icons";
+import { DotsHorizontal, Folder, Plus } from "../icons";
 import { StickyNote } from "../icons/tab";
 import { useDaemon } from "../daemon";
 import { runNote, useNoteChanges } from "../note/run";
 import { copyNote, DeletedLine, downloadNote, NoteFileItems } from "../note/top-bar";
 import { useProjects, type Shown } from "../projects/projects";
 import { daemonRun, failure } from "../session/composer";
+import { SearchField } from "../settings/archived-toolbar";
 import { newId } from "../session/store";
 import { setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
@@ -143,30 +144,6 @@ function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: bo
         onConfirm={() => (setDeleting(false), remove())}
       />
     </ContextMenu>
-  );
-}
-
-/** The Notes list's search box. */
-function NotesSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <label className="flex h-nav-search min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
-        <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
-        <input
-          aria-label={NOTE_WORDS.search}
-          placeholder={NOTE_WORDS.search}
-          value={value}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => event.key === "Escape" && value && (event.stopPropagation(), onChange(""))}
-          className="min-w-0 flex-1 cursor-text bg-transparent text-sm outline-none placeholder:text-faint-foreground"
-        />
-        {value && (
-          <button type="button" aria-label="Clear search" className="flex shrink-0 cursor-pointer items-center rounded-capsule text-faint-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => onChange("")}>
-            <XCircleFilled className="size-icon-sm" />
-          </button>
-        )}
-    </label>
   );
 }
 
@@ -403,7 +380,9 @@ export function NotesList({ open }: { open: OpenNote | null }) {
         ]}
         onChange={setPicked}
       />
-      <NotesSearch value={query} onChange={setQuery} />
+      <div className="flex shrink-0">
+        <SearchField label={NOTE_WORDS.search} value={query} onChange={setQuery} />
+      </div>
       <div className="scroll-edge-fade edge-fade-sidebar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         {rows === null ? (
           <div aria-label="Loading notes" className="flex flex-col gap-2 px-2 py-1">

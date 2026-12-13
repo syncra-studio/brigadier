@@ -26,13 +26,13 @@ type SidebarContextProps = {
   setOpen: (open: boolean, motion?: Motion) => void;
   /** The Library over the sidebar's place, on its own spring by default. */
   library: boolean;
+  /** The Library in view at all: open, or a swipe holding it part way in. */
+  libraryShown: boolean;
   setLibrary: (library: boolean, motion?: Motion) => void;
   /** A swipe between the sidebar and the Library holds the page there, 0 to 1, till `setLibrary` lets it go. */
   scrub: (page: number) => void;
   /** Where --sidebar-page is right now (0 the sidebar, 1 the Library), including mid-spring. */
   pageAt: () => number;
-  /** Override the window ground's data-tint while the New project page previews colours; null restores the active space's tint. */
-  setTintOverride: (tint: number | null) => void;
   toggleSidebar: () => void;
   /** null: back to the default. */
   onWidthChange: (width: number | null) => void;
@@ -80,7 +80,7 @@ export function SidebarProvider({
   }
   const open = narrow ? narrowOpen : wideOpen;
   const [library, showLibrary] = useState(false);
-  const [tintOverride, setTintOverride] = useState<number | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
   // The fold's and the page's springs, or a swipe's hold on the page, drawn on the wrapper; while any runs, widths
   // don't ease (data-paging).
   const ground = useRef<HTMLDivElement>(null);
@@ -118,6 +118,7 @@ export function SidebarProvider({
     const page = moving.current.get("--sidebar-page");
     const held = page?.playState === "paused" ? page : hold("--sidebar-page", [{}, {}], { duration: 1 });
     held.pause();
+    setScrubbing(true);
     (held.effect as KeyframeEffect).setKeyframes([{ "--sidebar-page": at }, { "--sidebar-page": at }]);
   }, []);
   const setOpen = useCallback(
@@ -134,6 +135,7 @@ export function SidebarProvider({
     // No tap here: a click gets none, a swipe taps itself as it crosses halfway, fingers still down.
     (next: boolean, { how = SPRINGS.library }: Motion = {}) => {
       glide("--sidebar-page", next ? 1 : 0, how);
+      setScrubbing(false);
       if (next === library) return;
       showLibrary(next);
     },
@@ -145,6 +147,7 @@ export function SidebarProvider({
       moving.current.get("--sidebar-page")?.cancel();
       moving.current.delete("--sidebar-page");
       showLibrary(false);
+      setScrubbing(false);
     }
     setOpen(!open);
   }, [open, library, setOpen]);
@@ -160,8 +163,8 @@ export function SidebarProvider({
   }, [toggleSidebar]);
 
   const context = useMemo<SidebarContextProps>(
-    () => ({ open, setOpen, library, setLibrary, scrub, pageAt, setTintOverride, toggleSidebar, onWidthChange }),
-    [open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange],
+    () => ({ open, setOpen, library, libraryShown: library || scrubbing, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange }),
+    [open, setOpen, library, scrubbing, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange],
   );
 
   return (
@@ -175,7 +178,6 @@ export function SidebarProvider({
           data-width={width ?? undefined}
           className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full overflow-clip", className)}
           {...props}
-          {...(tintOverride !== null && { "data-tint": tintOverride })}
         >
           {children}
         </div>

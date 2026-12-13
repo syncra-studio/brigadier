@@ -91,3 +91,28 @@ export function useSections(queries: string[], flags: string[] = []): { read: Re
   }, [daemon, key]);
   return { read, reading: (reads[key] ?? 0) > 0, again };
 }
+
+export type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
+export const SCOPES_TTL_MS = 60_000;
+export let scopesCache: { value: Scopes; at: number } | null = null;
+let scopesPending: Promise<Scopes | null> | null = null;
+
+/** Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached a minute unless `fresh`. */
+export function fetchScopes(fresh = false): Promise<Scopes | null> {
+  if (!fresh && scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) return Promise.resolve(scopesCache.value);
+  if (!scopesPending) {
+    scopesPending = new Promise<Scopes | null>((resolve) => {
+      ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) => {
+        scopesPending = null;
+        if (reply.ok) {
+          const next: Scopes = { accounts: reply.accounts, projects: reply.projects };
+          scopesCache = { value: next, at: Date.now() };
+          resolve(next);
+        } else {
+          resolve(null);
+        }
+      });
+    });
+  }
+  return scopesPending;
+}

@@ -17,12 +17,18 @@ import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useSt
 import { isApproval } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
+import { Clock } from "../icons/source";
+import { snoozedWords } from "../../../shared/snooze";
+import { PictureInPicture } from "../icons/note";
+import { useElsewhere } from "../windows/windows";
+import { useScheduledRun } from "../scheduled/store";
+import { SpaceMark } from "./space-mark";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
-/** What a dragged session row carries: its id, dropped among the favourites or the rest to go there, or a chat on a project. */
+/** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
 export const ROW_DRAG = "application/x-brigadier-session";
-/** The row being dragged, which a drag's own data won't tell until it drops: a chat (no checkout of its own) can join a project. */
-export const held = { id: "", chat: false };
+/** The row being dragged, which a drag's own data won't tell until it drops. */
+export const held = { id: "" };
 
 /** A row's one mark, no words [D173]: spinner, blue ring, amber ring, blue dot, grey dot, or nothing. `label` names it. */
 export function RowMark({ mark, label }: { mark: Mark; label: string }) {
@@ -67,7 +73,7 @@ export function RowMark({ mark, label }: { mark: Mark; label: string }) {
 export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-tile-violet", "bg-tile-sky", "bg-tile-tangerine", "bg-tile-lime", "bg-tile-pink", "bg-tile-periwinkle", "bg-tile-rose"];
 
 /** A project's colour, its place in `TAGS`: the one picked in its settings, else its name's (the window's tint, frame-ground). */
-export function tintOf(project: Project): number {
+export function tintOf(project: { name: string; colour?: number | null }): number {
   return project.colour ?? hueOf(project.name, TAGS.length);
 }
 
@@ -146,6 +152,18 @@ function dotOf(mark: Mark, row?: SessionRow) {
 }
 
 const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
+/** A row `depth` steps into a space's list (a group's chats one, a folder's in it two): its start (theme.css), its fill still the list's width. */
+export const stepIn = (depth: number) => ({ "data-step-in": depth || undefined });
+/** A row's Pin, or Unpin once pinned, over its end: a chat's, a folder's, a project's. */
+export function PinAction({ pinned, onClick }: { pinned: boolean; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<RowAction thread aria-label={pinned ? "Unpin" : "Pin"} onClick={onClick} />}>{pinned ? <Unpin /> : <Pin />}</TooltipTrigger>
+      <TooltipContent side="bottom">{pinned ? "Unpin" : "Pin"}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 // Hovered or focused, a row's mark gives way to its actions over its end, the title making room for them.
 export const HIDE_ON_HOVER = "group-hover/row:hidden group-has-focus-visible/row:hidden group-has-data-popup-open/row:hidden";
 // A session row's Pin and Archive, two 22 squares 6 apart, 8 from the end [D302] (iKtFT).
@@ -153,7 +171,7 @@ const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16
 
 /**
  * A session on one line [D31]: with `badged` (the one list) its project's badge first, or without one the chat
- * badge View's menu shows; `indent`, under its project, at the project name's x; then its title and its mark. Resting on
+ * badge View's menu shows; `indent`, the steps it sits in (stepIn); then its title and its mark. Resting on
  * it, or focusing it, opens a card beside the sidebar with the title, the mark in plain words and the project. The row you
  * are looking at (`active`) draws its thread's mark (`useMark`), its title bold. Hovered or keyboard-focused, Pin (Unpin) then
  * Archive show over its end, in place of the mark (iKtFT); right-click has the rest. A live row drags (ROW_DRAG).
@@ -164,7 +182,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   active,
   badged = false,
   canPin = true,
-  indent = false,
+  indent = 0,
   offline = false,
   picked = false,
   menu,
@@ -172,14 +190,16 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick,
   onRename,
   keycap,
+  badge,
+  onNewFolder,
 }: {
   row: SessionRow;
   project: Project | undefined;
   active: boolean;
   badged?: boolean;
   canPin?: boolean;
-  /** Under its project's row. */
-  indent?: boolean;
+  /** Steps in, under its group's name and its folders'. */
+  indent?: number;
   /** The daemon is gone: the mark is its last known one, dimmed. */
   offline?: boolean;
   onOpen: (id: string) => void;
@@ -192,19 +212,26 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick?: (event: MouseEvent, row: SessionRow) => void;
   /** ⌘ held: its ⌘1–9, in the mark's slot. */
   keycap?: string | undefined;
+  /** With `badged`, what it shows in place of its project's: the Inbox's, its space. */
+  badge?: { id: string; name: string; icon?: string | null; colour?: number | null } | undefined;
+  /** In a space: New Folder first in its menu, holding it. */
+  onNewFolder?: ((row: SessionRow) => void) | undefined;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
+  const scheduled = useScheduledRun(row.id);
+  // Open in another window: its mark says so, and a click brings that window forward (windows/windows.ts).
+  const elsewhere = useElsewhere().has(row.id);
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no Pin or Archive.
   const live = !menu && !row.archived;
-  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} />;
+  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} onNewFolder={onNewFolder && (() => onNewFolder(row))} />;
   return (
     <ContextMenu>
       <ContextMenuTrigger
         render={<li data-row-id={row.id} draggable={live} onDragStart={(event) => {
               event.dataTransfer.setData(ROW_DRAG, row.id);
-              Object.assign(held, { id: row.id, chat: !row.folder });
+              held.id = row.id;
             }} className="group/row relative" />}
       >
         <Tooltip>
@@ -214,7 +241,8 @@ export const SessionRowItem = memo(function SessionRowItem({
               <NavRow
                 aria-current={active ? "page" : undefined}
                 data-picked={picked || undefined}
-                className={cx("pe-1.5 page-current:font-semibold data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD, indent && "ps-8")}
+                className={cx("pe-1.5 page-current:font-semibold data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD)}
+                {...stepIn(indent)}
                 onClick={(event) => {
                   if (onClick) onClick(event, row);
                   else onOpen(row.id);
@@ -223,13 +251,29 @@ export const SessionRowItem = memo(function SessionRowItem({
             }
           >
             {/* A chat with no project: the OpenAI SDK Chat icon, as its tab [D218 D214]. */}
-            {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
-            {/* A favourite in its project's list, under its pin (iKtFT). */}
+            {badged && badge && <SpaceMark space={badge} />}
+            {badged && !badge && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {/* A pinned chat in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
+            {/* A schedule's run: its Clock where a pinned row has its pin. */}
+            {!badged && !row.pinned && scheduled && <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
-              {keycap ? <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span> : <SidebarMark mark={mark} label={words ?? ""} row={row} />}
+              {keycap ? (
+                <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span>
+              ) : elsewhere ? (
+                <span role="img" aria-label="Open in another window" className={cx(ROW_SLOT, "text-muted-foreground")}>
+                  <PictureInPicture className="size-icon-sm" />
+                </span>
+              ) : row.snoozed && !mark ? (
+                // Snoozed, it keeps its place in a space, with this.
+                <span role="img" aria-label={snoozedWords(row.snoozed)} className={cx(ROW_SLOT, "text-faint-foreground")}>
+                  <Clock className="size-icon-sm" />
+                </span>
+              ) : (
+                <SidebarMark mark={mark} label={words ?? ""} row={row} />
+              )}
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>
@@ -264,14 +308,7 @@ export const SessionRowItem = memo(function SessionRowItem({
         </Tooltip>
         {live && (
           <RowActionsSlot thread>
-            {canPin && (
-              <Tooltip>
-                <TooltipTrigger render={<RowAction thread aria-label={row.pinned ? "Unpin" : "Pin"} onClick={() => pin(row, !row.pinned)} />}>
-                  {row.pinned ? <Unpin /> : <Pin />}
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{row.pinned ? "Unpin" : "Pin"}</TooltipContent>
-              </Tooltip>
-            )}
+            {canPin && <PinAction pinned={Boolean(row.pinned)} onClick={() => pin(row, !row.pinned)} />}
             <ArchiveRowAction row={row} />
           </RowActionsSlot>
         )}

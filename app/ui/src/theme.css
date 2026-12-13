@@ -435,7 +435,6 @@
   --container-project-dialog: 35rem;
   /* A plugin's install dialog: a step wider, Feedback's width, so its choices' lines don't crowd [D658]. */
   --container-install-dialog: 37.5rem;
-  --container-feedback: 37.5rem;
   /* A decision card narrower than this drops its buttons' key chips (the old app's 28rem). */
   --container-card-narrow: 28rem;
   /* An approval card narrower than this gives its "what to do instead" field a row of its own above the buttons. */
@@ -1231,6 +1230,11 @@
   &:where([data-slot="composer-card"]) {
     box-shadow: var(--shadow-composer);
   }
+  /* Glass on glass stacks into a dark slab: a composer's card in a dialog is a field of the dialog's, its glass showing through. */
+  :where(.glass) &:where([data-slot="composer-card"]) {
+    background-color: var(--color-fill);
+    backdrop-filter: none;
+  }
 }
 
 /* A dialog's card corners; a confirm's are rounder. A plain confirm (no more lines) is small and centred, its
@@ -1277,6 +1281,12 @@
 @utility mockup-at {
   left: calc(attr(data-x type(<number>), 0) * 100%);
   top: calc(attr(data-y type(<number>), 0) * 100cqw);
+}
+/* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
+   at most 62vh tall: the field and Send stay in view under it. */
+@utility feedback-shot {
+  width: min(100% - --spacing(6), 62vw);
+  margin-inline: auto;
 }
 /* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
    placed where it measures that part [D3109]. */
@@ -1528,9 +1538,6 @@
   & > [data-slot="dialog-close"] {
     inset-inline-end: --spacing(3.5);
   }
-  & [data-slot="settings-card"] {
-    background-color: var(--color-fill-subtle);
-  }
   & [data-slot="scroll-fade"],
   & [data-slot="settings-page"] > .app-drag {
     display: none;
@@ -1625,22 +1632,13 @@
     }
   }
 }
-@utility new-project-swatch {
-  transition:
-    transform var(--duration-sidebar-clear) var(--ease-sidebar-quick),
-    box-shadow var(--duration-sidebar-hover);
-  &:hover {
-    transform: scale(1.18);
-  }
-  &[aria-checked="true"] {
-    box-shadow:
-      0 0 0 2px var(--color-ground),
-      0 0 0 3.5px var(--color-primary);
-  }
-}
 /* Text scrolled under the top edge of a field fades out (the composer once it scrolls). */
 @utility mask-fade-top {
   mask-image: linear-gradient(to bottom, transparent, black var(--spacing-control-sm));
+}
+/* A live folder's icon: the corner its small mark sits in cut out of the folder, so the mark reads on any ground. */
+@utility live-cut {
+  mask-image: radial-gradient(circle at right calc(var(--spacing) * 0.75) bottom calc(var(--spacing) * 0.75), transparent calc(var(--spacing) * 1.625), black calc(var(--spacing) * 1.75));
 }
 
 /* Something on a bar or in a list that is only sometimes there: it grows along data-axis while data-open. */
@@ -1790,15 +1788,27 @@
   }
 }
 
+/* The page and the fold reach only the parts that read them (sidebar-width-source), so their springs restyle those few
+   each frame, not the chat and the lists under them. */
 @property --sidebar-page {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
 }
 @property --sidebar-fold {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
+}
+/* The curve and time of the spring moving the page or the fold (components/sidebar.tsx), for the side easing beside
+   it: like them, reaching only the parts that read them. */
+@property --glide-easing {
+  syntax: "*";
+  inherits: false;
+}
+@property --glide-duration {
+  syntax: "*";
+  inherits: false;
 }
 /* The colour the ground is tinted with (frame-ground), eased as a space opens. */
 @property --tint {
@@ -1821,10 +1831,15 @@
   &[data-library-open] {
     --sidebar-page: 1;
   }
-  /* How far a Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
-  --sidebar-push: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
-  /* Where the content card's edge shows: what a right panel leaves it. */
-  --sidebar-shown: calc((var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
+  & > *,
+  & > * > :is(.sidebar-room, main, .titlebar-search),
+  & .sidebar-room > *,
+  & main > .right-panel-width-source {
+    --sidebar-page: inherit;
+    --sidebar-fold: inherit;
+    --glide-easing: inherit;
+    --glide-duration: inherit;
+  }
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search too, growing in with the fold (titlebar-search). */
   --toggle-room: calc(var(--spacing) * 27);
@@ -1836,10 +1851,12 @@
   }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge, or past the toggle where that's
      further. Shown and hidden are its two ends, and the fold carries it straight between them, so it never doubles back. */
-  --tabs-start: calc(
-    max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) *
-      (1 - var(--sidebar-fold)) + (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
-  );
+  & > .titlebar-clear {
+    --tabs-start: calc(
+      max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) *
+        (1 - var(--sidebar-fold)) + (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
+    );
+  }
   /* While the Library is open, the top row hides and the content card rises to the top inset. Once settled,
      visibility: hidden also drops the fixed header from Electron's drag regions over the Library's top controls. */
   & > :is(.titlebar-nav, .session-tab-bar) {
@@ -1851,13 +1868,18 @@
   &[data-library-open][data-state="expanded"]:not([data-paging]) > :is(.titlebar-nav, .session-tab-bar) {
     visibility: hidden;
   }
+  /* Shut and settled, the Library lies under the sidebar and card: hidden, so its drag regions don't take their clicks. */
+  &:not([data-library-open]):not([data-paging]) .library-page {
+    visibility: hidden;
+  }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
     margin-top: calc(var(--spacing-tab-bar) - (var(--spacing-tab-bar) - var(--spacing) * 2.5) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
     clip-path: inset(calc(var(--spacing-tab-bar) * -1 * (1 - var(--sidebar-page) * (1 - var(--sidebar-fold)))) 0 0 0 round var(--radius-content-card));
   }
+  /* A Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
   &:is([data-library-open], [data-paging]) > .content-card {
-    translate: var(--sidebar-push) 0;
+    translate: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold))) 0;
   }
   &[data-library-open]:not([data-paging]) > .content-card {
     transition: translate var(--duration-fold) var(--ease-sidebar);
@@ -1876,9 +1898,6 @@
     background-color: var(--color-material);
     & > nav {
       background: none;
-    }
-    & [data-slot="settings-card"] {
-      background-color: var(--color-fill-subtle);
     }
     & [data-slot="scroll-fade"] {
       display: none;
@@ -1929,16 +1948,20 @@
     mask: var(--hole-bands);
   }
 }
-[data-tint="0"] { --tint: var(--color-tile-coral); }
-[data-tint="1"] { --tint: var(--color-tile-mint); }
-[data-tint="2"] { --tint: var(--color-tile-sunflower); }
-[data-tint="3"] { --tint: var(--color-tile-violet); }
-[data-tint="4"] { --tint: var(--color-tile-sky); }
-[data-tint="5"] { --tint: var(--color-tile-tangerine); }
-[data-tint="6"] { --tint: var(--color-tile-lime); }
-[data-tint="7"] { --tint: var(--color-tile-pink); }
-[data-tint="8"] { --tint: var(--color-tile-periwinkle); }
-[data-tint="9"] { --tint: var(--color-tile-rose); }
+/* A space's tint, its tile colour eased into the ground by its intensity (data-intensity, 0–100, the space's own).
+   Full is 45% of the tile: the most at which every tint keeps the text clear at the
+   window's top, where it's brightest: the text 8.6:1 or more, muted text 4.6:1, faint 4.2:1, the amber mark 3:1. */
+[data-tint] { --tint: color-mix(in srgb, var(--tint-hue) calc(attr(data-intensity type(<number>), 100) * 0.45%), var(--color-ground)); }
+[data-tint="0"] { --tint-hue: var(--color-tile-coral); }
+[data-tint="1"] { --tint-hue: var(--color-tile-mint); }
+[data-tint="2"] { --tint-hue: var(--color-tile-sunflower); }
+[data-tint="3"] { --tint-hue: var(--color-tile-violet); }
+[data-tint="4"] { --tint-hue: var(--color-tile-sky); }
+[data-tint="5"] { --tint-hue: var(--color-tile-tangerine); }
+[data-tint="6"] { --tint-hue: var(--color-tile-lime); }
+[data-tint="7"] { --tint-hue: var(--color-tile-pink); }
+[data-tint="8"] { --tint-hue: var(--color-tile-periwinkle); }
+[data-tint="9"] { --tint-hue: var(--color-tile-rose); }
 /* A swipe between spaces scrubs the tint itself (sidebar/swipe.ts). */
 [data-swiping] {
   transition: none;
@@ -1947,21 +1970,21 @@
   width: var(--sidebar-open-width);
 }
 /* The sidebar's room: its width, narrowing to a Library narrower than it as the page goes (a wider one pushes the
-   content card instead, sidebar-push), and to none as it hides, sliding out to the left. Under the Library the sidebar
-   fades over the first 45% of the way and drifts after the content card at a fifth of its speed; the Library slides
-   in from the left, the window's edge hiding it [Arc's recording, measured]. */
+   content card instead), and to none as it hides, sliding out to the left. Under the Library the sidebar
+   stays and fades over the first 45% of the way [Arc's recording, measured]. */
 @utility sidebar-room {
   width: calc((var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
 }
 @utility sidebar-page {
   opacity: clamp(0, 1 - var(--sidebar-page) / 0.45, 1);
   clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
-  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1 + var(--sidebar-push) * 0.2) 0;
+  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
 }
-/* The Library stays clear until the sidebar has faded, then comes in as it lands, and the other way back. */
+/* The Library lies at its place and width under the content card, fading in as the sidebar fades out; the card's edge
+   sliding off it and back over it is the one thing that moves. */
 @utility library-page {
-  opacity: clamp(0, (var(--sidebar-page) - 0.45) / 0.55, 1);
-  translate: calc((var(--sidebar-page) - 1 - var(--sidebar-fold)) * var(--spacing-rail)) 0;
+  opacity: clamp(0, var(--sidebar-page) / 0.45, 1);
+  translate: calc(var(--sidebar-fold) * var(--spacing-rail) * -1) 0;
 }
 /* The titlebar's Search, there as the sidebar hides: it grows in and fades with the fold. */
 @utility titlebar-search {
@@ -1971,7 +1994,7 @@
   overflow: clip;
 }
 /* The page's own spring moves the room, tabs and pane: they don't ease meanwhile. */
-[data-paging] :is(.sidebar-room, .titlebar-clear, .library-pane) {
+[data-paging] :is(.sidebar-room, .titlebar-clear) {
   transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
@@ -2136,7 +2159,7 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Clear on the favourites' line (iKtFT): hovered, it says how many it archives. */
+/* Clear on the pinned's line (iKtFT): hovered, it says how many it archives. */
 @utility sidebar-clear {
   display: flex;
   align-items: center;
@@ -2190,6 +2213,10 @@
 [data-sidebar="sidebar"] [data-row-id] > div > button {
   transition-property: color, background-color;
 }
+/* A sidebar row stepped into its group or folder (sidebar/row.tsx stepIn), six steps a level, its fill still the list's width. */
+[data-step-in] {
+  padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
+}
 /* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
 @utility sidebar-drop {
   position: relative;
@@ -2210,6 +2237,19 @@
   &[data-drop]::after {
     opacity: 1;
   }
+  /* In a group or a folder: its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
+  &[data-indent]::after {
+    inset-inline-start: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
+  }
+}
+/* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
+@utility sidebar-slides {
+  mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
+}
+/* What's being dragged, its name in a chip by the pointer (sidebar/held.tsx); the pointer's place comes as --held-x/y. */
+@utility sidebar-held {
+  left: calc(var(--held-x) + var(--spacing) * 3);
+  top: calc(var(--held-y) - var(--spacing) * 4.5);
 }
 /* The foot's Library and + (oRRjI, aE7YA): the strip's icon button, its size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
@@ -2406,13 +2446,18 @@
     }
   }
 }
-/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, or wide for Projects). */
+/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, wide for Projects, and for a page
+   with a list and its detail up to 90% of the window with the rail). */
 [data-library="pane"] {
   --library-pane-width: 21rem;
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 [data-library="projects"] {
   --library-pane-width: min(calc(var(--spacing) * 175), max(21rem, calc(100vw - 11rem)));
+  --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
+}
+[data-library="page"] {
+  --library-pane-width: max(21rem, calc(90vw - var(--spacing) * 28.5));
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 /* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
@@ -2423,14 +2468,11 @@
     padding-top: calc(var(--spacing) * 3.5);
   }
 }
-/* The Library's bare pane beside its rail: one hairline between them, width fitting the part. */
+/* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
+   edge sliding to it. Its ground one even colour from top to foot, as the thread's card (space-tint on it). */
 @utility library-pane {
   width: var(--library-pane-width);
   border-inline-start: 1px solid var(--color-border);
-  transition: width var(--duration-fold) var(--ease-sidebar);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 }
 /* A Library part in its rail: 88×74, 24 icon over semi-bold name; the lit tile's icon takes the link colour. */
 @utility library-tile {
@@ -2470,6 +2512,23 @@
   }
   &:focus-visible {
     @apply focus-ring;
+  }
+}
+/* A page in the Library's pane (library-pages.tsx): its list bare on the Library's ground, one width in every page, what
+   it opens on the detail's fill, as Projects' list and the chosen project. */
+@utility library-sheet {
+  & .page-card {
+    background-color: transparent;
+  }
+  & nav.page-card {
+    width: calc(var(--spacing) * 68);
+  }
+  & main.page-card {
+    background-color: var(--color-fill-subtle);
+  }
+  & [data-slot="scroll-fade"],
+  & [data-slot="settings-page"] > .app-drag {
+    display: none;
   }
 }
 /* The chosen project's sessions beside the Library's Projects list. */
@@ -2524,6 +2583,8 @@
   }
 }
 [data-paging] .right-panel-width-source > .sidebar-motion:not([data-resizing]) {
+  --glide-easing: inherit;
+  --glide-duration: inherit;
   transition-timing-function: var(--glide-easing);
   transition-duration: var(--glide-duration);
 }
@@ -2981,6 +3042,8 @@
 /* Home's composer is the page's one bar: a short, narrow one whose one row is as tall as its corners are round. */
 @utility home-composer {
   --container-reading: var(--container-card-one-row);
+  /* Its glass a little lighter than the one glass (the owner's pick): alone on the page's flat ground, that one reads as a dark field. */
+  --color-material: color-mix(in oklab, color-mix(in oklab, var(--color-popover), white 8%) 62%, transparent);
   /* The field's words and its placeholder (in Lexical's own hidden box): a line as tall as the buttons beside it. */
   & [data-slot="composer-field"] :is([contenteditable], [aria-hidden] > div) {
     min-height: 0;
@@ -3762,481 +3825,3 @@
   padding-bottom: calc(var(--spacing) * 30);
 }
 
-/* Screenshot desk, scoped to the feedback dialog. */
-.feedback-frame {
-  width: min(94vw, 1370px);
-  max-height: 94dvh;
-  overflow: auto;
-}
-@scope (.feedback-desk) {
-  .workspace {
-    position: relative;
-    width: 100%;
-    max-height: 90dvh;
-    overflow: auto;
-    background: var(--color-background);
-    border: 1px solid var(--color-border);
-    border-radius: 16px;
-  }
-  .top,
-  .identity,
-  .section-label,
-  .repo,
-  .canvas-head,
-  .canvas-head span,
-  .privacy,
-  .sheet-footer,
-  .tools,
-  .note-form,
-  .shot-attachment,
-  .issue-heading {
-    display: flex;
-    align-items: center;
-  }
-  .top {
-    min-height: 74px;
-    padding: 12px 24px;
-    gap: 15px;
-    border-bottom: 1px solid var(--color-divider);
-    justify-content: space-between;
-    background: var(--color-card);
-  }
-  .identity {
-    gap: 12px;
-  }
-  h1 {
-    font-size: 21px;
-    font-weight: 600;
-    letter-spacing: -0.035em;
-  }
-  .head-icon {
-    width: 38px;
-    height: 38px;
-    border-radius: 11px;
-    display: grid;
-    place-items: center;
-    background: var(--color-fill);
-    color: var(--color-foreground);
-  }
-  .head-icon svg {
-    width: 21px;
-    height: 21px;
-  }
-  nav {
-    display: flex;
-    gap: 3px;
-  }
-  nav button {
-    color: var(--color-muted-foreground);
-  }
-  nav [aria-current="step"] {
-    background: var(--color-fill-hover);
-    color: var(--color-foreground);
-  }
-  .desk {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 30%);
-    min-height: min(635px, 76vh);
-  }
-  .canvas {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    background: var(--color-code-surface);
-  }
-  .canvas-head {
-    justify-content: space-between;
-    padding: 16px 24px;
-    color: var(--color-muted-foreground);
-    font-size: 12px;
-  }
-  .canvas-head span,
-  .section-label,
-  .repo {
-    gap: 8px;
-  }
-  .canvas-body {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    flex: 1;
-    padding: 32px min(3vw, 42px);
-    background-image: radial-gradient(
-      var(--color-input) 0.8px,
-      transparent 0.8px
-    );
-    background-size: 16px 16px;
-  }
-  .figure {
-    width: 100%;
-    max-height: 62vh;
-    display: grid;
-    justify-items: center;
-    border-radius: 10px;
-    box-shadow: 0 12px 38px var(--color-background);
-  }
-  .capture {
-    width: 100%;
-    position: relative;
-    overflow: hidden;
-    isolation: isolate;
-    border-radius: 8px;
-    box-shadow: 0 0 0 1px var(--color-input);
-    background: var(--color-background);
-  }
-  .tools {
-    border: 1px solid var(--color-input);
-    background: var(--color-card);
-    padding: 5px;
-    border-radius: 28px;
-    margin-top: 24px;
-    justify-content: center;
-    flex-wrap: wrap;
-  }
-  .tools [aria-pressed="true"] {
-    color: var(--color-link);
-    background: var(--color-fill-hover);
-  }
-  .tools button:last-child {
-    border-left: 1px solid var(--color-divider);
-    border-radius: 0 24px 24px 0;
-  }
-  .hint {
-    margin: 9px 0 0;
-    color: var(--color-muted-foreground);
-    font-size: 12px;
-    text-align: center;
-  }
-  .inspector,
-  .review-options {
-    padding: 25px;
-    display: flex;
-    flex-direction: column;
-    gap: 22px;
-    border-left: 1px solid var(--color-divider);
-  }
-  .section-label {
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .section-label svg,
-  .repo svg,
-  .sheet-footer svg,
-  .canvas-head svg,
-  .privacy svg {
-    width: 17px;
-    height: 17px;
-    flex-shrink: 0;
-  }
-  .fields {
-    display: grid;
-    gap: 16px;
-  }
-  .fields label,
-  .details h3,
-  .public-row h3 {
-    display: block;
-    font-size: 12px;
-    font-weight: 550;
-    color: var(--color-muted-foreground);
-  }
-  .fields input,
-  .fields textarea,
-  .note-form input {
-    display: block;
-    margin-top: 7px;
-    border: 1px solid var(--color-border);
-    background: var(--color-feedback-field);
-    border-radius: 8px;
-    padding: 10px 12px;
-    color: var(--color-foreground);
-    font: inherit;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    width: 100%;
-  }
-  .fields textarea {
-    resize: vertical;
-    min-height: 76px;
-  }
-  .details p {
-    font-size: 13px;
-    margin-top: 7px;
-  }
-  .timeline {
-    list-style: none;
-    margin: 8px 0 0;
-    padding: 0;
-  }
-  .timeline li {
-    display: flex;
-    gap: 11px;
-    align-items: baseline;
-    font-size: 13px;
-    padding: 4px 0;
-  }
-  .timeline time {
-    font: 11px var(--font-mono);
-    color: var(--color-muted-foreground);
-  }
-  .inspector-end {
-    flex: 1;
-    display: flex;
-    align-items: end;
-  }
-  .inspector-end button,
-  .review-options > button {
-    width: 100%;
-  }
-  .note-form {
-    position: absolute;
-    bottom: 9px;
-    left: 2%;
-    width: 96%;
-    padding: 6px 7px;
-    gap: 6px;
-    background: var(--color-popover);
-    border-radius: 9px;
-  }
-  .note-form input {
-    margin: 0;
-    min-width: 0;
-    padding: 4px 8px;
-  }
-  .review-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-  }
-  .issue {
-    max-height: 67vh;
-    overflow: auto;
-    padding: 26px 32px;
-  }
-  .repo {
-    color: var(--color-muted-foreground);
-    font-size: 13px;
-  }
-  .repo span {
-    border: 1px solid var(--color-input);
-    border-radius: 20px;
-    font-size: 11px;
-    padding: 0 7px;
-  }
-  .issue-heading {
-    justify-content: space-between;
-    gap: 12px;
-    margin: 15px 0 6px;
-  }
-  .issue-heading h2 {
-    font-weight: 625;
-    font-size: clamp(21px, 2.3vw, 30px);
-    letter-spacing: -0.045em;
-  }
-  .issue-copy {
-    line-height: 1.55;
-    color: var(--color-foreground);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .issue-image {
-    margin: 18px 0;
-  }
-  .issue-image .section-label {
-    margin-bottom: 9px;
-  }
-  .issue-image .section-label button {
-    margin-left: auto;
-  }
-  .public-row {
-    display: grid;
-    grid-template-columns: 105px 1fr;
-    border-top: 1px solid var(--color-divider);
-    gap: 12px;
-    padding: 12px 0;
-  }
-  .public-row pre {
-    white-space: pre-wrap;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
-  .public-row h3 {
-    margin: 0;
-  }
-  .review-options {
-    background: var(--color-code-surface);
-    align-self: stretch;
-  }
-  .selection-list {
-    display: grid;
-    gap: 15px;
-  }
-  .privacy,
-  .sheet-footer span {
-    display: flex;
-    gap: 9px;
-    align-items: flex-start;
-    color: var(--color-muted-foreground);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-  .privacy {
-    border-top: 1px solid var(--color-divider);
-    padding-top: 16px;
-  }
-  .review-options > button {
-    margin-top: auto;
-  }
-  .write {
-    display: grid;
-    grid-template-columns: 1.45fr 1fr;
-  }
-  .write-main,
-  .write-context {
-    min-width: 0;
-    padding: 28px;
-  }
-  .write-context {
-    border-left: 1px solid var(--color-divider);
-    background: var(--color-code-surface);
-  }
-  .write-context .details {
-    margin-top: 25px;
-  }
-  .shot-attachment {
-    gap: 13px;
-    margin-top: 18px;
-  }
-  .thumb {
-    width: 96px;
-  }
-  .shot-attachment strong,
-  .shot-attachment span {
-    display: block;
-  }
-  .shot-attachment span {
-    font-size: 12px;
-    color: var(--color-muted-foreground);
-  }
-  .shot-attachment button {
-    margin-left: auto;
-  }
-  .sheet-footer {
-    justify-content: space-between;
-    gap: 16px;
-    border-top: 1px solid var(--color-divider);
-    padding: 15px 24px;
-  }
-  @media (max-width: 720px) {
-    .workspace {
-      border: none;
-      border-radius: 0;
-    }
-    .top {
-      flex-wrap: wrap;
-      min-height: 0;
-      padding: 14px;
-      gap: 10px;
-    }
-    .desk,
-    .review-grid,
-    .write {
-      grid-template-columns: 1fr;
-    }
-    .canvas-head {
-      padding: 13px 16px;
-    }
-    .canvas-body {
-      padding: 18px 14px;
-    }
-    .inspector,
-    .review-options,
-    .write-main,
-    .write-context,
-    .issue {
-      padding: 18px;
-      border-left: none;
-    }
-    .issue {
-      max-height: none;
-    }
-    .review-options {
-      border-top: 1px solid var(--color-divider);
-    }
-    .inspector-end {
-      margin-top: 4px;
-    }
-    .tools {
-      margin-top: 15px;
-    }
-    .tools button,
-    nav button,
-    button:not([data-slot="checkbox"]) {
-      min-height: 44px;
-    }
-    .sheet-footer {
-      align-items: flex-start;
-      flex-wrap: wrap;
-    }
-    .selection-list > div {
-      min-height: 44px;
-      align-items: center;
-    }
-    .tools {
-      border-radius: 15px;
-    }
-    .note-form {
-      position: relative;
-      bottom: auto;
-    }
-    .issue-heading {
-      align-items: flex-start;
-    }
-    .public-row {
-      grid-template-columns: 90px 1fr;
-    }
-    .top nav {
-      overflow: auto;
-    }
-    .write-context {
-      border-top: 1px solid var(--color-divider);
-    }
-  }
-
-  .interactive canvas {
-    display: block;
-    height: auto;
-    touch-action: none;
-    cursor: crosshair;
-  }
-  .context-notice {
-    padding: 8px 24px;
-    color: var(--color-muted-foreground);
-    font-size: 13px;
-  }
-  .context-notice[role="alert"] {
-    color: var(--color-destructive);
-  }
-
-  .interactive {
-    width: fit-content;
-    max-width: 100%;
-  }
-  .interactive canvas {
-    max-height: 62vh;
-    width: auto;
-    max-width: 100%;
-    object-fit: contain;
-  }
-  .issue-image img {
-    max-height: 40vh;
-    object-fit: contain;
-  }
-  fieldset {
-    min-width: 0;
-    border: 0;
-    padding: 0;
-    margin: 0;
-  }
-}

@@ -7,8 +7,8 @@ import { failure, type Runner } from "./run";
 import { named as listed, plural } from "../words";
 
 /** What a change touches on its row: the desktop's rows carry labels too. */
-type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed"> & { labels?: string[] };
-type Change = { pinned?: number | null; placed?: number; project?: string; title?: string; archived?: number | null; label?: { name: string; on: boolean } };
+type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed" | "mark" | "finished" | "snoozed"> & { labels?: string[] };
+type Change = { pinned?: number | null; placed?: number; project?: string; title?: string; archived?: number | null; label?: { name: string; on: boolean }; unread?: boolean; snoozed?: number | null };
 type Action = { args: string[]; change: Change; failed: string; sent?: boolean; at?: number };
 
 /**
@@ -62,7 +62,7 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
   const named = (row: Marked) => `“${row.title || "New session"}”`;
   return {
     queues,
-    /** `at`: its place among the favourites, a drag's; none, it goes first. */
+    /** `at`: its place among the pinned, a drag's; none, it goes first. */
     pin: (row: Marked, on: boolean, at = Date.now()) => queue(row.id, on ? ["pin", row.id, "--at", String(at)] : ["pin", row.id, "--off"], { pinned: on ? at : null }, on ? "Couldn't pin" : "Couldn't unpin"),
     /** Where a drag put it among the rest, till its next send moves it up. */
     place: (row: Marked, at: number) => queue(row.id, ["place", row.id, String(at)], { placed: at }, `Couldn't move ${named(row)}`),
@@ -79,6 +79,12 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     rename: (row: Marked, title: string, branch?: string) => queue(row.id, ["rename", row.id, title, ...(branch === undefined ? [] : ["--branch", branch])], { title }, "Couldn't rename"),
     /** Read up to `finished`, behind any action still going; no change to show, as the open row draws no dot. */
     seen: (id: string, finished: number) => queue(id, ["seen", id, String(finished)], {}, ""),
+    /** Marks it unread, its last answer news again, or read; only one that has finished a turn. */
+    unread: (row: Marked, on: boolean) =>
+      queue(row.id, ["seen", row.id, String(on ? row.finished - 1 : row.finished), ...(on ? ["--unread"] : [])], { unread: on }, on ? "Couldn't mark it unread" : "Couldn't mark it read"),
+    /** Out of the Inbox's way till `until` (ms), or back now (null). */
+    snooze: (row: Marked, until: number | null) =>
+      queue(row.id, ["snooze", row.id, ...(until === null ? ["--off"] : [String(until)])], { snoozed: until }, until === null ? "Couldn't unsnooze" : "Couldn't snooze"),
     /** Rust's rows came: what each action waits for. */
     caught(list: Marked[] | undefined) {
       const first = !seeded && list !== undefined;
@@ -122,6 +128,8 @@ export function laidOver<R extends Marked>(list: R[] | undefined, pending: Map<s
         ...(change.project !== undefined && { project: change.project }),
         ...(change.title !== undefined && { title: change.title }),
         ...(change.archived !== undefined && { archived: change.archived }),
+        ...(change.unread !== undefined && { mark: change.unread ? "unread" : shown.mark === "unread" ? null : shown.mark }),
+        ...(change.snoozed !== undefined && { snoozed: change.snoozed }),
         ...(change.label && { labels: [...(shown.labels ?? []).filter((name) => name !== change.label!.name), ...(change.label.on ? [change.label.name] : [])] }),
       }),
       row,

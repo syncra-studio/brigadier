@@ -4,21 +4,14 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { Switch } from "../components/switch";
-import { Cursor, Globe, Link, Phone, Plugin, Shuffle } from "../icons";
-import { Mic } from "../icons/browser";
+import { Globe, Shuffle } from "../icons";
 import { Sparkle } from "../icons/thread";
+import { ModMark } from "../settings/plugins-integrations";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { errorText, run, setProfile } from "./api";
 import { PILL, StepFooter, StepHeader } from "./parts";
 
 const GLASS_BUTTON = cx(PILL, "gap-1.5 border border-border bg-fill-subtle px-3 text-foreground enabled:hover:bg-fill");
-
-const MOD_ICON: Record<string, typeof Plugin> = {
-  voice: Mic,
-  "computer-use": Cursor,
-  simulators: Phone,
-  connections: Link,
-};
 
 const BUILT_IN = [
   { icon: Shuffle, title: "Parallel workers & cross-model review" },
@@ -97,7 +90,6 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
             {catalog.map((mod) => {
               const pct = mod.size ? Math.floor(((mod.done ?? 0) / mod.size) * 100) : 0;
               const active = busy === mod.id;
-              const Icon = MOD_ICON[mod.id] ?? Plugin;
               const on = mod.installed && mod.on;
               return (
                 <li
@@ -108,7 +100,7 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <Icon aria-hidden className="size-7 shrink-0 text-foreground" />
+                    <ModMark mod={mod} large />
                     {mod.status === "downloading" ? (
                       <span className="inline-flex h-5.5 items-center rounded-full bg-fill px-2.25 text-2xs font-medium text-tool-box-text">
                         Downloading {pct}%

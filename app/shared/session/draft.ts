@@ -16,8 +16,11 @@ export type Given = { cid: string; parts: Draft["parts"]; attachmentIds: string[
 /** A refused new chat's own draft as Rust took it before its session went; what waited above its composer as words (`said`) [C80]. */
 type Typed = { session: string; parts: Draft["parts"]; attachmentIds: string[]; said?: string };
 
-/** One Mac's drafts [D58]: the desktop makes one, a phone one per paired Mac, so a draft or a give-back never crosses. */
-export function draftState(uncertain: Uncertain) {
+/**
+ * One Mac's drafts [D58]: the desktop makes one per window, a phone one per paired Mac, so a draft or a give-back never
+ * crosses. `blankHome`: a window opened later starts with Home empty, the saved words the first window's.
+ */
+export function draftState(uncertain: Uncertain, blankHome = false) {
   const drafts = new Map<string, Saved>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const writing = new Map<string, Promise<boolean>>();
@@ -129,12 +132,13 @@ export function draftState(uncertain: Uncertain) {
     drafts.set(id, draft);
     for (const watch of watchers) watch();
     clearTimeout(timers.get(id));
-    timers.set(id, setTimeout(() => void write(run, id), isEmpty(draft) ? 0 : SAVE_MS));
+    timers.set(id, setTimeout(() => (timers.delete(id), void write(run, id)), isEmpty(draft) ? 0 : SAVE_MS));
   }
 
   /** Saves the latest draft before Rust takes it back to Home on Discard. */
   function flushDraft(run: Runner, id: string): Promise<boolean> {
     clearTimeout(timers.get(id));
+    timers.delete(id);
     return drafts.has(id) ? write(run, id) : Promise.resolve(true);
   }
 
@@ -190,8 +194,9 @@ export function draftState(uncertain: Uncertain) {
     const draft: Saved = Array.isArray(saved) ? { parts: saved, attachmentIds: [] } : saved && typeof saved === "object" && Array.isArray((saved as Draft).parts) ? { parts: (saved as Draft).parts, attachmentIds: (saved as Draft).attachmentIds ?? [] } : { ...EMPTY_DRAFT };
     const project = (saved as Saved | null)?.project;
     if (typeof project === "string" || project === null) draft.project = project;
-    drafts.set(id, draft);
-    return isEmpty(draft) ? null : draft;
+    const shown = blankHome && id.startsWith(HOME_DRAFT) ? { ...EMPTY_DRAFT } : draft;
+    drafts.set(id, shown);
+    return isEmpty(shown) ? null : shown;
   }
   return { draftOf, onDraft, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, flushDraft, moveDraft, oldProject, loadDraft };
 }

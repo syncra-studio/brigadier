@@ -1,0 +1,173 @@
+import { type ReactNode, useEffect, useState } from "react";
+
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
+import { NavRow } from "../components/nav";
+import { useDaemon } from "../daemon";
+import { ExternalLink, Folder as FolderIcon, FolderOpen, PauseCircle, PlayCircle, PullRequestOpen } from "../icons";
+import { Clock } from "../icons/source";
+import { StateIcon } from "../landing/pr-parts";
+import { openPrPage, prPageHash, type PrRow } from "../pull-requests/route";
+import { fetchScopes, type Scopes, useSections } from "../pull-requests/sections";
+import { openScheduled } from "../scheduled/route";
+import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { placeOf } from "./drop";
+import { stepIn } from "./row";
+import { newFolder, useSpaces } from "./spaces";
+import type { SessionRow } from "./words";
+import { atWords, flagValue, runTime, runWords, whenWords } from "../../../shared/scheduled";
+import type { Schedule } from "../../../shared/schedules";
+import type { Folder, Live } from "../../../shared/spaces";
+
+/*
+ * Live folders fill themselves, and nothing else goes in: a schedule's runs, which Rust puts in as each starts, or a
+ * space's pull requests waiting on you, the Pull requests page's search narrowed to the space's projects' repositories.
+ */
+
+/** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
+export function LiveIcon({ live, open }: { live: Live; open: boolean }) {
+  const Shape = open ? FolderOpen : FolderIcon;
+  const Mark = live.kind === "runs" ? Clock : PullRequestOpen;
+  return (
+    <span className="relative flex shrink-0 text-muted-foreground">
+      <span className="live-cut flex">
+        <Shape />
+      </span>
+      <span className="absolute -end-0.5 -bottom-0.5 flex">
+        <Mark className="size-2.5" />
+      </span>
+    </span>
+  );
+}
+
+/** Where a run should be and no chat started, or none waiting: a quiet line, a step in as the folder's rows are. */
+function QuietLine({ depth, title, children }: { depth: number; title?: string; children: string }) {
+  return (
+    <li {...stepIn(depth)} title={title} className="flex min-h-nav-row items-center pe-2 text-xs text-faint-foreground">
+      <span className="truncate">{children}</span>
+    </li>
+  );
+}
+
+/** A pull request waiting on you: its state mark, title and number; a click opens it as the Pull requests page does. */
+function PullRow({ pull, depth }: { pull: PrRow; depth: number }) {
+  return (
+    <li>
+      <NavRow {...stepIn(depth)} onClick={() => openPrPage(pull)}>
+        <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} />
+        <span className="min-w-0 flex-1 truncate">{pull.title}</span>
+        <span className="shrink-0 text-xs text-faint-foreground tabular-nums">#{pull.number}</span>
+      </NavRow>
+    </li>
+  );
+}
+
+/** The space's open pull requests whose review waits on you or your team, in its projects' repositories; null till read. */
+function usePulls(space: string, on: boolean): PrRow[] | null {
+  const { daemon, projects } = useDaemon();
+  const { ofProject } = useSpaces();
+  const [scopes, setScopes] = useState<Scopes | null>(null);
+  const here = new Set(projects?.filter((each) => ofProject(each) === space).map((each) => each.id));
+  // Read again on reconnect and as projects come; one the last read missed asks past the cache.
+  const fresh = !!scopes && [...here].some((id) => !scopes.projects.some((each) => each.id === id));
+  const ids = [...here].join(" ");
+  useEffect(() => void (on && daemon && fetchScopes(fresh).then((next) => next && setScopes(next))), [on, daemon, ids]);
+  const repos = scopes?.projects.filter((each) => here.has(each.id)).flatMap((each) => each.repos) ?? [];
+  const queries = on && repos.length ? [["is:open review-requested:@me", ...repos.map((repo) => `repo:${repo}`)].join(" ")] : [];
+  const { read } = useSections(queries);
+  if (!on || !scopes) return null;
+  return queries.length ? (read?.found[queries[0]!]?.prs ?? null) : [];
+}
+
+/** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
+const nextWords = (schedule: Schedule) => {
+  const when = whenWords(schedule.when).replace(/ at [^,]*$/, "");
+  return `${schedule.on && schedule.next ? `Next run ${atWords(schedule.next)}` : "Paused"} · ${when}`;
+};
+
+/**
+ * What a live folder shows (null for one that isn't): its `count`, the `tip` on resting, the `items` open, newest first,
+ * and its menu's own `items` before Rename. `row` draws a chat `depth` steps in.
+ */
+export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode, depth: number) {
+  const live = folder.live;
+  const { schedules } = useScheduled();
+  const pulls = usePulls(folder.space, live?.kind === "pulls");
+  if (!live) return null;
+  if (live.kind === "pulls") {
+    const items = pulls?.length ? pulls.map((each) => <PullRow key={each.ref} pull={each} depth={depth} />) : pulls && <QuietLine depth={depth}>No pull requests waiting</QuietLine>;
+    const menu = (
+      <DropdownMenuItem onClick={() => void (window.location.hash = prPageHash())}>
+        <ExternalLink />
+        Open Pull requests
+      </DropdownMenuItem>
+    );
+    return { count: pulls?.length ?? 0, tip: undefined, items, menu, gone: "No pull request is closed." };
+  }
+  const schedule = schedules?.find((each) => each.id === live.schedule);
+  // Runs that started no chat, as quiet lines among the chats, short ("Skipped") with the reason on resting; a late
+  // one's chat says enough.
+  const lines = (schedule?.runs ?? []).flatMap((run) => {
+    const words = run.session ? null : runWords(run);
+    return words ? [{ at: run.due, node: <QuietLine key={run.due} depth={depth} title={words}>{`${runTime(run.due)} · ${words.split(",")[0]}`}</QuietLine> }] : [];
+  });
+  const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, false, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
+  const menu = schedule && (
+    <>
+      <DropdownMenuItem onClick={() => openScheduled(schedule.id)}>
+        <Clock />
+        Open schedule
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => runSchedule(schedule.id)}>
+        <PlayCircle />
+        Run now
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => setScheduleOn(schedule.id, !schedule.on)}>
+        {schedule.on ? <PauseCircle /> : <PlayCircle />}
+        {schedule.on ? "Pause" : "Resume"}
+      </DropdownMenuItem>
+    </>
+  );
+  return { count: rows.length, tip: schedule && nextWords(schedule), items, menu, gone: "The schedule stays, and its runs go up a level." };
+}
+
+/** A schedule's runs folder, made in its project's group (Rust's pick), a loose one's in `space`; Untitled not asked. */
+export const keepRuns = (schedule: Schedule, space: string, project: string | null) =>
+  newFolder({ space, project, parent: null, place: Date.now() }, [], { name: schedule.name, live: { kind: "runs", schedule: schedule.id } });
+
+/** The space right-click's Live folder: its pull requests, or a schedule's runs, each offered while it has none. */
+export function LiveFolderItems({ space }: { space: string }) {
+  const { schedules } = useScheduled();
+  const { projects } = useDaemon();
+  const { folders, ofProject } = useSpaces();
+  const kept = (live: Live) => folders.some((each) => each.live?.kind === live.kind && (live.kind === "pulls" ? each.space === space : each.live?.kind === "runs" && each.live.schedule === live.schedule));
+  const free = (schedules ?? []).filter((each) => !kept({ kind: "runs", schedule: each.id }));
+  const pulls = !kept({ kind: "pulls" });
+  if (!pulls && !free.length) return null;
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <FolderIcon />
+        Live folder
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        {pulls && (
+          <DropdownMenuItem onClick={() => void newFolder({ space, project: null, parent: null, place: Date.now() }, [], { name: "Pull requests", live: { kind: "pulls" } })}>
+            <PullRequestOpen />
+            Pull requests
+          </DropdownMenuItem>
+        )}
+        {pulls && free.length > 0 && <DropdownMenuSeparator />}
+        {free.length > 0 && <DropdownMenuLabel>Schedules</DropdownMenuLabel>}
+        {free.map((each) => {
+          const project = projects?.find((one) => one.id === flagValue(each.start, "--project"));
+          return (
+            <DropdownMenuItem key={each.id} onClick={() => void keepRuns(each, project ? ofProject(project) : space, project?.id ?? null)}>
+              <Clock />
+              {each.name}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}

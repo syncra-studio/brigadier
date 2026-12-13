@@ -5,9 +5,11 @@ import { connected, useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
+import { ALL, spaceHere } from "../sidebar/here";
 import { tintOf } from "../sidebar/row";
-import { ADD_WORDS, cloneUrl, folderFromUrl, folderProblem, SHORTHAND } from "../../../shared/projects";
-import { addProject, baseName, holdProject, keepInSidebar, newProjectId, type Project, setProject, type Shown, useProjects } from "./projects";
+import { keepDraft, putProject } from "../sidebar/spaces";
+import { ADD_WORDS, cloneUrl, folderFromUrl, SHORTHAND } from "../../../shared/projects";
+import { addProject, baseName, holdProject, keepInSidebar, newProjectId, type Project, type Shown, useProjects } from "./projects";
 import { daemonSource, type GitHub, type GitIdentity, openAddProject, showProject } from "./store";
 
 /*
@@ -66,14 +68,11 @@ export function useWarmProjects(): void {
 
 const TINT_ORDER = [4, 2, 7, 5, 6, 8, 9, 1, 0, 3] as const;
 
-/** The first project colour not in use (0–9, as `TAGS`), Sky when all are. */
+/** The first colour no space or project uses (0–9, as `TAGS`), Sky when all are: a new space's. */
 export function nextProjectTint(projects: readonly Pick<Project, "name" | "colour">[]): number {
-  const used = new Set(projects.map((each) => tintOf({ id: "", folder: "", ...each })));
+  const used = new Set(projects.map((each) => tintOf(each)));
   return TINT_ORDER.find((index) => !used.has(index)) ?? 4;
 }
-
-/** The colour a candidate takes: its own when it's a project, else the next free one. */
-export const tintFor = (candidate: Candidate | undefined, next: number) => (candidate?.project ? tintOf(candidate.project) : next);
 
 const isUrl = /^(https?:\/\/|git@|ssh:\/\/)|github\.com[/:]/i;
 const isPath = /^(~|\/)/;
@@ -91,13 +90,10 @@ function typedCandidate(typed: string): Candidate | undefined {
 /** A candidate as its row reads: a pasted URL says it clones. */
 export const labelOf = (candidate: Candidate) => (candidate.kind === "clone" ? ADD_WORDS.clone(candidate.name) : candidate.name);
 
-type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; owners: [string, number][]; note?: string; loading: boolean };
+type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; note?: string; loading: boolean };
 
-/**
- * Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. `owner`
- * keeps GitHub's to what one signed-in account sees; `owners` is each such account with how many of its match.
- */
-export function useCandidates(query: string, hidden = true, owner: string | null = null): Sections {
+/** Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. */
+export function useCandidates(query: string, hidden = true): Sections {
   const { nearby, github } = around.use();
   const projects = useProjects();
   useEffect(lookAround, []);
@@ -109,15 +105,11 @@ export function useCandidates(query: string, hidden = true, owner: string | null
     const here = (nearby ?? [])
       .filter((each) => !added.has(each.path) && has(each.name))
       .map((each): Candidate => ({ key: `folder:${each.path}`, kind: "folder", name: each.name, hint: parentName(each.path), path: each.path }));
-    // One a few accounts see comes once under each: counted for each, listed once.
+    // One a few accounts see is listed once.
     const mine = (github && "repos" in github ? github.repos : []).filter((each) => !added.has(folderFromUrl(each.name).toLowerCase()));
-    const counts = new Map<string, number>();
-    for (const each of mine) if (each.account) counts.set(each.account, (counts.get(each.account) ?? 0) + Number(has(each.name, each.description)));
-    // An account whose last one was just added no longer narrows.
-    const only = owner !== null && counts.has(owner) ? owner : null;
     const seen = new Set<string>();
     const repos = mine
-      .filter((each) => (only === null || each.account === only) && has(each.name, each.description) && !seen.has(each.name) && (seen.add(each.name), true))
+      .filter((each) => has(each.name, each.description) && !seen.has(each.name) && (seen.add(each.name), true))
       .map((each): Candidate => ({ key: `github:${each.name}`, kind: "github", name: folderFromUrl(each.name), hint: ownerOf(each.name), repo: each.name, account: each.account }));
     const out = !hidden ? [] : (projects ?? [])
       .filter((each) => each.out_of_sidebar && !each.leaving && has(each.name))
@@ -131,12 +123,12 @@ export function useCandidates(query: string, hidden = true, owner: string | null
       [ADD_WORDS.hidden, out],
     ];
     const note = github && "gh" in github ? (github.gh === "missing" ? ADD_WORDS.noGh : ADD_WORDS.signedOut) : undefined;
-    return { first, sections, order: sections.flatMap(([, list]) => list), owners: [...counts], note, loading: nearby === undefined };
-  }, [query, nearby, github, projects, hidden, owner]);
+    return { first, sections, order: sections.flatMap(([, list]) => list), note, loading: nearby === undefined };
+  }, [query, nearby, github, projects, hidden]);
 }
 
 /** Where a clone or a new project goes: the folder most of yours are in. */
-export const parentFolder = () => around.get().parent ?? "~/Development/";
+const parentFolder = () => around.get().parent ?? "~/Development/";
 /** Where a repository, `owner/name` or a URL, is cloned. */
 export const cloneDest = (repo: string) => `${parentFolder()}${folderFromUrl(repo.replace(/\.git$/i, ""))}`;
 
@@ -188,11 +180,12 @@ export function dropAdd(id: string): void {
   holdProject(id);
 }
 
-/** A pending add in `folder`, shown at once in its colour and any name given. */
-type Look = { tint: number; name?: string };
-
-function start(id: string, folder: string, doing: string, { tint, name }: Look, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
-  const look = { colour: tint, ...(name && { name }) };
+/** A pending add in `folder`, shown at once; its badge takes its colour from its name. */
+function start(id: string, folder: string, doing: string, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
+  // It shows pending in the space it was added from, a new one kept by it, and Rust puts it there once it's made.
+  const space = spaceHere() !== ALL ? spaceHere() : null;
+  const kept = space ? keepDraft() : null;
+  const look = { ...(space && { space }) };
   const ghost: Shown = { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look };
   holdProject(id, ghost);
   works.set(id, {
@@ -200,8 +193,7 @@ function start(id: string, folder: string, doing: string, { tint, name }: Look, 
     doing,
     work: async (who) => {
       const project = await work(id, look, who);
-      // Its colour, as it showed while pending.
-      await setProject(project, look, ["--icon", `tag:${tint}`, ...(name ? ["--name", name] : [])]).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }));
+      if (space) void kept!.then((ok) => ok && putProject(project, space));
     },
   });
   void retryAdd(id);
@@ -215,48 +207,38 @@ async function withWho(dest: string, who?: GitIdentity) {
   if (!known.set) throw new Asks(known);
 }
 
-/** Starts an empty project named `name` in `parent`, the usual folder unless another was chosen; the name's problem, if any. */
-export function startEmpty(name: string, tint: number, parent = parentFolder()): string | null {
-  const problem = folderProblem(name.trim());
-  if (problem) return problem;
-  const dest = `${parent.replace(/\/*$/, "/")}${name.trim()}`;
-  const id = start(newProjectId(), dest, ADD_WORDS.starting, { tint }, async (id, look, who) => (await withWho(dest, who), addProject(dest, ["init", dest], id, look)));
-  land(id);
-  return null;
-}
-
 /** Adds the folder at `path` after Rust's check: a repository or a folder of them as it is, git started in any other, one already added opens. */
-async function addPath(path: string, look: Look): Promise<string | null> {
+async function addPath(path: string): Promise<string | null> {
   const check = await daemonSource.check(path);
   if (check.kind === "invalid") throw new Error(check.reason);
-  if (check.kind === "missing") return start(newProjectId(), check.path, ADD_WORDS.starting, look, async (id, look, who) => (await withWho(check.path, who), addProject(check.path, ["init", check.path], id, look)));
+  if (check.kind === "missing") return start(newProjectId(), check.path, ADD_WORDS.starting, async (id, look, who) => (await withWho(check.path, who), addProject(check.path, ["init", check.path], id, look)));
   if (check.kind !== "plain" && check.project_id) return check.project_id;
   const folder = check.kind === "repo" ? check.repo : check.path;
-  if (check.kind !== "plain") return start(newProjectId(), folder, ADD_WORDS.adding, look, (id, look) => addProject(folder, ["add", folder], id, look));
-  return start(newProjectId(), folder, ADD_WORDS.adding, look, async (id, look, who) => (await withWho(folder, who), addProject(folder, ["init", folder, "--here"], id, look)));
+  if (check.kind !== "plain") return start(newProjectId(), folder, ADD_WORDS.adding, (id, look) => addProject(folder, ["add", folder], id, look));
+  return start(newProjectId(), folder, ADD_WORDS.adding, async (id, look, who) => (await withWho(folder, who), addProject(folder, ["init", folder, "--here"], id, look)));
 }
 
 /** Adds a candidate at once and gives its id; one out of the sidebar goes back in. */
-export async function addCandidate(candidate: Candidate, tint: number, name?: string): Promise<string | null> {
+async function addCandidate(candidate: Candidate): Promise<string | null> {
   if (candidate.project) {
     void keepInSidebar(candidate.project, true);
     return candidate.project.id;
   }
-  if (candidate.kind === "folder" || candidate.kind === "path") return addPath(candidate.path!, { tint, name });
+  if (candidate.kind === "folder" || candidate.kind === "path") return addPath(candidate.path!);
   const repo = candidate.repo!.replace(/\.git$/i, "");
   const dest = cloneDest(repo);
   const github = around.get().github;
   const byName = SHORTHAND.test(repo) && !(github && "gh" in github);
   const from = byName ? repo : cloneUrl(candidate.repo!);
   const args = ["clone", from, "--to", dest, ...(byName ? ["--github"] : []), ...(candidate.account ? ["--account", candidate.account] : [])];
-  return start(newProjectId(), dest, ADD_WORDS.cloning(repo), { tint, name }, (id, look) => addProject(dest, args, id, look));
+  return start(newProjectId(), dest, ADD_WORDS.cloning(repo), (id, look) => addProject(dest, args, id, look));
 }
 
 /** Adds and lands; a failure says why in a toast. */
-export async function addAndLand(candidate: Candidate, tint: number, from?: DOMRect, name?: string): Promise<string | null> {
+export async function addAndLand(candidate: Candidate, from?: DOMRect): Promise<string | null> {
   try {
     // One out of the sidebar goes back in as it shows.
-    const id = candidate.project ? candidate.project.id : await addCandidate(candidate, tint, name);
+    const id = candidate.project ? candidate.project.id : await addCandidate(candidate);
     if (id) land(id, from);
     return id;
   } catch (cause) {
@@ -266,22 +248,19 @@ export async function addAndLand(candidate: Candidate, tint: number, from?: DOMR
 }
 
 /** The space a project lands in, from where its name was: the sidebar flies its header from `from` [aE7YA]. */
-export const landing = store<{ id: string; from?: DOMRect; fresh: boolean } | null>(null);
+export const landing = store<{ id: string; from?: DOMRect } | null>(null);
 function land(id: string, from?: DOMRect): void {
-  landing.set({ id, from, fresh: works.has(id) });
+  landing.set({ id, from });
   showProject(id);
   newSession(id);
 }
-
-/** The project the next-space list points at: Home's composer shows its name meanwhile. */
-export const previewing = store<string | null>(null);
 
 /** Folders picked with ⇧⌘O or dropped on the window: each is added at once, one already added opens, and the last lands. */
 export async function openFolders(paths: readonly string[]): Promise<void> {
   let shown: string | null = null;
   for (const path of paths) {
     try {
-      shown = (await addPath(path, { tint: nextProjectTint(view.projects ?? []) })) ?? shown;
+      shown = (await addPath(path)) ?? shown;
     } catch (cause) {
       showToast(errorText(cause), { tone: "error" });
     }

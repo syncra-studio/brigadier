@@ -3,6 +3,7 @@
   { "id": "shortcuts", "keys": ["CmdOrCtrl+/"], "name": "Keyboard shortcuts", "line": "Show every shortcut" },
   { "id": "search", "keys": ["CmdOrCtrl+K"], "name": "Search", "line": "Search projects and sessions, or close it again; Tab starts a new session instead, and it opens as Tab last left it" },
   { "id": "new-session", "keys": ["CmdOrCtrl+N"], "name": "New chat", "line": "Start a session in the space you are in, from anywhere; on Home, go to its composer" },
+  { "id": "new-window", "keys": ["CmdOrCtrl+Shift+N"], "name": "New window", "line": "Open another window on the space you are in" },
   { "id": "open-folder", "keys": ["CmdOrCtrl+Shift+O"], "name": "Open folder", "line": "Add a folder as a project" },
   { "id": "sidebar", "keys": ["CmdOrCtrl+B"], "name": "Toggle sidebar", "line": "Show or hide the sidebar" },
   { "id": "back", "keys": ["CmdOrCtrl+["], "name": "Back", "line": "Go back to the place shown before" },
@@ -10,6 +11,8 @@
 
   { "id": "archive", "keys": ["CmdOrCtrl+Shift+A"], "name": "Archive", "line": "Archive the open session, or the ones picked in the sidebar" },
   { "id": "archive-picked", "keys": ["CmdOrCtrl+Backspace"], "name": "Archive picked", "line": "Archive the sessions picked in the sidebar" },
+  { "id": "mark-unread", "keys": ["U"], "name": "Mark unread", "line": "Mark the open session, or the ones picked, unread or read again", "where": "Outside text fields" },
+  { "id": "archive-next", "keys": ["E"], "name": "Archive and next", "line": "Archive the open session, or the ones picked, and open the one below", "where": "Outside text fields" },
   { "id": "undo-archive", "keys": ["CmdOrCtrl+Z"], "name": "Undo archive", "line": "Bring back what was just archived" },
   { "id": "clear-picked", "keys": ["Esc"], "name": "Clear picked", "line": "Let go of the rows picked in the sidebar", "where": "In the sidebar" },
   { "id": "rename", "keys": ["CmdOrCtrl+Alt+R"], "name": "Rename", "line": "Rename the open session" },
@@ -23,6 +26,7 @@
   { "id": "library", "keys": ["CmdOrCtrl+Shift+L"], "name": "Library", "line": "Show the Library: projects, notes, keep awake, usage and archive" },
 
   { "id": "new-tab", "keys": ["CmdOrCtrl+T"], "name": "New tab", "line": "Open a new tab in the session; on Pull requests and Notes, start a new chat" },
+  { "id": "scheduled", "keys": ["CmdOrCtrl+Shift+U"], "name": "Scheduled", "line": "Show your schedules" },
   { "id": "new-note", "keys": ["CmdOrCtrl+Shift+M"], "name": "New note", "line": "Write a new note in the project" },
   { "id": "close", "keys": ["CmdOrCtrl+W"], "name": "Close tab", "line": "Close the tab in front; from Chat, leave the session; on Pull requests and Notes, go back to where you were" },
   { "id": "close-others", "keys": ["CmdOrCtrl+Alt+W"], "name": "Close other tabs", "line": "Close every tab but Chat and the one in front" },
