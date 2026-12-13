@@ -119,14 +119,16 @@ pub(super) fn measured(
     turn: &str,
     ended: Option<&Value>,
 ) -> (String, String) {
-    measured_in(dir, "", f, turn, ended)
+    measured_in(dir, "", f, turn, None, ended)
 }
 
+/// `held`: the job turn a review held, when `turn` is its fix turn: its work counts too.
 pub(super) fn measured_in(
     dir: &Path,
     cwd: &str,
     f: &core::fold::Fold,
     turn: &str,
+    held: Option<&str>,
     ended: Option<&Value>,
 ) -> (String, String) {
     let Some(e) = ended else {
@@ -140,20 +142,30 @@ pub(super) fn measured_in(
         return Default::default();
     }
     let mut spans = vec![(from, to)];
-    let (mut t, mut seen) = (turn.to_string(), HashSet::new());
+    let mut seen = HashSet::from([turn.to_string()]);
     // The recorded link first: a reborn turn's reconnect is `rb-<turn>.n1` [D339].
     let of = |t: &str| {
         (f.carried.iter())
             .find_map(|(of, to)| (to == t).then(|| of.clone()))
             .or_else(|| t.strip_prefix("rb-").map(String::from))
     };
-    while let Some(was) = of(&t).filter(|was| seen.insert(was.clone())) {
-        let own = (f.ends.get(&was).into_iter().flatten()).filter(|e| e.id == was);
-        spans.extend(
-            own.filter(|e| e.began > 0 && e.at >= e.began)
-                .map(|e| (e.began, e.at)),
-        );
-        t = was;
+    let own = |id: &str| {
+        (f.ends.get(id).into_iter().flatten())
+            .filter(|e| e.id == id && e.began > 0 && e.at >= e.began)
+            .map(|e| (e.began, e.at))
+            .collect::<Vec<_>>()
+    };
+    // Its own turn's, then the held job turn's, each with the turns it carried on.
+    let held = held.filter(|h| seen.insert(h.to_string()));
+    if let Some(h) = held {
+        spans.extend(own(h));
+    }
+    for start in [Some(turn), held].into_iter().flatten() {
+        let mut t = start.to_string();
+        while let Some(was) = of(&t).filter(|was| seen.insert(was.clone())) {
+            spans.extend(own(&was));
+            t = was;
+        }
     }
     let calls = fs::read_to_string(dir.join("computer").join("calls")).unwrap_or_default();
     let verbs: Vec<&str> = (calls.lines())
@@ -198,12 +210,18 @@ pub(super) fn measured_in(
         .filter(|r| (began..=to).contains(&r.at))
     {
         Some(r) => {
-            let disk = if r.exit == Some(0) && r.after.is_empty() {
+            // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
+            let wid = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            let kept = (r.exit.is_none() && !cwd.is_empty() && r.only_checks())
+                .then(|| crate::check::kept_by(Path::new(cwd), wid, began, r.at))
+                .filter(|k| !k.is_empty())
+                .map(|k| k.into_iter().find(|&e| e != 0).unwrap_or(0));
+            let disk = if r.exit.or(kept) == Some(0) && r.after.is_empty() {
                 disk_edits_after(cwd, r.at)
             } else {
                 None
             };
-            format!("{}.\n", r.said_with(to, disk))
+            format!("{}.\n", r.said_with(to, disk, kept))
         }
         None => "Checks: NONE — no test or build command recorded in this turn.\n".into(),
     };
