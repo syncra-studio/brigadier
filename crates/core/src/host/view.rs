@@ -105,6 +105,10 @@ impl Pr {
         super::avatars::keep(&self.avatars, &data);
         let found = &data["repository"];
         let pr = &found["pullRequest"];
+        // Its repository read without it: it isn't there, in words the sidebar drops its pin on (landing/live.tsx).
+        if found.is_object() && pr.is_null() {
+            return err(format!("No such pull request: #{number}."));
+        }
         if !pr.is_object() {
             return err(partial.unwrap_or_else(|| format!("#{number} couldn't be read.")));
         }

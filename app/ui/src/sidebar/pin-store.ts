@@ -131,3 +131,13 @@ export function dropNotePin(note: string): void {
 export function dropDevicePin(device: string): void {
   for (const pin of shown) if (pin.kind === "device" && pin.device === device) unpin(pin.id);
 }
+
+/** A removed extension's page, `detail` as the Extensions sheet names it. */
+export function dropExtensionPin(detail: string): void {
+  for (const pin of shown) if (pin.kind === "settings" && pin.route === `plugins/${encodeURIComponent(detail)}`) unpin(pin.id);
+}
+
+/** A PR its host says isn't there. */
+export function dropPrPin(ref: string): void {
+  for (const pin of shown) if (pin.kind === "pr" && pin.ref.toLowerCase() === ref.toLowerCase()) unpin(pin.id);
+}

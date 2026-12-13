@@ -6,6 +6,7 @@ import { ErrorLine } from "../components/error-line";
 import { useDaemon } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { Plus } from "../icons";
+import { dropExtensionPin } from "../sidebar/pin-store";
 import { SearchField } from "./archived-toolbar";
 import { SettingsPage } from "./parts";
 import { type AddFirst, AddDialog, type Draft, InstallDialog, RemoveDialog, StartDialog } from "./plugins-dialogs";
@@ -377,7 +378,7 @@ export function usePlugins() {
     add: (draft) => send("add", JSON.stringify(draft)),
     install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
     set: (key, change) => send("set", key, JSON.stringify(change)),
-    remove: (key) => send("remove", key),
+    remove: (key) => send("remove", key).then((page) => (dropExtensionPin(key), page)),
     refresh: () => {
       void run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
       return send("sync").then((page) => (void asked().then(setValue, () => {}), page));
@@ -402,7 +403,7 @@ export function usePlugins() {
     install: (id, scope) => (scope ? sendMods("install", id, JSON.stringify(scope)) : sendMods("install", id)),
     add: (draft) => sendMods("add", JSON.stringify(draft)),
     set: (id, change) => sendMods("set", id, JSON.stringify(change)),
-    remove: (id) => sendMods("remove", id),
+    remove: (id) => sendMods("remove", id).then((page) => (dropExtensionPin(`mod:${id}`), page)),
     reveal: (id) => run(["mods", "reveal", id]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
   };
