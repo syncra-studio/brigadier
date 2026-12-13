@@ -1796,6 +1796,16 @@
   inherits: false;
   initial-value: 0;
 }
+/* The curve and time of the spring moving the page or the fold (components/sidebar.tsx), for the side easing beside
+   it: like them, reaching only the parts that read them. */
+@property --glide-easing {
+  syntax: "*";
+  inherits: false;
+}
+@property --glide-duration {
+  syntax: "*";
+  inherits: false;
+}
 /* The colour the ground is tinted with (frame-ground), eased as a space opens. */
 @property --tint {
   syntax: "<color>";
@@ -1823,6 +1833,8 @@
   & main > .right-panel-width-source {
     --sidebar-page: inherit;
     --sidebar-fold: inherit;
+    --glide-easing: inherit;
+    --glide-duration: inherit;
   }
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search too, growing in with the fold (titlebar-search). */
@@ -2546,6 +2558,8 @@
   }
 }
 [data-paging] .right-panel-width-source > .sidebar-motion:not([data-resizing]) {
+  --glide-easing: inherit;
+  --glide-duration: inherit;
   transition-timing-function: var(--glide-easing);
   transition-duration: var(--glide-duration);
 }
