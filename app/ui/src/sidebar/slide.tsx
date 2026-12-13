@@ -7,6 +7,7 @@ import { Skeleton } from "../components/skeleton";
 import { newChat, newSession } from "../home/start";
 import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
+import { openAddProject } from "../projects/store";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
 import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
@@ -19,7 +20,7 @@ import type { SessionRow } from "./words";
 /*
  * One slide of the sidebar's track: the Inbox, every chat by what needs you, each badged with its space; or one of the
  * user's spaces, the Groups layout (New chat, the pinned over the Clear line: chats, whole projects and folders; Chats while it has any, each project a
- * group, Add project), or while it holds nothing, what to put in it.
+ * group, Add project while it has no project), or while it holds nothing, New chat, Add project and the projects to move in.
  */
 
 /** One of a space's pinned, by its pin's order (`key`, high first). */
@@ -164,7 +165,11 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
           <>
             <SpacesHint only={only} name={space.name} />
             {each.rows.length === 0 && groups.length === 0 && pinned.length === 0 ? (
-              <EmptyNewSpace space={space.id} projects={projects} />
+              <>
+                <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
+                <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>
+                <EmptyNewSpace space={space.id} projects={projects} />
+              </>
             ) : (
               <>
                 <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
@@ -181,7 +186,7 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
                   )}
                 </ul>
                 <ClearLine rows={each.rows} />
-                <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
+                <Groups groups={groups} add={!each.projects?.length} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
                 {/* Room below to right-click for the space's menu. */}
                 <div aria-hidden className="min-h-8 flex-1" />
               </>

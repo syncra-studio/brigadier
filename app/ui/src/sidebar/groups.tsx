@@ -127,14 +127,14 @@ export function LaidGroup({ laid, under, className, ...level }: Omit<LevelProps,
   );
 }
 
-/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add), then Add project. A pinned project let go here is unpinned. */
-export function Groups({ groups, under, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; drop: DropZone }) {
+/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add), then Add project while the space has none (`add`). A pinned project let go here is unpinned. */
+export function Groups({ groups, under, add, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; add: boolean; drop: DropZone }) {
   return (
     <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned))} className="sidebar-drop flex flex-col gap-2 pb-2">
       {groups.map((laid) => (
         <LaidGroup key={laid.key} laid={laid} under={laid.project && under(laid.project)} {...level} />
       ))}
-      <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>
+      {add && <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>}
     </div>
   );
 }

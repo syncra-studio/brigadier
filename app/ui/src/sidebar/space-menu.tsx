@@ -5,7 +5,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
-import { ArrowRight, ChatCompose, Folder, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
+import { ArrowRight, ChatCompose, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
 import { SimpleSmile } from "../icons/note";
 import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
@@ -179,14 +179,15 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
   );
 }
 
-/** A new space's list while it holds nothing: Add a project, with the projects in other spaces to move in, then a folder. */
+/** Under a new space's New chat and Add project while it holds nothing: the projects in other spaces to move in. */
 export function EmptyNewSpace({ space, projects }: { space: string; projects: Project[] }) {
   const spaces = useSpaces();
   const nameOf = (id: string) => spaces.list.find((each) => each.id === id)?.name ?? "";
   const others = projects.filter((each) => !each.out_of_sidebar && spaces.ofProject(each) !== space);
+  if (others.length === 0) return null;
   return (
     <div className="flex flex-col gap-px">
-      <SectionLabel>Add a project</SectionLabel>
+      <SectionLabel>Move a project in</SectionLabel>
       {others.map((project) => (
         <NavRow key={project.id} onClick={() => void keepDraft().then((kept) => kept && putProject(project, space))}>
           <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
@@ -194,11 +195,6 @@ export function EmptyNewSpace({ space, projects }: { space: string; projects: Pr
           <span className="shrink-0 text-2xs text-faint-foreground">from {nameOf(spaces.ofProject(project))}</span>
         </NavRow>
       ))}
-      <NavRow className="text-muted-foreground" onClick={() => openAddProject()}>
-        <Folder />
-        Choose a folder…
-      </NavRow>
-      <p role="status" className="px-2 pt-1.5 text-2xs text-faint-foreground">Or just start a chat on the right: it stays here, no project needed.</p>
     </div>
   );
 }
