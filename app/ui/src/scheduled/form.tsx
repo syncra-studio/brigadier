@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { type Draft, isEmpty } from "../components/composer/draft";
@@ -9,6 +9,7 @@ import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
 import { HomeDraft } from "../home/home";
 import { type HomeDraft as DraftState, useHomeDraft } from "../home/start";
+import { dropTiles } from "../session/files";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import type { Schedule, When } from "../../../shared/schedules";
 import { flagValue, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
@@ -78,6 +79,8 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
   const [picked, setPicked] = usePicking(editing?.when ?? seed.when);
   const [error, setError] = useState<string | null>(null);
   const submit = useRef<(() => void) | null>(null);
+  // Its files go with it, so a cancelled form's don't turn up in the next.
+  useEffect(() => () => dropTiles(KEY), []);
 
   // The composer's send lands here with Home's start arguments; nothing starts now.
   const onStart = (start: string[]) => {
