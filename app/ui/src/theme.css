@@ -2469,7 +2469,8 @@
   }
 }
 /* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
-   edge sliding to it. Its ground one even colour from top to foot, as the thread's card (space-tint on it). */
+   edge sliding to it. It lies on the window's ground, as the sidebar does; what a page opens is a card of the thread
+   card's own even colour (library-sheet, library-detail), the same gap from it as between any two cards. */
 @utility library-pane {
   width: var(--library-pane-width);
   border-inline-start: 1px solid var(--color-border);
@@ -2514,8 +2515,8 @@
     @apply focus-ring;
   }
 }
-/* A page in the Library's pane (library-pages.tsx): its list bare on the Library's ground, one width in every page, what
-   it opens on the detail's fill, as Projects' list and the chosen project. */
+/* A page in the Library's pane (library-pages.tsx): its list bare on the window's ground, one width in every page, what
+   it opens a card as the thread's, as Projects' list and the chosen project. */
 @utility library-sheet {
   & .page-card {
     background-color: transparent;
@@ -2524,7 +2525,7 @@
     width: calc(var(--spacing) * 68);
   }
   & main.page-card {
-    background-color: var(--color-fill-subtle);
+    @apply space-tint;
   }
   & [data-slot="scroll-fade"],
   & [data-slot="settings-page"] > .app-drag {
@@ -2534,7 +2535,7 @@
 /* The chosen project's sessions beside the Library's Projects list. */
 @utility library-detail {
   border-radius: var(--radius-content-card);
-  background-color: var(--color-fill-subtle);
+  @apply space-tint;
 }
 /* The composer's usage ring track. */
 @utility usage-ring-track {

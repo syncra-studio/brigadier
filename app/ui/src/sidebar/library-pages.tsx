@@ -71,7 +71,7 @@ export function PagePaneView({ pane, shown }: { pane: PagePane; shown: boolean }
     return () => (removeEventListener("hashchange", leave), unclose());
   }, [here, setLibrary]);
   return (
-    <div className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 px-3 py-2.5">
+    <div className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 ps-3 py-2.5">
       <Suspense fallback={null}>
         {pane === "pulls" ? <PrCards current="" /> : pane === "scheduled" ? <Scheduled here={here} /> : pane === "notes" ? <Notes here={here} /> : <Extensions here={here} />}
       </Suspense>

@@ -145,7 +145,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
           </FootButton>
         </div>
       </nav>
-      <section aria-label={label} className="app-drag library-pane space-tint flex min-w-0 shrink-0 flex-col overflow-hidden">
+      <section aria-label={label} className="app-drag library-pane flex min-w-0 shrink-0 flex-col overflow-hidden">
         <KeptPanes panes={VALID_PANES} pane={pane}>
           {(each) =>
             each === "projects" ? (
@@ -218,7 +218,7 @@ function ProjectsPane({ shown, spaces, space, active, offline, onOpen, onRename,
   };
   const now = Date.now();
   return (
-    <div className="app-no-drag flex min-h-0 flex-1 gap-3 px-3 py-2.5">
+    <div className="app-no-drag flex min-h-0 flex-1 gap-3 ps-3 py-2.5">
       <div
         ref={side}
         className="flex w-65.5 shrink-0 flex-col gap-2.5"
