@@ -54,7 +54,7 @@ export function openSettingsWindow(kit: Kit, open: Open): void {
     ...(process.platform === "darwin" ? { trafficLightPosition: kit.lights, acceptFirstMouse: true } : {}),
     // On the Mac its ground is the window's own glass, tinted by the page as a sheet's (theme's settings-glass).
     ...(kit.platform === "darwin" ? { vibrancy: "under-window" as const, visualEffectState: "active" as const, backgroundColor: kit.clear } : {}),
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: kit.bar, color: process.platform === "win32" ? kit.clear : kit.background, symbolColor: kit.foreground } } : {}),
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: kit.bar, color: kit.clear, symbolColor: kit.foreground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${kit.platform}`],
       preload: path.join(__dirname, "preload.js"),

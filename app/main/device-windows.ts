@@ -51,7 +51,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     titleBarStyle: "hidden",
     // The lights sit in the page's own header (device/window.tsx), on its middle line.
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 }, acceptFirstMouse: true } : {}),
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 39, color: process.platform === "win32" ? kit.clear : kit.background, symbolColor: kit.foreground } } : {}),
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 39, color: kit.clear, symbolColor: kit.foreground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${kit.platform}`],
       preload: path.join(__dirname, "preload.js"),
