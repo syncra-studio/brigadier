@@ -4,14 +4,13 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../componen
 import { cx } from "../components/cx";
 import { Sheet } from "../components/dialog";
 import { NavList, NavRow, NavSection } from "../components/nav";
-import { ChevronRight, Globe, type IconProps, Mcp, Plugin, ToolsSkills } from "../icons";
+import { ChevronRight, Globe, type IconProps, Mcp, ToolsSkills } from "../icons";
 import type { ModItem } from "../../../shared/mods";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { SearchField } from "./archived-toolbar";
 import { ExtensionsPage, matches, PLUGINS_ROWS, type Plugins, usePlugins } from "./plugins";
-import { MOD_STYLE } from "./plugins-integrations";
 import { rowsOf } from "./plugins-list";
-import { setCapsView, sheet, useCapsView } from "./plugins-nav";
+import { modStyle, setCapsView, sheet, useCapsView } from "./plugins-nav";
 
 /*
  * Extensions in the main window: a large glass sheet over whatever is open (owner, 12 Dec). At its left a search and
@@ -55,7 +54,7 @@ function Inside({ detail }: { detail: string | null }) {
   const modRow = (mod: ModItem): Row => ({
     id: `mod:${mod.id}`,
     name: mod.name,
-    ...(MOD_STYLE[mod.id] ?? { icon: Plugin, tone: "bg-group-orange" }),
+    ...modStyle(mod.id),
     word: wordOf(mod),
     warn: mod.status === "failed",
     pick: () => (setCapsView({ add: null }), onDetail(`mod:${mod.id}`)),
