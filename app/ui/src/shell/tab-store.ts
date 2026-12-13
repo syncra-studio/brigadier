@@ -2,12 +2,11 @@ import { type ComponentType, useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, PlayCircle, StickyNote } from "../icons";
+import { Compare, Dock, Document, FileDocument, Globe, Grid, ImageSquare, PlayCircle, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
 import { TERMINAL_WORDS } from "../../../shared/terminal";
 import { MOCKUPS_WORDS } from "../../../shared/mockup";
-import { Grid } from "../icons/tab";
 import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
 
