@@ -35,7 +35,7 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { useRail } from "./Rail";
-import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
+import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
@@ -374,8 +374,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     ) : null;
   // The rail's items, in the desktop's order, each after the first ruled off from the one above; a question or an approval in the card's place.
   const { rail, cards, cap } = useRail({ id, session, night, connected, asked, queue });
-  // The night's look, but not on a command [D316].
-  const look = shell ? st.shell : night.now ? st.night : null;
+  const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
@@ -451,7 +450,6 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
         <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : null]}>
-          {look === st.night ? <NightSky /> : null}
           {fileTiles.length > 0 ? (
             <View style={st.tiles}>
               {fileTiles.map((each) => {
@@ -465,7 +463,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
           <View style={compact ? st.line : undefined}>
             {compact ? plus : null}
             <View style={compact ? st.grow : undefined}>
-              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} night={night.now !== null} compact={compact} dim={voice.up} caret={placed} onChange={typed} onCursor={lookAt} onFocus={(on) => (setFocused(on), !on && putBack.current())} />
+              <Field words={words} chips={named$.current} shell={shell} placeholder={placeholder} compact={compact} dim={voice.up} caret={placed} onChange={typed} onCursor={lookAt} onFocus={(on) => (setFocused(on), !on && putBack.current())} />
             </View>
             {compact ? <>{mic}{send}{voice.row}</> : null}
           </View>

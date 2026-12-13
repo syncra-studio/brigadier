@@ -26,8 +26,6 @@ export const opacity = strict("opacity", values.opacity);
 export const leading = strict("leading", values.leading);
 export const tracking = strict("tracking", values.tracking);
 export const duration = strict("duration", values.duration);
-/** Overnight's composer card, from the desktop's sessions/overnight.css. */
-export const night = values.night;
 /** A code card's colours, from the desktop's thread/code.css. */
 export const syntax = values.syntax;
 /** A diagram's colours by pele's variable (`--pele-bg`), from the desktop's thread/code.css `.diagram` [D53]. */
