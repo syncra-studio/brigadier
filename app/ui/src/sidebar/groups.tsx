@@ -11,7 +11,8 @@ import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { ProjectMenuItems } from "./project-row";
-import { HIDE_ON_HOVER, ProjectBadge, SidebarMark } from "./row";
+import { type Entry, holds, Level, type LevelProps, Rolled, visible } from "./folders";
+import { HIDE_ON_HOVER, ProjectBadge } from "./row";
 import { foldProject } from "./spaces";
 import type { SessionRow } from "./words";
 
@@ -30,20 +31,16 @@ const FIRST = 5;
 /** The groups whose "N more" was opened, in this window. */
 export const expanded = store<string[]>([]);
 
-export type Laid = { project: Project; rows: SessionRow[]; shown: SessionRow[]; more: number; open: boolean };
+export type Laid = { project: Project; rows: SessionRow[]; entries: Entry[]; shown: SessionRow[]; more: number; open: boolean };
 
-/** A group's rows showing: open, the first five (and the open chat) unless "N more" was pressed; closed, the open chat only. */
-export function layGroup(project: Project, rows: SessionRow[], open: boolean, active: string | null, more: string[]): Laid {
-  if (!open) return { project, rows, open, shown: rows.filter((each) => each.id === active), more: 0 };
-  const shown = more.includes(project.id) ? rows : rows.filter((each, at) => at < FIRST || each.id === active);
-  return { project, rows, open, shown, more: rows.length - shown.length };
-}
-
-/** What's hidden in a closed group, rolled into one mark: what waits on you first, else a spinner. */
-function Rolled({ rows, active }: { rows: SessionRow[]; active: string | null }) {
-  const hidden = rows.filter((each) => each.id !== active);
-  const top = ["needs", "amber", "working", "unread"].map((mark) => hidden.find((each) => each.mark === mark)).find(Boolean);
-  return top ? <SidebarMark mark={top.mark} label={`${hidden.length} hidden`} row={top} /> : null;
+/** A group's chats and folders showing: open, the first five (and what holds the open chat) unless "N more" was pressed; closed, the open chat only. */
+export function layGroup(project: Project, rows: SessionRow[], entries: Entry[], open: boolean, active: string | null, more: string[]): Laid {
+  if (!open) {
+    const shown = rows.filter((each) => each.id === active);
+    return { project, rows, open, entries: shown.map((row) => ({ row })), shown, more: 0 };
+  }
+  const kept = more.includes(project.id) ? entries : entries.filter((each, at) => at < FIRST || holds(each, active));
+  return { project, rows, open, entries: kept, shown: visible(kept, active), more: entries.length - kept.length };
 }
 
 /** Pointed at, a group's chevron: down open, right closed. */
@@ -62,11 +59,11 @@ export function QuietRow({ children, onClick }: { children: string; onClick: () 
 }
 
 /** A project's group: its header (a click closes or opens it; dragged, it goes to another space's icon), its chats. */
-export function Group({ laid, space, active, drop, under, children }: { laid: Laid; space: string; active: string | null; drop?: object; under?: ReactNode; children: ReactNode }) {
+export function Group({ laid, space, active, under, children }: { laid: Laid; space: string; active: string | null; under?: ReactNode; children: ReactNode }) {
   const { project, rows, open, more } = laid;
   return (
     <section className="flex flex-col gap-px" data-group-id={project.id}>
-      <div className="group/row relative">
+      <div data-flip={`g:${project.id}`} className="group/row relative">
         <NavRow
           aria-expanded={open}
           draggable
@@ -104,11 +101,7 @@ export function Group({ laid, space, active, drop, under, children }: { laid: La
         </RowActionsSlot>
       </div>
       {under}
-      {laid.shown.length > 0 && (
-        <ul {...drop} className="sidebar-drop flex flex-col gap-px">
-          {children}
-        </ul>
-      )}
+      {laid.entries.length > 0 && children}
       {more > 0 && (
         <NavRow className="text-xs text-faint-foreground hover:text-foreground" onClick={() => expanded.set([...expanded.get(), project.id])}>
           {more} more
@@ -119,19 +112,12 @@ export function Group({ laid, space, active, drop, under, children }: { laid: La
 }
 
 /** The space's projects as groups, each with what's `under` its header (a new one's add), then Add project. */
-export function Groups({ groups, space, active, dropOf, row, under }: {
-  groups: Laid[];
-  space: string;
-  active: string | null;
-  dropOf: (laid: Laid) => object | undefined;
-  row: (each: SessionRow) => ReactNode;
-  under: (project: Project) => ReactNode;
-}) {
+export function Groups({ groups, under, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode }) {
   return (
     <div className="flex flex-col gap-2 pb-2">
       {groups.map((laid) => (
-        <Group key={laid.project.id} laid={laid} space={space} active={active} drop={dropOf(laid)} under={under(laid.project)}>
-          {laid.shown.map((each) => row(each))}
+        <Group key={laid.project.id} laid={laid} space={level.space} active={level.active} under={under(laid.project)}>
+          <Level entries={laid.entries} parent={null} depth={0} project={laid.project.id} zone={`g:${laid.project.id}`} {...level} />
         </Group>
       ))}
       <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>

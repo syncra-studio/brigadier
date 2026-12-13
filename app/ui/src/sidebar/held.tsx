@@ -21,7 +21,7 @@ export function HeldChip() {
   useEffect(() => {
     let frame = 0;
     const start = (event: DragEvent) => {
-      const from = (event.target as Element).closest?.('[data-sidebar="sidebar"] :is([data-row-id], [data-group-id] > div)');
+      const from = (event.target as Element).closest?.('[data-sidebar="sidebar"] :is([data-row-id], [data-group-id] > div, [data-folder-head])');
       if (!from) return;
       event.dataTransfer?.setDragImage(BLANK, 0, 0);
       const title = from.querySelector(".truncate")?.textContent ?? "";

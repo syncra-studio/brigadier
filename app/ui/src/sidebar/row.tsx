@@ -177,6 +177,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   onRename,
   keycap,
   badge,
+  onNewFolder,
 }: {
   row: SessionRow;
   project: Project | undefined;
@@ -199,6 +200,8 @@ export const SessionRowItem = memo(function SessionRowItem({
   keycap?: string | undefined;
   /** With `badged`, what it shows in place of its project's: the Inbox's, its space. */
   badge?: { name: string; icon?: string | null; colour?: number | null } | undefined;
+  /** In a space: New Folder first in its menu, holding it. */
+  onNewFolder?: ((row: SessionRow) => void) | undefined;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
@@ -208,7 +211,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no Pin or Archive.
   const live = !menu && !row.archived;
-  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} />;
+  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} onNewFolder={onNewFolder && (() => onNewFolder(row))} />;
   return (
     <ContextMenu>
       <ContextMenuTrigger

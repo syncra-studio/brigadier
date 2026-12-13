@@ -5,7 +5,7 @@ import { useDaemon, type Project, type Row } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { nextProjectTint } from "../projects/adding";
 import { setSpaceHere } from "./here";
-import { type Folder, newSpaceId, type Space } from "../../../shared/spaces";
+import { type Folder, type FolderSpot, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -136,3 +136,33 @@ export function keepDraft(): Promise<boolean> {
   keeping = addSpace(draft).finally(() => (keeping = null));
   return keeping;
 }
+
+/** The folder whose name shows as a field, selected to type over: one just made, or Rename's. */
+export const namingFolder = store<string | null>(null);
+
+const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
+
+/** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected. */
+export function newFolder(spot: FolderSpot, chats: string[]) {
+  const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true };
+  namingFolder.set(folder.id);
+  const { open: _, ...made } = folder;
+  return change(["folder", "add", JSON.stringify(made), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder");
+}
+
+export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open">>) =>
+  change(["folder", "edit", id, JSON.stringify(part)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the folder");
+
+export const moveFolder = (id: string, spot: FolderSpot) =>
+  change(["folder", "move", id, JSON.stringify(spot)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...spot } : each)) }, "Couldn't move the folder");
+
+/** Its chats (`chats`, those right in it) and folders go up a level. */
+export const deleteFolder = (folder: Folder, chats: string[]) =>
+  change(
+    ["folder", "delete", folder.id],
+    { folders: (list) => list.flatMap((each) => (each.id === folder.id ? [] : each.parent === folder.id ? [{ ...each, parent: folder.parent }] : [each])), within: intoFolder(chats, folder.parent) },
+    "Couldn't delete the folder",
+  );
+
+/** Chats into a folder, or (null) out to their level's list. */
+export const putInFolder = (folder: string | null, chats: string[]) => change(["folder", "put", folder ?? "--out", ...chats], { within: intoFolder(chats, folder) }, "Couldn't move the chat");
