@@ -37,6 +37,7 @@ export function IconPicker({
   onPreviewUrl,
   onOpenChange,
   defaultOpen = false,
+  images = true,
 }: {
   id: string;
   name: string;
@@ -56,6 +57,8 @@ export function IconPicker({
   onPreviewUrl?: (url: string | null) => void;
   onOpenChange?: (open: boolean) => void;
   defaultOpen?: boolean;
+  /** Offer an image of your own: a space has only colours and emoji. */
+  images?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const file = useRef<HTMLInputElement>(null);
@@ -114,10 +117,12 @@ export function IconPicker({
           ))}
         </div>
         <div className="mt-1 flex items-center gap-1 border-t border-divider pt-2">
-          <Button size="sm" variant="ghost" onClick={() => file.current?.click()}>
-            <ImageSquare />
-            Choose image…
-          </Button>
+          {images && (
+            <Button size="sm" variant="ghost" onClick={() => file.current?.click()}>
+              <ImageSquare />
+              Choose image…
+            </Button>
+          )}
           {icon && (
             <Button size="sm" variant="ghost" className="ms-auto" onClick={() => pick("")}>
               <Undo />

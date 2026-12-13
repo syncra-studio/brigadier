@@ -71,7 +71,7 @@ export function RowMark({ mark, label }: { mark: Mark; label: string }) {
 export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-tile-violet", "bg-tile-sky", "bg-tile-tangerine", "bg-tile-lime", "bg-tile-pink", "bg-tile-periwinkle", "bg-tile-rose"];
 
 /** A project's colour, its place in `TAGS`: the one picked in its settings, else its name's (the window's tint, frame-ground). */
-export function tintOf(project: Project): number {
+export function tintOf(project: { name: string; colour?: number | null }): number {
   return project.colour ?? hueOf(project.name, TAGS.length);
 }
 
@@ -176,6 +176,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick,
   onRename,
   keycap,
+  badge,
 }: {
   row: SessionRow;
   project: Project | undefined;
@@ -196,6 +197,8 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick?: (event: MouseEvent, row: SessionRow) => void;
   /** ⌘ held: its ⌘1–9, in the mark's slot. */
   keycap?: string | undefined;
+  /** With `badged`, what it shows in place of its project's: the Inbox's, its space. */
+  badge?: { name: string; icon?: string | null; colour?: number | null } | undefined;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
@@ -230,7 +233,8 @@ export const SessionRowItem = memo(function SessionRowItem({
             }
           >
             {/* A chat with no project: the OpenAI SDK Chat icon, as its tab [D218 D214]. */}
-            {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {badged && badge && <ProjectBadge name={badge.name} icon={badge.icon} colour={badge.colour} />}
+            {badged && !badge && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
             {/* A favourite in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             {/* A schedule's run: its Clock where a pinned row has its pin. */}

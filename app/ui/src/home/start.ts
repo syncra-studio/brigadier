@@ -8,7 +8,9 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread, view } from "../daemon";
+import { ALL, spaceHere } from "../sidebar/here";
+import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -103,10 +105,11 @@ export function newChatIn(project: string, worktree: string, name: string): void
   selectTab(HOME, CHAT);
 }
 
-/** New chat's project: the sidebar's space (by its own key and Inbox id: sidebar/space.tsx imports this file); in the Inbox, the draft last open. */
+/** New chat's project: the draft last open's, in the Inbox or when that project is in the space showing; else none. */
 export function spaceProject(): string | null {
-  const space = JSON.parse(localStorage.getItem("sidebar.space") ?? '"all"') as string;
-  return space === "all" ? draft.get().project : space;
+  const [space, last] = [spaceHere(), draft.get().project];
+  const project = last ? view.projects?.find((each) => each.id === last) : undefined;
+  return space === null || space === ALL || (project && (project.space ?? view.spaces?.[0]?.id ?? space) === space) ? last : null;
 }
 export const newChat = () => newSession(spaceProject());
 
@@ -321,7 +324,7 @@ const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
 
 /** What a start from the draft says of its chat, without its session id, `--cid`, `--home` and `--carry-tabs`: a schedule's `start`. */
 export function startArgs(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): string[] {
-  const args = ["--backend", model.provider, ...(project ? ["--project", project, ...placeArgs(place)] : ["--scratch"]), "--model", model.model, "--text", text];
+  const args = ["--backend", model.provider, ...(project ? ["--project", project, ...placeArgs(place)] : ["--scratch", ...(spaceHere() && spaceHere() !== ALL ? ["--space", spaceHere()!] : [])]), "--model", model.model, "--text", text];
   if (model.effort) args.push("--effort", model.effort);
   if (account !== undefined) args.push("--account", account);
   if (model.fast) args.push("--fast");
@@ -352,7 +355,8 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
-  carryHome(id, () => runStart(entry));
+  // A new space is kept by its first chat, before the chat starts in it.
+  carryHome(id, () => void keepSpace().then(() => runStart(entry)));
   if (!place.review) {
     carryViews(key, id);
     carryPanel(key, id);

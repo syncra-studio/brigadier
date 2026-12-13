@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
+import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
@@ -26,9 +27,8 @@ type View = {
   indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
-  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
-  usage?: number;
-};
+  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */ usage?: number;
+} & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
 
 export let view: View = { daemon: undefined };
 let port: MessagePort | undefined;
@@ -328,6 +328,7 @@ function onFrame(frame: Record<string, any>): void {
 
 function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
+  if (frame.spaces || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [] }));
   const all = [...rows.values()];
   if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage });
   if (prune) {
