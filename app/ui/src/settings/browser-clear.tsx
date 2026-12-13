@@ -14,7 +14,7 @@ import { Images } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
 
 /** Which profile's data a Settings page shows: clearing is each profile's own. */
-export function ProfilePicker({ value, onChange }: { value: string; onChange: (profile: string) => void }) {
+function ProfilePicker({ value, onChange }: { value: string; onChange: (profile: string) => void }) {
   const profiles = useProfiles();
   return (
     <SettingsCard>

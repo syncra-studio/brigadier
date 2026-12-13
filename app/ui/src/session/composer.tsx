@@ -10,7 +10,7 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip, useWorkers } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ask, showStop, threadSource, useDaemon } from "../daemon";
+import { ask, showStop, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";

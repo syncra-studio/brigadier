@@ -32,7 +32,7 @@ import { HOME_WORDS } from "../../../shared/words";
 export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 
-export type HomeProps = {
+type HomeProps = {
   /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
   review?: string;
   /** undefined while the projects load. */

@@ -113,7 +113,7 @@ export type Setup = { kind: "checking" } | { kind: "absent" } | { kind: "going";
 /** What Remove leaves: the Android SDK, or Brigadier's own emulator, with its size and folder. */
 export type Kept = { what: "sdk" | "avd"; name?: string; path: string; size: number };
 
-export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 export const percent = (done: number, size: number) => `${Math.floor((done * 100) / size)}%`;
 
 export const DEVICE_WORDS = {

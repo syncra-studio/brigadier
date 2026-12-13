@@ -52,7 +52,7 @@ type SpaceGesture = {
   tintScrub: Animation | null; tintKey: string;
 };
 
-export type NewStep = {
+type NewStep = {
   open: boolean;
   tint: () => string;
   onOpen: () => void;

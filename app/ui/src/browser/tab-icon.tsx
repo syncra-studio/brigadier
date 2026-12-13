@@ -30,7 +30,7 @@ export function useDriverDone(driver: string | undefined): boolean {
 }
 
 /** What a tab group's agents need: the user, after one failed or while one waits on them; else none, or working. */
-export type GroupState = "failed" | "waiting" | "working" | undefined;
+type GroupState = "failed" | "waiting" | "working" | undefined;
 
 /** A tab group's name and its agents' state, for its tab in the strip [D793 D894]: who drives (Brigadier or the worker). */
 export function useTabGroup(tabs: readonly { id: string; driver?: string }[]): { name: string; state: GroupState } {

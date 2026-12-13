@@ -8,7 +8,6 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { $createListItemNode, $createListNode, $isListItemNode, $isListNode, ListItemNode, ListNode } from "@lexical/list";
 import { mergeRegister } from "@lexical/utils";
 import {
-  $createLineBreakNode,
   $createParagraphNode,
   $addUpdateTag,
   $createTextNode,
@@ -29,7 +28,6 @@ import {
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
-  type LexicalEditor,
   LineBreakNode,
   PASTE_COMMAND,
   type RangeSelection,

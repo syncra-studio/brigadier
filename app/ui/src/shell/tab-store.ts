@@ -47,7 +47,7 @@ export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind 
 export const isRef = (target?: string) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.test(target ?? "");
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
 export type TabGroup = { color: string; folded?: boolean };
-export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
+type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
 /** Whether `tab` is in a group folded to its chip. */
 export const isFolded = (now: Tabs, tab: Tab | undefined): boolean => now.groups[groupOf(tab) ?? ""]?.folded === true;
 

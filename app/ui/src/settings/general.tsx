@@ -33,7 +33,7 @@ export const GENERAL_ROWS = {
   updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
 } as const;
 
-export { KEEP_AWAKE };
+;
 
 /** A change shown at once; what it failed with stays under its row until the next try [D30]. */
 export function useSave() {

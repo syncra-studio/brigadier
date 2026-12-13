@@ -18,7 +18,7 @@ import { type Exchange, exchangeWords, HOPS_STOPPED, type PeerRef, type SessionS
 export const PeerOpen = createContext<(session: string, message?: string) => void>(() => {});
 
 /** A session a row names: a button that opens it. */
-export const PeerLink: FC<{ peer: PeerRef }> = ({ peer }) => {
+const PeerLink: FC<{ peer: PeerRef }> = ({ peer }) => {
   const open = useContext(PeerOpen);
   return (
     <button

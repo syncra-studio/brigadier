@@ -31,7 +31,7 @@ function scrollsSideways(from: EventTarget | null, limit: HTMLElement, deltaX: n
   return false;
 }
 
-export type SidewaysHandlers = {
+type SidewaysHandlers = {
   /** Called on the first horizontal movement of a trackpad gesture; return true to own it. */
   start: (dx: number) => boolean;
   /** Called on each .changed event with accumulated scaled displacement `x` (pt, rightward positive). */

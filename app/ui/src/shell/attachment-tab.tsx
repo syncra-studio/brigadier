@@ -11,7 +11,7 @@ export { PASTE_LABEL, PR_FIX } from "../../../shared/chips";
 /** How long typing rests before an edit is kept, as the old app's. */
 const KEEP_AFTER_MS = 500;
 /** A PR's composer chip, a pasted text by its own name [D171]: "PR owner/name#n", or its repair's, "Merge conflicts – PR #n", "2 failing checks · build +1 more". */
-export const PR_CHIP = /^PR \S*#\d+$|^(Merge conflicts|Review comments) – PR #\d+$|^\d+ failing checks? · /;
+const PR_CHIP = /^PR \S*#\d+$|^(Merge conflicts|Review comments) – PR #\d+$|^\d+ failing checks? · /;
 /** Whether a tab of this label is a pasted text: "Pasted text" or a PR's. */
 export const isPasteLabel = (label: string) => label === PASTE_LABEL || PR_CHIP.test(label);
 
@@ -52,7 +52,7 @@ function PastePage({ owner, id, label, text, active }: { owner: string; id: stri
  * Text edited in a tab and kept by Rust once typing rests, and as soon as the tab is left or closed. A save that
  * fails keeps the text and tries again with the next edit; one whose file is `gone` says so [D2098, D244].
  */
-export function KeptText({ label, text, active, save, gone, placeholder }: { label: string; text: string; active: boolean; save: (text: string) => Promise<Record<string, any>>; gone?: string; placeholder?: string }) {
+function KeptText({ label, text, active, save, gone, placeholder }: { label: string; text: string; active: boolean; save: (text: string) => Promise<Record<string, any>>; gone?: string; placeholder?: string }) {
   const [state, setState] = useState<"gone" | { error: string } | null>(null);
   const pending = useRef<string | null>(null);
   const latest = useRef(text);

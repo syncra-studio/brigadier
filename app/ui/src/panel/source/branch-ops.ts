@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-import { showToast } from "../../components/toast";
 import { ask } from "../../daemon";
 import { keep, sourceArgs, type Target } from "../git";
-import { gitDone, gitFailed } from "../notice";
+import { gitFailed } from "../notice";
 import type { Branch } from "../types";
 
 /*
@@ -47,7 +46,7 @@ function run(target: Target, args: string[], onReply: (reply: Record<string, any
 }
 
 /** A failed move's notice, on the checkout that asked for it [D1264]. */
-export function failed(target: Target, reply: Record<string, any>): void {
+function failed(target: Target, reply: Record<string, any>): void {
   if (reply.error === "disconnected") return gitFailed(target, "Brigadier isn't connected.");
   const [said, details] = split(String(reply.error));
   gitFailed(target, said, details);

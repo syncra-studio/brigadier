@@ -15,7 +15,7 @@ export type State =
   | "unknown";
 
 /** Waiting feedback shows only past this, so a fast answer shows nothing but the result. */
-export const SHOW_AFTER_MS = 400;
+const SHOW_AFTER_MS = 400;
 
 /** The link's own state, when it isn't live. Connecting before the first snapshot is `loading`'s. */
 export function linkState(head: Head): State | null {

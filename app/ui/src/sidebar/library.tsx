@@ -35,7 +35,7 @@ import { plural, SIDEBAR_WORDS } from "../../../shared/words";
  * Beside a hairline sits the bare pane on the window's ground, wide for Projects and ~336px for the rest.
  */
 
-export type Pane = "projects" | "archive";
+type Pane = "projects" | "archive";
 const VALID_PANES: readonly Pane[] = ["projects", "archive"];
 const KEY = "library";
 
@@ -103,7 +103,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
   onSpace: (id: string) => void;
 }) {
   const sidebar = useSidebar();
-  const { setOpen, library, setLibrary } = sidebar;
+  const { library, setLibrary } = sidebar;
   const { pane } = useLibrary();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

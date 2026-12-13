@@ -52,7 +52,7 @@ export function flagOf(op: readonly string[], name: string): string | undefined 
 /** Why one Rust's book holds isn't on its way: no reply said where it is. */
 export const UNCONFIRMED = "it couldn't be confirmed";
 /** A start Rust answers is in its session's log already, or settled: the session's own row takes over [D54]. */
-export const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || reply.result === "went" || reply.result === "settled";
+const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || reply.result === "went" || reply.result === "settled";
 
 /** What came of a start or recover, by Rust's reply, in the desktop's order; never by the session merely existing. */
 export function startOutcome(reply: Record<string, any>): "unknown" | "back" | "went" | "delivered" | "logged" | "refused" {

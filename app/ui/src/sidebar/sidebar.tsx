@@ -1,7 +1,7 @@
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { NavList, NavRow } from "../components/nav";
+import { NavRow } from "../components/nav";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
 import { newChat, newSession } from "../home/start";

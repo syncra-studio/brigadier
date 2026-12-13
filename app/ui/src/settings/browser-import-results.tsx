@@ -19,7 +19,7 @@ function Tick({ mark }: { mark: Mark }) {
 }
 
 /** How many profiles came across and how many didn't, for the heading [D746]. */
-export function resultSummary(results: readonly ProfileImportResult[]): string {
+function resultSummary(results: readonly ProfileImportResult[]): string {
   const failed = results.filter((result) => result.outcome.type === "failed").length;
   const done = results.length - failed;
   const lines = [done === 0 ? "Nothing was imported." : `${counted(done, "profile", "profiles")} imported.`];

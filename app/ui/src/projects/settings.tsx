@@ -26,7 +26,8 @@ import { IconPicker } from "./icon-picker";
 import { ColourDots } from "./next-space";
 import { tintOf } from "../sidebar/row";
 import { type Project, setProject, useProjects } from "./projects";
-import { openRemoveProject, plural } from "./remove";
+import { openRemoveProject } from "./remove";
+import { plural } from "../../../shared/words";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
 import { githubWords, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { BranchPicker, useRepo } from "../home/branch";
@@ -53,7 +54,7 @@ type SettingsSource = {
   repos(folder: string): Promise<string[]>;
 };
 
-export const daemonSettings: SettingsSource = {
+const daemonSettings: SettingsSource = {
   pick: daemonSource.pick,
   check: daemonSource.check,
   save: setProject,

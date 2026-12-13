@@ -26,7 +26,7 @@ let shape: SVGPathElement | null = null;
  * Whether an open layer of the app takes clicks: any menu, popover or dialog, not one above the page
  * (`data-above-page`, such as a page's question for the camera).
  */
-export function modalOpen(layers: Iterable<Element>): boolean {
+function modalOpen(layers: Iterable<Element>): boolean {
   for (const layer of layers) {
     if (layer.matches(ABOVE) || layer.querySelector(ABOVE) || layer.closest(ABOVE)) continue;
     return true;
@@ -40,7 +40,7 @@ export function modalOpen(layers: Iterable<Element>): boolean {
  * surface's own corner follows its curve, so the app's corner caps stay and the page sits in the
  * surface instead of poking out square.
  */
-export function clipPath(
+function clipPath(
   width: number,
   height: number,
   cuts: Iterable<BrowserBounds>,

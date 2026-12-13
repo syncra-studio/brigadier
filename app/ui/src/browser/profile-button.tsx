@@ -14,7 +14,7 @@ import { ProfileDisc } from "./profile-mark";
 import { known, switchProfile, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
 
 /** A profile's key in the menu: ⌥⌘1 to ⌥⌘9. */
-export const profileKeyLabel = (index: number) => keysOf("switch-profile")[0]!.replace("1–9", String(index + 1));
+const profileKeyLabel = (index: number) => keysOf("switch-profile")[0]!.replace("1–9", String(index + 1));
 
 /** The toolbar's profile button and its menu: which profile the tab is on, and the others to switch it to. */
 export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {

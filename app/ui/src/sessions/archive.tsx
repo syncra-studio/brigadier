@@ -25,7 +25,7 @@ const UNDO_MS = 4000;
 const picked = store<SessionRow[]>([]);
 let anchor: string | null = null;
 export const usePicked = picked.use;
-export const clearPicked = () => picked.set([]);
+const clearPicked = () => picked.set([]);
 
 /** A row's click: ⌘ toggles it into the pick, Shift picks the range from the last one clicked (or the open one), a plain click clears the pick and opens it. */
 export function clickRow(event: { metaKey: boolean; shiftKey: boolean }, row: SessionRow, order: SessionRow[], active: string | null, onOpen: (id: string) => void) {

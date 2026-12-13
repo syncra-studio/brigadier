@@ -32,13 +32,13 @@ import { ADD_WORDS } from "../../../shared/projects";
 import type { Hit } from "../../../shared/rows";
 import { APP_PAGES, type AppPagePinId } from "../../../shared/pins";
 
-export type { Hit };
+;
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
-export type TextSearch = (q: string) => Promise<Hit[]>;
+type TextSearch = (q: string) => Promise<Hit[]>;
 /** ⌘K lists an archived row last, tagged [D197]. */
-export type PaletteRow = SessionRow;
+type PaletteRow = SessionRow;
 
-export const searchText: TextSearch = (q) =>
+const searchText: TextSearch = (q) =>
   new Promise((resolve, reject) => ask({ op: "search", q }, (frame) => (frame.ok ? resolve(frame.hits) : reject(frame.error))));
 
 const MAX = 50;
@@ -50,7 +50,7 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLo
  * Where each typed word starts a word of `text`, as the index matches message text (case and accents aside, word
  * starts only) [D72]; null when one doesn't.
  */
-export function wordStarts(text: string, query: string): [number, number][] | null {
+function wordStarts(text: string, query: string): [number, number][] | null {
   const words = fold(query).match(WORD);
   if (!words) return null;
   const tokens = [...text.matchAll(WORD)];
@@ -66,7 +66,7 @@ export function wordStarts(text: string, query: string): [number, number][] | nu
 }
 
 /** `text` with the parts at `at` in semibold. */
-export function Marked({ text, at }: { text: string; at: [number, number][] }) {
+function Marked({ text, at }: { text: string; at: [number, number][] }) {
   const parts: ReactNode[] = [];
   let from = 0;
   for (const [start, end] of at.toSorted((a, b) => a[0] - b[0])) {
@@ -149,7 +149,7 @@ type Answer = { q: string; hits?: Hit[]; error?: string };
  * The text search for `query`: the latest answer only, asked again when the daemon comes back. A slow answer
  * shows "Searching…" after SLOW_MS; a fast one swaps in place.
  */
-export function useTextSearch(query: string, search: TextSearch, offline: boolean) {
+function useTextSearch(query: string, search: TextSearch, offline: boolean) {
   const [answer, setAnswer] = useState<Answer>({ q: "" });
   const [slowFor, setSlowFor] = useState("");
   useEffect(() => {
@@ -221,7 +221,7 @@ function ResultRow({ result, projects }: { result: Result; projects: Map<string,
   return <MenuRow icon={<Terminal />} title={lines ?? title} hint={end(detail)} />;
 }
 
-export type PaletteProps = {
+type PaletteProps = {
   /** undefined until the first list arrives. */
   rows: PaletteRow[] | undefined;
   projects: Project[];
@@ -238,7 +238,7 @@ export type PaletteProps = {
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-export function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd, hint }: PaletteProps) {
+function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
   const text = useTextSearch(query, search, offline);
@@ -307,10 +307,10 @@ export function PaletteBody({ rows, projects, offline, search, onOpenSession, on
   );
 }
 
-export const PALETTE_FRAME = "max-w-palette gap-0 p-0";
-export const PALETTE_TOP = "top-1/5";
+const PALETTE_FRAME = "max-w-palette gap-0 p-0";
+const PALETTE_TOP = "top-1/5";
 
-export type Mode = "search" | "new";
+type Mode = "search" | "new";
 
 /** The switch to the other mode, as the owner chose it: a faint Tab key and that mode's name; a click switches too. */
 function ModeHint({ mode, onSwitch }: { mode: Mode; onSwitch: () => void }) {
@@ -345,7 +345,7 @@ function NewSession({ hint }: { hint: ReactNode }) {
  * The palette as a glass bar a fifth of the way down the window; choosing a result closes it. It is there at once: a
  * glass fading in shows the sharp page through it until the fade ends. With `onMode`, Tab switches it to a new session.
  */
-export function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void; mode?: Mode; onMode?: () => void }) {
+function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void; mode?: Mode; onMode?: () => void }) {
   const close = <T,>(then: (id: T) => void) => (id: T) => {
     onOpenChange(false);
     then(id);

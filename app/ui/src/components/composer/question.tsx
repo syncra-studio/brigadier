@@ -14,7 +14,7 @@ import { asGiven, current, FRESH, focusing, forgetCard, type Kept, keptCards, pu
 import { type Given, optionLook, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
 import { type ComposerFieldHandle, ComposerField } from "./field";
 
-export type { Given, PendingQuestion, QuestionItem } from "../../../../shared/cards";
+export type { Given, PendingQuestion } from "../../../../shared/cards";
 export { forgetQuestions, standing } from "./question-kept";
 
 /** What goes under the card; a function's can send the round as it stands, what's open skipped: whether it was taken. `waits` says why it can't yet. */

@@ -1,7 +1,5 @@
 import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Item } from "../../thread/item";
-
 import { ArrowDown, ChevronRightAlt, Cursor, EditPencil, Trash } from "../../icons";
 import { BrigadierMark } from "../../onboarding/mark";
 import type { RewindOffer } from "./rewind";

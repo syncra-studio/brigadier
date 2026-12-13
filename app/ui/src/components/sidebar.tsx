@@ -52,7 +52,7 @@ function subscribeResize(onChange: () => void) {
 }
 const isNarrow = () => innerWidth < px("--spacing-narrow-window");
 /** Narrower than --spacing-narrow-window, where the sidebar hides to make room. */
-export const useNarrowWindow = () => useSyncExternalStore(subscribeResize, isNarrow);
+const useNarrowWindow = () => useSyncExternalStore(subscribeResize, isNarrow);
 
 export function SidebarProvider({
   open: wideOpen,

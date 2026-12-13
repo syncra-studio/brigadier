@@ -38,7 +38,7 @@ export const INTRO_T = {
   washFade: 2.5,
 } as const;
 
-export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 export const seg = (t: number, [a, b]: readonly [number, number]) => clamp01((t - a) / (b - a));
 export const easeOut = (x: number) => 1 - (1 - x) ** 3;
 export const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);

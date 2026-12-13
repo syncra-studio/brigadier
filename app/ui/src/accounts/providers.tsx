@@ -30,7 +30,7 @@ export const PROVIDERS_ROWS = {
 } as const;
 
 /** What turning a switch on, or removing an account, asks first [D51]. */
-export type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
+type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
 
 /** An agent's page's route, under Providers. */
 export const agentHref = (name: string) => `#settings/providers/${encodeURIComponent(name)}`;

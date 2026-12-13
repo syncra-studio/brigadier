@@ -8,13 +8,13 @@ import type { PendingApproval } from "../composer/approval";
 import { OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 import { Allowed } from "./tool";
 import { FILE_VERBS } from "../../../../shared/words";
-export { FILE_VERBS };
+;
 
 
 /** A diff past this many lines isn't drawn. */
 const MAX_DIFF_LINES = 5000;
 
-export const fileName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+const fileName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 
 /**
  * One changed file: "Edited blocks.ts", then its counts (+7 −2, green and red) and a red dot for a
@@ -98,7 +98,7 @@ function Counts({ added, removed, quiet = false }: { added: number; removed: num
  * A file's diff: its name, which opens it in the Review tab, counts and copy over the lines, added green, removed red. The thread's code block
  * draws it (coloured once it settles, folded past 14 lines), in the diff card's frame.
  */
-export function DiffCard({ keep, change, diff: text }: { keep: string; change: FileChange; diff: string }) {
+function DiffCard({ keep, change, diff: text }: { keep: string; change: FileChange; diff: string }) {
   const { added, removed } = change;
   const diff = text.replace(/\n$/, "");
   const count = diff ? diff.split("\n", MAX_DIFF_LINES + 1).length : 0;

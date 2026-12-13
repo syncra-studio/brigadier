@@ -44,7 +44,7 @@ export type Source = {
 const opener = store({ opening: 0, query: "" });
 export const useAddProject = opener.use;
 
-/** Goes to the page after the last space: from the foot's +, the switcher, Home, the View menu, the Library [D165]. */
+/** Goes to the page after the last space: from the foot's +, the switcher, Home, the Library [D165]. */
 export function openAddProject(query = ""): void {
   opener.set({ opening: opener.get().opening + 1, query });
 }

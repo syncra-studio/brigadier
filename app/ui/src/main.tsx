@@ -1,5 +1,5 @@
 import { PrDialogHost } from "./panel/create-pr";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -17,7 +17,7 @@ import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/h
 import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
-import { Chat, Key } from "./icons";
+import { Chat } from "./icons";
 import { EmptyState } from "./components/empty-state";
 import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";

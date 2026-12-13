@@ -7,7 +7,7 @@ import { find as findIn } from "./layer";
  * lasts while the tab does, so switching tabs and back finds it as it was.
  */
 
-export type FindState = {
+type FindState = {
   open: boolean;
   query: string;
   /** The page has the text; its match `current` (from 1, 0 unknown) of `total` is selected. */
@@ -18,7 +18,7 @@ export type FindState = {
   searching: boolean;
 };
 
-export const NO_FIND: FindState = { open: false, query: "", found: false, current: 0, total: 0, searching: false };
+const NO_FIND: FindState = { open: false, query: "", found: false, current: 0, total: 0, searching: false };
 
 const tabs = new Map<string, FindState>();
 const listeners = new Set<() => void>();

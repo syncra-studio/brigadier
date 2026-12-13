@@ -2,8 +2,6 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { ask, useDaemon } from "../daemon";
 import type { LineRange } from "../review/diff-view";
-import type { AgentChip } from "../landing/agent-chip";
-import type { DiffComment } from "../review/types";
 import { onChipsBack } from "../session/draft";
 import { heldChips } from "../session/uncertain";
 import { HOME } from "../shell/tab-store";
@@ -20,7 +18,7 @@ export { withChips } from "../../../shared/chips";
 import { type Chip, chipsBack as backOf, chipWrites } from "../../../shared/chips";
 
 /** The comment box being written: the diff it's on, its lines and its words so far. */
-export type CommentDraft = { on: string; path: string; side: "additions" | "deletions"; start: number; end: number; text: string };
+type CommentDraft = { on: string; path: string; side: "additions" | "deletions"; start: number; end: number; text: string };
 
 const NONE: readonly Chip[] = [];
 const chips = new Map<string, readonly Chip[]>();
@@ -143,7 +141,7 @@ export function useCommentDraft(session: string, on: string) {
 
 const saving = new Map<string, ReturnType<typeof setTimeout>>();
 /** Keeps the comment being written; null once it's a chip or cancelled. Typing is saved a moment after it pauses. */
-export function setCommentDraft(session: string, draft: CommentDraft | null): void {
+function setCommentDraft(session: string, draft: CommentDraft | null): void {
   const was = drafts.get(session);
   drafts.set(session, draft);
   // Where it is changed, not only its words: what shows it draws again.

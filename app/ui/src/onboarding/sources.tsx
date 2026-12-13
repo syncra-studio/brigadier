@@ -9,7 +9,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Branch, ChevronRight, Desktop, Folder, FolderOpen, FolderPlus, MagnifyingGlassSearch, Spinner } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { BOX, BOX_INPUT, cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
-import { newProjectId, useProjects } from "../projects/projects";
+import { baseName, newProjectId, useProjects } from "../projects/projects";
 import type { FolderCheck, GitHub, GitHubRepo, GitIdentity, Source } from "../projects/store";
 import { BrandMark } from "../settings/plugins-marks";
 import { errorText } from "./api";
@@ -21,14 +21,13 @@ import { HERE, MAC } from "./parts";
  * sources, each source counts its own, and the caller's one button adds them all [D636, D668, D672].
  */
 
-export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 /** A home-relative path for display (`~/Development/app`), as the old app showed it. */
 export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
 /** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
 const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
-export type Where = string;
+type Where = string;
 const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
 const ROW = cx(
   "flex h-10.5 w-full shrink-0 cursor-pointer items-center gap-3 rounded-surface px-3 text-start text-sm outline-none focus-visible:focus-ring",

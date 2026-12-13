@@ -49,7 +49,7 @@ export type ListedSource = {
   firstImport: boolean;
 };
 
-export type ImportOptions = {
+type ImportOptions = {
   includeHistory?: boolean;
   includeBookmarks?: boolean;
   includePasswords?: boolean;
@@ -62,7 +62,7 @@ const shell = (op: string, args: Record<string, unknown> = {}) => window.brigadi
 export const appIcon = (path: string): Promise<string | null> => shell("icon", { path }) as Promise<string | null>;
 export const iconOf = (source: ListedSource): Promise<string | null> => appIcon(source.appPath);
 
-export type ListedSources = { sources: ListedSource[]; atMs: number };
+type ListedSources = { sources: ListedSource[]; atMs: number };
 let listed: ListedSources | null = null;
 
 export async function importSources(): Promise<ListedSource[]> {
@@ -98,7 +98,7 @@ export type ProfileImportResult = {
   outcome: ImportedOutcome;
 };
 
-export function importedName(browser: string, name: string, taken: readonly string[]): string {
+function importedName(browser: string, name: string, taken: readonly string[]): string {
   const plain = !/^(default|default-release|person \d+)$/i.test(name) && !taken.includes(name);
   return plain ? name : `${browser}: ${name}`;
 }
@@ -222,10 +222,10 @@ const number = new Intl.NumberFormat();
 export const counted = (n: number, one: string, many: string): string => `${number.format(n)} ${n === 1 ? one : many}`;
 
 export type RowTone = "ready" | "attention" | "idle";
-export type RowAction = "import" | "recheck" | "grant" | "none";
-export type RowView = { status: string; tone: RowTone; details: string[]; action: RowAction; label: string | null };
+type RowAction = "import" | "recheck" | "grant" | "none";
+type RowView = { status: string; tone: RowTone; details: string[]; action: RowAction; label: string | null };
 
-export function totalCookies(source: ListedSource): number | null {
+function totalCookies(source: ListedSource): number | null {
   let total = 0;
   for (const profile of source.profiles) {
     if (profile.cookies === null) return null;

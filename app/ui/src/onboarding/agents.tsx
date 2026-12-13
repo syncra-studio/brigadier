@@ -289,7 +289,7 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
 }
 
 /** A card's button: solid, so it reads on any agent's surface. */
-export const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 text-foreground enabled:hover:bg-muted");
+const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 text-foreground enabled:hover:bg-muted");
 
 /**
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it

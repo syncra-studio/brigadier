@@ -50,7 +50,7 @@ const LANGUAGES = Object.keys(CODE) as Language[];
 
 const COMMANDS = ["rg -n \"apply\" crates", "cargo build", "pnpm typecheck", "ls -la app/ui/src", "git status --short", "cat Cargo.toml"];
 
-export type Fake = { rand: () => number; seq: number };
+type Fake = { rand: () => number; seq: number };
 
 const pick = <T>(fake: Fake, list: readonly T[]): T => list[Math.floor(fake.rand() * list.length)]!;
 const between = (fake: Fake, low: number, high: number) => low + Math.floor(fake.rand() * (high - low + 1));
@@ -78,7 +78,7 @@ function table(fake: Fake): string {
 }
 
 /** An assistant reply in markdown: prose, lists, code, sometimes a table or heading. */
-export function markdown(fake: Fake, blocks = between(fake, 1, 7)): string {
+function markdown(fake: Fake, blocks = between(fake, 1, 7)): string {
   const parts: string[] = [];
   for (let at = 0; at < blocks; at++) {
     const roll = fake.rand();

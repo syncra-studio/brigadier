@@ -47,7 +47,7 @@ function useSimulators(project: string | null | undefined): boolean {
 /** The views `owner` can show, in the capsule's order: the device where Simulators is installed and the chat is in a
  *  project, the summary once there's a session (none for New chat before its first message, nor an archived one), the
  *  plan where it has one, the files in a project, Home's its own folder. */
-export function useSideViews(owner: string): PanelView[] {
+function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
   const projects = useProjects();
   const row = useDaemon().rows?.find((each) => each.id === owner);

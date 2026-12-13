@@ -55,7 +55,7 @@ function TryAgain({ id }: { id: string }) {
  * offers a rewind to it: back to its message, files kept, and it again in that attempt's place (D492). Shown at once
  * as under way; a refusal is said on the rail [D30].
  */
-export function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed["why"]; cause: Failed["cause"]; state: string | undefined }) {
+function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed["why"]; cause: Failed["cause"]; state: string | undefined }) {
   const at = useContext(SessionOfThread);
   const session = useSyncExternalStore(answeringSource.subscribe, answeringSource.get);
   const retrying = retries.use().get(at?.id ?? "");

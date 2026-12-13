@@ -241,7 +241,7 @@ export function Writer({
 }
 
 /** A line quoted for a reply, as GitHub quotes: each line after `> `. */
-export const quoted = (text: string) =>
+const quoted = (text: string) =>
   text
     .trim()
     .split("\n")

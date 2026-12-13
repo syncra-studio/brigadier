@@ -149,7 +149,7 @@ function InstallCard({ mod, onOpen, onInstall }: { mod: ModItem; onOpen: () => v
   );
 }
 
-export type ListActions = {
+type ListActions = {
   onOpen: (key: string) => void;
   onSwitch: (keys: string[], on: boolean) => void;
   onSignIn: (key: string) => void;

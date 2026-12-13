@@ -17,8 +17,6 @@
      with while no project is open, graphite (frame-ground). */
   --color-ground: #131314;
   --color-ground-graphite: #838389;
-  /* A panel on the tinted ground, see-through so the tint shows darker under it (the pen's Chat Card, LRrqL): the Library's pane. */
-  --color-chat-card: rgb(0 0 0 / 22%);
   /* The pill the tabs sit in (uB9LC). */
   --color-tab-strip: rgb(0 0 0 / 25%);
   /* Menus, popovers, tooltips and the summary card: opaque [D655]; the edge, the overlay ring. */
@@ -105,8 +103,6 @@
   /* Pull request words, the old app's PR colours. */
   --color-pr-yellow: #fbc959;
   --color-pr-purple: #d080e2;
-  /* Behind a PR's "Can't merge yet" line. */
-  --color-pr-blocker: color-mix(in oklab, var(--color-muted) 40%, transparent);
   /* The old timeline's past dots and event titles. */
   --color-timeline-past: color-mix(in oklab, var(--color-foreground) 40%, transparent);
   --color-timeline-title: color-mix(in oklab, var(--color-foreground) 90%, transparent);
@@ -116,9 +112,8 @@
   --color-fill-subtle: rgb(255 255 255 / 5.2%);
   --color-fill: rgb(255 255 255 / 7.8%);
   --color-fill-hover: rgb(255 255 255 / 12%);
-  /* The old feedback note's field, and its words while they're written up. */
+  /* The old feedback note's field. */
   --color-feedback-field: color-mix(in oklab, var(--color-muted) 60%, transparent);
-  --color-feedback-working: color-mix(in oklab, var(--color-foreground) 80%, transparent);
   /* Ghost active; a toolbar's and the strip's idle icons. */
   --color-fill-active: rgb(255 255 255 / 16%);
   --color-toolbar-foreground: rgb(255 255 255 / 51%);
@@ -179,8 +174,6 @@
      buttons' fill (muted/50). */
   --color-setup-hint: color-mix(in oklab, var(--color-muted-foreground) 70%, transparent);
   --color-setup-raised: color-mix(in oklab, var(--color-muted) 50%, transparent);
-  /* Its Connected chip's fill (success/10). */
-  --color-setup-connected: color-mix(in oklab, var(--color-success) 10%, transparent);
   /* Its project cards' hover (muted/60). */
   --color-setup-card-hover: color-mix(in oklab, var(--color-muted) 60%, transparent);
   /* The Full access permission level: its pill, row and confirm, the warning orange. */
@@ -235,8 +228,6 @@
   --color-glyph-6: oklch(0.7 0.15 250);
   --color-glyph-7: oklch(0.72 0.16 30);
   --color-glyph-8: oklch(0.82 0.15 115);
-  /* The line between a split button's halves (the old border-background/40). */
-  --color-split-edge: color-mix(in oklab, var(--color-background) 40%, transparent);
   /* The composer, the user's message bubble and a field's placeholder. */
   --color-composer: #343434;
   --color-bubble: #2f2f2e;
@@ -401,8 +392,6 @@
   --spacing-session-tab-rule: 1px;
   --spacing-session-tab-rule-height: 1rem;
   --container-new-tab: 28rem;
-  /* The Pull requests tab's bar below this folds its chips into menus [D609]. */
-  --container-pr-bar: 64rem;
   /* The tabs' motion [D49]. */
   --ease-session-tab: cubic-bezier(0.3333, 0.6667, 0.6667, 1);
   --spacing-icon-button-sm: 1.5rem;
@@ -500,12 +489,9 @@
   /* The composer's field: its least height (one line), and its most before it scrolls. */
   --spacing-composer: 2.75rem;
   --spacing-composer-max: 25dvh;
-  /* First launch, from the old theme: the setup's column, an agent's tile, the agent and project
-     cards' least widths. */
+  /* First launch, from the old theme: the setup's column, an agent's tile, the agent cards' least width. */
   --container-onboarding: 51rem;
-  --spacing-agent-mark: 2.75rem;
   --spacing-setup-agent-card: 20rem;
-  --spacing-setup-card: 15rem;
   /* The rail over the composer card: inset from its sides, tucked under its top edge; a decision card's
      room under it (the tuck and a small gap). The queue scrolls past its most. */
   --spacing-rail-inset: 0.8125rem;
@@ -525,7 +511,6 @@
   --spacing-mockup-note: 18.375rem;
   --spacing-mockup-note-input: 2.75rem;
   --spacing-mockup-note-edit: 7.5rem;
-  --spacing-mockup-menu: 10rem;
   --spacing-rail-line-height: 0.125rem;
   --spacing-rail-fade: 2.5rem;
   --spacing-queue-max: 30dvh;
@@ -1110,8 +1095,6 @@
 @custom-variant in-button (:where([data-slot="button"]) &);
 @custom-variant in-tooltip (:where([data-slot="tooltip"]) &);
 @custom-variant has-kbd (&:has([data-slot="kbd"]));
-/* The toolbar pill's button while it is the only one there. */
-@custom-variant lone-toggle (& > :only-child > button);
 /* The Windows window, and Linux's, which has the same layout (main sets data-platform on the root from window.brigadier.platform) [new-design]. */
 
 @custom-variant win (:where([data-platform="win32"], [data-platform="linux"]) &);
@@ -1295,13 +1278,6 @@
   left: calc(attr(data-x type(<number>), 0) * 100%);
   top: calc(attr(data-y type(<number>), 0) * 100cqw);
 }
-/* The element a pin would point at, outlined where the page measured it (mockup/pins.tsx's SpotOutline). */
-@utility mockup-spot {
-  left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100cqw);
-  width: calc(attr(data-w type(<number>), 0) * 100%);
-  height: calc(attr(data-h type(<number>), 0) * 100cqw);
-}
 /* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
    placed where it measures that part [D3109]. */
 @utility tour-spot {
@@ -1456,22 +1432,6 @@
   top: attr(data-top px, 0px);
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
-}
-/* A mockup tab's floating bar, moved by its handle (mockup/bar.tsx). */
-@utility mockup-moved {
-  translate: attr(data-dx px, 0px) attr(data-dy px, 0px);
-}
-/* A mockup tab's canvas, panned and zoomed (mockup/mockup.tsx); its live pages follow it. */
-@utility mockup-canvas {
-  transform-origin: 0 0;
-  transform: translate(attr(data-pan-x px, 0px), attr(data-pan-y px, 0px)) scale(attr(data-scale type(<number>), 1));
-}
-/* A sandboxed page keeps the checked viewport while its frame fits the stage. */
-@utility mockup-page {
-  width: calc(100% / attr(data-fit type(<number>), 1));
-  height: calc(100% / attr(data-fit type(<number>), 1));
-  transform-origin: 0 0;
-  transform: scale(attr(data-fit type(<number>), 1));
 }
 /* A note's part of its tab beside its side chat (note/chat.tsx), as a share of the width. */
 @utility note-share {
@@ -2500,24 +2460,6 @@
   border-radius: var(--radius-content-card);
   background-color: var(--color-fill-subtle);
 }
-/* A note card in the Library's Notes grid, and the dashed New note card first. */
-@utility library-note-card {
-  height: calc(var(--spacing) * 29.5);
-  border-radius: var(--radius-surface);
-  background-color: var(--color-fill-subtle);
-  transition: background-color var(--duration-sidebar-hover);
-  &:hover {
-    background-color: var(--color-fill-hover);
-  }
-}
-@utility library-note-new {
-  border: 1px dashed var(--color-input);
-  background-color: transparent;
-  color: var(--color-link);
-  &:hover {
-    background-color: var(--color-fill-subtle);
-  }
-}
 /* The composer's usage ring track. */
 @utility usage-ring-track {
   stroke: var(--color-fill-active);
@@ -3135,12 +3077,6 @@
   }
 }
 
-/* Live words waiting on someone: the shimmer over a quieter base. */
-@utility shimmer-quiet {
-  @apply shimmer;
-  background-color: var(--color-live-text-quiet);
-}
-
 /* A thread row's chevron turning and showing. */
 @utility chevron-motion {
   transition-property: rotate, color, opacity;
@@ -3446,11 +3382,6 @@
   display: grid;
   gap: calc(var(--spacing) * 3);
   grid-template-columns: repeat(auto-fill, minmax(min(var(--spacing-setup-agent-card), 100%), 1fr));
-}
-@utility onboarding-project-grid {
-  display: grid;
-  gap: calc(var(--spacing) * 3);
-  grid-template-columns: repeat(auto-fill, minmax(min(var(--spacing-setup-card), 100%), 1fr));
 }
 
 /* What opens a menu, picker or popover doesn't press in (D174); what opens a dialog still does. Unlayered, to beat the utilities. */

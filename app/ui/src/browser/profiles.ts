@@ -78,9 +78,9 @@ function live(profiles: BrowserProfile[]): BrowserProfile[] {
 }
 
 export const allProfiles = (): BrowserProfile[] => live(places.profiles);
-export const defaultOf = (): BrowserProfile => allProfiles().find((profile) => profile.id === places.defaultId) ?? allProfiles()[0]!;
+const defaultOf = (): BrowserProfile => allProfiles().find((profile) => profile.id === places.defaultId) ?? allProfiles()[0]!;
 export const known = (id: string | undefined): string | null => (id && allProfiles().some((profile) => profile.id === id) ? id : null);
-export const nameOf = (id: string): string => allProfiles().find((profile) => profile.id === id)?.name ?? id;
+const nameOf = (id: string): string => allProfiles().find((profile) => profile.id === id)?.name ?? id;
 
 export function useProfiles(): BrowserProfile[] {
   useEffect(() => void loadProfiles(), []);
@@ -198,7 +198,7 @@ export function reloadProfileTabs(id: string): void {
 export const canDelete = (id: string): boolean => allProfiles().length > 1 && id !== places.defaultId;
 
 /** A tab an agent may be working was moved to another profile. Said once per tab, before its page goes. */
-export type ProfileChange = { tabId: string; from: string; to: string };
+type ProfileChange = { tabId: string; from: string; to: string };
 const profileChangeListeners = new Set<(change: ProfileChange) => void>();
 
 /** For the agent's side of the browser: its refs and page state don't survive the move. */
@@ -207,7 +207,7 @@ export function onProfileChanged(listener: (change: ProfileChange) => void): () 
   return () => profileChangeListeners.delete(listener);
 }
 
-export function profileChanged(change: ProfileChange): void {
+function profileChanged(change: ProfileChange): void {
   for (const listener of profileChangeListeners) listener(change);
 }
 

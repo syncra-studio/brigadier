@@ -104,7 +104,7 @@ export function ProjectBadge({ id, name, icon, colour, size = "size-icon-md text
 }
 
 /** How long a pointer rests on a row before its card shows; on to the next row it shows at once. */
-export const CARD_DELAY_MS = 300;
+const CARD_DELAY_MS = 300;
 const CARD_LINE = "flex min-h-6 min-w-0 items-center gap-2 text-label text-strip-foreground";
 
 /**

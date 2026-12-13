@@ -126,12 +126,6 @@ export function setPanelWidth(width: number) {
   act("", ["width", String(width)], (now) => ({ ...now, width }));
 }
 
-/** Opens `owner`'s side on this view: the device to itself, a card beside those shown. */
-export function setPanelView(owner: string, view: PanelView) {
-  if (view === "device") setPanelSide(owner, { device: true, open: true });
-  else setPanelSide(owner, { cards: [...memoryOf(own(owner)).cards, view], device: false, open: true });
-}
-
 /** The device takes the side, or gives it back to the cards it had; none, it closes. */
 export function setPanelDevice(owner: string, on: boolean) {
   setPanelSide(owner, { device: on, open: on || memoryOf(own(owner)).cards.length > 0 });

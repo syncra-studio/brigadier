@@ -38,7 +38,7 @@ const rowsOf = (job: BackgroundProcess): BackgroundProcess[] =>
 export const ranFor = (job: Job, now: number) => (job.pid || job.started ? duration(now - startedAt(job)) : "");
 
 /** Stops a background process or `!` command via the daemon. */
-export const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
+const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
   run(
     job.command
       ? ["shell", job.session, "stop", job.command]

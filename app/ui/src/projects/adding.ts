@@ -5,10 +5,9 @@ import { connected, useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
-import { baseName } from "../onboarding/sources";
 import { tintOf } from "../sidebar/row";
 import { ADD_WORDS, cloneUrl, folderFromUrl, folderProblem, SHORTHAND } from "../../../shared/projects";
-import { addProject, holdProject, keepInSidebar, newProjectId, type Project, setProject, type Shown, useProjects } from "./projects";
+import { addProject, baseName, holdProject, keepInSidebar, newProjectId, type Project, setProject, type Shown, useProjects } from "./projects";
 import { daemonSource, type GitHub, type GitIdentity, openAddProject, showProject } from "./store";
 
 /*
@@ -39,7 +38,7 @@ const around = store<{ nearby?: Nearby[]; github?: GitHub; parent?: string }>({}
 let looking = false;
 
 /** Reads what's beside the projects added and your GitHub repositories again, the last answer staying meanwhile. */
-export function lookAround(): void {
+function lookAround(): void {
   if (looking) return;
   looking = true;
   void Promise.allSettled([run(["projects", "nearby"]), daemonSource.github(), daemonSource.history()]).then(([nearby, github, history]) => {
@@ -92,7 +91,7 @@ function typedCandidate(typed: string): Candidate | undefined {
 /** A candidate as its row reads: a pasted URL says it clones. */
 export const labelOf = (candidate: Candidate) => (candidate.kind === "clone" ? ADD_WORDS.clone(candidate.name) : candidate.name);
 
-export type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; owners: [string, number][]; note?: string; loading: boolean };
+type Sections = { first?: Candidate; sections: [string, Candidate[]][]; order: Candidate[]; owners: [string, number][]; note?: string; loading: boolean };
 
 /**
  * Every project not added yet matching `query`, in its section: beside yours, on GitHub, out of the sidebar. `owner`
@@ -142,7 +141,7 @@ export const parentFolder = () => around.get().parent ?? "~/Development/";
 export const cloneDest = (repo: string) => `${parentFolder()}${folderFromUrl(repo.replace(/\.git$/i, ""))}`;
 
 /** What a pending add is doing, and what it asks or why it failed, by the project's id. */
-export type Task = { doing: string; ask?: GitIdentity; error?: string };
+type Task = { doing: string; ask?: GitIdentity; error?: string };
 const tasks = store<ReadonlyMap<string, Task>>(new Map());
 const works = new Map<string, { ghost: Shown; doing: string; work: (who?: GitIdentity) => Promise<void> }>();
 export const useTask = (id: string) => tasks.use().get(id);
@@ -268,7 +267,7 @@ export async function addAndLand(candidate: Candidate, tint: number, from?: DOMR
 
 /** The space a project lands in, from where its name was: the sidebar flies its header from `from` [aE7YA]. */
 export const landing = store<{ id: string; from?: DOMRect; fresh: boolean } | null>(null);
-export function land(id: string, from?: DOMRect): void {
+function land(id: string, from?: DOMRect): void {
   landing.set({ id, from, fresh: works.has(id) });
   showProject(id);
   newSession(id);

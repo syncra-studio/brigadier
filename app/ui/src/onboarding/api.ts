@@ -347,12 +347,6 @@ export function loadProfile(): void {
   );
 }
 
-/** The native folder picker, then the picked folder's repository as a project would take it, or null; nothing is added yet. */
-export async function pickRepo(): Promise<string | null> {
-  const picked = await window.brigadier?.pickFolder();
-  return picked ? ((await run(["projects", "--check", picked])).repo as string) : null;
-}
-
 /**
  * Changes the profile: shown at once, then the reply replaces it; on failure it goes back and
  * the error is thrown for the screen to show [D30].

@@ -40,7 +40,7 @@ export function pasteChips(editor: LexicalEditor, event: ClipboardEvent | InputE
 }
 
 /** Rust's most for one attached file (core::message::MAX_BYTES): a file on disk bigger than this goes in as its path. */
-export const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
 /** A file too big to attach that has a path on disk (a Finder copy or drop): its path, else "". */
 export const pathInstead = (file: File) => (file.size > MAX_ATTACH_BYTES && window.brigadier?.pathForFile(file)) || "";
 

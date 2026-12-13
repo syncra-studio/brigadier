@@ -357,8 +357,6 @@ export type Item = Base &
     | { kind: "unknown"; raw: unknown }
   );
 
-export type Kind = Item["kind"];
-
 /** Whether a finished worker merged its branch back into its parent's, by Rust's result [D97]. */
 export type Merge = { into: string; ok: boolean };
 

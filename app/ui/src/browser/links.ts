@@ -11,7 +11,7 @@ import { HOME, openTab } from "../shell/tab-store";
 const MAC = window.brigadier?.platform === "darwin";
 
 /** Hosts a local development server answers on: loopback addresses and `*.localhost`. */
-export function localUrl(url: string): boolean {
+function localUrl(url: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase();
     return host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0" || host === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);

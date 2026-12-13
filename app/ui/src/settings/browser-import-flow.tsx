@@ -37,7 +37,7 @@ import { enterPressesPrimary, loadVault, Primary } from "./vault-modals";
 const MAC = window.brigadier?.platform === "darwin";
 const WIN = window.brigadier?.platform === "win32";
 
-export type ImportFlowStep =
+type ImportFlowStep =
   | { step: "confirm"; source: ListedSource }
   | { step: "choose"; source: ListedSource }
   | { step: "grant"; source: ListedSource; choices: ImportChoice[] }

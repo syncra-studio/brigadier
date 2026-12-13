@@ -8,33 +8,11 @@ import { DropdownMenuItem } from "../components/menu";
 import { EmptyState } from "../components/empty-state";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
-import { Archive, Trash, Unarchive } from "../icons";
+import { Archive, Trash } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed, deleteFailureReason, listed } from "../../../shared/session/actions";
-import { restore } from "../sidebar/actions";
 import type { SessionRow } from "../sidebar/words";
 import { hideDeleting, leaveIfOpen, usePicked } from "./archive";
-
-/** An archived row's menu, or one a delete left unfinished: what stayed, Restore, and Delete again [D35]. */
-export function ClosedMenuItems({ row }: { row: SessionRow }) {
-  const left = row.lifecycle?.left;
-  return (
-    <>
-      {left && (
-        <DropdownMenuItem disabled className="max-w-80 whitespace-normal">
-          Couldn't delete everything: {left[0]}
-        </DropdownMenuItem>
-      )}
-      {row.archived && (
-        <DropdownMenuItem onClick={() => restore(row)}>
-          <Unarchive />
-          Restore
-        </DropdownMenuItem>
-      )}
-      <DeleteMenuItem row={row} />
-    </>
-  );
-}
 
 const deleting = store<Deleted[] | null>(null);
 const askDelete = (rows: Deleted[]) => deleting.set(rows);

@@ -47,7 +47,7 @@ const QuietBrief: FC<{ children: ReactNode }> = ({ children }) => (
  * "A", "A and B", "A, B and C"; past three, "A, B and 4 more", the more opening the Workers list. Names are task
  * titles, so a sentence never makes them possessive.
  */
-export const Names: FC<{ workers: readonly Worker[]; glyph?: boolean }> = ({ workers, glyph = false }) => {
+const Names: FC<{ workers: readonly Worker[]; glyph?: boolean }> = ({ workers, glyph = false }) => {
   const { open } = useContext(WorkersPanel);
   const { named, more } = batchSplit(workers);
   const parts: ReactNode[] = named.map((worker) => <WorkerName key={worker.id} worker={worker} glyph={glyph} />);
@@ -70,7 +70,7 @@ export const Names: FC<{ workers: readonly Worker[]; glyph?: boolean }> = ({ wor
   );
 };
 
-export { batchWords };
+;
 
 /**
  * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
@@ -116,7 +116,7 @@ export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; endRows?: 
 };
 
 /** A row of the lead managing its team: "Messaged Retry backoff", "You ended Retry backoff". */
-export type TeamStep =
+type TeamStep =
   | { type: "messaged"; byUser: boolean; worker: Worker; text?: string }
   | { type: "stopped"; byUser: boolean; rewound?: boolean; workers: readonly Worker[] }
   | { type: "paused" | "resumed"; workers: readonly Worker[] };

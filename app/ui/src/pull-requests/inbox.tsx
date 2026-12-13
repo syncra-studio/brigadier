@@ -34,7 +34,7 @@ type Show = "all" | "pinned" | (typeof SECTIONS)[number]["id"];
 type Filters = { state: State; words: string; project: string; account?: string; show?: Show };
 /** A Pull requests tab's: its filters kept under `key`, first `preset`; its project's account until one is picked, null for
  *  none; `open` takes a pick. */
-export type InboxTab = { key: string; preset: Partial<Filters>; account: string | null; open: (ref: string) => void };
+type InboxTab = { key: string; preset: Partial<Filters>; account: string | null; open: (ref: string) => void };
 type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
 
 export const ALL = "all";
@@ -345,7 +345,7 @@ export function inProject(row: PrRow, project: Scopes["projects"][number] | unde
 }
 
 /** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
-export function useScopes(): Scopes | null {
+function useScopes(): Scopes | null {
   const { daemon } = useDaemon();
   // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
   const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);

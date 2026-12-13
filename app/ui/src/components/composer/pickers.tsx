@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 
-import { Check, ChevronDown, Dock, Folder, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal, Warning } from "../../icons";
-import { Button } from "../button";
+import { Check, Dock, Folder, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Warning } from "../../icons";
 import { ConfirmForm } from "../confirm-dialog";
 import { cx } from "../cx";
 import { Dialog, DialogContent } from "../dialog";
@@ -128,7 +127,7 @@ export function PermissionPicker({
 const REACHES = [Folder, Dock, Globe].map((Icon, at) => ({ Icon, label: FULL_ACCESS_WORDS.reaches[at]! }));
 
 /** "Turn on Full access?" in one sentence and what it reaches (D172). Only Confirm changes the level; Cancel takes the focus. */
-export function FullAccessDialog({
+function FullAccessDialog({
   open,
   onCancel,
   onConfirm,

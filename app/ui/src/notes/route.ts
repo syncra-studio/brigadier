@@ -34,7 +34,7 @@ export function holdLeave(hold: (go: () => void) => void): () => void {
 }
 
 /** The open note's own File actions, which its sidebar row's menu takes: its content as edited, kept or not, and its Delete. */
-export type OwnNote = { content: () => { emoji: string | null; title: string; body: string }; remove: () => Promise<string | null> };
+type OwnNote = { content: () => { emoji: string | null; title: string; body: string }; remove: () => Promise<string | null> };
 let own: OwnNote | null = null;
 export function ownNote(actions: OwnNote): () => void {
   own = actions;

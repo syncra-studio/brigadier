@@ -52,9 +52,9 @@ export type PickedElement = {
   styles: Record<string, string>;
 };
 
-export type DevDock = "right" | "bottom";
+type DevDock = "right" | "bottom";
 
-export type TabDev = {
+type TabDev = {
   devtools: boolean;
   dock: DevDock;
   /** DevTools' share of the tab's area along its dock. */

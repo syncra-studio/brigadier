@@ -73,7 +73,7 @@ export function accountSource(account: Account, home?: string | null): string {
 export const usesQuota = (account: Account): boolean => account.check.how !== "API key";
 
 /** The row in `agent`'s list representing `id` (mapping "" to its merged `own_login` row, if any). */
-export const accountRow = (agent: SwitchAgent | undefined, id: string): Account | undefined =>
+const accountRow = (agent: SwitchAgent | undefined, id: string): Account | undefined =>
   agent?.accounts?.list.find((each) => each.id === id || (!id && each.own_login === true));
 
 /** The choice id representing `id` in `accountChoices(agent)`: maps "" to its merged `own_login` row, if any. */
@@ -126,9 +126,6 @@ export type Account = {
 /** `at`: when it was read; `scoped`: meters a subset of models rather than the whole account. */
 export type Limit = { name: string; used: number; resets: number | null; at?: number; scoped?: boolean };
 
-/** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
-export const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
-
 /** Compact age ("14m ago") for a reading older than 10 minutes; null while fresh. */
 export const shortAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `${countdown(now + (now - limit.at), now)} ago` : null);
 
@@ -167,7 +164,7 @@ export const IN_USE = {
  * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, usable, no limit
  * lately, and general (non-scoped) active windows under 90% (shortest) / 98% (longer) [D343].
  */
-export const hasRoom = (account: Account | undefined, now: number) => {
+const hasRoom = (account: Account | undefined, now: number) => {
   if (!account || account.check.signed_in !== true || account.check.kept_apart === false || account.check.profile_unavailable) return false;
   if (account.limited_until !== null && now < account.limited_until) return false;
   const general = activeLimits(account.check.usage, now).filter((limit) => !limit.scoped);
@@ -217,11 +214,6 @@ export function secondaryLabel(limit: Limit, primary?: Limit | null): string {
   }
   const tail = parts.length > 1 ? parts.at(-1)! : limit.name;
   return `${tail} ${limit.used}%`;
-}
-export function tightestScoped(limits: readonly Limit[] | null | undefined, now = Date.now()): Limit | null {
-  const live = activeLimits(limits, now);
-  if (!live.some((limit) => !limit.scoped)) return null;
-  return tightest(live.filter((limit) => limit.scoped), now);
 }
 
 /** The active plan: the in-use account's plan when available, falling back to the agent card's plan. */
@@ -447,13 +439,6 @@ export function resetsWords(resets: number, now: number): string {
   if (resets <= now) return "Resetting…";
   if (resets - now < DAY_MS) return `Resets in ${countdown(resets, now)}`;
   return `Resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
-}
-
-/** Compact reset text for tight rows ("resets in 2h 14m" or "resets Tue 9:00 AM"). */
-export function resetsCompact(resets: number, now: number): string {
-  if (resets <= now) return "resetting…";
-  if (resets - now < DAY_MS) return `resets in ${countdown(resets, now)}`;
-  return `resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
 }
 
 /** "now", "42m", "2h 5m", "3d 4h": the time left until `ms`. */

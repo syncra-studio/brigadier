@@ -13,6 +13,7 @@ import { errorText, run, store } from "../onboarding/api";
 import { LostLine } from "../sessions/archive";
 import type { Lost } from "../../../shared/session/actions";
 import { shortPath } from "../onboarding/sources";
+import { plural } from "../../../shared/words";
 import { type Project, setLeaving, useProjects } from "./projects";
 
 /*
@@ -24,7 +25,7 @@ import { type Project, setLeaving, useProjects } from "./projects";
  */
 
 /** `projects remove <id> --check`'s answer (PROPOSED shape). */
-export type Preview = {
+type Preview = {
   sessions: string[];
   working: string[];
   worktrees: number;
@@ -58,15 +59,8 @@ const read = (id: string): Promise<Look> =>
     (reply) => ({ state: "ready", preview: reply as Preview }),
     (cause) => ({ state: "failed", error: errorText(cause) }),
   );
-let early: { id: string; look: Promise<Look> } | null = null;
-/** Starts Rust's preview as the project's menu opens, so it's usually in by the click [D463]. */
-export const readRemoval = (id: string) => void (early = { id, look: read(id) });
 /** Opens Remove project… from the project's menu once the preview is read: it opens whole, never growing after [D171, D212, D463]. */
-export const openRemoveProject = (id: string) => {
-  const look = early?.id === id ? early.look : read(id);
-  early = null;
-  return look.then((look) => opened.set({ id, look }));
-};
+export const openRemoveProject = (id: string) => read(id).then((look) => opened.set({ id, look }));
 
 /** Removes `project` in the background: gone from the list at once, its outcome one toast [D30]. */
 function removeProject(project: Project, preview: Preview | null): void {
@@ -126,14 +120,13 @@ export function RemoveProjectHost() {
   );
 }
 
-export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const MB = 1024 * 1024;
 /** A preview's worktrees' size, "over" it when its count was cut short. */
 const sizeOf = (preview: Preview) => `${preview.over ? "Over " : ""}${formatBytes(preview.bytes)}`;
 const formatBytes = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : bytes < MB ? `${(bytes / 1024).toFixed(1)} KB` : bytes < 1024 * MB ? `${(bytes / MB).toFixed(1)} MB` : `${(bytes / (1024 * MB)).toFixed(1)} GB`;
 
-export function RemoveFlow({ project, first, onClose }: { project: Project; first: Look; onClose: () => void }) {
+function RemoveFlow({ project, first, onClose }: { project: Project; first: Look; onClose: () => void }) {
   const [look, setLook] = useState<Look>(first);
   const [attempt, setAttempt] = useState(0);
   const { rows } = useDaemon();
@@ -242,7 +235,7 @@ function byRepo(folder: string, kept: string[]): Map<string, string[]> {
 }
 
 /** Removed with branches kept: what went, the kept ones by name, one command, and one action that deletes them all. */
-export function Removed({ name, repo, kept, preview, onClose }: { name: string; repo: string; kept: string[]; preview: Preview | null; onClose: () => void }) {
+function Removed({ name, repo, kept, preview, onClose }: { name: string; repo: string; kept: string[]; preview: Preview | null; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const repos = byRepo(repo, kept);
