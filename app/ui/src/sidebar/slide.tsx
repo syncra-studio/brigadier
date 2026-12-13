@@ -7,10 +7,10 @@ import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
-import { type Entry, Level, ListSpace, nest, visible } from "./folders";
+import { type Entry, Level, nest, visible } from "./folders";
 import { Groups, type Laid, layGroup, QuietRow } from "./groups";
 import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
-import { EmptyNewSpace, iconing, SpaceIconAsk, SpaceMenuItems, SpacesHint } from "./space-menu";
+import { EmptyNewSpace, iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint } from "./space-menu";
 import { draftSpace, editSpace, keepDraft, namingSpace, newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
@@ -73,18 +73,26 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
       void keepDraft();
     } else void editSpace(space.id, { name });
   };
+  const onNewSpace = () => newSpace(slides.flatMap((slide) => (slide.space ? [slide.space] : [])));
+  const onRename = () => space && namingSpace.set(space.id);
   return (
-    <div data-space-id={each.id} data-space-active={here || undefined} inert={!here} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4">
+    <SpaceContextMenu
+      space={space}
+      only={only}
+      onRename={onRename}
+      onNewSpace={onNewSpace}
+      render={<div data-space-id={each.id} data-space-active={here || undefined} inert={!here} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4" />}
+    >
       <div className="relative">
         <SpaceHeader
           spaces={slides}
           current={each}
           active={active}
           onSpace={onSpace}
-          onNewSpace={() => newSpace(slides.flatMap((slide) => (slide.space ? [slide.space] : [])))}
+          onNewSpace={onNewSpace}
           naming={naming}
           onName={onName}
-          menu={space && <SpaceMenuItems space={space} only={only} onRename={() => namingSpace.set(space.id)} />}
+          menu={space && <SpaceMenuItems space={space} only={only} onRename={onRename} />}
         />
         {space && icon === space.id && <SpaceIconAsk space={space} />}
       </div>
@@ -127,13 +135,14 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
                 <ClearLine rows={each.rows} />
                 <Level entries={loose} parent={null} depth={0} space={space.id} project={null} active={active} row={row} drop={drop} zone="loose" className="min-h-2 shrink-0 pb-2" />
                 <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
-                <ListSpace space={space.id} />
+                {/* Room below to right-click for the space's menu. */}
+                <div aria-hidden className="min-h-8 flex-1" />
               </>
             )}
           </>
         )}
       </div>
-    </div>
+    </SpaceContextMenu>
   );
 }
 

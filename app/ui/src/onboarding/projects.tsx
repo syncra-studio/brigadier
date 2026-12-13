@@ -22,18 +22,19 @@ export function ProjectsStep({ source, offline, onBack, onContinue }: { source: 
 
 /**
  * The sources under a header, the hint and one button: onboarding's Projects step and the Add project sheet. The button
- * says `one` and the name for a single pick, `none` with nothing picked (no `none`: it waits for a pick).
+ * says `one` and the name for a single pick, `none` with nothing picked (no `none`: it waits for a pick). `wide` is the
+ * sheet's: the sources run its whole width, under its title and past its close button's column.
  */
-export function ProjectSources({ header, inset, one, none, ...sources }: Parameters<typeof useProjectSources>[0] & { header: ReactNode; inset: string; one: string; none?: string; onBack?: () => void }) {
+export function ProjectSources({ header, inset, one, none, wide, ...sources }: Parameters<typeof useProjectSources>[0] & { header: ReactNode; inset: string; one: string; none?: string; wide?: boolean; onBack?: () => void }) {
   const { body, total, single, hint, adding, cloning, disabled, finish } = useProjectSources(sources);
   const label = adding ? (cloning ? "Cloning…" : "Adding…") : total > 1 ? `Add ${total} projects` : single ? `${one} ${single.name}` : (none ?? one);
   return (
-    <div className="onboarding-step flex min-h-0 flex-1 flex-col">
+    <div className={`onboarding-step flex min-h-0 flex-1 flex-col ${wide ? "-me-11" : ""}`}>
       {header}
       <div className={`flex min-h-0 flex-1 flex-col px-6 ${inset}`}>
-        <div className="mx-auto flex min-h-0 w-full max-w-onboarding flex-1 flex-col">{body}</div>
+        <div className={`flex min-h-0 w-full flex-1 flex-col ${wide ? "" : "mx-auto max-w-onboarding"}`}>{body}</div>
       </div>
-      <StepFooter onBack={sources.onBack} count={hint} primary={{ label, onClick: () => void finish(), disabled: disabled || (!none && total === 0), busy: adding }} />
+      <StepFooter wide={wide} onBack={sources.onBack} count={hint} primary={{ label, onClick: () => void finish(), disabled: disabled || (!none && total === 0), busy: adding }} />
     </div>
   );
 }

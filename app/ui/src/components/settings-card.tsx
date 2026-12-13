@@ -19,7 +19,7 @@ export function SettingsCard({
       data-slot="settings-card"
       {...props}
       className={cx(
-        "flex flex-col overflow-hidden rounded-settings border border-divider bg-card",
+        "flex flex-col overflow-hidden rounded-settings border border-divider bg-fill-subtle",
         padded ? "gap-4.5 p-4" : inset && "px-4",
         split && !padded && "settings-rows",
         split && inset && !padded && "settings-rows-flush",

@@ -82,7 +82,7 @@ pub struct Saved {
 fn main_space() -> Space {
     Space {
         id: "main".into(),
-        name: "Main".into(),
+        name: "Default".into(),
         icon: Some("emoji:🏠".into()),
         colour: None,
     }
@@ -92,7 +92,7 @@ pub fn err<T>(message: impl Into<String>) -> io::Result<T> {
     Err(io::Error::other(message.into()))
 }
 
-/// The records as kept; none yet: Main alone.
+/// The records as kept; none yet: Default alone.
 pub fn read(data: &Path) -> io::Result<Saved> {
     let mut saved: Saved = match fs::read(data.join(FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,

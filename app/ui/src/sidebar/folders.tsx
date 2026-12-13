@@ -281,24 +281,12 @@ function FolderMenuItems({ folder, entry }: { folder: Folder; entry: Extract<Ent
   );
 }
 
-/** New Folder, first in a chat's right-click menu and the list's empty space's. */
+/** New Folder, in a chat's right-click menu and the space's. */
 export function NewFolderItem({ onClick }: { onClick: () => void }) {
   return (
     <DropdownMenuItem onClick={onClick}>
       <FolderPlus />
       New Folder
     </DropdownMenuItem>
-  );
-}
-
-/** The list's empty space: right-clicked, New Folder at the top of its loose list. */
-export function ListSpace({ space }: { space: string }) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={<div aria-hidden className="min-h-8 flex-1" />} />
-      <ContextMenuContent>
-        <NewFolderItem onClick={() => void newFolder({ space, project: null, parent: null, place: Date.now() }, [])} />
-      </ContextMenuContent>
-    </ContextMenu>
   );
 }

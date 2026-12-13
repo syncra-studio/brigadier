@@ -15,9 +15,10 @@ import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/st
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
+import { openFeedback } from "../feedback/state";
+import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
-import { showProject } from "../projects/store";
+import { openAddProject, showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
 import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
@@ -87,10 +88,12 @@ type Result =
 type Group = { value: "Projects" | "Sessions" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
 
 /** What ⌘K runs besides opening things [D3109], the app's pages as their pins; the session in front's PR commands join them [D170]. */
-const COMMANDS: { id: string; title: string; page?: AppPagePinId }[] = [
+const COMMANDS: { id: string; title: string; page?: AppPagePinId; also?: string }[] = [
   { id: "tour", title: "Take the tour" },
+  { id: "feedback", title: "Send feedback", also: "bug report issue problem idea" },
   { id: "summary", title: "Toggle summary" },
   { id: "settings", title: "Settings" },
+  { id: "add-project", title: "Add project…", also: "repo folder clone github" },
   ...APP_PAGES.map((each) => ({ id: `page:${each.page}`, title: each.label, page: each.page })),
 ];
 
@@ -106,7 +109,8 @@ function results(rows: PaletteRow[], projects: Project[], query: string, hits: H
   const commands: Group = {
     value: "Commands",
     items: [...COMMANDS, ...prCommands(), ...pinCommands()].flatMap((command) => {
-      const at = query.trim() ? wordStarts(command.title, query) : [];
+      // Its other words find it too; only the title's are marked.
+      const at = query.trim() ? wordStarts(`${command.title} ${"also" in command ? command.also : ""}`, query)?.filter(([start]) => start < command.title.length) : [];
       return at ? [{ kind: "command" as const, ...command, at }] : [];
     }),
   };
@@ -429,9 +433,9 @@ export function GlobalSearch() {
         showProject(id, false);
       }}
       onCommand={(id) =>
-        runPrCommand(id) || runPinCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
+        runPrCommand(id) || runPinCommand(id) || (id === "feedback" ? void openFeedback() : id === "add-project" ? openAddProject() : id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
       }
-      onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
+      onAdd={(candidate) => void addAndLand(candidate)}
     />
   );
 }

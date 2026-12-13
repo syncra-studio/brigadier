@@ -5,36 +5,13 @@ import { ErrorLine } from "../components/error-line";
 import { Folder } from "../icons";
 import { AskIdentity } from "../onboarding/sources";
 import { BrandMark } from "../settings/plugins-marks";
-import { ProjectBadge, TAGS } from "../sidebar/row";
-import { ADD_WORDS, PROJECT_ICONS, PROJECT_SPECTRUM } from "../../../shared/projects";
+import { ProjectBadge } from "../sidebar/row";
+import { ADD_WORDS } from "../../../shared/projects";
 import { type Candidate, dropAdd, retryAdd, useTask } from "./adding";
 import type { Shown } from "./projects";
 import type { GitIdentity } from "./store";
 
-/* Pieces of adding a project the sheet doesn't hold: the colour dots, a candidate's mark, and an add's strip. */
-
-const SPECTRUM = PROJECT_SPECTRUM.map((name) => PROJECT_ICONS.colours.indexOf(name));
-
-/** The ten colour dots; hovered, `onHover` previews one. */
-export function ColourDots({ value, onHover, onPick }: { value: number; onHover?: (tint: number | null) => void; onPick: (tint: number) => void }) {
-  return (
-    <div role="radiogroup" aria-label={ADD_WORDS.colour} className="flex items-center gap-1.5" onPointerLeave={() => onHover?.(null)}>
-      {SPECTRUM.map((index) => (
-        <button
-          key={index}
-          type="button"
-          role="radio"
-          aria-label={PROJECT_ICONS.colours[index]}
-          aria-checked={value === index}
-          onPointerEnter={() => onHover?.(index)}
-          onFocus={() => onHover?.(index)}
-          onClick={() => onPick(index)}
-          className={cx("new-project-swatch size-3.5 shrink-0 cursor-pointer rounded-capsule outline-none focus-visible:focus-ring", TAGS[index])}
-        />
-      ))}
-    </div>
-  );
-}
+/* Pieces of adding a project the sheet doesn't hold: a candidate's mark and an add's strip. */
 
 /** A candidate's 16 mark: a folder, GitHub's, or its own badge. */
 export function CandidateIcon({ candidate }: { candidate: Candidate }) {

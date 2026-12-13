@@ -2,8 +2,7 @@
 // and the real sidebar's parts on a fake daemon, before any of it is built. Not the app.
 //   v=groups (default)  inside Work: loose chats and folders, then each project as a group, then Add project
 //   v=list              inside Work: one list newest first, each chat badged, the projects as a filter row above
-// Shared views, on the groups layout: `new=1` + made a space, `swipe=1` the pull past the last space, `add=1` the New
-// project page adding to Work, `picker=1` the composer's project pill, `switch=1` the switcher, `menu=1` a space's
+// Shared views, on the groups layout: `new=1` + made a space, `swipe=1` the pull past the last space, `picker=1` the composer's project pill, `switch=1` the switcher, `menu=1` a space's
 // menu (`&confirm=1` its Delete asking), `menu=2` a project's, `drag=1` a chat held over Main's icon, `drag=2` a project,
 // `first=1` after the update, `inbox=1` the Inbox across spaces.
 // Folders: `folder=` new, naming, closed, hover, drag, into, menu. Windows: `win=` two, menu, elsewhere, list.
@@ -23,7 +22,6 @@ import { SidebarProvider } from "../../src/components/sidebar";
 import { ExternalLink, FolderPlus } from "../../src/icons";
 import { HomeDraft } from "../../src/home/home";
 import { setHomeDraft } from "../../src/home/start";
-import { NextSpace } from "../../src/projects/next-space";
 import { useWarmProjects } from "../../src/projects/adding";
 import { TabBar } from "../../src/shell/tab-bar";
 import { HOME } from "../../src/shell/tab-store";
@@ -31,15 +29,15 @@ import { TabbedMain } from "../../src/shell/tab-views";
 import { TitlebarNav } from "../../src/shell/titlebar";
 import { tintOf } from "../../src/sidebar/row";
 import { ALL, ClearLine, SectionLabel, type Space } from "../../src/sidebar/space";
-import { ADD_WORDS } from "../../../shared/projects";
 import { attentionOf, needsYou, type Project } from "../../../shared/rows";
 import type { SessionRow } from "../../src/sidebar/words";
 import { Lights } from "../pages/project";
 import { ThreadBody } from "../pages/thread";
 import { ACTIVE, fakeDaemon, IN_WORK, MAIN, projectOf, PROJECTS, PULLS, ROWS, RUNS, rowsIn, rowsOf, spaceIdOf, UNTITLED, WORK } from "./fake";
 import { ChatMenu, FolderMenuItems, FolderRow, Group, Held, InsertBar, RightClick, Row } from "./folders";
-import { CLOCK, PR, PullRow, PullsMenuItems, QuietLine, RunsMenuItems, ScheduleRowMenu, SpaceRightClick } from "./live";
-import { ScheduledDetail, ScheduledList } from "../scheduled/parts";
+import { CLOCK, PR, PullRow, PullsMenuItems, QuietLine, RunsMenuItems, ScheduleMenu, SpaceRightClick } from "./live-folders";
+import { ScheduledPage } from "../../src/scheduled/page";
+import { useScheduledFromRust } from "../../src/scheduled/store";
 import { ElsewhereRow, OtherThread, TwoWindows, WindowMenu } from "./windows";
 import { BadgeRow, Caption, Column, type Drag, EmptyNewSpace, Foot, type FootIcon, HeldChat, Header, Hint, ProjectMenuItems, QuietRow, SpaceMenuItems, SpaceProjectSheet, Switcher } from "./parts";
 
@@ -48,7 +46,7 @@ const list = query.get("v") === "list";
 const flag = (key: string) => query.get(key) === "1";
 const menu = query.get("menu");
 const drag = query.get("drag");
-const [making, swiping, adding, picking, switching, first, inbox] = ["new", "swipe", "add", "picker", "switch", "first", "inbox"].map(flag);
+const [making, swiping, picking, switching, first, inbox] = ["new", "swipe", "picker", "switch", "first", "inbox"].map(flag);
 const folder = query.get("folder");
 const win = query.get("win");
 const live = query.get("live");
@@ -57,9 +55,6 @@ const light = query.get("theme") === "light";
 if (light) document.documentElement.classList.add("theme-light");
 const [framed, onMain, confirming] = ["frame", "space", "confirm"].map((key) => Boolean(query.get(key)));
 const home = making || picking || light;
-
-// The New project page, headed for the space it adds to.
-if (adding) Object.assign(ADD_WORDS as Record<string, unknown>, { field: "Add to Work" });
 
 const spaceOf = (project: Project, everything = false): Space => ({ id: project.id, project, rows: everything ? ROWS : ROWS.filter((each) => spaceIdOf(each) === project.id) });
 const all: Space = { id: ALL, rows: ROWS };
@@ -273,12 +268,6 @@ function Sidebar() {
         <EmptyNewSpace from={PROJECTS.map((project) => ({ project, space: IN_WORK.includes(project.id) ? "Work" : "Main" }))} />
       </Column>
     );
-  if (adding)
-    return (
-      <Column page foot={footer}>
-        <NextSpace initial="" next={3} active offline={false} onPreview={() => {}} onCancel={() => {}} />
-      </Column>
-    );
   if (inbox)
     return (
       <Column foot={footer} header={<Header space={all} />}>
@@ -297,7 +286,6 @@ const inWork = ROWS.filter((each) => spaceIdOf(each) === "work").length;
 const CAPTIONS: [boolean, string][] = [
   [making, "New space: made at once as Untitled, its name selected. Nothing is kept until you name it, add a project or send a chat: swipe back from it untouched and no space is left behind"],
   [swiping, "Let go: New space. The list slides, cut at the sidebar's padding"],
-  [adding, "Add to Work: today's New project page, whole, landing in this space. The Library's New project stays, and lands in the space you came from"],
   [picking, "The composer's project pill in Work: this space's projects, the last used ticked, No project, Add a project…"],
   [switching, "The switcher: the Inbox, your spaces, New space"],
   [menu === "1" && confirming, "Deleting a space says in one line where its projects and chats go"],
@@ -359,6 +347,8 @@ function Page() {
   }, []);
   // The app warms the New project page's nearby folders as it starts; this does the same.
   useWarmProjects();
+  // The app reads the schedules as it starts, for the Scheduled page.
+  useScheduledFromRust();
   const tint = making ? tintOf(UNTITLED) : inbox ? undefined : tintOf(here.project!);
   const shown = rowsOf(ACTIVE)[0]!;
   const body: ReactNode = home ? <HomeDraft /> : onMain ? <OtherThread row={shown} /> : <ThreadBody row={shown} />;
@@ -383,12 +373,11 @@ function Page() {
       {live === "keep" && (
         <>
           <Sheet open onClose={() => {}} title="Scheduled" page>
-            <div className="@container flex min-h-0 flex-1 gap-2.5">
-              <ScheduledList picked="triage" />
-              <ScheduledDetail />
+            <div className="@container flex min-h-0 flex-1">
+              <ScheduledPage picked="sch-triage" />
             </div>
           </Sheet>
-          <ScheduleRowMenu />
+          <ScheduleMenu />
         </>
       )}
       {win === "list" && <WindowMenu windows={["Work · Split invoice export", "Work · Docs search", "Main · Plan the Lisbon trip"]} />}
@@ -397,7 +386,7 @@ function Page() {
   );
 }
 
-fakeDaemon();
+fakeDaemon({ runs: live === "keep" });
 createRoot(document.getElementById("root")!).render(
   win === "two" ? (
     <>
