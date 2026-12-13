@@ -4,8 +4,10 @@
 //   v=list              inside Work: one list newest first, each chat badged, the projects as a filter row above
 // Shared views, on the groups layout: `new=1` + made a space, `swipe=1` the pull past the last space, `add=1` the New
 // project page adding to Work, `picker=1` the composer's project pill, `switch=1` the switcher, `menu=1` a space's
-// menu, `menu=2` a project's, `drag=1` a chat held over Main's icon, `drag=2` a project, `first=1` after the update,
-// `inbox=1` the Inbox across spaces.
+// menu (`&confirm=1` its Delete asking), `menu=2` a project's, `drag=1` a chat held over Main's icon, `drag=2` a project,
+// `first=1` after the update, `inbox=1` the Inbox across spaces.
+// Folders: `folder=` new, naming, closed, hover, drag, into, menu. Windows: `win=` two, menu, elsewhere, list.
+// `frame=1` is one window of `win=two`, uncaptioned; with `space=main&chat=c4` it's on Main and its loose chat.
 import "./shim";
 // First, as main.tsx starts with Git's panel: it sets the daemon's Git handler once the daemon has loaded.
 import "../../src/panel/git";
@@ -13,7 +15,10 @@ import { type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
+import { ConfirmDialog } from "../../src/components/confirm-dialog";
+import { DropdownMenuItem } from "../../src/components/menu";
 import { SidebarProvider } from "../../src/components/sidebar";
+import { ExternalLink, FolderPlus } from "../../src/icons";
 import { HomeDraft } from "../../src/home/home";
 import { setHomeDraft } from "../../src/home/start";
 import { NextSpace } from "../../src/projects/next-space";
@@ -28,8 +33,10 @@ import { ADD_WORDS } from "../../../shared/projects";
 import { attentionOf, needsYou, type Project } from "../../../shared/rows";
 import { Lights } from "../pages/project";
 import { ThreadBody } from "../pages/thread";
-import { fakeDaemon, IN_WORK, MAIN, projectOf, PROJECTS, ROWS, rowsOf, spaceIdOf, UNTITLED, WORK } from "./fake";
-import { BadgeRow, Caption, Column, type Drag, EmptyNewSpace, Foot, type FootIcon, FolderRow, Group, HeldChat, Header, Hint, ProjectMenuItems, QuietRow, Row, SpaceMenuItems, SpaceProjectSheet, Switcher } from "./parts";
+import { ACTIVE, fakeDaemon, IN_WORK, MAIN, projectOf, PROJECTS, ROWS, rowsIn, rowsOf, spaceIdOf, UNTITLED, WORK } from "./fake";
+import { ChatMenu, FolderMenuItems, FolderRow, Group, Held, InsertBar, RightClick, Row } from "./folders";
+import { ElsewhereRow, OtherThread, TwoWindows, WindowMenu } from "./windows";
+import { BadgeRow, Caption, Column, type Drag, EmptyNewSpace, Foot, type FootIcon, HeldChat, Header, Hint, ProjectMenuItems, QuietRow, SpaceMenuItems, SpaceProjectSheet, Switcher } from "./parts";
 
 const query = new URLSearchParams(location.search);
 const list = query.get("v") === "list";
@@ -37,6 +44,9 @@ const flag = (key: string) => query.get(key) === "1";
 const menu = query.get("menu");
 const drag = query.get("drag");
 const [making, swiping, adding, picking, switching, first, inbox] = ["new", "swipe", "add", "picker", "switch", "first", "inbox"].map(flag);
+const folder = query.get("folder");
+const win = query.get("win");
+const [framed, onMain, confirming] = ["frame", "space", "confirm"].map((key) => Boolean(query.get(key)));
 const home = making || picking;
 
 // The New project page, headed for the space it adds to.
@@ -48,7 +58,7 @@ const all: Space = { id: ALL, rows: ROWS };
 const main = spaceOf(MAIN, first);
 const work = spaceOf(WORK);
 const SPACES = first ? [all, main] : [all, main, work];
-const here = inbox ? all : first ? main : work;
+const here = inbox ? all : first || onMain ? main : work;
 const untitled: Space = { id: UNTITLED.id, project: UNTITLED, rows: [] };
 
 const waiting = (space: Space) => attentionOf(space.rows, "s1");
@@ -67,29 +77,60 @@ const HELD: Record<string, Drag> = {
   "2": { held: <HeldChat project={projectOf("relay")} title="relay" />, over: "main", label: "Move relay to Main" },
 };
 
-/** Work, as project groups. */
+const LAUNCH = rowsOf("w1", "c3", "r2");
+const c1 = rowsOf("c1")[0]!;
+const holding = (
+  <Held>
+    <HeldChat title={c1.title} />
+  </Held>
+);
+const firstItem = (icon: ReactNode, words: string) => (
+  <DropdownMenuItem>
+    {icon}
+    {words}
+  </DropdownMenuItem>
+);
+// c1's right-click menu, opened, where a view adds to it: New Folder first, or Open in New Window.
+const C1_MENU = folder === "new" ? firstItem(<FolderPlus />, "New Folder") : win === "menu" ? firstItem(<ExternalLink />, "Open in New Window") : null;
+
+/** Work, as project groups: New chat, its loose chats and folders, each project with its chats, Add project. */
 function Groups() {
+  const closed = ["closed", "hover", "into"].includes(folder ?? "");
+  const lifted = folder === "drag" || folder === "into";
   return (
     <>
       <QuietRow>New chat</QuietRow>
       <ClearLine rows={work.rows} />
       <ul className="sidebar-drop flex flex-col gap-px pb-2">
-        <FolderRow name="Launch week" open badged rows={rowsOf("w1", "c3", "b5")} />
-        {rows(["c1", "c2"])}
+        {folder === "naming" && <FolderRow name="Untitled" open naming rows={[c1]} />}
+        <FolderRow
+          name="Launch week"
+          open={!closed}
+          badged
+          rows={LAUNCH}
+          peek={folder === "hover"}
+          lit={folder === "into"}
+          menu={<FolderMenuItems count={LAUNCH.length} />}
+          menuOpen={folder === "menu"}
+          held={folder === "into" && holding}
+          insert={folder === "drag" ? { at: 2, bar: <InsertBar indent held={holding} /> } : undefined}
+        />
+        {folder !== "naming" && <Row row={c1} menu={C1_MENU && <ChatMenu row={c1} first={C1_MENU} />} dim={lifted} />}
+        {row("c2")}
       </ul>
       <div className="flex flex-col gap-2 pb-2">
-        <Group project={projectOf("brigadier")} open menu={<ProjectMenuItems to={[MAIN]} />} menuOpen={menu === "2"}>
-          <FolderRow name="Sidebar" open={false} rows={rowsOf("b2", "b3")} />
-          {rows(["s1", "b4", "b6"])}
+        <Group project={projectOf("brigadier")} rows={rowsIn("brigadier")} open more={3} menu={<ProjectMenuItems to={[MAIN]} />} menuOpen={menu === "2"}>
+          <FolderRow name="Sidebar" open={false} rows={folder === "closed" ? rowsOf("s1", "b2", "b3") : rowsOf("b2", "b3")} />
+          {rows(folder === "closed" ? ["b4", "b6"] : ["s1", "b4", "b6"])}
         </Group>
-        <Group project={projectOf("website")} open>
+        <Group project={projectOf("website")} rows={rowsOf("w2", "w3")} open>
           {row("w2")}
+          {win === "elsewhere" ? <ElsewhereRow row={rowsOf("w3")[0]!} /> : row("w3")}
         </Group>
-        <Group project={projectOf("relay")} open={false} held={drag === "2"}>
-          {row("r1")}
-        </Group>
+        <Group project={projectOf("relay")} rows={rowsOf("r1")} open={false} held={drag === "2"} />
         <QuietRow>Add project</QuietRow>
       </div>
+      {C1_MENU && <RightClick id="c1" />}
     </>
   );
 }
@@ -103,22 +144,36 @@ function List() {
       <BadgeRow projects={IN_WORK.map(projectOf)} />
       <ul className="sidebar-drop flex flex-col gap-px pb-2">
         {row("s1", true)}
-        <FolderRow name="Launch week" open badged rows={rowsOf("w1", "c3", "b5")} />
+        <FolderRow name="Launch week" open badged rows={LAUNCH} />
         {row("c1", true)}
         <FolderRow name="Sidebar" open={false} badged rows={rowsOf("b2", "b3")} />
-        {rows(["b4", "r1", "c2", "r2", "b6", "w2"], true)}
+        {rows(["b4", "r1", "c2", "b6", "w2", "w3"], true)}
       </ul>
+    </>
+  );
+}
+
+/** Main, as a window shows it: its loose chat, then mobile, docs and dotfiles. */
+function MainGroups() {
+  return (
+    <>
+      <QuietRow>New chat</QuietRow>
+      <ul className="sidebar-drop flex flex-col gap-px pb-2">{row("c4")}</ul>
+      <div className="flex flex-col gap-2 pb-2">
+        {["mobile", "docs"].map((id) => (
+          <Group key={id} project={projectOf(id)} rows={rowsIn(id)} open>
+            {rows(rowsIn(id).map((each) => each.id))}
+          </Group>
+        ))}
+        <Group project={projectOf("dotfiles")} rows={rowsIn("dotfiles")} open={false} />
+        <QuietRow>Add project</QuietRow>
+      </div>
     </>
   );
 }
 
 /** Main just after the update: all six projects, the loose chats, and the one-time line. */
 function First() {
-  const closed = (id: string, ids: string[] = []) => (
-    <Group key={id} project={projectOf(id)} open={false}>
-      {ids.length > 0 && rows(ids)}
-    </Group>
-  );
   return (
     <>
       <QuietRow>New chat</QuietRow>
@@ -126,14 +181,12 @@ function First() {
       <ClearLine rows={main.rows} />
       <ul className="sidebar-drop flex flex-col gap-px pb-2">{rows(["c4", "c1", "c3", "c2"])}</ul>
       <div className="flex flex-col gap-2 pb-2">
-        <Group project={projectOf("brigadier")} open>
+        <Group project={projectOf("brigadier")} rows={rowsIn("brigadier")} open more={5}>
           {rows(["s1", "b2", "b3"])}
         </Group>
-        {closed("website", ["w1"])}
-        {closed("mobile")}
-        {closed("relay", ["r1"])}
-        {closed("docs")}
-        {closed("dotfiles")}
+        {["website", "mobile", "relay", "docs", "dotfiles"].map((id) => (
+          <Group key={id} project={projectOf(id)} rows={rowsIn(id)} open={false} />
+        ))}
         <QuietRow>Add project</QuietRow>
       </div>
     </>
@@ -186,37 +239,41 @@ function Sidebar() {
     );
   const switcher = switching && <Switcher rows={SPACES.map((space, at) => ({ space, count: countOf(space), here: space === here, dot: waiting(space), key: at + 1 }))} />;
   return (
-    <Column pull={swiping} foot={footer} header={<Header space={here} menu={first ? undefined : <SpaceMenuItems space={WORK} back="Main" />} menuOpen={menu === "1"} switcher={switcher || undefined} />}>
-      {first ? <First /> : list ? <List /> : <Groups />}
+    <Column pull={swiping} foot={footer} header={<Header space={here} menu={<SpaceMenuItems only={first} />} menuOpen={menu === "1" && !confirming} switcher={switcher || undefined} />}>
+      {first ? <First /> : onMain ? <MainGroups /> : list ? <List /> : <Groups />}
     </Column>
   );
 }
 
-const CAPTION = making
-  ? "New space: made at once as Untitled, its name selected. Nothing is kept until you name it, add a project or send a chat: swipe back from it untouched and no space is left behind"
-  : swiping
-    ? "Let go: New space"
-    : adding
-      ? "Add to Work: today's New project page, whole, landing in this space. The Library's New project stays, and lands in the space you came from"
-      : picking
-        ? "The composer's project pill in Work: this space's projects, the last used ticked, No project, Add a project…"
-        : switching
-          ? "The switcher: the Inbox, your spaces, New space"
-          : menu === "1"
-            ? "A space's menu: deleting it sends its projects and chats back to Main"
-            : menu === "2"
-              ? "A project's menu: move it to another space, or remove it from Brigadier"
-              : drag === "1"
-                ? "A chat dragged onto another space's icon: Move to Main"
-                : drag === "2"
-                  ? "A project dragged onto another space's icon: Move relay to Main"
-                  : first
-                    ? "After the update: every project in Main, and one line saying + makes a space to split them up"
-                    : inbox
-                      ? "The Inbox spans every space: each row shows its space. It has no Add project; its + is still New space"
-                      : list
-                        ? "Inside a space, as one list: newest first, each chat with its project's badge, the badges above to show one project"
-                        : "Inside a space, as groups: loose chats and folders first, then each project with its chats, then Add project";
+const inWork = ROWS.filter((each) => spaceIdOf(each) === "work").length;
+const CAPTIONS: [boolean, string][] = [
+  [making, "New space: made at once as Untitled, its name selected. Nothing is kept until you name it, add a project or send a chat: swipe back from it untouched and no space is left behind"],
+  [swiping, "Let go: New space. The list slides, cut at the sidebar's padding"],
+  [adding, "Add to Work: today's New project page, whole, landing in this space. The Library's New project stays, and lands in the space you came from"],
+  [picking, "The composer's project pill in Work: this space's projects, the last used ticked, No project, Add a project…"],
+  [switching, "The switcher: the Inbox, your spaces, New space"],
+  [menu === "1" && confirming, "Deleting a space says in one line where its projects and chats go"],
+  [menu === "1", "A space's menu: any space can be deleted, unless it's the only one"],
+  [menu === "2", "A project's menu: move it to another space, or remove it from Brigadier"],
+  [drag === "1", "A chat dragged onto another space's icon, held up and right of the pointer: Move to Main"],
+  [drag === "2", "A project dragged onto another space's icon, held up and right of the pointer: Move relay to Main"],
+  [first, "After the update: every project in Main, and one line saying + makes a space to split them up"],
+  [inbox, "The Inbox spans every space: each row shows its space. It has no Add project; its + is still New space"],
+  [folder === "new", "Right-click a chat or the list's empty space: New Folder comes first"],
+  [folder === "naming", "New Folder: an Untitled folder holding the chat you right-clicked, its name selected to type over"],
+  [folder === "closed", "Closed folders: the open chat stays showing under Sidebar; what's hidden rolls into one mark, what needs you first, else a spinner"],
+  [folder === "hover", "Resting on a closed folder: its chats beside it, newest first, the search field ready"],
+  [folder === "drag", "Dragging a chat: the drop line between two chats, a step in because it's inside Launch week"],
+  [folder === "into", "Held over a folder's middle: the row lights, and letting go drops the chat into it"],
+  [folder === "menu", "A folder's menu: deleting it keeps its chats, moved up a level"],
+  [win === "two", "Each window has its own space, chat, tabs and side panel."],
+  [win === "menu", "A chat's menu: Open in New Window. File > New Window (⇧⌘N) opens on the same space with the composer ready"],
+  [win === "elsewhere", "Docs search is open in another window: the mark takes you there. A chat shows in one window at a time"],
+  [win === "list", "The Window menu: each window as space · chat, the front one ticked"],
+  [list, "Inside a space, as one list: newest first, each chat with its project's badge, the badges above to show one project"],
+  [true, "Inside a space, as groups: loose chats and folders first, then each project with its chats (a count, and N more where some are left out), then Add project"],
+];
+const CAPTION = CAPTIONS.find(([on]) => on)![1];
 
 /** Rewords the real pill with no project picked ("Choose project") as a space's new chat would say it. */
 function NoProjectPill() {
@@ -246,26 +303,40 @@ function Page() {
   // The app warms the New project page's nearby folders as it starts; this does the same.
   useWarmProjects();
   const tint = making ? tintOf(UNTITLED) : inbox ? undefined : tintOf(here.project!);
-  const body: ReactNode = home ? <HomeDraft /> : <ThreadBody row={ROWS[0]!} />;
+  const shown = rowsOf(ACTIVE)[0]!;
+  const body: ReactNode = home ? <HomeDraft /> : onMain ? <OtherThread row={shown} /> : <ThreadBody row={shown} />;
   return (
     <div className="fixed inset-0">
       <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={tint ?? undefined} data-library="projects">
         <Sidebar />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">
-          <TabbedMain owner={home ? HOME : "s1"} archived={false}>
+          <TabbedMain owner={home ? HOME : ACTIVE} archived={false}>
             {ready && body}
           </TabbedMain>
         </div>
-        <TabBar owner={home ? HOME : "s1"} offline={false} />
-        <TitlebarNav hash={home ? "" : "#thread/s1"} rows={ROWS} />
+        <TabBar owner={home ? HOME : ACTIVE} offline={false} />
+        <TitlebarNav hash={home ? "" : `#thread/${ACTIVE}`} rows={ROWS} />
       </SidebarProvider>
       <Lights className="fixed top-4 left-4" />
       {making && ready && <NoProjectPill />}
       {picking && sheet && <SpaceProjectSheet projects={IN_WORK.map(projectOf)} picked="brigadier" />}
-      <Caption>{CAPTION}</Caption>
+      {menu === "1" && confirming && (
+        <ConfirmDialog open title="Delete Work?" description={`Its ${IN_WORK.length} projects and ${inWork} chats move to Main.`} confirm="Delete space" destructive onConfirm={() => {}} onOpenChange={() => {}} />
+      )}
+      {win === "list" && <WindowMenu windows={["Work · Split invoice export", "Work · Docs search", "Main · Plan the Lisbon trip"]} />}
+      {!framed && <Caption>{CAPTION}</Caption>}
     </div>
   );
 }
 
 fakeDaemon();
-createRoot(document.getElementById("root")!).render(<Page />);
+createRoot(document.getElementById("root")!).render(
+  win === "two" ? (
+    <>
+      <TwoWindows />
+      <Caption>{CAPTION}</Caption>
+    </>
+  ) : (
+    <Page />
+  ),
+);
