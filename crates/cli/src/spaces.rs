@@ -86,6 +86,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(colour) = field(&edit, "colour")? {
                     next.colour = colour;
                 }
+                if let Some(folded) = field(&edit, "folded")? {
+                    next.folded = folded;
+                }
                 spaces::check_look(&next)?;
                 *space = next;
                 Ok(())

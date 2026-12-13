@@ -7,7 +7,7 @@ import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
-import { type Entry, Level, nest, visible } from "./folders";
+import { nest } from "./folders";
 import { Groups, type Laid, layGroup, QuietRow } from "./groups";
 import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
 import { EmptyNewSpace, iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint } from "./space-menu";
@@ -16,11 +16,11 @@ import type { SessionRow } from "./words";
 
 /*
  * One slide of the sidebar's track: the Inbox, every chat by what needs you, each badged with its space; or one of the
- * user's spaces, the Groups layout (New chat, favourites over the Clear line, the loose chats, each project a group,
- * Add project), or while it holds nothing, what to put in it.
+ * user's spaces, the Groups layout (New chat, favourites over the Clear line, Chats while it has any, each project a
+ * group, Add project), or while it holds nothing, what to put in it.
  */
 
-export type Lay = { favourites: SessionRow[]; sections: [string, SessionRow[]][]; loose: Entry[]; groups: Laid[]; order: SessionRow[] };
+export type Lay = { favourites: SessionRow[]; sections: [string, SessionRow[]][]; groups: Laid[]; order: SessionRow[] };
 
 /** A slide's sorted parts and its keyboard order, top to bottom as drawn. */
 export function lay(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
@@ -36,12 +36,13 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
       ["Working", working],
       ["Quiet", quiet],
     ];
-    return { sections, favourites, loose: [], groups: [], order: [...favourites, ...needs, ...working, ...quiet] };
+    return { sections, favourites, groups: [], order: [...favourites, ...needs, ...working, ...quiet] };
   }
   const nested = (project: string | null) => nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project);
   const loose = nested(null);
-  const groups = (each.projects ?? []).map((project) => layGroup(project, rest.filter((row) => row.project === project.id), nested(project.id), !seen.folded(project), active, more));
-  return { sections: [], favourites, loose, groups, order: [...favourites, ...visible(loose, active), ...groups.flatMap((group) => group.shown)] };
+  const chats = loose.length > 0 ? [layGroup(`chats:${each.id}`, null, rest.filter((row) => row.project === null), loose, !each.space?.folded, active, more)] : [];
+  const groups = [...chats, ...(each.projects ?? []).map((project) => layGroup(project.id, project, rest.filter((row) => row.project === project.id), nested(project.id), !seen.folded(project), active, more))];
+  return { sections: [], favourites, groups, order: [...favourites, ...groups.flatMap((group) => group.shown)] };
 }
 
 export function Slide({ each, laid, here, slides, active, loading, projects, naming, onSpace, row, zone }: {
@@ -56,10 +57,10 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
   projects: Project[];
   naming: boolean;
   onSpace: (id: string) => void;
-  row: (each: SessionRow, badged: boolean, indent?: boolean) => ReactNode;
+  row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
   zone: DropZone;
 }) {
-  const { favourites, sections, loose, groups } = laid;
+  const { favourites, sections, groups } = laid;
   const space = each.space;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
   const only = slides.length === 2;
@@ -124,7 +125,7 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
         ) : (
           <>
             <SpacesHint only={only} name={space.name} />
-            {each.rows.length === 0 && groups.length === 0 && loose.length === 0 ? (
+            {each.rows.length === 0 && groups.length === 0 ? (
               <EmptyNewSpace space={space.id} projects={projects} />
             ) : (
               <>
@@ -133,7 +134,6 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
                   {favourites.map((item) => row(item, true))}
                 </ul>
                 <ClearLine rows={each.rows} />
-                <Level entries={loose} parent={null} depth={0} space={space.id} project={null} active={active} row={row} drop={drop} zone="loose" className="min-h-2 shrink-0 pb-2" />
                 <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
                 {/* Room below to right-click for the space's menu. */}
                 <div aria-hidden className="min-h-8 flex-1" />

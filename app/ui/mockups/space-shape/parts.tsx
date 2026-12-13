@@ -192,10 +192,10 @@ export function SpaceList({ space, projects, active, layout, chatsOpen = true, n
   const rows = rowsInSpace(space).filter((each) => each.id !== skip).toSorted(byLastSend);
   const nested = (id: string | null): Entry[] => nest(rows.filter((each) => each.project === id), FOLDERS, within, space, id);
   const loose = nested(null);
-  const groups = projects.map((each) => layGroup(project(each.id), rows.filter((row) => row.project === each.id), nested(each.id), each.open, active, []));
+  const groups = projects.map((each) => layGroup(each.id, project(each.id), rows.filter((row) => row.project === each.id), nested(each.id), each.open, active, []));
   const level = { space, active, row: rowOf(active, drag?.chat), drop: () => ({}) };
   const depth = layout === "today" ? 0 : 1;
-  const laidChats = layGroup(CHATS, rows.filter((each) => !each.project), loose, chatsOpen, active, []);
+  const laidChats = layGroup("chats", CHATS, rows.filter((each) => !each.project), loose, chatsOpen, active, []);
   const chats = layout !== "today" && loose.length > 0 && (
     <ChatsGroup laid={laidChats} active={active}>
       <Level entries={laidChats.entries} parent={null} depth={1} project={null} zone="loose" {...level} />
@@ -210,9 +210,9 @@ export function SpaceList({ space, projects, active, layout, chatsOpen = true, n
       <div className={cx("flex flex-col gap-2 pb-2", depth > 0 && "step-in")}>
         {layout === "first" && chats}
         {groups.map((laid) => (
-          <Group key={laid.project.id} laid={laid} space={space} active={active}>
+          <Group key={laid.key} laid={laid} space={space} active={active}>
             <div className="relative">
-              <Level entries={laid.entries} parent={null} depth={depth} project={laid.project.id} zone={`g:${laid.project.id}`} {...level} />
+              <Level entries={laid.entries} parent={null} depth={depth} project={laid.key} zone={`g:${laid.key}`} {...level} />
               {drag?.over === laid.project.id && (
                 <>
                   <span aria-hidden className="drop-anchor absolute start-0 top-1/2 h-0 w-3/4" />

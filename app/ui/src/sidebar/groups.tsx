@@ -6,20 +6,20 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { newSession } from "../home/start";
-import { ChevronDown, DotsHorizontal, Plus } from "../icons";
+import { Chat, ChevronDown, DotsHorizontal, Plus } from "../icons";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { ProjectMenuItems } from "./project-row";
 import { type Entry, holds, Level, type LevelProps, Rolled, visible } from "./folders";
-import { HIDE_ON_HOVER, ProjectBadge } from "./row";
-import { foldProject } from "./spaces";
+import { HIDE_ON_HOVER, ProjectBadge, stepIn } from "./row";
+import { editSpace, foldProject } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
- * Inside a space (the Groups layout): New chat, the favourites over the Clear line, the loose chats, then each project
- * as a group (badge, name, count, + and its menu; N more where some are left out; closed, only the open chat and what's
- * hidden rolled into one mark), then Add project.
+ * Inside a space (the Groups layout): New chat, the favourites over the Clear line, then Chats (the loose chats and
+ * their folders) and each project as a group (badge, name, count, + and a project's menu; N more where some are left
+ * out; closed, only the open chat and what's hidden rolled into one mark), every group's rows a step in, then Add project.
  */
 
 /** What a dragged project carries: its id, let go on a space's foot icon to move there. */
@@ -31,16 +31,17 @@ const FIRST = 5;
 /** The groups whose "N more" was opened, in this window. */
 export const expanded = store<string[]>([]);
 
-export type Laid = { project: Project; rows: SessionRow[]; entries: Entry[]; shown: SessionRow[]; more: number; open: boolean };
+/** A group: a project's, or (`project` null) the space's Chats; `key` its own, as "N more" and FLIP know it. */
+export type Laid = { key: string; project: Project | null; rows: SessionRow[]; entries: Entry[]; shown: SessionRow[]; more: number; open: boolean };
 
 /** A group's chats and folders showing: open, the first five (and what holds the open chat) unless "N more" was pressed; closed, the open chat only. */
-export function layGroup(project: Project, rows: SessionRow[], entries: Entry[], open: boolean, active: string | null, more: string[]): Laid {
+export function layGroup(key: string, project: Project | null, rows: SessionRow[], entries: Entry[], open: boolean, active: string | null, more: string[]): Laid {
   if (!open) {
     const shown = rows.filter((each) => each.id === active);
-    return { project, rows, open, entries: shown.map((row) => ({ row })), shown, more: 0 };
+    return { key, project, rows, open, entries: shown.map((row) => ({ row })), shown, more: 0 };
   }
-  const kept = more.includes(project.id) ? entries : entries.filter((each, at) => at < FIRST || holds(each, active));
-  return { project, rows, open, entries: kept, shown: visible(kept, active), more: entries.length - kept.length };
+  const kept = more.includes(key) ? entries : entries.filter((each, at) => at < FIRST || holds(each, active));
+  return { key, project, rows, open, entries: kept, shown: visible(kept, active), more: entries.length - kept.length };
 }
 
 /** Pointed at, a group's chevron: down open, right closed. */
@@ -58,24 +59,27 @@ export function QuietRow({ children, onClick }: { children: string; onClick: () 
   );
 }
 
-/** A project's group: its header (a click closes or opens it; dragged, it goes to another space's icon), its chats. */
+/** A group: its header (a click closes or opens it; a project's dragged goes to another space's icon), its chats. */
 export function Group({ laid, space, active, under, children }: { laid: Laid; space: string; active: string | null; under?: ReactNode; children: ReactNode }) {
-  const { project, rows, open, more } = laid;
+  const { key, project, rows, open, more } = laid;
+  const name = project?.name ?? "Chats";
+  const newChat = project ? `New chat in ${project.name}` : "New chat, no project";
   return (
-    <section className="flex flex-col gap-px" data-group-id={project.id}>
-      <div data-flip={`g:${project.id}`} className="group/row relative">
+    <section className="flex flex-col gap-px" data-group-id={key}>
+      <div data-flip={`g:${key}`} className="group/row relative">
         <NavRow
           aria-expanded={open}
-          draggable
+          draggable={Boolean(project)}
           onDragStart={(event: DragEvent) => {
+            if (!project) return;
             event.dataTransfer.setData(PROJECT_DRAG, project.id);
             Object.assign(heldProject, { id: project.id, name: project.name, space });
           }}
-          onClick={() => void foldProject(project, open)}
-          className="group-hover/row:pe-15 group-has-data-popup-open/row:pe-15 group-has-focus-visible/row:pe-15"
+          onClick={() => void (project ? foldProject(project, open) : editSpace(space, { folded: open }))}
+          className={cx(project ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15 group-has-focus-visible/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8 group-has-focus-visible/row:pe-8")}
         >
-          <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
-          <span className="min-w-0 truncate text-xs font-semibold">{project.name}</span>
+          {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />}
+          <span className="min-w-0 truncate text-xs font-semibold">{name}</span>
           <Chevron open={open} />
           <span className="flex-1" />
           <span className={cx("me-0.5 flex shrink-0 items-center gap-1", HIDE_ON_HOVER)}>
@@ -85,25 +89,27 @@ export function Group({ laid, space, active, under, children }: { laid: Laid; sp
         </NavRow>
         <RowActionsSlot thread className="end-1">
           <Tooltip>
-            <TooltipTrigger render={<RowAction thread aria-label={`New chat in ${project.name}`} onClick={() => newSession(project.id)} />}>
+            <TooltipTrigger render={<RowAction thread aria-label={newChat} onClick={() => newSession(project?.id ?? null)} />}>
               <Plus />
             </TooltipTrigger>
-            <TooltipContent side="bottom">New chat in {project.name}</TooltipContent>
+            <TooltipContent side="bottom">{newChat}</TooltipContent>
           </Tooltip>
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={<RowAction thread aria-label={`${project.name} actions`} />}>
-              <DotsHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <ProjectMenuItems project={project} chats={rows} />
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {project && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger render={<RowAction thread aria-label={`${project.name} actions`} />}>
+                <DotsHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <ProjectMenuItems project={project} chats={rows} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </RowActionsSlot>
       </div>
       {under}
       {laid.entries.length > 0 && children}
       {more > 0 && (
-        <NavRow className="text-xs text-faint-foreground hover:text-foreground" onClick={() => expanded.set([...expanded.get(), project.id])}>
+        <NavRow className="text-xs text-faint-foreground hover:text-foreground" {...stepIn(1)} onClick={() => expanded.set([...expanded.get(), key])}>
           {more} more
         </NavRow>
       )}
@@ -111,13 +117,13 @@ export function Group({ laid, space, active, under, children }: { laid: Laid; sp
   );
 }
 
-/** The space's projects as groups, each with what's `under` its header (a new one's add), then Add project. */
+/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add), then Add project. */
 export function Groups({ groups, under, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode }) {
   return (
     <div className="flex flex-col gap-2 pb-2">
       {groups.map((laid) => (
-        <Group key={laid.project.id} laid={laid} space={level.space} active={level.active} under={under(laid.project)}>
-          <Level entries={laid.entries} parent={null} depth={0} project={laid.project.id} zone={`g:${laid.project.id}`} {...level} />
+        <Group key={laid.key} laid={laid} space={level.space} active={level.active} under={laid.project && under(laid.project)}>
+          <Level entries={laid.entries} parent={null} depth={1} project={laid.project?.id ?? null} zone={laid.project ? `g:${laid.project.id}` : "loose"} {...level} />
         </Group>
       ))}
       <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>

@@ -2165,6 +2165,10 @@
 [data-sidebar="sidebar"] [data-row-id] > div > button {
   transition-property: color, background-color;
 }
+/* A sidebar row stepped into its group or folder (sidebar/row.tsx stepIn), six steps a level, its fill still the list's width. */
+[data-step-in] {
+  padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
+}
 /* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
 @utility sidebar-drop {
   position: relative;
@@ -2185,9 +2189,9 @@
   &[data-drop]::after {
     opacity: 1;
   }
-  /* Inside a folder: a step in, at its chats' titles. */
+  /* In a group or a folder: its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
   &[data-indent]::after {
-    inset-inline-start: calc(var(--spacing) * 8);
+    inset-inline-start: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
   }
 }
 /* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
