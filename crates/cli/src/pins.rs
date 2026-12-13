@@ -177,6 +177,10 @@ fn defaults() -> Saved {
                 id: "page:pulls".into(),
                 page: "pulls".into(),
             },
+            Pin::Page {
+                id: "page:scheduled".into(),
+                page: "scheduled".into(),
+            },
         ],
     }
 }

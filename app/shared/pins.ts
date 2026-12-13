@@ -22,8 +22,8 @@ export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
   { page: "home", label: "Home", hash: "" },
   { page: "pulls", label: "Pull requests", hash: "#pull-requests" },
-  { page: "notes", label: "Notes", hash: "#notes" },
   { page: "scheduled", label: "Scheduled", hash: "#scheduled" },
+  { page: "notes", label: "Notes", hash: "#notes" },
   { page: "extensions", label: "Extensions", hash: "#settings/plugins" },
   { page: "usage", label: "Usage", hash: "#settings/usage" },
 ];
@@ -31,10 +31,11 @@ export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: stri
 /** Stable id for an app page's pin. */
 export const pagePinId = (page: AppPagePinId): string => `page:${page}`;
 
-/** Default pins before the user changes them: Home and Pull requests. */
+/** Default pins before the user changes them: Home, Pull requests and Scheduled. */
 export const DEFAULT_PINS: readonly Pin[] = [
   { id: pagePinId("home"), kind: "page", page: "home" },
   { id: pagePinId("pulls"), kind: "page", page: "pulls" },
+  { id: pagePinId("scheduled"), kind: "page", page: "scheduled" },
 ];
 
 /** An id made here for a web or note pin so the UI shows it at once and reconciles with Rust by id. */

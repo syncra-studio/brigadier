@@ -100,10 +100,14 @@ pub(super) fn execute(
         Some(cmd) if routed.contains(&cmd) => run(),
         _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),
     };
-    // A project change goes out before its reply, so the app's pending row can
-    // leave as the reply lands [D30]. Before the first pass, that pass sends it.
+    // A project's, a space's or a folder's change goes out before its reply, so the app's pending
+    // row can leave as the reply lands [D30]. Before the first pass, that pass sends it.
     let ready = state.lock().unwrap().ready;
-    if ready && args.first().is_some_and(|c| c == "projects") {
+    if ready
+        && args
+            .first()
+            .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder"))
+    {
         publish(state, data, vec![], vec![], None, None);
     }
     // Wake the index loop at once after mutating commands so rows settle without waiting for TICK.
