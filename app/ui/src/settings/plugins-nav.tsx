@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { Cursor, Phone, Plug, Plugin } from "../icons";
+import { Mic } from "../icons/browser";
 import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
@@ -34,3 +36,12 @@ export function openExtensionsSheet(route: string, way?: string): void {
 export function openExtensions(way?: Way): void {
   openSettingsRoute("plugins", undefined, way);
 }
+
+const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
+  voice: { icon: Mic, tone: "bg-group-pink" },
+  "computer-use": { icon: Cursor, tone: "bg-group-blue" },
+  simulators: { icon: Phone, tone: "bg-group-indigo" },
+  connections: { icon: Plug, tone: "bg-group-teal" },
+};
+/** An extension's picture and colour, the same on its row, its page and its pinned tile. */
+export const modStyle = (id: string) => MOD_STYLE[id] ?? { icon: Plugin, tone: "bg-group-orange" };

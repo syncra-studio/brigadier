@@ -11,8 +11,7 @@ import { ProgressLine } from "../components/progress-line";
 import { Radio, RadioGroup } from "../components/radio";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Copy, Cursor, DotsHorizontal, Folder, Phone, Plug, Plugin, Trash } from "../icons";
-import { Mic } from "../icons/browser";
+import { Copy, DotsHorizontal, Folder, Trash } from "../icons";
 import { errorText } from "../onboarding/api";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
 import type { Scope } from "../../../shared/plugins";
@@ -20,6 +19,7 @@ import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
 import { SettingsPage, SettingsSection } from "./parts";
 import { Information } from "./plugins-details";
+import { modStyle } from "./plugins-nav";
 import { SimulatorsPage } from "./simulators";
 
 export { AddIntegrationDialog } from "./plugins-add-mod";
@@ -33,17 +33,10 @@ export type ModActions = {
   pickFolder: () => Promise<string | null>;
 };
 
-export const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
-  voice: { icon: Mic, tone: "bg-group-pink" },
-  "computer-use": { icon: Cursor, tone: "bg-group-blue" },
-  simulators: { icon: Phone, tone: "bg-group-indigo" },
-  connections: { icon: Plug, tone: "bg-group-teal" },
-};
-
 export function ModMark({ mod, large = false }: { mod: Pick<ModItem, "id" | "tier">; large?: boolean }) {
   const size = large ? "size-11 rounded-nav" : "size-9 rounded-control";
   const glyph = large ? "size-5.5" : "size-4.5";
-  const style = MOD_STYLE[mod.id] ?? { icon: Plugin, tone: "bg-group-orange" };
+  const style = modStyle(mod.id);
   const Icon = style.icon;
   return (
     <span data-slot="plugin-mark" className={cx("flex shrink-0 items-center justify-center text-chat-title", style.tone, size)}>

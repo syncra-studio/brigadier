@@ -27,7 +27,7 @@ import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
-import { sheet } from "../settings/plugins-nav";
+import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { SPRINGS, spring } from "./motion";
 import { orderPins, pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
@@ -138,7 +138,7 @@ const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: s
 
 // A Settings page's tone made to win over the tile's own fill, each written out: Tailwind makes only the classes it sees.
 const SETTINGS_TONES: Record<string, string> = Object.fromEntries(
-  ["bg-group-blue!", "bg-group-brown!", "bg-group-cyan!", "bg-group-green!", "bg-group-grey!", "bg-group-indigo!", "bg-group-pink!", "bg-group-purple!", "bg-group-red!", "bg-group-teal!"].map((each) => [each.slice(0, -1), each]),
+  ["bg-group-blue!", "bg-group-brown!", "bg-group-cyan!", "bg-group-green!", "bg-group-grey!", "bg-group-indigo!", "bg-group-orange!", "bg-group-pink!", "bg-group-purple!", "bg-group-red!", "bg-group-teal!"].map((each) => [each.slice(0, -1), each]),
 );
 
 /** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
@@ -226,18 +226,18 @@ function PinTile({
     icon = <ProjectBadge id={pin.project} name={fullLabel} icon={project?.icon} colour={project?.colour} size="size-icon-lg text-badge" />;
   } else if (pin.kind === "settings") {
     fullLabel = pin.label;
-    if (pin.route.startsWith("plugins/")) icon = <Plugin aria-hidden />;
-    else {
-      const { icon: Icon, tone: pageTone } = settingsPage(pin.route);
-      icon = <Icon aria-hidden />;
-      tone = SETTINGS_TONES[pageTone];
-    }
+    // An extension's page wears the extension's own picture and colour, as its row in the sheet does.
+    const { icon: Icon, tone: pageTone } = pin.route.startsWith("plugins/") ? modStyle(decodeURIComponent(pin.route.slice("plugins/".length)).replace(/^mod:/, "")) : settingsPage(pin.route);
+    icon = <Icon aria-hidden />;
+    tone = SETTINGS_TONES[pageTone];
   } else if (pin.kind === "device") {
     fullLabel = liveDevice || pin.label;
     icon = <Phone aria-hidden />;
+    tone = "bg-group-indigo!";
   } else if (pin.kind === "pr") {
     fullLabel = pin.label;
-    icon = <PullRequestOpen aria-hidden />;
+    icon = <PullRequestFilled aria-hidden />;
+    tone = "bg-group-green!";
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
