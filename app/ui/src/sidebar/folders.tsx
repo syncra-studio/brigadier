@@ -103,7 +103,7 @@ function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Extract<En
   const closedRow = !folder.open && rows.find((each) => each.id === active);
   return (
     <li data-folder-id={folder.id} className="flex flex-col gap-px">
-      <Popover open={peek && !folder.open} onOpenChange={(next, { reason }) => setPeek(next && reason === "trigger-hover" && !folder.open && !quiet.current)}>
+      <Popover open={peek && !folder.open} onOpenChange={(next, details) => (next && (details.reason !== "trigger-hover" || folder.open || quiet.current) ? details.cancel() : setPeek(next))}>
         <ContextMenu>
           <ContextMenuTrigger
             render={
