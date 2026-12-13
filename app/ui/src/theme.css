@@ -1230,6 +1230,11 @@
   &:where([data-slot="composer-card"]) {
     box-shadow: var(--shadow-composer);
   }
+  /* Glass on glass stacks into a dark slab: a composer's card in a dialog is a field of the dialog's, its glass showing through. */
+  :where(.glass) &:where([data-slot="composer-card"]) {
+    background-color: var(--color-fill);
+    backdrop-filter: none;
+  }
 }
 
 /* A dialog's card corners; a confirm's are rounder. A plain confirm (no more lines) is small and centred, its
@@ -1528,9 +1533,6 @@
   /* The close X, centred in the strip the sheet keeps for it (SHEET_FRAME's end padding). */
   & > [data-slot="dialog-close"] {
     inset-inline-end: --spacing(3.5);
-  }
-  & [data-slot="settings-card"] {
-    background-color: var(--color-fill-subtle);
   }
   & [data-slot="scroll-fade"],
   & [data-slot="settings-page"] > .app-drag {
@@ -1864,9 +1866,6 @@
     background-color: var(--color-material);
     & > nav {
       background: none;
-    }
-    & [data-slot="settings-card"] {
-      background-color: var(--color-fill-subtle);
     }
     & [data-slot="scroll-fade"] {
       display: none;
