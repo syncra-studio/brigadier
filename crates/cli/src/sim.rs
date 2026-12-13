@@ -1,7 +1,7 @@
 //! `brigadier sim …`: agents drive iOS Simulators and Android emulators, as they drive the browser.
 //! iOS's lifecycle goes through `simctl`, its touch, keys and elements through Brigadier Simulator,
 //! a helper downloaded on first use (fetch.rs); Android's all through adb (android.rs).
-//! Settings › Simulators sets them up (setup.rs). Each device is one session's at a time, and a chat's lead
+//! Extensions › Simulators sets them up (setup.rs). Each device is one session's at a time, and a chat's lead
 //! hands it to a worker, as computer use (holder.rs).
 
 mod act;
@@ -158,13 +158,54 @@ pub fn removed(data: &Path, id: &str) {
     holder::unlease_session(id);
     views::remove_session(data, id);
     records::gone(data, id);
-    let devices = records::let_go(data, id);
+    let mut devices = records::let_go(data, id);
+    // Workers' own records from older builds, whose sessions went before.
+    devices.extend(let_go_stale(data));
+    settle(data, devices);
+}
+
+/// The uninstalls owed, then `devices` shut down unless a live session uses them: right away in a
+/// standalone CLI (which would exit first), else off the daemon's own pass (adb and simctl take seconds).
+pub(super) fn settle(data: &Path, devices: Vec<String>) {
     let data = data.to_path_buf();
-    // adb and simctl take seconds: not on the daemon's own pass. Uninstalls first, while it's up.
-    std::thread::spawn(move || {
+    let run = move || {
         verbs::owed(&data);
         stopped(verbs::stop(&data, devices, true));
-    });
+    };
+    match brigadier_core::os::is_daemon_mode() {
+        true => drop(std::thread::spawn(run)),
+        false => run(),
+    }
+}
+
+/// The `used` records of sessions gone or archived, dropped: the booted devices they named.
+fn let_go_stale(data: &Path) -> Vec<String> {
+    let mut devices = vec![];
+    for id in records::sessions(data, "used") {
+        let dir = brigadier_core::session_dir(data, &id);
+        let dead = !dir.join("session.json").exists()
+            || matches!(brigadier_core::session::lifecycle(&dir), (Some(_), Value::Null));
+        if !id.starts_with("@home") && dead {
+            devices.extend(records::let_go(data, &id));
+        }
+    }
+    devices
+}
+
+/// The daemon's start: what a crash, an offline delete or an older build left is put right. The
+/// apps of sessions gone become owed, records of sessions gone or archived go, owed uninstalls
+/// run, and every device Brigadier booted that no live session uses shuts down.
+pub fn startup_sweep(data: &Path) {
+    let _ = std::fs::remove_file(data.join("sim-owners.json"));
+    let _ = std::fs::remove_file(data.join("sim-owners.lock"));
+    for id in records::sessions(data, "apps") {
+        if !brigadier_core::session_dir(data, &id).join("session.json").exists() {
+            records::gone(data, &id);
+        }
+    }
+    let_go_stale(data);
+    verbs::owed(data);
+    stopped(verbs::stop(data, records::all_booted(data), true));
 }
 
 /// Session `id`'s archive began: its sticky leases release right away, and once the archive
@@ -185,6 +226,7 @@ pub fn archived(data: &Path, id: &str) {
             match brigadier_core::session::lifecycle(&dir) {
                 (Some(_), Value::Null) => {
                     views::clear_windows(&data, &id);
+                    holder::unlease_session(&id);
                     if records::uses(&data, &id) {
                         let devices = records::let_go(&data, &id);
                         stopped(verbs::stop(&data, devices, true));
@@ -222,6 +264,9 @@ pub fn external_hint(hint: String) -> String {
     };
     if crate::mods::simulators_ready(data) {
         return hint;
+    }
+    if !crate::mods::simulators_on(data) {
+        return "Brigadier: the Simulators extension is turned off in Extensions; running outside Brigadier is fine.".into();
     }
     let told = data.join("sim-extension-hint");
     if !told.exists() {

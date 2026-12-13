@@ -52,7 +52,7 @@ fn server(sdk: &Path) {
 }
 
 fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
-    let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
+    let sdk = sdk().ok_or("No Android SDK: install it in Extensions › Simulators.")?;
     server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
     // lets go of each at once, so a second boot meanwhile would pick the same ones.

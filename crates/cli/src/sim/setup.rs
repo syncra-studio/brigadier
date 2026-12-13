@@ -1,4 +1,4 @@
-//! Settings › Simulators (`brigadier sim status | download | install android|ios | licence |
+//! Extensions › Simulators (`brigadier sim status | download | install android|ios | licence |
 //! remove`), polled for progress as computer use's status is. Nothing installs without its click.
 //! Android installs as sdk.rs says, with Google's `android` CLI, which carries its own Java: it lives,
 //! unpacked, under `<data>/android/` and goes with Remove; the SDK goes in the standard folder,

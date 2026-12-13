@@ -33,14 +33,18 @@ pub(in crate::sim) fn list(
                 "{} · {} · {}{} · {}",
                 d.name,
                 d.os,
-                if d.booted { "booted" } else { "shut down" },
+                match () {
+                    _ if d.booting || crate::sim::create::booting(&d.udid).is_some() => "booting",
+                    _ if d.booted => "booted",
+                    _ => "shut down",
+                },
                 held(d),
                 d.udid
             )
         })
         .collect();
     match lines.is_empty() {
-        true => "No simulators or emulators: Settings › Simulators installs them.".into(),
+        true => "No simulators or emulators: Extensions › Simulators installs them.".into(),
         false => lines.join("\n"),
     }
 }

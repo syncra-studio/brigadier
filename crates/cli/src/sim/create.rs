@@ -73,7 +73,7 @@ pub fn delete(data: &Path, req: &Value) -> Value {
     };
     match done {
         Ok(()) => {
-            records::unbooted(data, id);
+            records::drop_device(data, id);
             holder::clear_device(id);
             views::remove_device(data, id);
             let _ = crate::pins::drop_device(data, id);

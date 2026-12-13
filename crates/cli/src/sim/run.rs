@@ -112,19 +112,7 @@ fn ran(
         w.batch = true;
         let owner = crate::sim::live::taken(&d.udid);
         let done = match w.verb {
-            "wait" => {
-                let text = w.rest[0];
-                let want = |s: &screen::Screen| s.items.iter().any(|(_, e)| e.says(text));
-                let now = screen::wait_for(data, here, me, d, wait_for(&w)?, &want)?;
-                match want(&now) {
-                    _ if !here() => return Err("Not sent: stopped.".into()),
-                    // A wait sends nothing: read afresh after the owner's Continue, it holds.
-                    true => {
-                        format!("Done: \"{text}\" is on the screen.") + afresh(now.owner && !owner)
-                    }
-                    false => format!("Sent: waited, but \"{text}\" didn't appear."),
-                }
-            }
+            "wait" => wait(data, here, me, d, &w, owner)?,
             _ => on_device(data, here, me, d, &w)?,
         };
         Ok(done.lines().next().unwrap_or("").trim_end().to_string() + afresh(owner))
@@ -135,6 +123,27 @@ fn ran(
         Err(e) => format!("The final screen couldn't be read: {e}"),
     };
     Ok(format!("{lines}\n{diff}"))
+}
+
+/// `wait "<words>" [--for <secs>]`, a step or on its own: Done on the first read holding the words.
+pub(super) fn wait(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+    owner: bool,
+) -> Result<String, String> {
+    let most = wait_for(w)?;
+    let text = w.rest[0];
+    let want = |s: &screen::Screen| s.items.iter().any(|(_, e)| e.says(text));
+    let now = screen::wait_for(data, here, me, d, most, &want)?;
+    Ok(match want(&now) {
+        _ if !here() => return Err("Not sent: stopped.".into()),
+        // A wait sends nothing: read afresh after the owner's Continue, it holds.
+        true => format!("Done: \"{text}\" is on the screen.") + afresh(now.owner && !owner),
+        false => format!("Sent: waited, but \"{text}\" didn't appear."),
+    })
 }
 
 /// A step begun while the owner had the device read the screen after their Continue.

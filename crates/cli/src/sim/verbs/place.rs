@@ -8,16 +8,26 @@ use crate::sim::views::{self, Spot};
 use serde_json::Value;
 use std::path::Path;
 
-/// What a lead runs itself: it holds no turn drive for them (a boot leaves a chat lease, not a
-/// turn lock, so its worker's first tap finds the device ready).
-pub(in crate::sim) const LEADS: [&str; 7] = [
+/// What a lead runs itself: its lifecycle, app and read verbs. It holds no turn drive for them (a
+/// boot, install or launch leaves a chat lease, not a turn lock, so its worker's first tap finds the
+/// device ready); its workers drive the screen.
+pub(in crate::sim) const LEADS: [&str; 16] = [
     "list",
     "boot",
     "shutdown",
+    "create",
+    "delete",
+    "erase",
+    "install",
+    "uninstall",
+    "launch",
+    "terminate",
     "show",
     "hide",
+    "snapshot",
     "screenshot",
     "logs",
+    "apps",
 ];
 
 /// A session's title in the rows, else its id.

@@ -1,4 +1,4 @@
-//! Settings › Simulators' Android Install: Google's zips fetched by Brigadier itself, eight
+//! Extensions › Simulators' Android Install: Google's zips fetched by Brigadier itself, eight
 //! ranges at a time per zip and all at once (Google's `android sdk install` takes one connection,
 //! a fraction of the line), each checked by its sha1 and unpacked by the CLI as it lands, into the
 //! standard SDK folder; then Brigadier's one phone on the image installed.
@@ -225,7 +225,7 @@ fn usual_image(data: &Path, home: &Path) -> Option<String> {
 /// Add emulator…'s choices: each Google APIs phone image installed, newest first, each with the Pixel 10
 /// Install's phone is (D72); picked to start with, Install's image.
 pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
-    let sdk = android::sdk().ok_or("Install Android in Settings › Simulators first.")?;
+    let sdk = android::sdk().ok_or("Install Android in Extensions › Simulators first.")?;
     let home = android::avd_home().ok_or("No folder for emulators.")?;
     let mut images = vec![];
     for level in fs::read_dir(sdk.join("system-images"))
@@ -278,7 +278,7 @@ pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
     images.sort_by(|a, b| b.0.cmp(&a.0));
     let first = images
         .first()
-        .ok_or("Install Android in Settings › Simulators first.")?
+        .ok_or("Install Android in Extensions › Simulators first.")?
         .1
         .clone();
     let picked = usual
