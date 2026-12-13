@@ -1900,16 +1900,29 @@
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {
   --tint: var(--color-ground-graphite);
+  position: relative;
+  isolation: isolate;
   background-color: var(--color-ground);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--tint) 54%, black) 0%,
-    color-mix(in srgb, var(--tint) 22%, var(--color-ground)) 35%,
-    color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
-  );
   transition: --tint var(--duration-ground) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+  }
+  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--tint) 54%, black) 0%,
+      color-mix(in srgb, var(--tint) 22%, var(--color-ground)) 35%,
+      color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
+    );
+  }
+  &[data-screen-hole]::before {
+    mask: var(--hole-bands);
   }
 }
 [data-tint="0"] { --tint: var(--color-tile-coral); }
@@ -2936,7 +2949,8 @@
    the jump button) fills with the same, so none shows as a band. */
 @utility space-tint {
   --tint-ground: color-mix(in srgb, var(--tint) 8%, var(--color-background));
-  background-image: linear-gradient(var(--tint-ground), var(--tint-ground));
+  /* Its colour, not an image: a device screen's hole keeps an element's colour round it (device/native.ts). */
+  background-color: var(--tint-ground);
 }
 /* The ground under it, tinted where it is (space-tint). */
 @utility ground-fill {
