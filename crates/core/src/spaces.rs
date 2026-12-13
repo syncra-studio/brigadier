@@ -46,6 +46,18 @@ pub struct Folder {
     /// When it was pinned, its order among its space's pinned (high first); none: not pinned.
     #[serde(default)]
     pub pinned: Option<u64>,
+    /// What fills it, when it fills itself; nothing else goes in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<Live>,
+}
+
+/// A live folder's filling: a schedule's runs, Rust putting each new one in; or its space's pull
+/// requests waiting on you, which the app lists in it.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Live {
+    Runs { schedule: String },
+    Pulls,
 }
 
 fn open() -> bool {
@@ -242,6 +254,9 @@ impl Saved {
             let Some(p) = self.folder(parent) else {
                 return err(format!("no folder {parent}"));
             };
+            if p.live.is_some() {
+                return err("A live folder fills itself.");
+            }
             return Ok(Spot {
                 space: p.space.clone(),
                 project: p.project.clone(),
@@ -363,6 +378,25 @@ pub fn begin(data: &Path, id: &str, space: Option<&str>) -> io::Result<()> {
                 None
             }
         };
+        Ok(())
+    })
+    .map(drop)
+}
+
+/// A schedule's new run goes in the folder keeping its runs, a loose one to that folder's space.
+pub fn land(data: &Path, chat: &str, schedule: &str) -> io::Result<()> {
+    let live = Some(Live::Runs {
+        schedule: schedule.into(),
+    });
+    let loose = crate::load(data, chat)?.project.is_none();
+    change(data, |s| {
+        if let Some(f) = s.folders.iter().find(|f| f.live == live).cloned() {
+            if loose {
+                s.chats.insert(chat.into(), f.space);
+            }
+            // One its folder doesn't reach, tidy takes out again.
+            s.within.insert(chat.into(), f.id);
+        }
         Ok(())
     })
     .map(drop)

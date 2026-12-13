@@ -19,7 +19,7 @@ import { Login } from "../projects/settings";
 import { useStored } from "../sidebar/sidebar";
 import { age, PrRowItems } from "./row-menu";
 import { openPrPage, pastedRef, pinned, type PrRow } from "./route";
-import { SECTIONS, useSections, type View } from "./sections";
+import { fetchScopes, SCOPES_TTL_MS, type Scopes, scopesCache, SECTIONS, useSections, type View } from "./sections";
 
 /*
  * The Pull Requests page's list tab [D241 D243]: Open / Closed, the filter menu (which sections show, and the view), a
@@ -35,7 +35,6 @@ type Filters = { state: State; words: string; project: string; account?: string;
 /** A Pull requests tab's: its filters kept under `key`, first `preset`; its project's account until one is picked, null for
  *  none; `open` takes a pick. */
 type InboxTab = { key: string; preset: Partial<Filters>; account: string | null; open: (ref: string) => void };
-type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
 
 export const ALL = "all";
 const STATES: Record<State, string> = { open: "is:open", closed: "is:closed is:unmerged" };
@@ -299,29 +298,6 @@ function InboxRow({ row, view, onOpen, onChanged }: { row: PrRow; view: View; on
       <ContextMenuContent>{items}</ContextMenuContent>
     </ContextMenu>
   );
-}
-
-const SCOPES_TTL_MS = 60_000;
-let scopesCache: { value: Scopes; at: number } | null = null;
-let scopesPending: Promise<Scopes | null> | null = null;
-
-function fetchScopes(): Promise<Scopes | null> {
-  if (scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) return Promise.resolve(scopesCache.value);
-  if (!scopesPending) {
-    scopesPending = new Promise<Scopes | null>((resolve) => {
-      ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) => {
-        scopesPending = null;
-        if (reply.ok) {
-          const next: Scopes = { accounts: reply.accounts, projects: reply.projects };
-          scopesCache = { value: next, at: Date.now() };
-          resolve(next);
-        } else {
-          resolve(null);
-        }
-      });
-    });
-  }
-  return scopesPending;
 }
 
 /** A kept Project and Account pick read against `host @ scopes`: one that's gone (a project removed, an account signed

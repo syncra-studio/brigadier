@@ -10,8 +10,12 @@ export type Space = { id: string; name: string; /** As a project's: `emoji:<it>`
  * folder it is inside, null at the top of that list. `place` sorts it among the chats beside it (a key as a row's
  * `placed ?? sent`); it only changes by a drag. `open` is the same in every window.
  */
-/** `pinned`: when it was pinned, its order among its space's pinned (high first); null: not pinned. */
-export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null };
+/**
+ * `pinned`: when it was pinned, its order among its space's pinned (high first); null: not pinned. `live`: what fills
+ * it, nothing else goes in: a schedule's runs (Rust puts each new one in), or its space's pull requests waiting on you.
+ */
+export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null; live?: Live | null };
+export type Live = { kind: "runs"; schedule: string } | { kind: "pulls" };
 
 /** Where a folder goes: `folder add` and `folder move` take it as JSON. */
 export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;
@@ -39,7 +43,8 @@ export const newFolderId = () => fresh("f");
  *   ["space", "order", id...]                 ["space", "delete", id]
  *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
  *   ["space", "fold", <project id>, "on" | "off"]            a project's group, closed or open
- *   ["folder", "add", <{ id, name } & FolderSpot json>, <chat id>...]     made holding those chats
+ *   ["folder", "add", <{ id, name, live? } & FolderSpot json>, <chat id>...]     made holding those chats;
+ *                                                        a runs one goes in its schedule's project, holding its runs
  *   ["folder", "edit", id, <{ name?, open? } json>]          ["folder", "move", id, <FolderSpot json>]
  *   ["folder", "delete", id]
  *   ["folder", "put", <folder id> | "--out", <chat id>...]   chats into a folder, or out to its level's list

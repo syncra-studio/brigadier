@@ -6,11 +6,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { NavRow } from "../components/nav";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { RowAction, RowActionsSlot } from "../components/row-action";
-import { spacingPx } from "../components/tooltip";
+import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { ChatCompose, DotsHorizontal, Folder as FolderIcon, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
+import { LiveIcon, useLive } from "./live";
 import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
 import { FOLDER, nextMove } from "./motion";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
@@ -116,12 +117,13 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
     setPeek(false);
     void editFolder(folder.id, { open: !folder.open });
   };
-  const menu = <FolderMenuItems folder={folder} entry={entry} />;
-  const icon = folder.open ? <FolderOpen className="text-muted-foreground" /> : <FolderIcon className="text-muted-foreground" />;
+  const live = useLive(folder, rows, props.row, depth + 1);
+  const menu = <FolderMenuItems folder={folder} entry={entry} live={live} />;
+  const icon = folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : folder.open ? <FolderOpen className="text-muted-foreground" /> : <FolderIcon className="text-muted-foreground" />;
   const closedRow = !folder.open && rows.find((each) => each.id === active);
   return (
-    <li data-folder-id={folder.id} className="flex flex-col gap-px">
-      <Popover open={peek && !folder.open} onOpenChange={(next, details) => (next && (details.reason !== "trigger-hover" || folder.open || quiet.current) ? details.cancel() : setPeek(next))}>
+    <li data-folder-id={folder.id} data-live={live ? "" : undefined} className="flex flex-col gap-px">
+      <Popover open={peek && !folder.open && !live} onOpenChange={(next, details) => (next && (details.reason !== "trigger-hover" || folder.open || quiet.current) ? details.cancel() : setPeek(next))}>
         <ContextMenu>
           <ContextMenuTrigger
             render={
@@ -149,23 +151,34 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
             {naming ? (
               <NameField folder={folder} depth={depth} />
             ) : (
-              <NavRow
-                aria-expanded={folder.open}
-                onClick={(event) => {
-                  // Not to the popover: a click there would count as opening it and keep hover from ever doing so.
-                  event.stopPropagation();
-                  toggle();
-                }}
-                {...stepIn(depth)}
-                className={cx(folder.pinned ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active ring-2 ring-link ring-inset")}>
-                {icon}
-                <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                {!folder.open && (
-                  <span className={cx("me-0.5 flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>
-                    <Rolled rows={rows} active={active} />
-                  </span>
-                )}
-              </NavRow>
+              <Tooltip disabled={!live?.tip}>
+                <TooltipTrigger
+                  render={
+                    <NavRow
+                      aria-expanded={folder.open}
+                      onClick={(event) => {
+                        // Not to the popover: a click there would count as opening it and keep hover from ever doing so.
+                        event.stopPropagation();
+                        toggle();
+                      }}
+                      {...stepIn(depth)}
+                      className={cx(folder.pinned ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active ring-2 ring-link ring-inset")}
+                    />
+                  }
+                >
+                  {icon}
+                  <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+                  {(!folder.open || Boolean(live?.count)) && (
+                    <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
+                      {Boolean(live?.count) && <span className="text-2xs text-faint-foreground">{live!.count}</span>}
+                      {!folder.open && <Rolled rows={rows} active={active} />}
+                    </span>
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={() => spacingPx() * 3}>
+                  {live?.tip}
+                </TooltipContent>
+              </Tooltip>
             )}
             {!naming && (
               <RowActionsSlot thread className="end-1">
@@ -183,7 +196,9 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
         </ContextMenu>
         <Peek folder={folder} rows={rows} anchor={head} row={props.row} onOpen={() => setPeek(false)} />
       </Popover>
-      {folder.open ? (
+      {folder.open && live ? (
+        <ul className="flex flex-col gap-px">{live.items}</ul>
+      ) : folder.open ? (
         <Level entries={entry.entries} parent={folder} depth={depth + 1} {...props} />
       ) : (
         closedRow && <ul className="flex flex-col gap-px">{props.row(closedRow, false, depth + 1)}</ul>
@@ -265,10 +280,16 @@ export function useNewChatInFolder(active: string | null) {
 }
 
 /** A folder's ⋯ and right-click menu: Rename, New chat in folder, New folder inside, Delete folder (its chats stay). */
-function FolderMenuItems({ folder, entry }: { folder: Folder; entry: FolderEntry }) {
+function FolderMenuItems({ folder, entry, live }: { folder: Folder; entry: FolderEntry; live: ReturnType<typeof useLive> }) {
   const count = entry.rows.length;
   return (
     <>
+      {live?.menu && (
+        <>
+          {live.menu}
+          <DropdownMenuSeparator />
+        </>
+      )}
       <DropdownMenuItem onClick={() => void pinFolder(folder, folder.pinned ? null : Date.now())}>
         {folder.pinned ? <Unpin /> : <Pin />}
         {folder.pinned ? "Unpin" : "Pin"}
@@ -277,30 +298,34 @@ function FolderMenuItems({ folder, entry }: { folder: Folder; entry: FolderEntry
         <Pencil />
         Rename
       </DropdownMenuItem>
-      <DropdownMenuItem
-        onClick={() => {
-          next.set({ folder: folder.id, project: folder.project, known: new Set(view.rows?.map((each) => each.id)) });
-          newSession(folder.project);
-        }}
-      >
-        <ChatCompose />
-        New chat in folder
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onClick={() => {
-          if (!folder.open) void editFolder(folder.id, { open: true });
-          void newFolder({ space: folder.space, project: folder.project, parent: folder.id, place: Date.now() }, []);
-        }}
-      >
-        <FolderPlus />
-        New folder inside
-      </DropdownMenuItem>
+      {!live && (
+        <>
+          <DropdownMenuItem
+            onClick={() => {
+              next.set({ folder: folder.id, project: folder.project, known: new Set(view.rows?.map((each) => each.id)) });
+              newSession(folder.project);
+            }}
+          >
+            <ChatCompose />
+            New chat in folder
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              if (!folder.open) void editFolder(folder.id, { open: true });
+              void newFolder({ space: folder.space, project: folder.project, parent: folder.id, place: Date.now() }, []);
+            }}
+          >
+            <FolderPlus />
+            New folder inside
+          </DropdownMenuItem>
+        </>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" onClick={() => void deleteFolder(folder, entry.entries.flatMap((each) => (each.row ? [each.row.id] : [])))}>
         <Trash />
-        Delete folder
+        {live ? "Remove folder" : "Delete folder"}
       </DropdownMenuItem>
-      {count > 0 && <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">{count === 1 ? "Its chat stays" : `Its ${count} chats stay`}, moved up a level.</p>}
+      {live ? <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">{live.gone}</p> : count > 0 && <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">{count === 1 ? "Its chat stays" : `Its ${count} chats stay`}, moved up a level.</p>}
     </>
   );
 }

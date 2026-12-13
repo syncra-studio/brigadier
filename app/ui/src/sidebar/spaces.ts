@@ -5,7 +5,7 @@ import { useDaemon, type Project, type Row } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { nextProjectTint } from "../projects/adding";
 import { setSpaceHere } from "./here";
-import { type Folder, type FolderSpot, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
+import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -142,12 +142,12 @@ export const namingFolder = store<string | null>(null);
 
 const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
 
-/** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected. */
-export function newFolder(spot: FolderSpot, chats: string[]) {
-  const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true };
-  namingFolder.set(folder.id);
-  const { open: _, ...made } = folder;
-  return change(["folder", "add", JSON.stringify(made), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder");
+/** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
+export function newFolder(spot: FolderSpot, chats: string[], made?: { name: string; live: Live }) {
+  const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true, ...made };
+  if (!made) namingFolder.set(folder.id);
+  const { open: _, ...asked } = folder;
+  return change(["folder", "add", JSON.stringify(asked), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder");
 }
 
 export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) =>

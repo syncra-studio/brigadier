@@ -291,6 +291,9 @@ fn launch(data: &Path, id: &str, sid: &str, due: u64, start: &[String]) -> Optio
         Err(e) => Some(e.to_string()),
     };
     crate::queue::wake::now();
+    if error.is_none() {
+        let _ = core::spaces::land(data, sid, id);
+    }
     let error = error?;
     let made = core::session_dir(data, sid).join("session.json").exists();
     let _ = change(data, |saved| {
@@ -384,6 +387,14 @@ pub fn pass(data: &Path) {
         }
         Err(e) => eprintln!("brigadierd: schedules: {e}"),
     }
+}
+
+/// Schedule `id`'s project and its runs' chats, for a folder made to keep them.
+pub fn runs_of(data: &Path, id: &str) -> io::Result<(Option<String>, Vec<String>)> {
+    let mut saved = read(data)?;
+    let s = find(&mut saved, id)?;
+    let runs = s.runs.iter().filter_map(|r| r.session.clone()).collect();
+    Ok((opt(&s.start, "--project").map(String::from), runs))
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {

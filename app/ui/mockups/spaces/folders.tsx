@@ -186,7 +186,7 @@ export function FolderRow({ name, open, rows, badged = false, naming = false, li
   );
 }
 
-/** A live folder's icon: the folder, a corner cut away (mockup.css's live-cut), and its small mark (sized size-2.5) in the corner. */
+/** A live folder's icon: the folder, a corner cut away (theme.css's live-cut), and its small mark (sized size-2.5) in the corner. */
 function LiveIcon({ folder, mark }: { folder: ReactNode; mark: ReactNode }) {
   return (
     <span className="relative flex shrink-0">

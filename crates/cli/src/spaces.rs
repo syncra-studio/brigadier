@@ -3,7 +3,7 @@
 
 use crate::arg;
 use brigadier_core::projects::{self, Roots};
-use brigadier_core::spaces::{self, Folder, Saved, Space, Spot, err};
+use brigadier_core::spaces::{self, Folder, Live, Saved, Space, Spot, err};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -43,6 +43,9 @@ fn chats(data: &Path, ids: &[String]) -> io::Result<Vec<(String, Option<String>)
 
 /// Puts the chats in `f`, each one it takes; one it doesn't refuses them all.
 fn put(s: &mut Saved, f: &Folder, chats: &[(String, Option<String>)]) -> io::Result<()> {
+    if f.live.is_some() && !chats.is_empty() {
+        return err("A live folder fills itself.");
+    }
     if let Some((id, _)) = chats.iter().find(|(id, p)| !s.reaches(f, id, p.as_deref())) {
         return err(format!(
             "{id} can't go in \"{}\": it's in another space or project.",
@@ -178,17 +181,32 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 name: String,
                 #[serde(flatten)]
                 spot: Spot,
+                #[serde(default)]
+                live: Option<Live>,
             }
-            let new: New = parse(arg(args, 2)?, "folder")?;
+            let mut new: New = parse(arg(args, 2)?, "folder")?;
             spaces::check_id(&new.id)?;
             let name = spaces::name(&new.name, "folder")?;
             let held = chats(data, &args[3..])?;
+            // A schedule's runs: in its project's group, its runs so far in it.
+            let mut runs = vec![];
+            if let Some(Live::Runs { schedule }) = &new.live {
+                (new.spot.project, runs) = crate::schedules::runs_of(data, schedule)?;
+                new.spot.parent = None;
+            }
             if let Some(p) = &new.spot.project {
                 projects::get(data, p)?;
             }
             spaces::change(data, |s| {
                 if s.folder(&new.id).is_some() {
                     return err(format!("folder id {} is taken", new.id));
+                }
+                if let Some(p) = &new.spot.project {
+                    new.spot.space = s.of_project(p).to_string();
+                }
+                let space = &new.spot.space;
+                if (s.folders.iter()).any(|f| f.live.is_some() && f.live == new.live && (new.live != Some(Live::Pulls) || &f.space == space)) {
+                    return err("That live folder is there already.");
                 }
                 let spot = s.spot(new.spot)?;
                 let f = Folder {
@@ -200,8 +218,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     place: spot.place,
                     open: true,
                     pinned: None,
+                    live: new.live,
                 };
                 put(s, &f, &held)?;
+                for run in runs {
+                    s.within.insert(run, f.id.clone());
+                }
                 s.folders.push(f);
                 Ok(())
             })?
