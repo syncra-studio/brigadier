@@ -411,6 +411,7 @@ fn ask(
 }
 
 /// `f` with the front lane shut: what the background refuses comes back as it is.
+#[cfg(not(windows))]
 pub(super) fn no_lane<T>(f: impl FnOnce() -> T) -> T {
     NO_LANE.set(true);
     let done = f();

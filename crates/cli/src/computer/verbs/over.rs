@@ -101,6 +101,7 @@ pub(super) fn note(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> String {
 
 /// A picture of each of them beside the window's `first`, numbered on from it: a window's
 /// picture holds that window alone.
+#[cfg(not(windows))]
 pub(super) fn shots(data: &Path, s: &Sess, first: &Path, here: &dyn Fn() -> bool) -> String {
     let shown = windows(data, s.pid, here).unwrap_or_default();
     let n: u64 = (first.file_stem().and_then(|n| n.to_str()))
