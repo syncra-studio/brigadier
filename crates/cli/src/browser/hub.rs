@@ -83,22 +83,19 @@ pub(super) fn page_for(owner: &str) -> Option<(u64, Sender<String>)> {
     page.or(pages.last()).map(|(c, out, _)| (*c, out.clone()))
 }
 
-/// Connection `conn` went: what waits on it fails at once, the tabs paused in its chat go on
-/// unless another window shows it, and with no window left every paused tab goes with it.
+/// Connection `conn` went: what waits on it fails at once, the tabs paused from it go on, and
+/// with no window left every paused tab goes with it.
 pub fn leave(conn: u64) {
     let mut pages = lock(&HUB.pages);
-    let chat = pages.iter().find(|p| p.0 == conn).map(|p| p.2.clone());
     pages.retain(|(c, _, _)| *c != conn);
     lock(&HUB.calls).retain(|_, (c, _)| *c != conn);
     if pages.is_empty() {
         lock(&HUB.paused).clear();
         HUB.pause_changed.notify_all();
         handoff::ended();
-    } else if let Some(chat) = chat.filter(|c| !c.is_empty() && !pages.iter().any(|p| &p.2 == c)) {
+    } else {
         drop(pages);
-        for tab in handoff::closed(&chat) {
-            set_paused(&tab, false);
-        }
+        handoff::closed(conn);
     }
 }
 
@@ -118,6 +115,8 @@ pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
             // How many of the tab's agent's (arg 5) calls the hand-back lets go on: with none, the
             // app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
+            let from = page_for(session).filter(|_| arg(4) == "true");
+            handoff::by(arg(3), from.map(|(conn, _)| conn));
             handoff::noted(data, session, arg(3), arg(4) == "true", arg(6));
             let mine = waiting.iter().filter(|w| arg(5).is_empty() || *w == arg(5));
             return Ok(json!({"ok": true, "waiting": mine.count()}));

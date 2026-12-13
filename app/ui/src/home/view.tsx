@@ -179,7 +179,7 @@ export function HomeView(props: HomeProps) {
   useEffect(() => {
     const key = props.draft;
     if (bar || key === undefined) return;
-    const save = () => void flushDraft(daemonRun, key);
+    const save = () => void flushDraft(daemonRun, key, true);
     const take = () =>
       void freshDraft(daemonRun, key).then((now) => {
         if (!now || JSON.stringify(now.parts) === JSON.stringify(field.current?.parts())) return;

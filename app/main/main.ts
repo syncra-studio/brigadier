@@ -24,7 +24,7 @@ import { serveNotices } from "./notices";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
-import { addMain, bringForward, frontMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
+import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
@@ -336,7 +336,7 @@ function setMenu(): void {
     isSettingsWindow(window) && command !== "undo" ? toMain(settingsKit, command, paths) : window?.webContents.send("menu", command, paths);
   // The page asks for it with its space (windows.ts); one closed to the menu bar comes back instead, and the first launch's waits for its intro.
   const newWindow = (window: BrowserWindow | undefined) => {
-    const main = window && !isSettingsWindow(window) ? window : frontMain();
+    const main = isMain(window) ? window : frontMain();
     if (main && !main.isVisible()) bringForward(main);
     else if (!main) openWindow();
     else if (introSeen(dataDir)) tell(main, "new-window");

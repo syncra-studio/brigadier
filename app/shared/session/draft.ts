@@ -129,12 +129,14 @@ export function draftState(uncertain: Uncertain) {
     drafts.set(id, draft);
     for (const watch of watchers) watch();
     clearTimeout(timers.get(id));
-    timers.set(id, setTimeout(() => void write(run, id), isEmpty(draft) ? 0 : SAVE_MS));
+    timers.set(id, setTimeout(() => (timers.delete(id), void write(run, id)), isEmpty(draft) ? 0 : SAVE_MS));
   }
 
-  /** Saves the latest draft before Rust takes it back to Home on Discard. */
-  function flushDraft(run: Runner, id: string): Promise<boolean> {
+  /** Saves the latest draft before Rust takes it back to Home on Discard; `typedOnly`, only what was typed here and not saved yet. */
+  function flushDraft(run: Runner, id: string, typedOnly = false): Promise<boolean> {
+    if (typedOnly && !timers.has(id)) return Promise.resolve(true);
     clearTimeout(timers.get(id));
+    timers.delete(id);
     return drafts.has(id) ? write(run, id) : Promise.resolve(true);
   }
 

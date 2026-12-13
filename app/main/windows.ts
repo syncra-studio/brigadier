@@ -22,7 +22,7 @@ export const frontMain = (): BrowserWindow | null => live()[0] ?? null;
 export const mainCount = () => live().length;
 export const isMain = (window: BrowserWindow | null | undefined): window is BrowserWindow => !!window && live().includes(window);
 /** The first main window still open: it alone keeps the detached device windows (device-windows.ts). */
-export const oldestMain = (): BrowserWindow | null => live().at(-1) ?? null;
+export const oldestMain = (): BrowserWindow | null => live().sort((a, b) => a.id - b.id)[0] ?? null;
 /** The window that shows `chat`, else the front one. */
 export const mainFor = (chat: string): BrowserWindow | null => live().find((each) => shows.get(each.webContents.id) === chat) ?? frontMain();
 /** Runs `then` when a main window opens, comes to the front, retitles or closes. */
