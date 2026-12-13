@@ -190,10 +190,9 @@ pub fn ensure(
     }
     create(spec, project, base, None, title, None)?;
     if carry {
-        copy::carry(&spec.dir)
-    } else {
-        Ok(())
+        copy::carry(&spec.dir)?;
     }
+    Ok(())
 }
 
 /// Makes the session's worktree from `base`, else the project's current branch, with its files to copy. A failure undoes what
