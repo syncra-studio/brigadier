@@ -2,7 +2,7 @@
 export const evidenceNames = ["Screenshot", "Location", "Recent actions", "System details", "App log", "Daemon log", "Agent log", "Error shown"] as const;
 export type EvidenceName = (typeof evidenceNames)[number];
 export type Evidence = Partial<Record<EvidenceName, string>>;
-export type PublicDraft = { title: string; body: string; duplicate?: number | null };
+export type PublicDraft = { title: string; body: string; duplicate?: number | null; duplicate_title?: string | null; duplicate_url?: string | null };
 export type Posted = { url: string; warning?: string | null; browser?: boolean; text?: string | null };
 export type Runner = (args: string[]) => Promise<Record<string, any>>;
 export function redact(text: string): string {
@@ -63,7 +63,7 @@ type Publication = {
 export async function publish(run: Runner, { drafts, evidence, included, png, posted, onPosted, onCode, onBrowser }: Publication) {
   if (!(await run(["feedback", "account"])).signed_in) {
     const auth = await run(["feedback", "sign-in"]);
-    if (auth.state === "no-gh") throw new Error("Install the GitHub CLI on your computer, then try again.");
+    // With no GitHub CLI, posting opens GitHub with the report filled in.
     if (auth.state === "code") {
       onCode({ code: auth.code, url: auth.url });
       try {

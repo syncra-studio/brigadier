@@ -32,7 +32,7 @@ import { ExtensionsSheet } from "./settings/plugins-sheet";
 import { AddProjectSheet } from "./projects/sheet";
 import { landing, listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
-import { FeedbackDialog } from "./feedback/dialog";
+import { FeedbackBar } from "./feedback/bar";
 import { FolderDrop } from "./shell/folder-drop";
 import { keepInSidebar, useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
@@ -309,7 +309,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
       {sheet}
       <ProjectSettingsHost />
       <RemoveProjectHost />
-      <FeedbackDialog />
+      <FeedbackBar />
       {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
       <CloseDeviceDialog />
       <FolderDrop />
