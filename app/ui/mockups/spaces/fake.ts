@@ -1,5 +1,6 @@
 // Mockup only: the Spaces drawings' made-up projects, spaces, folders and chats, and a fake daemon (scheduled/fake.ts's,
 // copied) that also answers the New project page's nearby folders. Not the app.
+import { DEFAULT_PINS } from "../../../shared/pins";
 import type { Project } from "../../../shared/rows";
 import type { Schedule } from "../../../shared/schedules";
 import { firstRun } from "../../../shared/scheduled";
@@ -108,10 +109,6 @@ export const spaceIdOf = (each: SessionRow) => (each.project ? (IN_WORK.includes
 export const rowsOf = (...ids: string[]) => ids.map((id) => ROWS.find((each) => each.id === id)!);
 export const rowsIn = (projectId: string | null) => ROWS.filter((each) => each.project === projectId);
 
-const PINS = [
-  { id: "page:home", kind: "page", page: "home" },
-  { id: "page:pulls", kind: "page", page: "pulls" },
-];
 const MODELS = [{ provider: "claude-code", label: "Claude Code", mark: null, account: null, models: [{ id: "default", name: "Default", efforts: ["low", "medium", "high"], defaultEffort: "medium" }], levels: ["ask", "auto"], level: "auto", held: false }];
 // New space's folders beside your projects.
 const NEARBY = ["blog", "infra", "design-system", "scripts", "talks"].map((name, at) => ({ path: `/Users/sam/code/${name}`, name, used: at }));
@@ -121,7 +118,7 @@ function answer(args: string[]): object | null {
   if (verb === "projects") return sub === "nearby" ? { repos: NEARBY } : sub === "github" ? { github: { gh: "missing" } } : sub ? {} : { found: [], parent: "/Users/sam/code/" };
   if (verb === "settings") return { settings: {} };
   if (verb === "models") return { groups: MODELS };
-  if (verb === "pins") return { rev: 1, pins: PINS };
+  if (verb === "pins") return { rev: 1, pins: DEFAULT_PINS };
   if (verb === "tabs") return { rev: 1, active: "chat", tabs: [] };
   if (verb === "panel") return { rev: 1, wrev: 1, width: null, owners: {} };
   if (verb === "draft") return {};
