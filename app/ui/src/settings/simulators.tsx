@@ -216,7 +216,8 @@ function SimulatorsView({
       <>
         <SettingsSection title={W.gets}>
           <SettingsCard>
-            {W.getsRows.map(([title, line], index) => (
+            {/* The first row is iOS, a Mac's alone. */}
+            {W.getsRows.map(([title, line], index) => (MAC || index > 0) && (
               <SettingsRow key={title} icon={[<Phone />, <Phone />, <Cursor />][index]} label={title} description={line} />
             ))}
           </SettingsCard>
@@ -348,7 +349,7 @@ function SimulatorsView({
                 </SettingsRow>
               ))
             ) : (
-              <SettingsRow icon={<Phone />} label={DW.none} description="Install a runtime or Android SDK above, then create a device." />
+              <SettingsRow icon={<Phone />} label={DW.none} description={MAC && ios ? "Install a runtime or Android SDK above, then create a device." : "Install the Android SDK above, then create a device."} />
             )}
           </SettingsCard>
           <ConfirmDialog

@@ -118,6 +118,12 @@ fn simulators_entry(data: &Path) -> Value {
     let installed = has_files || marker.exists();
     let on = installed && simulators_on(data);
     let disk: u64 = dirs.iter().map(|d| mods::disk_bytes(&data.join(d))).sum();
+    // iOS Simulators run on a Mac alone.
+    let what = if cfg!(target_os = "macos") {
+        "iOS Simulators and Android emulators"
+    } else {
+        "Android emulators"
+    };
     let path = data
         .join("simulator")
         .exists()
@@ -128,8 +134,8 @@ fn simulators_entry(data: &Path) -> Value {
         "name": "Simulators",
         "version": env!("CARGO_PKG_VERSION"),
         "tier": "first_party",
-        "line": "Drive iOS Simulators and Android emulators live.",
-        "about": "Streams iOS Simulators and Android emulators inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds.",
+        "line": format!("Drive {what} live."),
+        "about": format!("Streams {what} inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds."),
         "maker": "Brigadier",
         "installed": installed,
         "on": on,

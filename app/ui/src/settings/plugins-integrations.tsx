@@ -71,7 +71,10 @@ function statusBadge(mod: ModItem): ReactNode {
 function removeCopy(mod: ModItem): string {
   if (mod.id === "voice") return "Removes the Voice extension and its 549 MB speech model from this computer. You can install it again any time.";
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
-  if (mod.id === "simulators") return "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay.";
+  if (mod.id === "simulators")
+    return window.brigadier?.platform === "darwin"
+      ? "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay."
+      : "Stops booted devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
   return `Removes ${mod.name} and all files inside its extension folder. Sessions already running keep it until they end.`;
 }
@@ -253,7 +256,7 @@ export function IntegrationDetailsPage({
             )}
           </SettingsSection>
         )}
-        <Information rows={info} title="On this Mac" card />
+        <Information rows={info} title={window.brigadier?.platform === "darwin" ? "On this Mac" : "On this computer"} card />
       </SettingsPage>
       <ConfirmDialog
         open={removing}
