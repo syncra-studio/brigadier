@@ -232,11 +232,10 @@ pub(super) fn measured_in(
     {
         Some(r) => {
             // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
-            let wid = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            let cmds = || core::adapters::checks(&r.command);
             let kept = (r.exit.is_none() && !cwd.is_empty() && r.only_checks())
-                .then(|| crate::check::kept_by(Path::new(cwd), wid, began, r.at))
-                .filter(|k| !k.is_empty())
-                .map(|k| k.into_iter().find(|&e| e != 0).unwrap_or(0));
+                .then(|| crate::check::kept_for(Path::new(cwd), &cmds()))
+                .flatten();
             let disk = if r.exit.or(kept) == Some(0) && r.after.is_empty() {
                 disk_edits_after(cwd, r.at)
             } else {

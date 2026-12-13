@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod kept;
 mod seen;
 use kept::list;
-pub use kept::{kept_at, kept_by};
+pub use kept::{kept_at, kept_for};
 use seen::seen;
 
 pub const HELP: &str = include_str!("check.txt");

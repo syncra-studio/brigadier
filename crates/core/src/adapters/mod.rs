@@ -27,7 +27,7 @@ pub use files::{
     uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
-pub use programs::{last_part, programs, runs_check};
+pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
 pub use shell::{relay_call, shell_step, unwrap_shell};

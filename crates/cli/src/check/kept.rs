@@ -53,24 +53,26 @@ pub fn kept_at(dir: &Path, head: &str) -> Vec<String> {
     lines
 }
 
-/// The exits of the checks `by` ran in `dir`'s repository, kept for its HEAD now, that ended in
-/// `from..=to`: a `brigadier check … | tail`'s own, which its line's exit isn't [D45].
-pub fn kept_by(dir: &Path, by: &str, from: u64, to: u64) -> Vec<i64> {
-    let Some((_, head, repo)) = top_and_head(dir) else {
-        return vec![];
-    };
+/// The exit kept for HEAD now in `dir`'s repository for each of `cmds`, run here or reused: the
+/// first failure's, else 0. None unless every one is kept: a `brigadier check … | tail`'s own [D45].
+pub fn kept_for(dir: &Path, cmds: &[String]) -> Option<i64> {
+    let (_, head, repo) = top_and_head(dir)?;
     let cache = CACHE.0.lock().unwrap();
-    (cache.values())
-        .filter_map(|s| match s {
-            Slot::Done {
-                head: h,
-                what: (r, ..),
-                exit,
-                by: b,
-                at,
-                ..
-            } if *r == repo && *h == head && b == by && (from..=to).contains(at) => Some(*exit),
-            _ => None,
-        })
-        .collect()
+    let exit = |cmd: &String| {
+        (cache.values())
+            .filter_map(|s| match s {
+                Slot::Done {
+                    head: h,
+                    what: (r, _, c),
+                    exit,
+                    at,
+                    ..
+                } if *r == repo && *h == head && c == cmd => Some((*at, *exit)),
+                _ => None,
+            })
+            .max()
+            .map(|(_, e)| e)
+    };
+    let exits = (cmds.iter()).map(exit).collect::<Option<Vec<i64>>>()?;
+    (!exits.is_empty()).then(|| exits.into_iter().find(|&e| e != 0).unwrap_or(0))
 }
