@@ -87,7 +87,7 @@ function addPin(pin: Pin): void {
 
 export const pinPage = (page: AppPagePinId) => addPin({ id: pagePinId(page), kind: "page", page });
 
-export const pinPlace = (place: Place) => addPin({ ...place, id: place.kind === "page" ? pagePinId(place.page) : newPinId() } as Pin);
+export const pinPlace = (place: Place, id = place.kind === "page" ? pagePinId(place.page) : newPinId()) => addPin({ ...place, id } as Pin);
 
 export function togglePin(place: Place): void {
   const existing = findPin(shown, place);

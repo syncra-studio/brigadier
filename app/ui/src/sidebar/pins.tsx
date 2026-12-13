@@ -1,4 +1,4 @@
-import { type ComponentProps, type ComponentType, createElement, type DragEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ComponentType, createElement, type DragEvent, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -20,7 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
-import { BarChart, Clock, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
+import { BarChart, Clock, Folder as FolderIcon, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
 import { BarChartFilled, ClockFilled, GlobeFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
@@ -29,8 +29,11 @@ import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
 import { sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
-import { SPRINGS, spring } from "./motion";
-import { orderPins, pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
+import { setSpaceHere } from "./here";
+import { LiveIcon } from "./live";
+import { usePinDrag } from "./pin-drag";
+import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
+import { editFolder, foldProject, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 export * from "./pin-store";
@@ -53,69 +56,7 @@ export function runPinCommand(id: string): boolean {
 
 // The Pull requests tile's count: the open PRs waiting on your review, the page's own read.
 const REVIEW = ["is:open user-review-requested:@me"];
-const PIN_DRAG = "application/x-brigadier-pin";
 const ADD_SLOT = "add";
-
-/**
- * Each tile springs from where it shows to its slot when pins move, come or go, or a row takes more or fewer. A
- * width change alone (the sidebar's edge dragged) just follows. The slot holds the layout box; its tile moves.
- */
-function useTileMotion(nav: RefObject<HTMLElement | null>): void {
-  const last = useRef<{ at: Map<string, DOMRect>; across: number }>({ at: new Map(), across: 0 });
-  const moving = useRef(new WeakMap<Element, Animation>());
-  const settle = (resized: boolean) => {
-    const list = nav.current;
-    if (!list) return;
-    const box = list.getBoundingClientRect();
-    if (!box.width) return;
-    const slots = [...list.children] as HTMLElement[];
-    const at = new Map<string, DOMRect>();
-    for (const slot of slots) {
-      const r = slot.getBoundingClientRect();
-      at.set(slot.dataset.pinSlot!, new DOMRect(r.x - box.x, r.y - box.y, r.width, r.height));
-    }
-    const top = [...at.values()][0]?.y ?? 0;
-    const across = [...at.values()].filter((each) => Math.abs(each.y - top) < 1).length;
-    const was = last.current;
-    last.current = { at, across };
-    if (was.at.size === 0 || (resized && across === was.across)) return;
-    const reflow = [...at].some(([key, now]) => Math.abs((was.at.get(key)?.width ?? now.width) - now.width) > 0.5);
-    const motion = spring(reflow ? SPRINGS.tileReflow : SPRINGS.tileMove);
-    if (!motion.duration) return;
-    for (const slot of slots) {
-      const tile = slot.firstElementChild as HTMLElement | null;
-      const now = at.get(slot.dataset.pinSlot!)!;
-      const then = was.at.get(slot.dataset.pinSlot!);
-      if (!tile) continue;
-      if (then && Math.abs(then.x - now.x) < 0.5 && Math.abs(then.y - now.y) < 0.5 && Math.abs(then.width - now.width) < 0.5) continue;
-      // From where it shows, maybe mid-spring: its old slot plus how far the spring still has it off its slot.
-      const shown = tile.getBoundingClientRect();
-      const x = then ? then.x + shown.x - box.x - 2 * now.x : 0;
-      const y = then ? then.y + shown.y - box.y - 2 * now.y : 0;
-      const width = then ? then.width + shown.width - now.width : 0;
-      moving.current.get(tile)?.cancel();
-      const frames: Keyframe[] = then
-        ? [
-            { translate: `${x}px ${y}px`, width: `${width}px` },
-            { translate: "0px 0px", width: "100%" },
-          ]
-        : [
-            { opacity: 0, scale: 0.8 },
-            { opacity: 1, scale: 1 },
-          ];
-      moving.current.set(tile, tile.animate(frames, motion));
-    }
-  };
-  useLayoutEffect(() => settle(false));
-  useEffect(() => {
-    const list = nav.current;
-    if (!list) return;
-    const watch = new ResizeObserver(() => settle(true));
-    watch.observe(list);
-    return () => watch.disconnect();
-  }, []);
-}
-
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
@@ -185,6 +126,7 @@ function PinTile({
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
   const liveDevice = useDeviceName(pin.kind === "device" ? pin.device : undefined);
   const { rows, projects } = useDaemon();
+  const { folders } = useSpaces();
   const [broken, setBroken] = useState<string | null>(null);
   let fullLabel: string;
   let icon: ReactNode;
@@ -218,6 +160,10 @@ function PinTile({
     const project = projects?.find((each) => each.id === pin.project);
     fullLabel = project?.name || pin.label;
     icon = <ProjectBadge id={pin.project} name={fullLabel} icon={project?.icon} colour={project?.colour} size="size-icon-lg text-badge" />;
+  } else if (pin.kind === "folder") {
+    const folder = folders.find((each) => each.id === pin.folder);
+    fullLabel = folder?.name || pin.label;
+    icon = folder?.live ? <LiveIcon live={folder.live} open={false} /> : <FolderIcon aria-hidden />;
   } else if (pin.kind === "settings") {
     fullLabel = pin.label;
     if (pin.route.startsWith("plugins/")) icon = <Plugin aria-hidden />;
@@ -265,13 +211,16 @@ function PinTile({
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
   const every = useDaemon();
-  // A pin to a session or project that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
+  const spaces = useSpaces();
+  // A pin to a session, project or folder that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
   const pins = usePins().filter((pin) =>
     pin.kind === "session" || (pin.kind === "tab" && pin.owner)
       ? !every.rows || every.rows.some((row) => row.id === (pin.kind === "session" ? pin.session : pin.owner))
       : pin.kind === "project" || ((pin.kind === "note" || pin.kind === "tab") && pin.project)
         ? !every.projects || every.projects.some((project) => project.id === pin.project)
-        : true,
+        : pin.kind === "folder"
+          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder)
+          : true,
   );
   const hash = useHash();
   const devices = useViews();
@@ -343,8 +292,18 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     } else if (pin.kind === "project") (newSession(pin.project), showProject(pin.project, false));
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
-    else window.location.hash = prPageHash(pin.ref);
+    else if (pin.kind === "folder") {
+      // Its space, with it and the folders and group it's in open.
+      const folder = spaces.folders.find((each) => each.id === pin.folder);
+      if (!folder) return;
+      setSpaceHere(folder.space);
+      for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(at.id, { open: true });
+      const project = every.projects?.find((each) => each.id === folder.project);
+      if (project && spaces.folded(project)) void foldProject(project, false);
+    } else window.location.hash = prPageHash(pin.ref);
   };
+
+  const { nav, lift, laid, onDragOver, onDragLeave, onDrop, tileDrag } = usePinDrag(pins);
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -355,40 +314,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       if (!fallback && origin && originOf(page.url) === origin) fallback = page.favicon;
     }
     return fallback;
-  };
-
-  // A dragged tile lifts out; the rest make room where it would land as the pointer moves, and a drop puts it there.
-  const nav = useRef<HTMLElement>(null);
-  const dragging = useRef<string | null>(null);
-  const [lift, setLift] = useState<{ id: string; at: number } | null>(null);
-  const from = lift ? pins.findIndex((each) => each.id === lift.id) : -1;
-  const laid = from < 0 ? pins : pins.toSpliced(from, 1).toSpliced(lift!.at, 0, pins[from]!);
-  useTileMotion(nav);
-
-  const liftTo = (at: number) => {
-    if (!lift || at < 0 || at === lift.at) return;
-    window.brigadier?.haptic("generic");
-    setLift({ id: lift.id, at });
-  };
-
-  const onDragOver = (event: DragEvent<HTMLElement>) => {
-    if (!event.dataTransfer.types.includes(PIN_DRAG) || !lift) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    const over = [...event.currentTarget.children].find((slot) => {
-      const box = slot.getBoundingClientRect();
-      return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
-    }) as HTMLElement | undefined;
-    const key = over?.dataset.pinSlot;
-    if (key) liftTo(key === ADD_SLOT ? laid.length - 1 : laid.findIndex((each) => each.id === key));
-  };
-
-  const onDrop = (event: DragEvent) => {
-    event.preventDefault();
-    const next = laid.map((each) => each.id);
-    if (lift && next.some((each, at) => each !== pins[at]?.id)) orderPins(next);
-    dragging.current = null;
-    setLift(null);
   };
 
   // What's in front, each offered once till it's pinned: the front tab's page, note or tab, the PR, extension or
@@ -431,7 +356,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       data-count={pins.length + 1}
       className="sidebar-tiles shrink-0"
       onDragOver={onDragOver}
-      onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node) && liftTo(from)}
+      onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       {laid.map((pin, index) => (
@@ -443,16 +368,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
           lifted={lift?.id === pin.id}
           onOpen={() => openPin(pin)}
-          drag={{
-            onDragStart: (event) => {
-              dragging.current = pin.id;
-              event.dataTransfer.setData(PIN_DRAG, pin.id);
-              event.dataTransfer.effectAllowed = "move";
-              // Emptied once the drag has its picture of the tile.
-              requestAnimationFrame(() => dragging.current === pin.id && setLift({ id: pin.id, at: index }));
-            },
-            onDragEnd: () => ((dragging.current = null), setLift(null)),
-          }}
+          drag={tileDrag(pin, index)}
         />
       ))}
       <div data-pin-slot={ADD_SLOT}>

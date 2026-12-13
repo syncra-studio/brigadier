@@ -1,4 +1,4 @@
-import { type CSSProperties, type DragEvent, useState } from "react";
+import { type CSSProperties, type DragEvent, useEffect, useRef, useState } from "react";
 
 import { view } from "../daemon";
 import { store } from "../onboarding/api";
@@ -37,6 +37,24 @@ export const litFolder = store<string | null>(null);
 
 type Item = { id: string; key: number };
 
+// A drag's end as the page sees it: let go anywhere, or, when its source went mid-drag and its dragend with it, the
+// next plain mouse or key event (none comes while a drag lasts).
+const ENDS = ["drop", "dragend", "mousemove", "mousedown", "keydown"] as const;
+
+/** While `on`, calls `done` once the drag ends however it ends, after whatever its drop does. */
+export function useDragEnd(on: boolean, done: () => void): void {
+  const latest = useRef(done);
+  latest.current = done;
+  useEffect(() => {
+    if (!on) return;
+    const end = () => setTimeout(() => latest.current());
+    for (const each of ENDS) window.addEventListener(each, end, true);
+    return () => {
+      for (const each of ENDS) window.removeEventListener(each, end, true);
+    };
+  }, [on]);
+}
+
 /** The key that sorts what's dropped `before` the item of that id (null: last) among `items`, sorted high first. */
 function keyAt(items: Item[], before: string | null) {
   const at = before === null ? items.length : items.findIndex((each) => each.id === before);
@@ -64,6 +82,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
     if (next?.zone !== drop?.zone || next?.before !== drop?.before || next?.y !== drop?.y || next?.into !== drop?.into) setDrop(next);
     if (litFolder.get() !== (next?.into ?? null)) litFolder.set(next?.into ?? null);
   };
+  useDragEnd(drop !== null, () => show(null));
   return (zone, rows, pinning, takes, level, pinned) => {
     const items: Item[] = pinned
       ? pinned

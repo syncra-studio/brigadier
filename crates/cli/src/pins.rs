@@ -1,5 +1,5 @@
 //! `pins [add <json> | remove <id> | order <id>...]`: the sidebar's pinned places (app pages, web
-//! pages, notes, sessions, tabs, projects, Settings and Extensions pages, devices and PRs), kept in
+//! pages, notes, sessions, tabs, projects, folders, Settings and Extensions pages, devices and PRs), kept in
 //! `pins.json` in the data folder across every project. Every change answers the whole list with a
 //! `rev` that only grows so the app reconciles by id.
 
@@ -78,6 +78,12 @@ pub enum Pin {
         project: String,
         label: String,
     },
+    /// A folder of chats in a space.
+    Folder {
+        id: String,
+        folder: String,
+        label: String,
+    },
     /// A Settings route, `plugins/<detail>` for an extension's page in the Extensions sheet.
     Settings {
         id: String,
@@ -106,6 +112,7 @@ impl Pin {
             | Pin::Session { id, .. }
             | Pin::Tab { id, .. }
             | Pin::Project { id, .. }
+            | Pin::Folder { id, .. }
             | Pin::Settings { id, .. }
             | Pin::Device { id, .. }
             | Pin::Pr { id, .. } => id,
@@ -120,6 +127,7 @@ impl Pin {
             | Pin::Session { label, .. }
             | Pin::Tab { label, .. }
             | Pin::Project { label, .. }
+            | Pin::Folder { label, .. }
             | Pin::Settings { label, .. }
             | Pin::Device { label, .. }
             | Pin::Pr { label, .. } => Some(label),
@@ -145,6 +153,7 @@ impl Pin {
                 target.as_deref().unwrap_or(tab)
             ),
             Pin::Project { project, .. } => project.clone(),
+            Pin::Folder { folder, .. } => folder.clone(),
             Pin::Settings { route, .. } => route.clone(),
             Pin::Device { device, .. } => device.clone(),
             Pin::Pr { pr, .. } => pr.to_lowercase(),
@@ -325,6 +334,7 @@ fn validate(pin: Pin) -> io::Result<Pin> {
                     "Tab"
                 }
                 Pin::Project { project, .. } => core::check_id(project).map(|()| "Project")?,
+                Pin::Folder { folder, .. } => core::spaces::check_id(folder).map(|()| "Folder")?,
                 Pin::Settings { route, .. } => {
                     check_place("Settings page", route).map(|()| "Settings")?
                 }
@@ -399,7 +409,7 @@ pub(crate) fn drop_device(data: &Path, device: &str) -> io::Result<()> {
     )
 }
 
-fn drop_where(data: &Path, gone: impl Fn(&Pin) -> bool) -> io::Result<()> {
+pub(crate) fn drop_where(data: &Path, gone: impl Fn(&Pin) -> bool) -> io::Result<()> {
     let _lock = projects::lock(data, "pins.lock")?;
     let mut saved = read(data)?;
     let before = saved.pins.len();

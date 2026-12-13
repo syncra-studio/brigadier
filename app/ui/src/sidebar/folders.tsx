@@ -14,6 +14,7 @@ import { store } from "../onboarding/api";
 import { LiveIcon, useLive } from "./live";
 import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
 import { FOLDER, nextMove } from "./motion";
+import { PinMenuItem } from "./pin-menu";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, putInFolder } from "./spaces";
 import type { SessionRow } from "./words";
@@ -294,6 +295,7 @@ function FolderMenuItems({ folder, entry, live }: { folder: Folder; entry: Folde
         {folder.pinned ? <Unpin /> : <Pin />}
         {folder.pinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
+      <PinMenuItem place={{ kind: "folder", folder: folder.id, label: folder.name }} />
       <DropdownMenuItem onClick={() => namingFolder.set(folder.id)}>
         <Pencil />
         Rename

@@ -1,5 +1,5 @@
 // Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
-// session's tabs, projects, Settings and Extensions pages, devices and pull requests.
+// session's tabs, projects, folders, Settings and Extensions pages, devices and pull requests.
 
 export type AppPagePinId = "pulls" | "notes" | "scheduled" | "extensions" | "usage";
 
@@ -10,11 +10,12 @@ export type SessionPin = { id: string; kind: "session"; session: string; label: 
 /** A session's tab (`owner`), or Home's in `project` (`owner` empty): `tab` fronts that very tab while it's open, else its kind opens on `target`. */
 export type TabPin = { id: string; kind: "tab"; owner: string; project: string; tab: string; tabKind: string; target?: string; label: string };
 export type ProjectPin = { id: string; kind: "project"; project: string; label: string };
+export type FolderPin = { id: string; kind: "folder"; folder: string; label: string };
 /** A Settings route; `plugins/<detail>` is an extension's page in the Extensions sheet. */
 export type SettingsPin = { id: string; kind: "settings"; route: string; label: string };
 export type DevicePin = { id: string; kind: "device"; device: string; label: string };
 export type PrPin = { id: string; kind: "pr"; ref: string; label: string };
-export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | ProjectPin | SettingsPin | DevicePin | PrPin;
+export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | ProjectPin | FolderPin | SettingsPin | DevicePin | PrPin;
 /** A place not pinned yet: a pin with no id. */
 export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"> : never) : never;
 
@@ -51,6 +52,7 @@ export function placeOf(pin: Place): string {
   if (pin.kind === "session") return pin.session;
   if (pin.kind === "tab") return `${pin.owner}/${pin.project}/${pin.tabKind}/${pin.target ?? pin.tab}`;
   if (pin.kind === "project") return pin.project;
+  if (pin.kind === "folder") return pin.folder;
   if (pin.kind === "settings") return pin.route;
   if (pin.kind === "device") return pin.device;
   return pin.ref.toLowerCase();
