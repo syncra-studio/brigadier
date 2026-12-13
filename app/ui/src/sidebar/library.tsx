@@ -10,7 +10,6 @@ import { newSession } from "../home/start";
 import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, PullRequestOpen, Settings, Unarchive } from "../icons";
 import { Stack, StickyNote } from "../icons/tab";
 import { errorText, run, store } from "../onboarding/api";
-import { nextProjectTint, useCandidates } from "../projects/adding";
 import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { openNote } from "../notes/route";
@@ -21,10 +20,10 @@ import { SearchField } from "../settings/archived-toolbar";
 import { openExtensions } from "../settings/plugins-nav";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
-import { CandidateDetail, CardButton, type Look, NotAddedSection, useAddFromLibrary } from "./library-adding";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
 import { ALL, type Space } from "./space";
+import { useSpaces } from "./spaces";
 import { UpdatesRow } from "./updates";
 import type { SessionRow } from "./words";
 import { attentionOf } from "../../../shared/rows";
@@ -165,7 +164,7 @@ const byPinThenSend = (a: SessionRow, b: SessionRow) => Number(Boolean(b.pinned)
 const lastUsed = (each: Space) => Math.max(each.project!.added, ...each.rows.map(placeOf));
 
 /**
- * Projects: a search over one list of every project in sections (in the sidebar, then the rest newest first), each row
+ * Projects: a search over one list of the projects added, in sections (each space's, then the rest newest first), each row
  * with its sidebar toggle; beside it the chosen project's sessions and Open, which lands on its space. ↑↓ choose, ↵ opens.
  */
 function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpace, onClose }: {
@@ -188,24 +187,20 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
   }, [library]);
   const typed = query.trim().toLowerCase();
   const found = spaces.filter((each) => each.project?.name.toLowerCase().includes(typed));
+  // Those in the sidebar under their space's name (no name with one space), then the rest newest first.
+  const seen = useSpaces();
+  const kept = found.filter((each) => !each.project!.out_of_sidebar);
   const sections: [string, Space[]][] = [
-    [SIDEBAR_WORDS.inSidebar, found.filter((each) => !each.project!.out_of_sidebar)],
+    ...seen.list.map((one): [string, Space[]] => [seen.list.length > 1 ? one.name : "", kept.filter((each) => seen.ofProject(each.project!) === one.id)]),
     [SIDEBAR_WORDS.notInSidebar, found.filter((each) => each.project!.out_of_sidebar).toSorted((a, b) => lastUsed(b) - lastUsed(a))],
   ];
   const order = sections.flatMap(([, list]) => list);
-  // Last, those not added yet, by the same search.
-  const more = useCandidates(query, false).order;
-  const keys = [...order.map((each) => each.id), ...more.map((each) => each.key)];
+  const keys = order.map((each) => each.id);
   const chosenKey = keys.find((key) => key === picked) ?? keys[0];
   const chosen = order.find((each) => each.id === chosenKey);
-  const candidate = more.find((each) => each.key === chosenKey);
-  const next = nextProjectTint(spaces.flatMap((each) => (each.project ? [each.project] : [])));
-  const [looked, setLook] = useState<Look | null>(null);
-  const look = candidate && (looked?.key === candidate.key ? looked : { key: candidate.key, tint: next, name: candidate.name });
   useEffect(() => {
     if (chosenKey) side.current?.querySelector(`[data-choose="${CSS.escape(chosenKey)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [chosenKey]);
-  const add = useAddFromLibrary(side, onClose, setPicked);
   const open = (each: Space) => {
     if (each.project!.out_of_sidebar) void keepInSidebar(each.project!, true);
     onSpace(each.id);
@@ -233,13 +228,12 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
           } else if (event.key === "Enter" && chosenKey && (target.tagName === "INPUT" || target.dataset.choose)) {
             event.preventDefault();
             if (chosen) open(chosen);
-            else if (candidate && look && !offline) add(candidate, false, look);
           }
         }}
       >
         <div className="flex shrink-0 items-center gap-1">
           <SearchField label={`Search ${plural(spaces.filter((each) => each.project).length, "project")}`} value={query} onChange={setQuery} />
-          <CardButton tip="New project" className="size-7 svg:size-icon-md" onClick={() => openAddProject()}>
+          <CardButton tip="Add project" className="size-7 svg:size-icon-md" onClick={() => openAddProject()}>
             <Plus />
           </CardButton>
         </div>
@@ -247,14 +241,14 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
           {keys.length === 0 ? (
             <div className="flex flex-col items-start gap-1 px-2 py-2">
               <p className="text-xs text-faint-foreground">{typed ? `No project matches “${query.trim()}”` : "No projects yet."}</p>
-              <button type="button" className="cursor-pointer rounded-control text-xs text-link hover:underline focus-visible:focus-ring" onClick={() => openAddProject(query.trim())}>
-                {typed ? "Add it as a new project" : "Add a project"}
+              <button type="button" className="cursor-pointer rounded-control text-xs text-link hover:underline focus-visible:focus-ring" onClick={() => openAddProject()}>
+                Add project
               </button>
             </div>
           ) : (
-            sections.map(([title, list]) => list.length > 0 && (
-              <section key={title} className="flex flex-col">
-                <p className="px-2 pt-3 pb-1 text-2xs font-semibold text-faint-foreground">{title}</p>
+            sections.map(([title, list], index) => list.length > 0 && (
+              <section key={index} className="flex flex-col">
+                {title ? <p className="px-2 pt-3 pb-1 text-2xs font-semibold text-faint-foreground">{title}</p> : <div className="pt-2" />}
                 <ul className="flex flex-col gap-px">
                   {list.map((each) => {
                     const project = each.project!;
@@ -289,12 +283,20 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
               </section>
             ))
           )}
-          <NotAddedSection items={more} chosen={chosenKey} onChoose={setPicked} onStay={(each) => !offline && add(each, true, { tint: next, name: "" })} />
         </div>
       </div>
-      {candidate && look && <CandidateDetail key={candidate.key} candidate={candidate} look={look} offline={offline} onLook={setLook} onAdd={(stay) => add(candidate, stay, look)} />}
       {chosen && <ProjectDetail item={chosen} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onClose={onClose} onLand={() => open(chosen)} />}
     </div>
+  );
+}
+
+/** A small icon button with its tip above. */
+function CardButton({ tip, className, ...props }: ComponentProps<"button"> & { tip: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<button type="button" aria-label={tip} className={cx("flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-icon-sm", className)} {...props} />} />
+      <TooltipContent side="top">{tip}</TooltipContent>
+    </Tooltip>
   );
 }
 

@@ -1,19 +1,22 @@
-import { useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
-import { ArrowRight, Folder, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
+import { ArrowRight, ChatCompose, Folder, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
 import { SimpleSmile } from "../icons/note";
+import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
 import { IconPicker } from "../projects/icon-picker";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
+import { NewFolderItem } from "./folders";
 import { setSpaceHere } from "./here";
 import { ProjectBadge } from "./row";
 import { SectionLabel } from "./space";
-import { deleteSpace, editSpace, keepDraft, newSpace, putProject, useSpaces } from "./spaces";
+import { deleteSpace, editSpace, keepDraft, newFolder, newSpace, putProject, useSpaces } from "./spaces";
 import type { Space } from "../../../shared/spaces";
 
 /*
@@ -32,7 +35,7 @@ const SpaceBadge = ({ space }: { space: Space }) => <ProjectBadge name={space.na
 export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: boolean; onRename: () => void }) {
   return (
     <>
-      <DropdownMenuItem onClick={() => openAddProject()}>
+      <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
@@ -55,6 +58,42 @@ export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: 
         </>
       )}
     </>
+  );
+}
+
+/**
+ * Right-clicked anywhere in a space a row's own menu doesn't take (its header, the gaps, New chat, Add project): a new
+ * chat, folder or project there, its "⋯" items, then New space. The Inbox's: New space only.
+ */
+export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, children }: {
+  space?: Space;
+  only: boolean;
+  onRename: () => void;
+  onNewSpace: () => void;
+  render: ReactElement;
+  children: ReactNode;
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={render}>{children}</ContextMenuTrigger>
+      <ContextMenuContent>
+        {space && (
+          <>
+            <DropdownMenuItem onClick={() => newSession(null)}>
+              <ChatCompose />
+              New chat
+            </DropdownMenuItem>
+            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+            <SpaceMenuItems space={space} only={only} onRename={onRename} />
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem onClick={onNewSpace}>
+          <Plus />
+          New space
+        </DropdownMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

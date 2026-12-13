@@ -37,8 +37,8 @@ export function change(args: string[], what: Change, failed: string): Promise<bo
     .finally(() => changes.set(changes.get().filter((each) => each !== what)));
 }
 
-/** A daemon from before spaces: everything in one Main. */
-const ONE: Space[] = [{ id: "main", name: "Main" }];
+/** A daemon from before spaces: everything in one Default. */
+const ONE: Space[] = [{ id: "main", name: "Default" }];
 const NONE: Folder[] = [];
 
 /** A chat as far as where it is goes. */

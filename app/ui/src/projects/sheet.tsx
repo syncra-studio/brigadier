@@ -1,5 +1,7 @@
 import { Sheet } from "../components/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
 import { useDaemon, view } from "../daemon";
+import { ChevronDown } from "../icons";
 import { newSession } from "../home/start";
 import { ProjectSources } from "../onboarding/projects";
 import { ALL, setSpaceHere } from "../sidebar/here";
@@ -9,7 +11,8 @@ import { addSheet, daemonSource, showProject } from "./store";
 
 /*
  * Add project (owner, 13 Dec): a sheet over the window with onboarding's sources in it, This Mac, the GitHub accounts and
- * New. What's added lands in the space it was opened from, a new space kept by it, and Home's composer opens on the first.
+ * New. What's added lands in the space it was opened from (its title's menu changes it), a new space kept by it, and
+ * Home's composer opens on the first.
  */
 
 const close = () => addSheet.set({ ...addSheet.get(), open: false });
@@ -23,6 +26,29 @@ export function AddProjectSheet() {
     <Sheet open={open} onClose={close} title={`Add to ${into.name}`}>
       <Inside space={into.id} name={into.name} path={path} />
     </Sheet>
+  );
+}
+
+/** The title's space: with more than one, a small menu to change where the add goes. */
+function SpacePick({ space, name }: { space: string; name: string }) {
+  const { list } = useSpaces();
+  if (list.length < 2) return name;
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger className="-mx-1 flex cursor-pointer items-center gap-0.5 rounded-control px-1 py-0.5 outline-none hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill">
+        {name}
+        <ChevronDown aria-hidden className="size-icon-sm text-faint-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup value={space} onValueChange={(id: string) => addSheet.set({ ...addSheet.get(), space: id })}>
+          {list.map((each) => (
+            <DropdownMenuRadioItem key={each.id} value={each.id}>
+              {each.name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -48,8 +74,8 @@ function Inside({ space, name, path }: { space: string; name: string; path: stri
       onExisting={(id) => (close(), showProject(id), newSession(id))}
       onDone={done}
       header={
-        <header aria-hidden className="shrink-0 px-6 pt-6 font-display text-base leading-none font-medium">
-          Add to {name}
+        <header className="flex shrink-0 items-center gap-1 px-6 pt-6 font-display text-base leading-none font-medium">
+          Add to <SpacePick space={space} name={name} />
         </header>
       }
       inset="mt-5 pb-5"
