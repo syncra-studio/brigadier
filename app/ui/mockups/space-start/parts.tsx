@@ -32,7 +32,7 @@ export function OneRow({ shown, hover = false }: { shown: boolean; hover?: boole
         <Plus />
         New chat
       </NavRow>
-      <span className={cx("absolute end-1 top-1/2 flex -translate-y-1/2", !shown && !hover && "pointer-events-none opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100")}>
+      <span className={cx("absolute end-1 top-1/2 flex -translate-y-1/2", !shown && !hover && "pointer-events-none opacity-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100")}>
         <Tooltip open={hover || undefined}>
           <TooltipTrigger render={<RowAction thread aria-label="Add project" />}>
             <FolderPlus />

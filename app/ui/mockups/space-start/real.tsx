@@ -184,8 +184,8 @@ function Shot() {
 
 if (params.has("shot")) createRoot(document.getElementById("root")!).render(<Shot />);
 else {
-  // Home's picker lists the space's projects: the daemon knows only this space's two (the drawing has no spaces' data).
-  if (s === 3) PROJECTS.splice(0, PROJECTS.length, ...PROJECTS.filter((each) => state.projects.includes(each.id)));
+  // Home's picker lists the space's projects: the daemon knows only this space's (the drawing has no spaces' data).
+  PROJECTS.splice(0, PROJECTS.length, ...PROJECTS.filter((each) => state.projects.includes(each.id)));
   fakeDaemon();
   createRoot(document.getElementById("root")!).render(<Page />);
 }
