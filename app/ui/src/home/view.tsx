@@ -272,7 +272,7 @@ export function HomeView(props: HomeProps) {
                     </Button>
                   }
                 >
-                  works in the local checkout. Start this session in a new worktree.
+                  works in the local checkout. Start this chat in a new worktree.
                 </NoticeRow>
               </ul>
             </RailItem>

@@ -51,7 +51,7 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
             ) : (
               <>
                 <span className="text-label font-medium">Profile for this tab</span>
-                <span className="text-xs text-muted-foreground">The tab reopens in the profile you pick. New tabs in this session follow it. Other tabs stay as they are.</span>
+                <span className="text-xs text-muted-foreground">The tab reopens in the profile you pick. New tabs in this chat follow it. Other tabs stay as they are.</span>
               </>
             )}
           </div>

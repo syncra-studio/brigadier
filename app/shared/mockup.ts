@@ -74,7 +74,7 @@ export const MOCKUPS_WORDS = {
   loading: "Loading mockups…",
   reconnecting: "Reconnecting…",
   empty: "No mockups yet",
-  emptyDetail: "Mockups an agent draws in this session gather here.",
+  emptyDetail: "Mockups an agent draws in this chat gather here.",
   none: "Nothing here",
-  error: (why: string) => `Couldn't load this session's mockups: ${why}`,
+  error: (why: string) => `Couldn't load this chat's mockups: ${why}`,
 } as const;

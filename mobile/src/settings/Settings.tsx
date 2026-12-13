@@ -197,7 +197,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
         {Platform.OS === "ios" ? (
-          <Row label="Live Activities" line="Shows active sessions on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+          <Row label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
             <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
           </Row>
         ) : null}

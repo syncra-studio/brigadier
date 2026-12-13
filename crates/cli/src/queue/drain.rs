@@ -223,7 +223,7 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         }
         // Archived since it was queued, nothing under way: settled once, not tried for ever.
         if matches!(core::session::lifecycle(&dir), (Some(_), Value::Null)) {
-            q.items[at].error = Some("This session was archived".into());
+            q.items[at].error = Some("This chat was archived".into());
             return Ok(false);
         }
         // A finished worker's freed worktree comes back before its next message, as a send's does [D143].

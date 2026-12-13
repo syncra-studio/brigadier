@@ -118,7 +118,7 @@ export const REACH_WORDS = {
   checkTitle: "Check the six digits",
   checkLine: (phone: string) => `It just scanned your code. Allow “${phone}” only if your iPhone shows the same numbers.`,
   connectedTitle: "iPhone connected",
-  connectedLine: "Pick up any session on it, start new ones and answer your agents.",
+  connectedLine: "Pick up any chat on it, start new ones and answer your agents.",
   // After the first pairing, the relay is offered, not turned on [D18].
   awayAsk: "Use it away from home too?",
   awayOn: "Turn on away from home",

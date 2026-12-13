@@ -269,7 +269,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         // only into a session that's still there, never a folder made again around them.
         let _one = core::worktrees::lock(&spec.dir)?;
         if !spec.dir.join("session.json").exists() {
-            return Err(io::Error::other("This session was deleted."));
+            return Err(io::Error::other("This chat was deleted."));
         }
         core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
     }

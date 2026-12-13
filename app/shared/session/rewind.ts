@@ -56,7 +56,7 @@ export const REWIND_WORDS = {
     back ? `Takes back what ${named(names)} merged.` : `Keeps what ${named(names)} merged${can ? ", unless you undo the agent's file changes" : ""}.`,
   nothingBack: "Files stay: nothing the agent changed can go back.",
   // Proposed words, shown to the owner on screen [D1078].
-  sharer: (name: string | undefined, now: boolean) => `Files stay: ${name ?? "another session"} ${now ? "is working in this folder now" : "was working in this folder during this turn"}.`,
+  sharer: (name: string | undefined, now: boolean) => `Files stay: ${name ?? "another chat"} ${now ? "is working in this folder now" : "was working in this folder during this turn"}.`,
   redo: "Redo file changes",
   puttingBack: "Putting the agent's changes back…",
 };

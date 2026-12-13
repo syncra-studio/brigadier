@@ -21,7 +21,7 @@ import { toApp } from "./shell";
 
 /** The Archived page's rows, for Settings search. */
 export const ARCHIVED_ROWS = {
-  archived: { label: "Archived sessions and chats", description: "Hidden from the sidebar; restore one to continue it" },
+  archived: { label: "Archived chats", description: "Hidden from the sidebar; restore one to continue it" },
 } as const;
 
 /** One archived session as Rust's `archived` op gives it; the groups come filtered, sorted and grouped. */
@@ -31,7 +31,7 @@ type Reply = { groups: Group[]; projects: { value: string; label: string }[]; na
 
 /** How long typing settles before Rust is asked again. */
 const TYPING_MS = 150;
-const titleOf = (row: { title: string }) => row.title || "New session";
+const titleOf = (row: { title: string }) => row.title || "New chat";
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const countOf = (group: Group) => {
   const noun = group.key === "chats" ? "chat" : "session";
@@ -138,7 +138,7 @@ export function ArchivedPage() {
           error ? (
             <SettingsCard>
               <div className="px-4 py-3">
-                <ErrorLine error={`Couldn't load the archived sessions: ${error}`} actions={<RetryButton onClick={retry} />} />
+                <ErrorLine error={`Couldn't load the archived chats: ${error}`} actions={<RetryButton onClick={retry} />} />
               </div>
             </SettingsCard>
           ) : (
@@ -178,9 +178,9 @@ export function ArchivedPage() {
                 )}
               </div>
             )}
-            {error && <ErrorLine error={`Couldn't load the archived sessions: ${error}`} actions={<RetryButton onClick={retry} />} />}
+            {error && <ErrorLine error={`Couldn't load the archived chats: ${error}`} actions={<RetryButton onClick={retry} />} />}
 
-            {shown.length === 0 && <EmptyState variant="centered" title={reply.total === 0 ? "No archived sessions or chats" : "No archived chats match"} />}
+            {shown.length === 0 && <EmptyState variant="centered" title={reply.total === 0 ? "No archived chats" : "No archived chats match"} />}
 
             <div className="flex flex-col gap-10 pt-5">
               {groups.map((group) => (
@@ -269,7 +269,7 @@ function ArchivedRowItem({
         render={<div data-slot="archived-row" data-picked={picked || undefined} className={cx("flex items-center gap-6 px-4 py-3 data-picked:bg-picked-row", pending && "opacity-disabled")} />}
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <Icon aria-label={row.project !== null ? "Session" : "Chat"} className="size-icon-md shrink-0 text-quiet-foreground" />
+          <Icon aria-label={row.project !== null ? "Project chat" : "Chat"} className="size-icon-md shrink-0 text-quiet-foreground" />
           <div className="flex min-w-0 flex-col gap-0.5">
             <button
               type="button"

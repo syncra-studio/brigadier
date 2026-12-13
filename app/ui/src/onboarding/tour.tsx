@@ -15,14 +15,14 @@ type Step = { target: string; side: Side; title: string; line: string };
 
 /** The app as it is today, in the order a first-time user meets it; a step whose part isn't on screen shows centred. */
 const STEPS: readonly Step[] = [
-  { target: ".sidebar-pill", side: "right", title: "Search or start", line: "Click it or press ⌘K to find any session, project or command, or to start a session. In a session it shows the branch instead, and a click opens the branch's menu." },
-  { target: ".sidebar-tiles", side: "right", title: "Pins", line: "The places you keep one click away: pages, sessions, tabs, projects, notes, web pages, devices and pull requests. + pins what's open now; drag a tile to move it." },
-  { target: "[data-space-active]", side: "right", title: "Inbox and projects", line: "The Inbox lists every session: what needs you, what's working, then the rest. Each project has its own space, its favourites on top. Switch with the icons at the foot, ⌃1–9 or two fingers across the list." },
-  { target: '.sidebar-foot-button[aria-label^="Library"]', side: "top", title: "The Library", line: "Projects, pull requests, notes, extensions and archived sessions, with updates when one is ready and Settings at its foot. ⇧⌘L opens it too." },
-  { target: '[data-slot="composer"]', side: "top", title: "Start a session", line: "Type a task and send it; the pickers set the project, its worktree and branch, what the agent may do unasked and the model, and ⌘N starts one from anywhere." },
+  { target: ".sidebar-pill", side: "right", title: "Search or start", line: "Click it or press ⌘K to find any chat, project or command, or to start a chat. In a chat it shows the branch instead, and a click opens the branch's menu." },
+  { target: ".sidebar-tiles", side: "right", title: "Pins", line: "The places you keep one click away: pages, chats, tabs, projects, notes, web pages, devices and pull requests. + pins what's open now; drag a tile to move it." },
+  { target: "[data-space-active]", side: "right", title: "Inbox and projects", line: "The Inbox lists every chat: what needs you, what's working, then the rest. Each project has its own space, its favourites on top. Switch with the icons at the foot, ⌃1–9 or two fingers across the list." },
+  { target: '.sidebar-foot-button[aria-label^="Library"]', side: "top", title: "The Library", line: "Projects, pull requests, notes, extensions and archived chats, with updates when one is ready and Settings at its foot. ⇧⌘L opens it too." },
+  { target: '[data-slot="composer"]', side: "top", title: "Start a chat", line: "Type a task and send it; the pickers set the project, its worktree and branch, what the agent may do unasked and the model, and ⌘N starts one from anywhere." },
   { target: ".titlebar-nav", side: "bottom", title: "The sidebar, Back and Forward", line: "The first button, or ⌘B, hides the sidebar and brings it back; while it's hidden, Search sits here too. Back and Forward retrace where you've been." },
   { target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "bottom", title: "Tabs", line: "The chat is the first tab. + or ⌘T opens a new one: a web page, a terminal, a note or pull requests. A file you open lands here too." },
-  { target: "[data-summary-toggle]", side: "bottom", title: "The side", line: "These open the side: the device where Simulators is installed, the Summary of the session's changes, pull requests and workers, and its Files. ⌥⌘B shows or hides it." },
+  { target: "[data-summary-toggle]", side: "bottom", title: "The side", line: "These open the side: the device where Simulators is installed, the Summary of the chat's changes, pull requests and workers, and its Files. ⌥⌘B shows or hides it." },
   { target: '[data-slot="session-tabs"] [aria-label="Settings"]', side: "bottom", title: "Settings", line: "The gear opens Settings in its own window, as ⌘, does. Settings › General and ⌘K can start this tour again." },
 ];
 
@@ -195,7 +195,7 @@ function Offer() {
     <Dialog open onOpenChange={(open) => !open && seen()}>
       <DialogContent showCloseButton={false}>
         <DialogTitle>Take a 1-minute tour?</DialogTitle>
-        <DialogDescription>See where projects, sessions and tabs live, and how to get around.</DialogDescription>
+        <DialogDescription>See where projects, chats and tabs live, and how to get around.</DialogDescription>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={seen}>
             Not now

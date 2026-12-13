@@ -35,7 +35,7 @@ pub(super) fn stop(
             return Ok(json!({"ok": true}));
         }
         Some(alive) => format!("process {} is still running.", alive[0].pid),
-        None => "it's running, but isn't known to be this session's.".into(),
+        None => "it's running, but isn't known to be this chat's.".into(),
     };
     Err(io::Error::other(why))
 }

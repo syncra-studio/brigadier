@@ -97,7 +97,7 @@ export function WherePicker(props: {
         if (next && inRepo) repo.refresh();
       }}
     >
-      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, branch].filter(Boolean).join(", ")}`} title="Where this session works: its project, worktree and branch" className="max-w-80" />}>
+      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" className="max-w-80" />}>
         {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Folder />}
         <span className="truncate text-foreground">{name}</span>
         {branch && (

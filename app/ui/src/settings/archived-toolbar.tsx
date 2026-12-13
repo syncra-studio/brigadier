@@ -25,7 +25,7 @@ export type ArchivedFilter = {
 
 const KIND_CHOICES = [
   { value: "all", label: "All chats" },
-  { value: "session", label: "Sessions" },
+  { value: "session", label: "Project chats" },
   { value: "chat", label: "Chats" },
 ] as const;
 

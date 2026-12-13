@@ -279,7 +279,7 @@ function QueueRow({
             {item.to?.ended && (
               <DropdownMenuItem onClick={() => onToSession(item.id)}>
                 <ArrowUp />
-                Send to the session instead
+                Send to the chat instead
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>

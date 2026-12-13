@@ -36,7 +36,7 @@ pub(crate) fn removal(
     if working > 0 {
         projects::set_removing(data, id, false)?;
         return Err(io::Error::other(format!(
-            "{working} of its sessions {} working. Stop {} or let {} finish first.",
+            "{working} of its chats {} working. Stop {} or let {} finish first.",
             if working == 1 { "is" } else { "are" },
             if working == 1 { "it" } else { "them" },
             if working == 1 { "it" } else { "them" },

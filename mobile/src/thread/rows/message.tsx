@@ -237,7 +237,7 @@ function useScreenReader() {
 export function PeerBubble({ item }: { item: Message }) {
   const from = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === item.from));
   const worker = Boolean(from && from.worker?.parent === thread.get()?.id);
-  const title = from ? from.title || "New session" : UNKNOWN_SESSION;
+  const title = from ? from.title || "New chat" : UNKNOWN_SESSION;
   const caption = (
     <View style={st.caption}>
       <RowIcon icon={Chat} size={13} />

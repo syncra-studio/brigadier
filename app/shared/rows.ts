@@ -270,7 +270,7 @@ const STATE_WORDS: Record<string, string | null> = {
   stalled: "Stalled · no output for a while",
   unresponsive: "Not responding",
   no_turn_started: STILL_STARTING,
-  error: "Couldn't read this session",
+  error: "Couldn't read this chat",
   stopped: "Stopped",
   idle: null,
   new: null,

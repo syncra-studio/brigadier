@@ -47,11 +47,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 pub(crate) fn on(data: &Path, spec: &core::Spec, op: Option<&str>) -> io::Result<()> {
     if workers::link(data, &spec.id).is_some() {
         return Err(no(
-            "Overnight is for the session you talk to, not one it started.",
+            "Overnight is for the chat you talk to, not one it started.",
         ));
     }
     if session::lifecycle(&spec.dir) != (None, Value::Null) {
-        return Err(no("This session is archived."));
+        return Err(no("This chat is archived."));
     }
     change(&spec.dir, |o| {
         if !o.on() {
@@ -87,7 +87,7 @@ fn start(data: &Path, spec: &core::Spec, op: Option<&str>) -> io::Result<()> {
         ));
     }
     if session::lifecycle(&spec.dir) != (None, Value::Null) {
-        return Err(no("This session is archived."));
+        return Err(no("This chat is archived."));
     }
     let now = log::now_ms();
     let one = control::held_level(&spec.dir)?;

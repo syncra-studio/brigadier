@@ -5,21 +5,21 @@ import type { Project } from "./rows";
 
 export const PROJECT_WORDS = {
   name: { label: "Name", line: "What the sidebar calls it" },
-  trust: { label: "Trust this folder", line: "Agents work here, asking only as your permission level says; off, every session here asks first" },
-  branchPrefix: { label: "Branch prefix", line: "Starts each new session's branch name; leave it empty for none", none: "No prefix", default: "brigadier/" },
+  trust: { label: "Trust this folder", line: "Agents work here, asking only as your permission level says; off, every chat here asks first" },
+  branchPrefix: { label: "Branch prefix", line: "Starts each new chat's branch name; leave it empty for none", none: "No prefix", default: "brigadier/" },
   github: { label: "GitHub account" },
   defaultModel: { label: "Default model", line: "New chats in this project start on it; Automatic is its last model" },
   workIn: { label: "Work in", line: "Where new chats here start; picking another on a new chat changes it" },
-  browserProfile: { label: "Browser profile", line: "Its sessions' browser tabs open signed in as this profile; a tab can still switch" },
-  secrets: { label: "Secret files", line: "Git-ignored files, such as .env.local, copied into every new session's worktree and never shown", placeholder: ".env.local", add: "Add file" },
+  browserProfile: { label: "Browser profile", line: "Its chats' browser tabs open signed in as this profile; a tab can still switch" },
+  secrets: { label: "Secret files", line: "Git-ignored files, such as .env.local, copied into every new chat's worktree and never shown", placeholder: ".env.local", add: "Add file" },
   setup: { label: "Setup script", line: "Runs in each new worktree before its first turn, only while the folder is trusted", placeholder: "pnpm install" },
   minutes: { label: "Time limit", line: "How long the setup script may run; past it the script is stopped, and the agent starts", unit: "minutes", default: 15 },
   background: {
     label: "Runs in the background",
-    line: "Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a dev server, a long build or a database seed. It runs until it ends or the session is archived",
+    line: "Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a dev server, a long build or a database seed. It runs until it ends or the chat is archived",
     placeholder: "cargo build",
   },
-  remove: { label: "Remove project", line: (folder: boolean) => `Takes it and its sessions out of Brigadier; the folder${folder ? " and its repositories stay" : " stays"}, with branches that hold unmerged work asked about first` },
+  remove: { label: "Remove project", line: (folder: boolean) => `Takes it and its chats out of Brigadier; the folder${folder ? " and its repositories stay" : " stays"}, with branches that hold unmerged work asked about first` },
 } as const;
 
 /** What a project's GitHub account is for, and whether a login can see it: as Rust last read its repositories. */
@@ -28,7 +28,7 @@ export function githubWords(github: Project["github"], checking: boolean) {
   const several = github?.of && github.of.length > 1 ? `all ${github.of.length} repositories` : null;
   const on = github?.host ? ` on ${github.host}` : "";
   const sees = (known: boolean | null) => (known === null ? (checking ? "Checking…" : undefined) : `${known ? "Can" : "Can't"} see ${several ? several + on : "this repository"}`);
-  const used = `${several ? `Pull requests and sessions in ${several}` : "Its pull requests and sessions"}${on} use it`;
+  const used = `${several ? `Pull requests and chats in ${several}` : "Its pull requests and chats"}${on} use it`;
   return { sees, line: github?.ssh ? `${used}; pushes over SSH use your SSH key` : used };
 }
 

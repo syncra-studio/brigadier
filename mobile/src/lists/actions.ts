@@ -132,13 +132,13 @@ export async function askRemove(project: Project, mac: string) {
   const check = await m.run(["projects", "remove", project.id, "--check"]);
   if (!onMac(mac)) return;
   if (!check.ok) return Alert.alert(`Couldn't look at what “${project.name}” has`, failure(check));
-  const titleOf = (id: string) => computers.get()[mac]?.rows.find((each) => each.id === id)?.title || "New session";
+  const titleOf = (id: string) => computers.get()[mac]?.rows.find((each) => each.id === id)?.title || "New chat";
   const working: string[] = check.working ?? [];
   // The desktop's dialog with Remove greyed, the working sessions as rows [D166].
   const one = working.length === 1;
   if (working.length) return void confirm({ title: `Remove “${project.name}”?`, body: `${one ? "It is" : "They are"} working. Stop ${one ? "it" : "them"} or let ${one ? "it" : "them"} finish first.`, rows: working.map((id) => ({ Icon: Chat, title: titleOf(id) })), confirm: "Remove", destructive: true, disabled: true });
   const goes = [
-    check.sessions?.length && plural(check.sessions.length, "session", "sessions"),
+    check.sessions?.length && plural(check.sessions.length, "chat", "chats"),
     check.notes && plural(check.notes, "note", "notes"),
     check.worktrees && plural(check.worktrees, "worktree", "worktrees"),
     check.merged && plural(check.merged, "merged branch", "merged branches"),
@@ -170,12 +170,12 @@ export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete e
 /** A held row's actions from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
 export function rowMenu(row: Row, mac: string, opens?: Opens) {
   const choices = rowChoices(row, mac, opens).flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
-  choose(row.title || "New session", choices.map((each) => each.label), { message: leftWords(row), destructiveButtonIndex: choices.length - 1 }).then((at) => at !== null && choices[at]?.run());
+  choose(row.title || "New chat", choices.map((each) => each.label), { message: leftWords(row), destructiveButtonIndex: choices.length - 1 }).then((at) => at !== null && choices[at]?.run());
 }
 
 /** Rename session: a row's action, and its chat's /rename [D54]. */
 export function rename(row: Row, mac: string) {
-  askText("Rename session", row.title).then((value) => value !== null && void renamed(row, mac, value));
+  askText("Rename chat", row.title).then((value) => value !== null && void renamed(row, mac, value));
 }
 
 /** Rust's preview names the branch a rename takes, pinned so a changed one refuses, as the desktop's form submits. */

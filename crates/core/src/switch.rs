@@ -61,10 +61,10 @@ pub fn switch(
 ) -> Value {
     let caps = ping["caps"].as_array().into_iter().flatten();
     if !caps.into_iter().any(|c| c == "switch") {
-        return json!({"ok": false, "error": "old_host", "message": "This session's host is on an older build. It moves to the new one once nothing runs."});
+        return json!({"ok": false, "error": "old_host", "message": "This chat's host is on an older build. It moves to the new one once nothing runs."});
     }
     let Some(why) = fold::switchable(f) else {
-        return json!({"ok": false, "error": "not_limited", "message": "This session isn't at a limit."});
+        return json!({"ok": false, "error": "not_limited", "message": "This chat isn't at a limit."});
     };
     let Some(a) = adapters::get(to.backend) else {
         return json!({"ok": false, "error": format!("unknown backend {}", to.backend)});
@@ -210,7 +210,7 @@ pub fn switch(
     let mut reply =
         crate::host::accounts::launch(&run, call, req).unwrap_or_else(crate::send::unanswered);
     if reply["error"] == "changed" {
-        reply["message"] = "The session changed while switching. Try again.".into();
+        reply["message"] = "The chat changed while switching. Try again.".into();
     }
     reply
 }

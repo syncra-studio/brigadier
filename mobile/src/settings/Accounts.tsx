@@ -48,7 +48,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const add = anySignedIn ? `Add another ${agent.label} account` : `Add ${/^[aeiou]/i.test(agent.label) ? "an" : "a"} ${agent.label} account`;
   const name = agent.label;
   const pick = (then: () => void) => (setNext(() => then), setMenu(null));
-  const use = (account: Account) => ask(account.id, change(`${name}: new sessions start on`, titleOf(account), ["accounts", "use", agent.name, account.id]), onChanged);
+  const use = (account: Account) => ask(account.id, change(`${name}: new chats start on`, titleOf(account), ["accounts", "use", agent.name, account.id]), onChanged);
   const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your computer?`, body: `${name}'s sign-in opens on your computer; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
   const rename = (account: Account) =>
     askText("Name this account", account.name).then((named) => named !== null && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged));

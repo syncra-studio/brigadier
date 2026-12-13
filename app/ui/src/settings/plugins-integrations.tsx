@@ -73,7 +73,7 @@ function removeCopy(mod: ModItem): string {
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
   if (mod.id === "simulators") return "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
-  return `Removes ${mod.name} and all files inside its extension folder. Sessions already running keep it until they end.`;
+  return `Removes ${mod.name} and all files inside its extension folder. Chats already running keep it until they end.`;
 }
 
 /** Detail page for one integration (`mod:<id>`): status, download progress, native setup sections, scope, remove. */
@@ -203,7 +203,7 @@ export function IntegrationDetailsPage({
         {mod.id === "simulators" && <SimulatorsPage embedded before={!mod.installed} />}
         {mod.installed && mod.id === "connections" && <ConnectionsPage embedded enabled={mod.on} />}
         {mod.installed && !mod.global && (
-          <SettingsSection title="Projects" description="Where it's on. New sessions pick up changes." setting="Projects">
+          <SettingsSection title="Projects" description="Where it's on. New chats pick up changes." setting="Projects">
             <RadioGroup
               aria-label="Where it's on"
               value={some ? "some" : "all"}

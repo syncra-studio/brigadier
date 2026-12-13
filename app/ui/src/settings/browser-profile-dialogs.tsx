@@ -128,10 +128,10 @@ function DeleteForm({ profile, onClose, onDeleted }: { profile: BrowserProfile; 
       </DialogHeader>
       <p className="text-xs text-muted-foreground">
         {tabs === null
-          ? `${sessions > 0 ? `${plural(sessions, "session")} and any` : "Any"} tabs open on ${profile.name} move to ${target}. Those pages reload, signed in as ${target}.`
+          ? `${sessions > 0 ? `${plural(sessions, "chat")} and any` : "Any"} tabs open on ${profile.name} move to ${target}. Those pages reload, signed in as ${target}.`
           : sessions + tabs === 0
             ? `Nothing is open on ${profile.name}.`
-            : `${plural(sessions, "session")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
+            : `${plural(sessions, "chat")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={field} className="text-label">

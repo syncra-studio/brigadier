@@ -353,7 +353,7 @@ function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLan
             ))}
           </ul>
         ) : (
-          <p className="px-2.5 py-1.5 text-xs text-faint-foreground">No sessions yet.</p>
+          <p className="px-2.5 py-1.5 text-xs text-faint-foreground">No chats yet.</p>
         )}
         <button
           type="button"
@@ -364,7 +364,7 @@ function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLan
           }}
         >
           <Plus aria-hidden className="size-icon-sm shrink-0" />
-          New session
+          New chat
         </button>
       </div>
       <button
@@ -438,7 +438,7 @@ function ArchivePane({ onClose }: { onClose: () => void }) {
     setRestoring((now) => new Set([...now, row.id]));
     run(["restore", row.id]).catch((cause) => {
       setRestoring((now) => new Set([...now].filter((id) => id !== row.id)));
-      showToast(`Couldn't restore ${row.title || "the session"}: ${errorText(cause)}`, { tone: "error" });
+      showToast(`Couldn't restore ${row.title || "the chat"}: ${errorText(cause)}`, { tone: "error" });
     });
   };
   return (
@@ -471,7 +471,7 @@ function ArchivePane({ onClose }: { onClose: () => void }) {
                         }}
                       >
                         <ProjectBadge id={project?.id} name={project?.name ?? null} icon={project?.icon} colour={project?.colour} />
-                        <span className="min-w-0 flex-1 truncate">{row.title || "New session"}</span>
+                        <span className="min-w-0 flex-1 truncate">{row.title || "New chat"}</span>
                         <span className="shrink-0 text-2xs text-faint-foreground group-hover/row:hidden">{when(row.archived, now)}</span>
                       </button>
                       <span className="hidden shrink-0 pe-1 group-hover/row:flex">

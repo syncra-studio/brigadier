@@ -175,7 +175,7 @@ function RenameForm({ session, initial, onClose, onRename }: { session: string; 
   return (
     <form onSubmit={(event) => void submit(event)} className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Rename session</DialogTitle>
+        <DialogTitle>Rename chat</DialogTitle>
       </DialogHeader>
       <div className="grid gap-1.5">
         <label htmlFor="rename-session" className="text-xs text-muted-foreground">

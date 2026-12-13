@@ -420,7 +420,7 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
             .filter(|spec| of(spec, list, &mut roots).as_deref() == Some(id))
             .count();
         if left > 0 {
-            return err(format!("\"{name}\" still has {left} session(s)."));
+            return err(format!("\"{name}\" still has {left} chat(s)."));
         }
         list.retain(|p| p.id != id);
         Ok(())

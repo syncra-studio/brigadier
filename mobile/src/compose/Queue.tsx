@@ -94,7 +94,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const movable = items.length > 1 && !local && !lost && !item.fixed && !item.widget && item.state !== "delivered";
           const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.shell && !item.to && !hasFiles(item.draft));
           // The row is its words and ⋯ [mobile-fixes D31]: what it waits on and every action are in the menu.
-          const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another session"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
+          const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another chat"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
           const more = () => {
             const actions = [
               ...(lost ? [{ title: QUEUE_WORDS.addAgain, go: () => onAddAgain(item.id), off: false }] : []),
@@ -102,7 +102,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
               ...(push ? [{ title: push === "steer" ? QUEUE_WORDS.steer : QUEUE_WORDS.sendNow, go: () => onSteer(item.id), off: local }] : []),
               ...(paused && onResume && !item.widget ? [{ title: "Resume", go: onResume, off: resuming }] : []),
               ...(item.widget ? [] : [{ title: "Edit", go: () => onEdit(item.id), off: !editable }]),
-              ...(item.to?.ended ? [{ title: "Send to the session instead", go: () => onToSession(item.id), off: false }] : []),
+              ...(item.to?.ended ? [{ title: "Send to the chat instead", go: () => onToSession(item.id), off: false }] : []),
               ...(movable && index > 0 ? [{ title: "Move up", go: () => move(item.id, index - 1), off: false }] : []),
               ...(movable && index < shown.length - 1 ? [{ title: "Move down", go: () => move(item.id, index + 1), off: false }] : []),
               { title: item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage, go: () => onRemove(item.id), off: local || (item.state === "delivered" && !item.refused) },

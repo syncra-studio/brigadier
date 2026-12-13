@@ -68,7 +68,7 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
   const branch = active && target && "session" in target && target.session.split("@")[0] === active ? source?.branch : null;
   const session = row && (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Session" className="-me-1.5" />}>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Chat" className="-me-1.5" />}>
         <SettingsSlider />
       </DropdownMenuTrigger>
       <DropdownMenuContent anchor={pill} align="end">
@@ -81,7 +81,7 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
       return (
         <button type="button" onClick={openSearch} className="sidebar-pill cursor-pointer text-faint-foreground hover:bg-fill-hover focus-visible:focus-ring">
           <MagnifyingGlassSearch />
-          <span className="min-w-0 flex-1 truncate text-start">Search or start a session</span>
+          <span className="min-w-0 flex-1 truncate text-start">Search or start a chat</span>
           <Kbd>{keysOf("search")[0]}</Kbd>
         </button>
       );
@@ -90,7 +90,7 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
       <div ref={pill} className="sidebar-pill">
         <button type="button" onClick={openSearch} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-faint-foreground focus-visible:focus-ring">
           <MagnifyingGlassSearch className="size-icon-xs shrink-0" />
-          <span className="min-w-0 flex-1 truncate">Search or start a session</span>
+          <span className="min-w-0 flex-1 truncate">Search or start a chat</span>
         </button>
         {session}
       </div>
@@ -276,7 +276,7 @@ export function ClearLine({ rows }: { rows: SessionRow[] }) {
     return (
       <div
         role="group"
-        aria-label="Clear finished sessions"
+        aria-label="Clear finished chats"
         className="my-2.5 flex h-4 shrink-0 animate-fade-in items-center gap-1 px-2.5 text-2xs text-muted-foreground motion-reduce:animate-none"
         onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), setAsking(false))}
         onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setAsking(false)}

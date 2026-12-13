@@ -192,7 +192,7 @@ pub fn preview(
     if live(spec, f).jobs > 0 {
         return super::refused(
             "jobs",
-            "Background work from this session is still running. Stop it first.",
+            "Background work from this chat is still running. Stop it first.",
         );
     }
     if !f.agents.is_empty() {

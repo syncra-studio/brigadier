@@ -8,7 +8,7 @@ export const TERMINAL_WORDS = {
   restart: "Restart",
   gone: "Session not found",
   new: "New terminal",
-  none: "No terminal in this session yet.",
+  none: "No terminal in this chat yet.",
   close: "Close terminal",
 };
 

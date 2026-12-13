@@ -158,7 +158,7 @@ export function FileViewer({
           ))}
         </div>
       ) : read.state === "gone" ? (
-        <p className="m-auto p-4 text-sm text-muted-foreground">{read.carried ? "This file isn't in this session's copy" : "This file was deleted or moved"}</p>
+        <p className="m-auto p-4 text-sm text-muted-foreground">{read.carried ? "This file isn't in this chat's copy" : "This file was deleted or moved"}</p>
       ) : read.state === "failed" ? (
         <ErrorLine size="sm" error={read.error} className="p-4" />
       ) : /\.pdf$/i.test(path) && (pdf || target) ? (

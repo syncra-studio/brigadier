@@ -59,7 +59,7 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     sendFirst(id);
   }
 
-  const named = (row: Marked) => `“${row.title || "New session"}”`;
+  const named = (row: Marked) => `“${row.title || "New chat"}”`;
   return {
     queues,
     /** `at`: its place among the pinned, a drag's; none, it goes first. */
@@ -149,7 +149,7 @@ export const archivedOf = <T extends Pick<Row, "archived" | "lifecycle">>(rows: 
 /** A delete under way: hidden; one that left something comes back among the archived with what stayed. */
 export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "delete" && !row.lifecycle.left;
 
-const titleOf = (row: { title: string }) => `“${row.title || "New session"}”`;
+const titleOf = (row: { title: string }) => `“${row.title || "New chat"}”`;
 
 /** Names in a line: five, then how many more. */
 /** Names in a line, the first five and "and N more". */
@@ -171,9 +171,9 @@ export const lostText = (lost: Lost) =>
  */
 export function deleteAsk(rows: { title: string }[], running: number) {
   const one = rows.length === 1 ? rows[0]! : null;
-  const many = `${rows.length} sessions`;
+  const many = `${rows.length} chats`;
   const stop = running > 0 ? ` ${one ? "Its" : "Their"} ${plural(running, "running worker stops", "running workers stop")}.` : "";
-  return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete session" : `Delete ${many}` };
+  return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete chat" : `Delete ${many}` };
 }
 /** Why a delete didn't go: what stayed first, else Rust's reason. */
 export const deleteFailureReason = (reply: Frame) =>

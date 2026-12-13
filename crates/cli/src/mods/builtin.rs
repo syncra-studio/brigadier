@@ -162,7 +162,7 @@ fn connections_entry(data: &Path) -> Value {
         "name": "Phone Connections",
         "version": env!("CARGO_PKG_VERSION"),
         "tier": "first_party",
-        "line": "Pair your phone to monitor and drive sessions from anywhere.",
+        "line": "Pair your phone to monitor and drive chats from anywhere.",
         "about": "Connect an iPhone on your Wi-Fi, Tailscale tailnet or Brigadier relay to review approvals, send prompts and receive push notifications while away from your desk.",
         "maker": "Brigadier",
         "installed": installed,

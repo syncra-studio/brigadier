@@ -24,7 +24,7 @@ fn moved(owned: &Owned) -> Option<String> {
 fn record(dir: &Path, mut owned: Owned, on: String) -> io::Result<String> {
     if !has_branch(Path::new(&owned.repo), &on) {
         return err(format!(
-            "{on} has no commit yet, so it can't be the session's branch. Commit on it first."
+            "{on} has no commit yet, so it can't be the chat's branch. Commit on it first."
         ));
     }
     let old = owned.branch.replace(on.clone());
@@ -48,7 +48,7 @@ fn held(
 ) -> io::Result<String> {
     crate::check_id(id)?;
     let spec = load(data, id)?;
-    let none = || io::Error::other("This session has no branch of its own.");
+    let none = || io::Error::other("This chat has no branch of its own.");
     let holder = share::holder(data, &spec).ok_or_else(none)?;
     let _one = super::lock(&holder.dir)?;
     let Some(_fence) = super::names::turn_fence(data, Path::new(&spec.cwd))? else {
@@ -61,7 +61,7 @@ fn held(
     }
     let owned = read(&holder.dir)?.filter(|o| !o.failed).ok_or_else(none)?;
     let Some(on) = moved(&owned) else {
-        return err("This folder is on its session's branch already.".into());
+        return err("This folder is on its chat's branch already.".into());
     };
     act(&holder.dir, owned, on)
 }
@@ -77,7 +77,7 @@ pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Re
     held(data, id, busy, |_, owned, on| {
         let repo = Path::new(&owned.repo);
         let Some(path) = live(&owned) else {
-            return err("This session's folder is gone.".into());
+            return err("This chat's folder is gone.".into());
         };
         let back = owned.branch.clone().unwrap_or_default();
         if !has_branch(repo, &back) {

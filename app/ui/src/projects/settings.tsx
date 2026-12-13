@@ -176,7 +176,7 @@ const GROUPS = [
   { id: "remove", label: "Remove", line: "Take it out of Brigadier", icon: Trash, tone: "bg-group-red" },
 ] as const;
 /** Project's second section: how each new session here starts. */
-const NEW_SESSIONS = { label: "New sessions", line: "How each new session here starts" };
+const NEW_SESSIONS = { label: "New chats", line: "How each new chat here starts" };
 
 const Heading = ({ label, line, className }: { label: string; line: string; className?: string }) => (
   <div className={cx("flex flex-col gap-0.5 px-2", className)}>
@@ -341,7 +341,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             <ul aria-label={picked.label}>
               {group === "project" && (
                 <>
-                  <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
+                  <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "chat", "chats")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
                     <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
                     <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
                       <FolderOpen />
@@ -354,7 +354,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
                     </Button>
                   </Row>
                   {folderKind && (
-                  <Row label="Repositories" line="The repositories in this folder; a session works on its own copies of the ones it needs" error={errors.repos}>
+                  <Row label="Repositories" line="The repositories in this folder; a chat works on its own copies of the ones it needs" error={errors.repos}>
                     <span className="min-w-0 truncate text-end text-xs text-muted-foreground" title={repos?.join(", ")}>
                       {repos === null ? (errors.repos ? "" : "Reading…") : repos.length === 0 ? "None yet" : `${plural(repos.length, "repository", "repositories")} · ${repos.slice(0, 3).join(", ")}${repos.length > 3 ? ` + ${repos.length - 3}` : ""}`}
                     </span>

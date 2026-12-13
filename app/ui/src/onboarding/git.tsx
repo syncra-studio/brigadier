@@ -236,7 +236,7 @@ function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onT
 }
 
 /** The step's line: what connecting gives, and that it can wait. */
-const GIT_LINE = "Push changes and open pull or merge requests on GitHub, GitLab, or Bitbucket from your sessions. Skip it if you don't use them.";
+const GIT_LINE = "Push changes and open pull or merge requests on GitHub, GitLab, or Bitbucket from your chats. Skip it if you don't use them.";
 
 /**
  * Connect GitHub, GitLab, or Bitbucket (optional) [D616]: CLI sign-in or Bitbucket API token, run by Rust;
