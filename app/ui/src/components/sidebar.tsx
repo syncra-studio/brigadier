@@ -123,7 +123,7 @@ export function SidebarProvider({
   useLayoutEffect(() => {
     const from = widthFrom.current;
     widthFrom.current = null;
-    if (from && library) hold("--spacing-rail", [{ "--spacing-rail": from }, {}], spring(SPRINGS.fold));
+    if (from && library) hold("--spacing-rail", [{ "--spacing-rail": from }, {}], spring(SPRINGS.library));
   }, [libraryWidth]);
   const pageAt = useCallback(() => {
     const el = ground.current;
