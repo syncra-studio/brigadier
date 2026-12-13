@@ -246,8 +246,8 @@ pub trait Adapter: Sync {
     fn steer_waits_for_ack(&self) -> bool {
         false
     }
-    /// Compactions before rebirth: 0 under default deterministic skeleton renewal (emergency
-    /// mid-turn auto-compaction stays on as a safety net), or 2 in legacy note mode.
+    /// Compactions before rebirth: 0 under skeleton renewal (mid-turn auto-compaction stays on as
+    /// a safety net, renewing only past the line again: `rebirth::step`), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
         if crate::handoff::skeleton::on() { 0 } else { 2 }
     }
