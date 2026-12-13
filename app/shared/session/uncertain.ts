@@ -170,7 +170,10 @@ export function uncertainState(prefix: string) {
     };
     return Promise.all(of(id).filter((each) => each.removing).map((each) => telling.get(each.cid) ?? tell(each)));
   }
-  return { keepGoing, keptOf, forget, markGoing, subscribe, version: () => rev, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
+  /** Another window wrote `session`'s, all of it: the next read is that, so this one's next write doesn't undo it. */
+  const reread = (session: string) => (all.delete(session), rev++, listeners.forEach((listener) => listener()));
+
+  return { keepGoing, keptOf, forget, markGoing, subscribe, reread, version: () => rev, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
 }
 
 export type Uncertain = ReturnType<typeof uncertainState>;

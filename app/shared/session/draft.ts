@@ -162,6 +162,21 @@ export function draftState(uncertain: Uncertain) {
     return asked;
   }
 
+  /**
+   * Rust's draft again, for a window coming to the front: another window on the same Home may have changed it. The new
+   * one, or undefined when it's the same, a save is under way, or something was typed meanwhile.
+   */
+  async function freshDraft(run: Runner, id: string): Promise<Draft | undefined> {
+    const was = drafts.get(id);
+    if (!was || writing.has(id)) return undefined;
+    const rev = revOf(id);
+    drafts.delete(id);
+    await readDraft(run, id);
+    const now = drafts.get(id);
+    if (!now) drafts.set(id, was);
+    return now && now !== was && revOf(id) > rev ? now : undefined;
+  }
+
   async function readDraft(run: Runner, id: string): Promise<Draft | null> {
     // A message deleted where it waited goes first: what Rust gave back for it never comes in [D363].
     if (!id.startsWith(HOME_DRAFT)) await tellDrops(run, id);
@@ -193,7 +208,7 @@ export function draftState(uncertain: Uncertain) {
     drafts.set(id, draft);
     return isEmpty(draft) ? null : draft;
   }
-  return { draftOf, onDraft, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, flushDraft, moveDraft, oldProject, loadDraft };
+  return { draftOf, onDraft, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, flushDraft, moveDraft, oldProject, loadDraft, freshDraft };
 }
 
 export type Drafts = ReturnType<typeof draftState>;

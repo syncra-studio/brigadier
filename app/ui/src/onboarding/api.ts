@@ -100,7 +100,7 @@ declare global {
       feedbackScreenshot(): Promise<string>;
       capture(what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
-      notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed">;
+      notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed" | "skipped">;
       /** Plays one of the notice sounds once, macOS only. */
       playNoticeSound(name: string): void;
       /** Asks for a sound file and makes it the notices' own; false when none was picked. */
@@ -120,6 +120,11 @@ declare global {
       updateStatus(): Promise<UpdateStatus>;
       onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
       checkForUpdates(): void;
+      /** Several main windows: says the chat this one shows; hears the chats the others show; brings the one with `chat` forward; opens one. */
+      windowShows(chat: string | null): void;
+      onWindows(listener: (chats: string[]) => void): () => void;
+      focusChat(chat: string): void;
+      openWindow(at: { space?: string; chat?: string }): void;
       /** A click on a notice, with its session. */
       onNoticeClick(listener: (session: string) => void): () => void;
       /** What macOS lets notices do now: not asked yet, off, allowed but on neither the desktop nor in Notification Center, or on; null where it can't be asked. */
