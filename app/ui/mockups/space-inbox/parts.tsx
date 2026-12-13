@@ -12,11 +12,11 @@ import { RowAction } from "../../src/components/row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../src/components/tooltip";
 import { Archive, Check, ChevronDown, Clock, DotsHorizontal, Pencil, Plus } from "../../src/icons";
 import { ArrowDown, Pin, Tray } from "../../src/icons/sidebar";
-import { keysOf } from "../../src/shortcuts";
+import { keysOf, pressOf } from "../../src/shortcuts";
 import type { DropZone } from "../../src/sidebar/drop";
 import { FolderItem, Level } from "../../src/sidebar/folders";
 import { Chevron, type Laid, LaidGroup, QuietRow } from "../../src/sidebar/groups";
-import { HIDE_ON_HOVER, ProjectBadge, SessionRowItem } from "../../src/sidebar/row";
+import { HIDE_ON_HOVER, ProjectBadge, SessionRowItem, stepIn } from "../../src/sidebar/row";
 import { lay } from "../../src/sidebar/slide";
 import { ClearLine, finished, SectionLabel, type Space } from "../../src/sidebar/space";
 import type { SessionRow } from "../../src/sidebar/words";
@@ -25,8 +25,8 @@ import { project, SEEN } from "./data";
 
 const noop = () => {};
 const drop: DropZone = () => ({});
-/** The view switch's key: free in shortcuts.json (⌘⇧A, D, E, G, K, L, M, N, O, T, U are taken). */
-export const VIEW_KEY = "⌘⇧I";
+/** The view switch's key: free in shortcuts.json and Electron's menu roles (Ctrl+Shift+I opens the dev tools off macOS). */
+export const VIEW_KEY = pressOf("CmdOrCtrl+Shift+J");
 
 /** The real row; `badge` gives each the Inbox slide's space badge in place of its project's. `lit`: just moved, once. */
 export function rowsOf(active: string | null, { badge, lit, swap }: { badge?: (each: SessionRow) => { name: string; icon?: string | null; colour?: number | null }; lit?: string; swap?: SessionRow } = {}) {
@@ -104,6 +104,11 @@ function ClearingGroup({ laid, space, active, row, asking }: { laid: Laid; space
         </div>
       )}
       <Level entries={laid.entries} parent={null} depth={1} project={laid.project!.id} zone={`g:${laid.key}`} space={space} active={active} row={row} drop={drop} />
+      {laid.more > 0 && (
+        <NavRow className="text-xs text-faint-foreground hover:text-foreground" {...stepIn(1)}>
+          {laid.more} more
+        </NavRow>
+      )}
     </section>
   );
 }

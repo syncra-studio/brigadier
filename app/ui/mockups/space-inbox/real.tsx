@@ -42,7 +42,7 @@ import { ThreadBody } from "../pages/thread";
 import { BranchPill, Column } from "../space-shape/parts";
 import { Caption, Foot, type FootIcon, Header } from "../spaces/parts";
 import { ALL_ROWS, fakeDaemon, INBOX_ALL, MAIN, MAIN_SPACE, rowOf, WORK, WORK_ROWS, WORK_SPACE } from "./data";
-import { ClearLine, InboxSlide, LiveOnTop, ProjectsList, settled, Shelf, SpaceMenuWithClear, StateList, ViewSwitch } from "./parts";
+import { ClearLine, Hairline, InboxSlide, LiveOnTop, ProjectsList, settled, Shelf, SpaceMenuWithClear, StateList, VIEW_KEY, ViewSwitch } from "./parts";
 
 const params = new URLSearchParams(location.search);
 const v = params.get("v") ?? "b";
@@ -74,7 +74,7 @@ const CAPTIONS: Record<string, string> = {
   "inbox-slide": "Today's Inbox slide (the tray in the foot): every space's chats by state, each row with its space's badge",
   b: "B · The space's own Inbox: the Inbox slide's sections on this space's chats only, each row with its project's badge. Pinned stay on top; a folder's chats show alone",
   "b-projects": "B on Projects: today's groups and folders. The switch takes the Clear line's place; the dot says something in Inbox needs you",
-  "b-key": `B: the switch's key, ${"⌘⇧I"}, free today; it flips the space showing between Projects and Inbox`,
+  "b-key": `B: the switch's key, ${VIEW_KEY}, free today; it flips the space showing between Projects and Inbox`,
   "b-hold": "B: Space switcher keys just asked a question while the pointer is in the list. It keeps its place in Working with its new mark, so nothing moves under a click",
   "b-move": "B: the pointer left the list. The row has slid up to Needs you (200 ms) and is lit once; Working is one shorter",
   "b-keys": "B: one-key triage on the row the keyboard is on, shown in its menu: U marks it unread, E archives it and goes to the next. Neither key is taken",
@@ -100,9 +100,9 @@ function List() {
       return <ProjectsList space={here} active={active} line={<ClearLine rows={here.rows} />} shelf={<Shelf space={here} active={active} />} />;
     case "clear-group":
     case "clear-group-ask":
-      return <ProjectsList space={here} active={active} line={<ViewSwitch view="projects" dot={needsHere} />} clearing={here.projects![0]!.id} asking={v === "clear-group-ask"} />;
+      return <ProjectsList space={here} active={active} line={<Hairline />} clearing={here.projects![0]!.id} asking={v === "clear-group-ask"} />;
     case "clear-menu":
-      return <ProjectsList space={here} active={active} line={<ViewSwitch view="projects" dot={needsHere} />} />;
+      return <ProjectsList space={here} active={active} line={<Hairline />} />;
     default:
       return (
         <StateList
@@ -110,7 +110,7 @@ function List() {
           active={active}
           clear={v === "b-clear" ? "hover" : v === "b-clear-ask" ? "ask" : "rest"}
           changed={v === "b-hold" || v === "b-move" ? { as: ASKED, held: v === "b-hold" } : undefined}
-          menu={v === "b-keys" ? "b5" : v === "b-snooze" ? "w2" : undefined}
+          menu={v === "b-keys" ? "b6" : v === "b-snooze" ? "c3" : undefined}
           snooze={v === "b-snooze"}
           caughtUp={v === "b-empty"}
           tip={v === "b-key"}
@@ -196,7 +196,7 @@ function Shot() {
   );
 }
 
-if (params.has("shot")) createRoot(document.getElementById("root")!).render(<Shot />);
+if (params.has("shot") || v === "clear-pair") createRoot(document.getElementById("root")!).render(<Shot />);
 else {
   fakeDaemon();
   createRoot(document.getElementById("root")!).render(<Page />);
