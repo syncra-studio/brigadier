@@ -13,6 +13,8 @@ export const PROJECTS: Project[] = [
   project("dotfiles", "dotfiles", 5, { colour: 0 }),
 ];
 export const projectOf = (id: string) => PROJECTS.find((each) => each.id === id)!;
+/** The chat the window shows: `chat=` in a window's frame, else the running one in brigadier. */
+export const ACTIVE = new URLSearchParams(location.search).get("chat") ?? "s1";
 
 // The user's spaces: no folder of their own, only a name, an icon and a tint, drawn with a project's badge. Main is the
 // one everyone starts with; Work was made, and brigadier, website and relay moved into it.

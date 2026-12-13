@@ -13,21 +13,18 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../src/components/po
 import { RowAction, RowActionsSlot } from "../../src/components/row-action";
 import { SidebarPanel } from "../../src/components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../src/components/tooltip";
-import { ArrowRight, Chat, Check, ChevronDown, ChevronUpDown, DotsHorizontal, ExternalLink, Folder, FolderOpen, FolderPlus, Pencil, Plus, Settings, Stack, Trash, Tray, TrayFilled, X } from "../../src/icons";
+import { ArrowRight, Chat, Check, ChevronUpDown, DotsHorizontal, ExternalLink, Folder, FolderPlus, Pencil, Plus, Settings, Stack, Trash, Tray, TrayFilled, X } from "../../src/icons";
 import { SimpleSmile } from "../../src/icons/note";
 import { PickerSearch } from "../../src/home/pills";
 import { keysOf } from "../../src/shortcuts";
 import { FootButton } from "../../src/sidebar/library";
 import { Pins } from "../../src/sidebar/pins";
-import { HIDE_ON_HOVER, ProjectBadge, SessionRowItem } from "../../src/sidebar/row";
 import { INBOX, SectionLabel, type Space, SpaceBadge, TopPill } from "../../src/sidebar/space";
-import type { SessionRow } from "../../src/sidebar/words";
 import type { Project } from "../../../shared/rows";
-import { projectOf, ROWS, rowsIn } from "./fake";
+import { ACTIVE, projectOf, ROWS } from "./fake";
+import { badgeOf } from "./folders";
 
 const noop = () => {};
-const ACTIVE = "s1";
-const badgeOf = (project: Project, size?: string) => <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} size={size} />;
 
 /** The sidebar's column (AppSidebar's): the top pill, the pins, one space's slide (its header and list, or a page in
  *  its place), and the foot. `pull`: mid-swipe past the last space, the slide held back and the + ring armed. */
@@ -37,7 +34,7 @@ export function Column({ header, page = false, pull = false, foot, children }: {
     <SidebarPanel>
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div className="sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5">
-          <TopPill active={ACTIVE} row={row} project={projectOf(row.project!)} onRename={noop} />
+          <TopPill active={ACTIVE} row={row} project={row.project ? projectOf(row.project) : undefined} onRename={noop} />
           <Pins active={ACTIVE} rows={ROWS} />
           <div className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
             <div data-space-active className={cx("flex h-full w-full shrink-0 flex-col gap-1.5", page ? "px-2.5" : "px-4", pull && "pulled")}>
@@ -198,95 +195,6 @@ export function HeldChat({ project, title }: { project?: Project; title: string 
   );
 }
 
-/** A folder's or a closed group's mark: something in it waits on you, the switcher's blue dot. */
-function Waiting() {
-  return (
-    <span className="flex h-5 w-5.25 shrink-0 items-center justify-center">
-      <span className="size-1.5 rounded-capsule bg-link" />
-    </span>
-  );
-}
-
-const waits = (rows: SessionRow[]) => rows.some((each) => each.id !== ACTIVE && (each.mark === "needs" || each.mark === "amber" || each.mark === "unread"));
-
-/** Pointed at, a folder's or group's chevron: down open, right closed. */
-function Chevron({ open }: { open: boolean }) {
-  return <ChevronDown className={cx("size-icon-xs! text-faint-foreground opacity-0 transition-all group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 motion-reduce:transition-none", !open && "-rotate-90")} />;
-}
-
-/** A chat's row, the real one; `indent` under a folder, `badged` with its project's badge (a loose chat's: the Chat mark).
- *  `space`: badged with the space it's in instead, as the Inbox shows. */
-export function Row({ row, badged = false, indent = false, space }: { row: SessionRow; badged?: boolean; indent?: boolean; space?: Project }) {
-  return <SessionRowItem row={row} project={space ?? (row.project ? projectOf(row.project) : undefined)} active={row.id === ACTIVE} badged={badged || Boolean(space)} indent={indent} onOpen={noop} onRename={noop} />;
-}
-
-/** A folder of chats: a row with its icon and name; open, its chats under it a step in; closed, only what runs, and a
- *  dot where something in it waits on you. */
-export function FolderRow({ name, open, rows, badged = false }: { name: string; open: boolean; rows: SessionRow[]; badged?: boolean }) {
-  const shown = open ? rows : rows.filter((each) => each.mark === "working");
-  return (
-    <li className="flex flex-col gap-px">
-      <div className="group/row relative">
-        <NavRow aria-expanded={open}>
-          {open ? <FolderOpen className="text-muted-foreground" /> : <Folder className="text-muted-foreground" />}
-          <span className="min-w-0 truncate">{name}</span>
-          <Chevron open={open} />
-          <span className="flex-1" />
-          {!open && waits(rows) && (
-            <span className="me-0.5 flex shrink-0">
-              <Waiting />
-            </span>
-          )}
-        </NavRow>
-      </div>
-      {shown.length > 0 && (
-        <ul className="flex flex-col gap-px">
-          {shown.map((each) => (
-            <Row key={each.id} row={each} badged={badged} indent />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-/** A project's group in a space: its header (badge, name, how many, and pointed at, + and "…"), then its chats;
- *  closed, only what runs, and a dot where something waits. `held`: being dragged, its header dimmed. */
-export function Group({ project, open, menu, menuOpen = false, held = false, children }: { project: Project; open: boolean; menu?: ReactNode; menuOpen?: boolean; held?: boolean; children?: ReactNode }) {
-  const rows = rowsIn(project.id);
-  return (
-    <section className="flex flex-col gap-px">
-      <div className={cx("group/row relative", held && "opacity-40")}>
-        <NavRow aria-expanded={open} className="group-hover/row:pe-15 group-has-data-popup-open/row:pe-15 group-has-focus-visible/row:pe-15">
-          {badgeOf(project)}
-          <span className="min-w-0 truncate text-xs font-semibold">{project.name}</span>
-          <Chevron open={open} />
-          <span className="flex-1" />
-          <span className={cx("me-0.5 flex shrink-0 items-center gap-1", HIDE_ON_HOVER)}>
-            <span className="text-2xs text-faint-foreground">{rows.length}</span>
-            {!open && waits(rows) && <Waiting />}
-          </span>
-        </NavRow>
-        <RowActionsSlot thread className="end-1">
-          <Tooltip>
-            <TooltipTrigger render={<RowAction thread aria-label={`New chat in ${project.name}`} />}>
-              <Plus />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">New chat in {project.name}</TooltipContent>
-          </Tooltip>
-          <DropdownMenu modal={false} open={menuOpen || undefined}>
-            <DropdownMenuTrigger render={<RowAction thread aria-label={`${project.name} actions`} />}>
-              <DotsHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">{menu}</DropdownMenuContent>
-          </DropdownMenu>
-        </RowActionsSlot>
-      </div>
-      {children && <ul className="flex flex-col gap-px">{children}</ul>}
-    </section>
-  );
-}
-
 /** The quiet row a list starts or ends with: New chat, Add project. */
 export function QuietRow({ children }: { children: string }) {
   return (
@@ -318,8 +226,8 @@ export function BadgeRow({ projects }: { projects: Project[] }) {
   );
 }
 
-/** A space's "…": add a project, its own name, icon and tint, a window of its own, then Delete, saying where things go. */
-export function SpaceMenuItems({ space, back }: { space: Project; back: string }) {
+/** A space's "…": add a project, its own name, icon and tint, a window of its own, then Delete unless it's the only one. */
+export function SpaceMenuItems({ only = false }: { only?: boolean }) {
   return (
     <>
       <DropdownMenuItem>
@@ -339,12 +247,15 @@ export function SpaceMenuItems({ space, back }: { space: Project; back: string }
         <ExternalLink />
         Open in new window
       </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem variant="destructive">
-        <Trash />
-        Delete {space.name}…
-      </DropdownMenuItem>
-      <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">Its projects and chats go back to {back}. Nothing is deleted with it.</p>
+      {!only && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive">
+            <Trash />
+            Delete space…
+          </DropdownMenuItem>
+        </>
+      )}
     </>
   );
 }

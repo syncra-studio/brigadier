@@ -3,12 +3,18 @@
 @source "./";
 /* The side panel isn't answered by the fake daemon, as in pages/mockup.css. */
 [data-slot="side"] { display: none; }
-/* A drag: what's held pinned over the space icon it would go to, by CSS anchors, so nothing is measured. */
+/* A drag: what's held up and right of the pointer on the space icon it would go to, clear of the icon's ring and of its
+   tooltip above, pinned by CSS anchors so nothing is measured. */
 .drop-anchor { anchor-name: --drop; }
-.drop-held { position-anchor: --drop; left: calc(anchor(center) - var(--spacing) * 3); top: calc(anchor(center) - var(--spacing) * 2); }
+.drop-held { position-anchor: --drop; left: calc(anchor(center) + var(--spacing) * 4); top: calc(anchor(center) - var(--spacing) * 4.5); }
+/* Mid-drag in the list: what's held sits just above the drop line or the lit folder, at its end, so both stay seen. */
+.row-held { position-anchor: --drop; left: calc(anchor(right) - var(--spacing) * 6); bottom: calc(anchor(top) + var(--spacing) * 1.5); }
 /* Mid-swipe past the last space, where swipe.ts holds things at the arming pull (SWIPE.armPt, 23.5 pt): the slide
-   rubber-banded left, the edge's shade in, the + ring drawn whole and filled. */
-.pulled { translate: calc(var(--spacing) * -5.875) 0; }
+   rubber-banded left and cut at the sidebar's side padding so no text meets the edge, the edge's shade in, the + ring drawn whole and filled. */
+.pulled { translate: calc(var(--spacing) * -5.875) 0; clip-path: inset(0 0 0 calc(var(--spacing) * 9.875)); }
 .pulled-edge { opacity: 1; }
 .pulled-band { opacity: 1; transform: translate(calc(var(--spacing) * -5.875), -50%); }
 .pulled-arc { stroke-dashoffset: 0; }
+/* Two windows on one canvas: each a whole 1440x900 frame of this page, shown at 0.48. */
+.window-slot { width: calc(var(--spacing) * 172.8); height: calc(var(--spacing) * 108); }
+.window-frame { width: calc(var(--spacing) * 360); height: calc(var(--spacing) * 225); scale: 0.48; transform-origin: 0 0; }
