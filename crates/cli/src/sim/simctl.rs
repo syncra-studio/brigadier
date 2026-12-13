@@ -49,10 +49,18 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
         true => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
         false => {
             let err = String::from_utf8_lossy(&o.stderr);
-            let line = (err.lines())
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("it failed");
-            Err(format!("simctl {}: {}", args[0], line.trim()))
+            // CoreSimulator puts its reason ("current state: Shutdown") on the second line.
+            let lines: Vec<&str> = (err.lines())
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .take(2)
+                .collect();
+            let line = if lines.is_empty() {
+                "it failed".into()
+            } else {
+                lines.join(" ")
+            };
+            Err(format!("simctl {}: {}", args[0], line))
         }
     }
 }
@@ -210,8 +218,11 @@ pub(super) fn shutdown(udid: &str) -> Result<(), String> {
             Err(e) if e.contains("current state: Shutdown") || e.contains("Invalid device") => {
                 return Ok(());
             }
-            Err(e) if Instant::now() < until
-                && ["405", "Booting", "Shutting Down"].iter().any(|w| e.contains(w)) =>
+            Err(e)
+                if Instant::now() < until
+                    && ["405", "Booting", "Shutting Down"]
+                        .iter()
+                        .any(|w| e.contains(w)) =>
             {
                 thread::sleep(Duration::from_secs(1));
             }

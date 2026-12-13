@@ -27,7 +27,8 @@ pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Res
             }
             Some(d) if !d.android() && (d.booted || d.booting) => simctl::shutdown(&d.udid),
             // Listed and down, or gone from a list that read.
-            Some(_) => Ok(()),
+            Some(d) if !d.android() || android_ok => Ok(()),
+            Some(_) => Err(format!("{name}: adb couldn't list the running emulators")),
             None if listed(&name, ios_ok, android_ok) => Ok(()),
             None => Err(format!("{name}: its device list couldn't be read")),
         };
