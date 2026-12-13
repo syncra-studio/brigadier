@@ -310,7 +310,7 @@ export function NewFolderItem({ onClick }: { onClick: () => void }) {
   return (
     <DropdownMenuItem onClick={onClick}>
       <FolderPlus />
-      New Folder
+      New folder
     </DropdownMenuItem>
   );
 }
