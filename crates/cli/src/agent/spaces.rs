@@ -60,8 +60,8 @@ fn parse(args: &[String]) -> Result<Args<'_>, Value> {
             out.values.push((a, v));
             // `--fold <project> on|off`: its project, then its state.
             if a == "--fold" {
-                let on = rest
-                    .next()
+                let on = (rest.next())
+                    .filter(|on| matches!(*on, "on" | "off"))
                     .ok_or_else(|| refuse("--fold needs a project and on or off."))?;
                 out.values.push(("--fold-on", on));
             }
@@ -229,7 +229,7 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
         }
         (_, Some("move")) => {
             let id = word(2, "folder")?;
-            let spot = spot(a, &view, &saved, saved.folder(id).map(|f| f.space.clone()))?;
+            let spot = spot(a, &view, &saved, None)?;
             call(&["folder", "move", id, &spot.to_string()]);
             format!("Moved folder {id}.")
         }
@@ -318,8 +318,8 @@ fn look(a: &Args, space: &mut Value) -> Result<(), Value> {
     Ok(())
 }
 
-/// Where a folder goes: `--space`, else its parent's, else its project's, else `at` (where it
-/// is now, or a new one's caller's space).
+/// Where a folder goes, at the top of its list: `--space`, else its parent's, else its
+/// project's, else `at` (a new one's caller's space).
 fn spot(a: &Args, view: &View, saved: &Saved, at: Option<String>) -> Result<Value, Value> {
     let project = a.one("--project").map(|p| view.project(p)).transpose()?;
     let parent = a.one("--parent");
@@ -333,5 +333,6 @@ fn spot(a: &Args, view: &View, saved: &Saved, at: Option<String>) -> Result<Valu
         (_, _, Some(p)) => saved.of_project(p).to_string(),
         _ => at.ok_or_else(|| refuse("Name its --space, --project or --parent."))?,
     };
-    Ok(json!({"space": space, "project": project, "parent": parent}))
+    let place = brigadier_frames::log::now_ms();
+    Ok(json!({"space": space, "project": project, "parent": parent, "place": place}))
 }
