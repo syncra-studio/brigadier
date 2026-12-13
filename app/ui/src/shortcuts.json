@@ -11,6 +11,8 @@
 
   { "id": "archive", "keys": ["CmdOrCtrl+Shift+A"], "name": "Archive", "line": "Archive the open session, or the ones picked in the sidebar" },
   { "id": "archive-picked", "keys": ["CmdOrCtrl+Backspace"], "name": "Archive picked", "line": "Archive the sessions picked in the sidebar" },
+  { "id": "mark-unread", "keys": ["U"], "name": "Mark unread", "line": "Mark the open session, or the ones picked, unread or read again", "where": "Outside text fields" },
+  { "id": "archive-next", "keys": ["E"], "name": "Archive and next", "line": "Archive the open session, or the ones picked, and open the one below", "where": "Outside text fields" },
   { "id": "undo-archive", "keys": ["CmdOrCtrl+Z"], "name": "Undo archive", "line": "Bring back what was just archived" },
   { "id": "clear-picked", "keys": ["Esc"], "name": "Clear picked", "line": "Let go of the rows picked in the sidebar", "where": "In the sidebar" },
   { "id": "rename", "keys": ["CmdOrCtrl+Alt+R"], "name": "Rename", "line": "Rename the open session" },
