@@ -336,6 +336,7 @@ pub(in crate::workers) fn write_as(
         turn,
         review::held(l, turn),
         (ended.as_ref()).filter(|e| e["id"] == turn),
+        crate::check::kept_for,
     );
     text += &said;
     text.insert_str(head, &checks);

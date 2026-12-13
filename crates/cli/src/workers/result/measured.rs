@@ -140,7 +140,7 @@ pub(super) fn measured(
     turn: &str,
     ended: Option<&Value>,
 ) -> (String, String) {
-    measured_in(dir, "", f, turn, None, ended)
+    measured_in(dir, "", f, turn, None, ended, |_, _| None)
 }
 
 /// `held`: the job turn a review held, when `turn` is its fix turn: its work counts too.
@@ -151,6 +151,7 @@ pub(super) fn measured_in(
     turn: &str,
     held: Option<&str>,
     ended: Option<&Value>,
+    kept_for: impl FnOnce(&Path, &[String]) -> Option<i64>,
 ) -> (String, String) {
     let Some(e) = ended else {
         return Default::default();
@@ -234,7 +235,7 @@ pub(super) fn measured_in(
             // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
             let cmds = || core::adapters::checks(&r.command);
             let kept = (r.exit.is_none() && !cwd.is_empty() && r.only_checks())
-                .then(|| crate::check::kept_for(Path::new(cwd), &cmds()))
+                .then(|| kept_for(Path::new(cwd), &cmds()))
                 .flatten();
             let disk = if r.exit.or(kept) == Some(0) && r.after.is_empty() {
                 disk_edits_after(cwd, r.at)
