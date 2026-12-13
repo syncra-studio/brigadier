@@ -2111,7 +2111,7 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Clear on the favourites' line (iKtFT): hovered, it says how many it archives. */
+/* Clear on the pinned's line (iKtFT): hovered, it says how many it archives. */
 @utility sidebar-clear {
   display: flex;
   align-items: center;

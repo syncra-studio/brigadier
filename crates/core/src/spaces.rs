@@ -43,6 +43,9 @@ pub struct Folder {
     pub place: u64,
     #[serde(default = "open")]
     pub open: bool,
+    /// When it was pinned, its order among its space's pinned (high first); none: not pinned.
+    #[serde(default)]
+    pub pinned: Option<u64>,
 }
 
 fn open() -> bool {

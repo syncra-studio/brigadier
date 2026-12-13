@@ -62,7 +62,7 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
   const named = (row: Marked) => `“${row.title || "New session"}”`;
   return {
     queues,
-    /** `at`: its place among the favourites, a drag's; none, it goes first. */
+    /** `at`: its place among the pinned, a drag's; none, it goes first. */
     pin: (row: Marked, on: boolean, at = Date.now()) => queue(row.id, on ? ["pin", row.id, "--at", String(at)] : ["pin", row.id, "--off"], { pinned: on ? at : null }, on ? "Couldn't pin" : "Couldn't unpin"),
     /** Where a drag put it among the rest, till its next send moves it up. */
     place: (row: Marked, at: number) => queue(row.id, ["place", row.id, String(at)], { placed: at }, `Couldn't move ${named(row)}`),

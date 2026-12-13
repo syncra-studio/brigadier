@@ -185,7 +185,7 @@ const rowOf = (active: string | null, lifted?: string) =>
 
 const CHATS = { id: "chats", name: "Chats" } as Project;
 
-/** A space's list as Slide lays it (slide.tsx): New chat, the favourites over the Clear line, then today the loose chats
+/** A space's list as Slide lays it (slide.tsx): New chat, the pinned over the Clear line, then today the loose chats
  *  unheaded and each project a group; or Chats as a group above (`first`) or below (`last`) the projects, every group's
  *  rows a step in to its name. A drop does nothing: the drawing's zones are inert. */
 export function SpaceList({ space, projects, active, layout, chatsOpen = true, newRow = true, skip, drag }: ListProps) {

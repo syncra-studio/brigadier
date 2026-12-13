@@ -10,7 +10,8 @@ export type Space = { id: string; name: string; /** As a project's: `emoji:<it>`
  * folder it is inside, null at the top of that list. `place` sorts it among the chats beside it (a key as a row's
  * `placed ?? sent`); it only changes by a drag. `open` is the same in every window.
  */
-export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean };
+/** `pinned`: when it was pinned, its order among its space's pinned (high first); null: not pinned. */
+export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null };
 
 /** Where a folder goes: `folder add` and `folder move` take it as JSON. */
 export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;

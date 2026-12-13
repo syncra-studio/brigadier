@@ -9,11 +9,11 @@ import { RowAction, RowActionsSlot } from "../components/row-action";
 import { spacingPx } from "../components/tooltip";
 import { useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
-import { ChatCompose, DotsHorizontal, Folder as FolderIcon, FolderOpen, FolderPlus, Pencil, Search, Trash } from "../icons";
+import { ChatCompose, DotsHorizontal, Folder as FolderIcon, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
 import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
 import { FOLDER, nextMove } from "./motion";
-import { HIDE_ON_HOVER, SidebarMark, stepIn } from "./row";
+import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, putInFolder } from "./spaces";
 import type { SessionRow } from "./words";
 import type { Folder } from "../../../shared/spaces";
@@ -45,6 +45,23 @@ export function nest(rows: SessionRow[], folders: Folder[], within: (row: Sessio
     ].sort((a, b) => keyOf(b) - keyOf(a));
   return level(null);
 }
+
+export type FolderEntry = Extract<Entry, { folder: Folder }>;
+
+/** `entries` without their pinned folders, however deep: those go to `out`, for the pinned section. */
+export function pluck(entries: Entry[], out: FolderEntry[]): Entry[] {
+  return entries.flatMap((each): Entry[] => {
+    if (each.row) return [each];
+    const inner = pluck(each.entries, out);
+    const kept = { ...each, entries: inner, rows: deep(inner).toSorted(byLastSend) };
+    if (!each.folder.pinned) return [kept];
+    out.push(kept);
+    return [];
+  });
+}
+
+/** Pins a folder at `at` (its order among the pinned, high first), or with null unpins it. */
+export const pinFolder = (folder: Folder, at: number | null) => editFolder(folder.id, { pinned: at });
 
 /** The entry is, or holds, the chat `id`. */
 export const holds = (entry: Entry, id: string | null) => (entry.row ? entry.row.id === id : entry.rows.some((each) => each.id === id));
@@ -83,7 +100,8 @@ export function Level({ entries, parent, depth, className, ...props }: LevelProp
   );
 }
 
-function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Extract<Entry, { folder: Folder }>; depth: number }) {
+/** A folder's row and what's in it; pinned, in the pinned section, its Unpin shows as a chat's does. */
+export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: FolderEntry; depth: number }) {
   const { folder, rows } = entry;
   const { active } = props;
   const naming = namingFolder.use() === folder.id;
@@ -119,7 +137,7 @@ function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Extract<En
                     draggable={!naming}
                     onDragStart={(event) => {
                       event.dataTransfer.setData(FOLDER_DRAG, folder.id);
-                      Object.assign(heldFolder, { id: folder.id, space: folder.space, project: folder.project, place: folder.place });
+                      Object.assign(heldFolder, { id: folder.id, space: folder.space, project: folder.project, place: folder.place, pinned: Boolean(folder.pinned) });
                     }}
                     onPointerLeave={() => (quiet.current = false)}
                     className="group/row relative"
@@ -139,7 +157,7 @@ function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Extract<En
                   toggle();
                 }}
                 {...stepIn(depth)}
-                className={cx("group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active ring-2 ring-link ring-inset")}>
+                className={cx(folder.pinned ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active ring-2 ring-link ring-inset")}>
                 {icon}
                 <span className="min-w-0 flex-1 truncate">{folder.name}</span>
                 {!folder.open && (
@@ -151,6 +169,7 @@ function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Extract<En
             )}
             {!naming && (
               <RowActionsSlot thread className="end-1">
+                {folder.pinned && <PinAction pinned onClick={() => void pinFolder(folder, null)} />}
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger render={<RowAction thread aria-label={`${folder.name} actions`} />}>
                     <DotsHorizontal />
@@ -246,10 +265,14 @@ export function useNewChatInFolder(active: string | null) {
 }
 
 /** A folder's ⋯ and right-click menu: Rename, New chat in folder, New folder inside, Delete folder (its chats stay). */
-function FolderMenuItems({ folder, entry }: { folder: Folder; entry: Extract<Entry, { folder: Folder }> }) {
+function FolderMenuItems({ folder, entry }: { folder: Folder; entry: FolderEntry }) {
   const count = entry.rows.length;
   return (
     <>
+      <DropdownMenuItem onClick={() => void pinFolder(folder, folder.pinned ? null : Date.now())}>
+        {folder.pinned ? <Unpin /> : <Pin />}
+        {folder.pinned ? "Unpin" : "Pin"}
+      </DropdownMenuItem>
       <DropdownMenuItem onClick={() => namingFolder.set(folder.id)}>
         <Pencil />
         Rename
