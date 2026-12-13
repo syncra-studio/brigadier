@@ -58,15 +58,15 @@ function clipped(found: Element, box: DOMRect): boolean {
 }
 
 /** The step's part once it rests (`ready`): looked for each frame till it holds still (the Library done sliding, the
- * sidebar back), then followed exactly as it or the window resizes. Not shown by then, `box` is null. */
+ * sidebar back), then followed exactly as it or the window resizes. Not shown by then, `box` is null; "" is no part. */
 export function useTarget(selector: string | undefined): { box: Box | null; ready: boolean } {
   const [state, setState] = useState<{ box: Box | null; ready: boolean }>({ box: null, ready: false });
   useLayoutEffect(() => {
     setState({ box: null, ready: false });
-    if (!selector) return;
+    if (selector === undefined) return;
     const begun = performance.now();
     const measure = () => {
-      const element = shown(selector);
+      const element = selector ? shown(selector) : null;
       return { element, box: element && boxOf(element) };
     };
     const follow = () => setState({ box: measure().box, ready: true });
@@ -81,8 +81,9 @@ export function useTarget(selector: string | undefined): { box: Box | null; read
       still = key === last ? still + 1 : 0;
       last = key;
       const waited = performance.now() - begun;
-      // The old light out first; never waiting past a moment and a half for a part that doesn't come.
-      if ((element && still >= 6 && waited >= 350) || waited >= 1500) {
+      // The old light out first; a part not in the window isn't waited for, one coming never past a moment and a half.
+      const none = !selector || !document.querySelector(selector);
+      if (((element ? still >= 6 : none) && waited >= 350) || waited >= 1500) {
         if (element) observer.observe(element);
         addEventListener("resize", follow);
         setState({ box, ready: true });
@@ -167,8 +168,6 @@ export type StageProps = {
   veil: boolean;
   /** A step the user does: the lit part takes clicks, and Next shows. */
   asking: boolean;
-  /** The tour steps aside while the app's own layer (the palette, a menu) is up. */
-  aside: boolean;
   tint?: number;
   mark: MarkAt;
   say: Say | null;
@@ -182,7 +181,7 @@ export type StageProps = {
   onSkip: () => void;
 };
 
-export function Stage({ film, spot, veil, asking, aside, tint, mark, say, title, line, sayKey, stop, stops, onNext, onSkip }: StageProps) {
+export function Stage({ film, spot, veil, asking, tint, mark, say, title, line, sayKey, stop, stops, onNext, onSkip }: StageProps) {
   // The light never travels: the last part's goes out where it is (its hole closing to its middle), the next comes up
   // on its own part; a part that resizes is followed exactly.
   const [held, setHeld] = useState(spot);
@@ -200,7 +199,7 @@ export function Stage({ film, spot, veil, asking, aside, tint, mark, say, title,
     veilRef.current?.animate({ clipPath: spot ? frames.reverse() : frames }, { duration: spot ? 700 : 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }, [spot]);
   return createPortal(
-    <div role="dialog" aria-modal="false" aria-label="Tour" data-slot="tour" data-film={film} data-veil={(veil && !aside) || undefined} data-aside={aside || undefined} className="tour app-no-drag">
+    <div role="dialog" aria-modal="false" aria-label="Tour" data-slot="tour" data-film={film} data-veil={veil || undefined} className="tour app-no-drag">
       {film && <div className="tour-ground" onClick={onNext} />}
       <div ref={veilRef} className="tour-veil" data-hole={hole(spot ? ring : shutOf(ring))} onClick={onNext} />
       {/* Shown, not asked: the whole window takes the click, the lit part too. */}

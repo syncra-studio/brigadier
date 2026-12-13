@@ -3548,8 +3548,7 @@
     border-radius: 999px;
     font-weight: 500;
   }
-  .tour[data-film] &,
-  .tour[data-aside] & {
+  .tour[data-film] & {
     opacity: 0;
   }
 }
@@ -3562,9 +3561,6 @@
 .tour-next {
   background: var(--color-intro-white);
   color: var(--color-intro-bg-2);
-}
-.tour[data-aside] > :not(.tour-veil) {
-  opacity: 0;
 }
 @keyframes tour-word {
   from {
