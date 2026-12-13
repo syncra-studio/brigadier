@@ -1,45 +1,23 @@
-// Mockup only: a space's look, proposed: its theme (light or dark, its tint, how strong) beside the sidebar, its icon
+// Mockup only: a space's look, proposed: its tint and how strong beside the sidebar (no light or dark: the app is dark
+// only, and every tint is capped so text stays clear on it, theme.css's data-tint), its icon
 // (an emoji, one of our icons, or an image of your own), and both on one surface. Drawn with the kit's popover glass,
 // segmented control, slider and badges; nothing is wired. Not the app.
 import "../../src/note/page.css";
-
-import type { ReactNode } from "react";
 
 import { Button } from "../../src/components/button";
 import { cx } from "../../src/components/cx";
 import { Segmented } from "../../src/components/segmented";
 import { Slider } from "../../src/components/slider";
-import { Moon, Sparkle, Sun } from "../../src/icons";
 import { ImageSquare } from "../../src/icons/tab";
 import { Undo } from "../../src/icons/thread";
 import { TAGS } from "../../src/sidebar/row";
 import { PROJECT_ICONS } from "../../../shared/projects";
-import type { Appearance, Look } from "./data";
+import type { Look } from "./data";
 import { GLYPHS, Mark, noop } from "./parts";
 
 export type IconTab = "emoji" | "icons" | "image";
 
 const Heading = ({ children }: { children: string }) => <p className="px-1 pb-1.5 text-xs font-medium text-muted-foreground">{children}</p>;
-
-const MODES = [
-  { value: "auto", label: <Labelled icon={<Sparkle />} word="Auto" />, tip: "Follow the Mac" },
-  { value: "light", label: <Labelled icon={<Sun />} word="Light" /> },
-  { value: "dark", label: <Labelled icon={<Moon />} word="Dark" /> },
-] as const;
-
-function Labelled({ icon, word }: { icon: ReactNode; word: string }) {
-  return (
-    <span className="flex items-center justify-center gap-1 svg:size-icon-xs">
-      {icon}
-      {word}
-    </span>
-  );
-}
-
-/** Light, dark, or the Mac's: the space's own, whatever the app's is. */
-export function Modes({ mode }: { mode: Appearance }) {
-  return <Segmented label="Appearance" value={mode} options={MODES} onChange={noop} fill />;
-}
 
 /** The ten tints, the space's ringed. `big`: the theme picker's, two rows of larger dots. */
 export function Dots({ colour, big = false }: { colour: number; big?: boolean }) {
@@ -61,16 +39,15 @@ export function Dots({ colour, big = false }: { colour: number; big?: boolean })
   );
 }
 
-/** How strong the tint washes the window; full is today's. */
+/** How strong the tint washes the window; full is the most every tint keeps text clear at. */
 export function Intensity({ value = 100 }: { value?: number }) {
   return <Slider label="Intensity" unit="%" range={{ min: 0, max: 100, step: 5, value }} onChange={noop} />;
 }
 
 /** 2a: the theme beside the sidebar, the window recolouring as you pick. */
-export function ThemeBody({ look, mode, intensity }: { look: Look; mode: Appearance; intensity?: number }) {
+export function ThemeBody({ look, intensity }: { look: Look; intensity?: number }) {
   return (
     <div className="flex w-64 flex-col gap-3 p-3">
-      <Modes mode={mode} />
       <Dots colour={look.colour} big />
       <span aria-hidden className="h-px bg-divider" />
       <Intensity value={intensity} />
@@ -158,22 +135,21 @@ export function IconBody({ look, tab }: { look: Look; tab: IconTab }) {
   );
 }
 
-/** 2c: one surface for the whole look: the badge as it'll show, its icon, then its theme. */
-export function LookBody({ look, tab, mode }: { look: Look; tab: IconTab; mode: Appearance }) {
+/** 2c: one surface for the whole look: the badge as it'll show, its icon, then its colour and how strong. */
+export function LookBody({ look, tab }: { look: Look; tab: IconTab }) {
   return (
     <div className="flex w-72 flex-col gap-2.5 p-2">
       <div className="flex items-center gap-2.5 px-1 pt-1">
         <Mark look={look} size="size-8 text-xs" glyph="size-4.5" />
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-semibold">{look.name}</span>
-          <span className="text-2xs text-faint-foreground">Icon and theme</span>
+          <span className="text-2xs text-faint-foreground">Icon and colour</span>
         </div>
       </div>
       <IconTabs look={look} tab={tab} />
       <span aria-hidden className="h-px bg-divider" />
-      <Heading>Theme</Heading>
+      <Heading>Colour</Heading>
       <div className="flex flex-col gap-2.5 px-1">
-        <Modes mode={mode} />
         <Dots colour={look.colour} />
         <Intensity />
       </div>

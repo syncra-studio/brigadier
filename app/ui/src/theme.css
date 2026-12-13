@@ -1931,16 +1931,20 @@
     transition: none;
   }
 }
-[data-tint="0"] { --tint: var(--color-tile-coral); }
-[data-tint="1"] { --tint: var(--color-tile-mint); }
-[data-tint="2"] { --tint: var(--color-tile-sunflower); }
-[data-tint="3"] { --tint: var(--color-tile-violet); }
-[data-tint="4"] { --tint: var(--color-tile-sky); }
-[data-tint="5"] { --tint: var(--color-tile-tangerine); }
-[data-tint="6"] { --tint: var(--color-tile-lime); }
-[data-tint="7"] { --tint: var(--color-tile-pink); }
-[data-tint="8"] { --tint: var(--color-tile-periwinkle); }
-[data-tint="9"] { --tint: var(--color-tile-rose); }
+/* A space's tint, its tile colour eased into the ground by its intensity (--tint-strength, set per space from
+   shared/spaces.ts's tintStrength). Full is 45% of the tile: the most at which every tint keeps the text clear at the
+   window's top, where it's brightest: the text 8.6:1 or more, muted text 4.6:1, faint 4.2:1, the amber mark 3:1. */
+[data-tint] { --tint: color-mix(in srgb, var(--tint-hue) var(--tint-strength, 45%), var(--color-ground)); }
+[data-tint="0"] { --tint-hue: var(--color-tile-coral); }
+[data-tint="1"] { --tint-hue: var(--color-tile-mint); }
+[data-tint="2"] { --tint-hue: var(--color-tile-sunflower); }
+[data-tint="3"] { --tint-hue: var(--color-tile-violet); }
+[data-tint="4"] { --tint-hue: var(--color-tile-sky); }
+[data-tint="5"] { --tint-hue: var(--color-tile-tangerine); }
+[data-tint="6"] { --tint-hue: var(--color-tile-lime); }
+[data-tint="7"] { --tint-hue: var(--color-tile-pink); }
+[data-tint="8"] { --tint-hue: var(--color-tile-periwinkle); }
+[data-tint="9"] { --tint-hue: var(--color-tile-rose); }
 /* A swipe between spaces scrubs the tint itself (sidebar/swipe.ts). */
 [data-swiping] {
   transition: none;

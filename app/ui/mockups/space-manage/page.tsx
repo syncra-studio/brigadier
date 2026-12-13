@@ -15,13 +15,11 @@ import { SimpleSmile } from "../../src/icons/note";
 import { ProjectBadge, TAGS } from "../../src/sidebar/row";
 import { PROJECT_ICONS } from "../../../shared/projects";
 import { project } from "../space-shape/data";
-import { type Appearance, type Look, PROJECTS_IN, WHERE } from "./data";
+import { type Look, PROJECTS_IN, WHERE } from "./data";
 import { Mark, noop } from "./parts";
 
 /** A surface held open by a page's part: the icon well's or the Theme row's. */
 export type Open = { at: "icon" | "theme"; body: ReactNode };
-
-const MODE: Record<Appearance, string> = { auto: "Auto", light: "Light", dark: "Dark" };
 
 /** Held open beside the sidebar, its trigger lit. */
 function Held({ open, at, trigger }: { open?: Open; at: Open["at"]; trigger: ReactNode }) {
@@ -73,7 +71,7 @@ function Row({ label, children, onward = false, lit = false }: { label: string; 
 
 const Card = ({ children }: { children: ReactNode }) => <div className="flex shrink-0 flex-col divide-y divide-divider overflow-hidden rounded-control bg-fill-subtle">{children}</div>;
 
-function ThemeRow({ look, mode, open }: { look: Look; mode: Appearance; open?: Open }) {
+function ThemeRow({ look, open }: { look: Look; open?: Open }) {
   return (
     <Held
       open={open}
@@ -81,9 +79,7 @@ function ThemeRow({ look, mode, open }: { look: Look; mode: Appearance; open?: O
       trigger={
         <Row label="Theme" onward lit={open?.at === "theme"}>
           <span aria-hidden className={cx("size-2.5 shrink-0 rounded-capsule", TAGS[look.colour])} />
-          <span className="truncate">
-            {MODE[mode]} · {PROJECT_ICONS.colours[look.colour]}
-          </span>
+          <span className="truncate">{PROJECT_ICONS.colours[look.colour]}</span>
         </Row>
       }
     />
@@ -98,7 +94,7 @@ const Label = ({ children, end }: { children: string; end?: ReactNode }) => (
 );
 
 /** 1b, 1c: a new space, in the column's place. `projects`: its Projects row opened to pick what starts in it. */
-export function CreatePage({ look, mode = "auto", picked = [], projects = false, open }: { look: Look; mode?: Appearance; picked?: string[]; projects?: boolean; open?: Open }) {
+export function CreatePage({ look, picked = [], projects = false, open }: { look: Look; picked?: string[]; projects?: boolean; open?: Open }) {
   const named = look.name !== "";
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-1 pt-10">
@@ -111,7 +107,7 @@ export function CreatePage({ look, mode = "auto", picked = [], projects = false,
       </div>
       <Input aria-label="Space name" placeholder="Space name" defaultValue={look.name} className="held-focus shrink-0" />
       <Card>
-        <ThemeRow look={look} mode={mode} open={open} />
+        <ThemeRow look={look} open={open} />
         {projects ? (
           <>
             <button type="button" className="flex h-9 w-full cursor-pointer items-center gap-2 px-2.5 text-xs hover:bg-fill">
@@ -163,12 +159,12 @@ function Badges({ ids }: { ids: string[] }) {
 }
 
 /** A space's settings' rows, the page's and the panel's alike. */
-function Settings({ look, mode, open, hovered }: { look: Look; mode: Appearance; open?: Open; hovered?: string }) {
+function Settings({ look, open, hovered }: { look: Look; open?: Open; hovered?: string }) {
   const ids = PROJECTS_IN[look.id] ?? [];
   return (
     <>
       <Card>
-        <ThemeRow look={look} mode={mode} open={open} />
+        <ThemeRow look={look} open={open} />
         <Row label="View">
           <Segmented
             label="View"
@@ -213,14 +209,14 @@ function Settings({ look, mode, open, hovered }: { look: Look; mode: Appearance;
 }
 
 /** 3a: the space's settings as Create's page, its name at the head. Done goes back to its list. */
-export function ManagePage({ look, mode = "auto", open, hovered }: { look: Look; mode?: Appearance; open?: Open; hovered?: string }) {
+export function ManagePage({ look, open, hovered }: { look: Look; open?: Open; hovered?: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-1 pt-10">
       <div className="flex shrink-0 flex-col items-center gap-2.5">
         <Well look={look} open={open} />
         <input aria-label="Space name" defaultValue={look.name} className="w-full rounded-control bg-transparent py-1 text-center text-sm font-semibold outline-none hover:bg-fill-subtle focus-visible:bg-fill-subtle" />
       </div>
-      <Settings look={look} mode={mode} open={open} hovered={hovered} />
+      <Settings look={look} open={open} hovered={hovered} />
       <span className="flex-1" />
       <div className="flex shrink-0 flex-col gap-1">
         <Button className="w-full justify-center">Done</Button>
@@ -234,14 +230,14 @@ export function ManagePage({ look, mode = "auto", open, hovered }: { look: Look;
 }
 
 /** 3b: the same rows in a panel hung from the header, the list behind it. */
-export function ManagePanel({ look, mode = "auto" }: { look: Look; mode?: Appearance }) {
+export function ManagePanel({ look }: { look: Look }) {
   return (
     <div className="flex flex-col gap-3 p-2.5">
       <div className="flex items-center gap-2">
         <Well look={look} small />
         <Input aria-label="Space name" defaultValue={look.name} className="min-w-0 flex-1" />
       </div>
-      <Settings look={look} mode={mode} />
+      <Settings look={look} />
       <span aria-hidden className="h-px bg-divider" />
       <button type="button" className="flex h-8 cursor-pointer items-center gap-2 rounded-control px-2 text-xs text-destructive hover:bg-fill">
         <Trash className="size-4" />

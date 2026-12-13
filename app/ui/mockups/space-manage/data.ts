@@ -1,12 +1,10 @@
 // Mockup only: the space-manage drawings' spaces, as the app keeps them today (a name, an icon, a tint) and with what
-// these drawings propose on top: an icon from our own set or an image of your own, light or dark, and an intensity.
+// these drawings propose on top: an icon from our own set or an image of your own, and an intensity.
 // The lists and chats are the space-shape drawings' (./space-shape/data.ts). Not the app.
 import { project } from "../space-shape/data";
 
 /** `emoji:<it>` and null as today; proposed: `glyph:<name>` (our icon set) and `image:<file>` (your own). */
 export type Look = { id: string; name: string; icon: string | null; colour: number };
-/** Proposed, per space: how it's drawn. "auto" follows the Mac. */
-export type Appearance = "auto" | "light" | "dark";
 
 export const DEFAULT: Look = { id: "main", name: "Default", icon: "emoji:🏠", colour: 6 };
 export const WORK: Look = { id: "work", name: "Work", icon: "emoji:💼", colour: 8 };

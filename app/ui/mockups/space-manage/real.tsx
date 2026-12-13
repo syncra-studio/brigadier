@@ -1,7 +1,7 @@
 // Mockup only: making a space, its look, its settings and the foot's +, drawn on the real redesign sidebar and window
 // (the space-shape drawings' list and chats). One view per `v=`:
 //   Create: pull, create, create-filled, create-projects.
-//   Theme and icon: theme, theme-soft, theme-light, icon, icon-icons, icon-image, look, look-in-place.
+//   Theme and icon: theme, theme-soft, icon, icon-icons, icon-image, look, look-in-place.
 //   Managing: manage-rest, manage-hover, manage-page, manage-panel, menu-today.
 //   The +: plus, plus-live, plus-tight.
 // Any view: `theme=light`, the mockups' light theme (theme.css's theme-light), which has no thread yet, so the window
@@ -9,11 +9,10 @@
 import "../spaces/shim";
 import "../../src/panel/git";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
-import { cx } from "../../src/components/cx";
 import { SidebarProvider } from "../../src/components/sidebar";
 import { HomeDraft } from "../../src/home/home";
 import { setHomeDraft } from "../../src/home/start";
@@ -28,16 +27,15 @@ import { Lights } from "../pages/project";
 import { ThreadBody } from "../pages/thread";
 import { ALL_ROWS, fakeDaemon, project, row, rowsInSpace } from "../space-shape/data";
 import { SpaceList } from "../space-shape/parts";
-import { type Appearance, DEFAULT, FRESH, type Look, PERSONAL, PICKED, PROJECTS_IN, RESEARCH, WORK, WORK_IMAGE } from "./data";
+import { DEFAULT, FRESH, type Look, PERSONAL, PICKED, PROJECTS_IN, RESEARCH, WORK, WORK_IMAGE } from "./data";
 import { IconBody, type IconTab, LookBody, ThemeBody } from "./look";
 import { CreatePage, ManagePage, ManagePanel, type Open } from "./page";
 import { Caption, Column, Foot, type FootIcon, Header, type HeaderState, Switcher } from "./parts";
 import { PlusItems, TightItems, TodayItems } from "./plus";
 
 const v = new URLSearchParams(location.search).get("v") ?? "create";
-const light = new URLSearchParams(location.search).get("theme") === "light" || v === "theme-light";
+const light = new URLSearchParams(location.search).get("theme") === "light";
 if (light) document.documentElement.classList.add("theme-light");
-const mode: Appearance = light ? "light" : "auto";
 
 const EMOJI_RESEARCH: Look = { ...RESEARCH, icon: "emoji:🧪" };
 
@@ -52,13 +50,12 @@ const VIEWS: Record<string, () => View> = {
   create: () => ({ page: <CreatePage look={FRESH} />, look: FRESH, fresh: FRESH, home: true, caption: "1b: Create in the sidebar's own column, the name ready to type; the window already wears the next free tint, its icon lit in the foot" }),
   "create-filled": () => ({ page: <CreatePage look={RESEARCH} picked={PICKED} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "1c: named, one of our icons, Sky: Create space is live; two projects will move in" }),
   "create-projects": () => ({ page: <CreatePage look={RESEARCH} picked={PICKED} projects />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "1c: Projects opened in place: pick what starts here, each saying where it is now" }),
-  theme: () => ({ page: <CreatePage look={RESEARCH} mode={mode} open={open("theme", <ThemeBody look={RESEARCH} mode={mode} />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2a: Theme beside the sidebar: light, dark or the Mac's, the ten tints, how strong; the window follows as you pick" }),
-  "theme-soft": () => ({ page: <CreatePage look={RESEARCH} mode={mode} open={open("theme", <ThemeBody look={RESEARCH} mode={mode} intensity={40} />)} />, look: RESEARCH, fresh: RESEARCH, soft: true, home: true, caption: "2a: Intensity down to 40 %: the window's wash fades toward the plain ground" }),
-  "theme-light": () => ({ page: <CreatePage look={RESEARCH} mode="light" open={open("theme", <ThemeBody look={RESEARCH} mode="light" />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2a: Light picked for this space alone: it draws light whatever the Mac is" }),
+  theme: () => ({ page: <CreatePage look={RESEARCH} open={open("theme", <ThemeBody look={RESEARCH} />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2a: Theme beside the sidebar: the ten tints and how strong; the window follows as you pick" }),
+  "theme-soft": () => ({ page: <CreatePage look={RESEARCH} open={open("theme", <ThemeBody look={RESEARCH} intensity={40} />)} />, look: RESEARCH, fresh: RESEARCH, soft: true, home: true, caption: "2a: Intensity down to 40 %: the window's wash fades toward the plain ground" }),
   icon: () => ({ page: <CreatePage look={EMOJI_RESEARCH} open={icon(EMOJI_RESEARCH, "emoji")} />, look: EMOJI_RESEARCH, fresh: EMOJI_RESEARCH, home: true, caption: "2b: the icon well opens icon and colour together: Emoji, as today" }),
   "icon-icons": () => ({ page: <CreatePage look={RESEARCH} open={icon(RESEARCH, "icons")} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2b: Icons: our own set, drawn on the space's tint" }),
   "icon-image": () => ({ page: <ManagePage look={WORK_IMAGE} open={icon(WORK_IMAGE, "image")} />, look: WORK_IMAGE, caption: "2b: Image: your own, kept square and rounded to the badge; seen at the sizes it shows" }),
-  look: () => ({ page: <CreatePage look={RESEARCH} mode={mode} open={open("icon", <LookBody look={RESEARCH} tab="icons" mode={mode} />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2c (recommended): one surface for the whole look, the badge on top, then its icon, then its theme" }),
+  look: () => ({ page: <CreatePage look={RESEARCH} open={open("icon", <LookBody look={RESEARCH} tab="icons" />)} />, look: RESEARCH, fresh: RESEARCH, home: true, caption: "2c (picked): one surface for the whole look, the badge on top, its icon, then its colour and how strong, every one clear to read on" }),
   "look-in-place": () => ({ look: WORK_IMAGE, switcher: true, caption: "After: Work's own image in its header, the switcher and the foot; Research wears one of our icons" }),
   "manage-rest": () => ({ header: { state: "rest" }, caption: "3a, 3b at rest: the settings slider sits faint at the header's end, so it's found without hunting" }),
   "manage-hover": () => ({ header: { state: "hover" }, caption: "3a, 3b pointed at: the row lights and the slider names itself" }),
@@ -114,7 +111,7 @@ function Page() {
   const owner = home ? HOME : active;
   return (
     <div className="fixed inset-0">
-      <SidebarProvider open onOpenChange={() => {}} className={cx("frame-ground", view.soft && "tint-soft")} data-tint={here.colour} data-library="projects">
+      <SidebarProvider open onOpenChange={() => {}} className="frame-ground" data-tint={here.colour} style={view.soft ? ({ "--tint-strength": "18%" } as CSSProperties) : undefined} data-library="projects">
         <Sidebar />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">
           <TabbedMain owner={owner} archived={false}>
