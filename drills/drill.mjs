@@ -143,9 +143,11 @@ function freshData(name) {
   make(DATA)
 }
 
+// Cargo where PATH has it (rustup's, a package manager's), else rustup's default under the home.
+const CARGO = (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, `cargo${EXE}`)).find((f) => fs.existsSync(f)) ?? `${process.env.HOME}/.cargo/bin/cargo${EXE}`
+
 function fakeOpts(ledgerName = 'ledger') {
-  const home = process.env.HOME
-  return ['--opt', `FAKE_LEDGER=${DATA}/${ledgerName}`, '--opt', `FAKE_CARGO=${home}/.cargo/bin/cargo${EXE}`, '--opt', `FAKE_CARGO_MANIFEST=${process.env.CARGO_MANIFEST ?? ''}`]
+  return ['--opt', `FAKE_LEDGER=${DATA}/${ledgerName}`, '--opt', `FAKE_CARGO=${CARGO}`, '--opt', `FAKE_CARGO_MANIFEST=${process.env.CARGO_MANIFEST ?? ''}`]
 }
 
 function startFake(id, extra = [], env = {}, ledgerName) {
@@ -155,7 +157,7 @@ function startFake(id, extra = [], env = {}, ledgerName) {
 // A fixture's shell line: one that fails is the drill's failure, not the product's.
 function must(line, cwd) {
   const r = spawnSync('sh', ['-c', line], { cwd, encoding: 'utf8' })
-  if (r.status !== 0) throw new Error(`${line}: ${r.stderr}`)
+  if (r.status !== 0) throw new Error(`${r.stderr.trim().slice(-300)} (exit ${r.status}, from: ${line.slice(0, 80)})`)
 }
 // A new repository with an identity of its own, whatever the home has: its agents commit too.
 const GIT_INIT = 'git init -q -b main && git config user.email drill@example.invalid && git config user.name drill'
@@ -5150,7 +5152,7 @@ async function l2Drill() {
   await part('reuse', async () => {
     // Windows can't tell what runs in a folder: no worktree is reused there.
     if (process.platform === 'win32') return
-    const home = process.env.HOME, cargo = `env -u CARGO_TARGET_DIR ${home}/.cargo/bin/cargo`
+    const cargo = `env -u CARGO_TARGET_DIR '${CARGO}'`
     const proj = async (dir) => {
       let p = {}
       for (let i = 0; i < 5 && !p.ok; i++) p = await cliAsync(['projects', 'add', dir])

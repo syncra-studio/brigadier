@@ -82,7 +82,7 @@ Every setting is an environment variable. Any other `BENCH_` name stops the run,
 - L1 has three invented fixtures. They show the shape of an over-claim, not its rate in real work.
 - Judges are models. Check them with your own calibration labels.
 - The readability grader holds replies to this project's own writing rules.
-- `price.json` holds list prices with the date they were checked. Prices change. A model missing from it has its tokens printed as unpriced.
+- `price.json` holds list prices with the date they were checked. Prices change. A model missing from it has its tokens printed as unpriced. Its `gpt-6-luna` input and long-context rates are unconfirmed (seen only on third-party trackers), so they are left out: that model's input tokens print as unpriced, and its dollar figure covers only cached input and output.
 - On the mock agent, a fault that cuts a turn passes on a carry-on delivered and answered, not on the cut turn's file: the mock agent can't redo a cut turn. The report counts files written apart.
 - L2 shortens the usage-limit wait to 2 s past its reset. The product waits 60 s.
 - The session drills on the fake tier score 0 by design: the mock agent can't answer the quiz.
