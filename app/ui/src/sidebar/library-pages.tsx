@@ -3,7 +3,7 @@ import { lazy, type RefObject, Suspense, useEffect, useRef, useState } from "rea
 import { useSidebar } from "../components/sidebar";
 import type { OpenNote } from "../notes/route";
 import { ExtensionsInside } from "../settings/plugins-sheet";
-import { takeOpens } from "./in-place";
+import { closesPlace, takeOpens } from "./in-place";
 
 const PrCards = lazy(() => import("../pull-requests/list").then((m) => ({ default: m.PrCards })));
 const NotesPage = lazy(() => import("../notes/page").then((m) => ({ default: m.NotesPage })));
@@ -22,18 +22,18 @@ export function PagePaneView({ pane }: { pane: PagePane }) {
     if (!library) return;
     const leave = () => setLibrary(false);
     addEventListener("hashchange", leave);
-    return () => removeEventListener("hashchange", leave);
+    const unclose = closesPlace(leave);
+    return () => (removeEventListener("hashchange", leave), unclose());
   }, [library, setLibrary]);
+  // Mounted only while the Library shows, as a sheet is: a hidden page would hold the sheet's own stores and dialogs.
   return (
-    <div
-      ref={ref}
-      className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 px-3 py-2.5"
-      onKeyDown={(event) => event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node) && setLibrary(false)}
-    >
-      <Suspense key={pane} fallback={null}>
-        {pane === "pulls" ? <PrCards current="" /> : pane === "scheduled" ? <Scheduled /> : pane === "notes" ? <Notes /> : <Extensions />}
-        <FocusFirst within={ref} />
-      </Suspense>
+    <div ref={ref} tabIndex={-1} className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 px-3 py-2.5 outline-none">
+      {library && (
+        <Suspense key={pane} fallback={null}>
+          {pane === "pulls" ? <PrCards current="" /> : pane === "scheduled" ? <Scheduled /> : pane === "notes" ? <Notes /> : <Extensions />}
+          <FocusFirst within={ref} />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -60,11 +60,11 @@ function Extensions() {
   return <ExtensionsInside detail={detail} onDetail={setDetail} />;
 }
 
-/** The page's first field takes the keys as it shows, as Projects' search does. */
+/** The page's first field takes the keys as it shows, as Projects' search does; with none, the pane, so Esc reaches it. */
 function FocusFirst({ within }: { within: RefObject<HTMLDivElement | null> }) {
   const { library } = useSidebar();
   useEffect(() => {
-    if (library) within.current?.querySelector<HTMLElement>("input:not([type=hidden], [aria-hidden=true], [tabindex='-1'])")?.focus({ preventScroll: true });
+    if (library) (within.current?.querySelector<HTMLElement>("input:not([type=hidden], [aria-hidden=true], [tabindex='-1'])") ?? within.current)?.focus({ preventScroll: true });
   }, [library]);
   return null;
 }
