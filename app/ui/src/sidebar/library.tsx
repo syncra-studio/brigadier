@@ -16,7 +16,7 @@ import { Clock } from "../icons/source";
 import { SearchField } from "../settings/archived-toolbar";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
-import { type PagePane, PagePaneView } from "./library-pages";
+import { KeptPanes, type PagePane, PagePaneView } from "./library-pages";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
 import { ALL, type Space } from "./space";
@@ -146,13 +146,17 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
         </div>
       </nav>
       <section aria-label={label} className="app-drag library-pane flex min-w-0 shrink-0 flex-col overflow-hidden">
-        {pane === "projects" ? (
-          <ProjectsPane spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
-        ) : pane === "archive" ? (
-          <ArchivePane onClose={close} />
-        ) : (
-          <PagePaneView pane={pane} />
-        )}
+        <KeptPanes panes={VALID_PANES} pane={pane}>
+          {(each) =>
+            each === "projects" ? (
+              <ProjectsPane spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
+            ) : each === "archive" ? (
+              <ArchivePane onClose={close} />
+            ) : (
+              <PagePaneView pane={each} shown={each === pane} />
+            )
+          }
+        </KeptPanes>
       </section>
     </div>
   );

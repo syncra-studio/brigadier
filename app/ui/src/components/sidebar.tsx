@@ -26,6 +26,8 @@ type SidebarContextProps = {
   setOpen: (open: boolean, motion?: Motion) => void;
   /** The Library over the sidebar's place, on its own spring by default. */
   library: boolean;
+  /** The Library in view at all: open, or a swipe holding it part way in. */
+  libraryShown: boolean;
   setLibrary: (library: boolean, motion?: Motion) => void;
   /** A swipe between the sidebar and the Library holds the page there, 0 to 1, till `setLibrary` lets it go. */
   scrub: (page: number) => void;
@@ -78,6 +80,7 @@ export function SidebarProvider({
   }
   const open = narrow ? narrowOpen : wideOpen;
   const [library, showLibrary] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
   // The fold's and the page's springs, or a swipe's hold on the page, drawn on the wrapper; while any runs, widths
   // don't ease (data-paging).
   const ground = useRef<HTMLDivElement>(null);
@@ -103,9 +106,11 @@ export function SidebarProvider({
     // Even with nothing left to move, hold the value: the state it rests on may not have landed yet.
     const from = Number(getComputedStyle(el).getPropertyValue(name));
     const motion = spring(how);
-    // What eases beside it meanwhile (the side, right-panel.tsx) takes its curve and time.
-    const along = { "--glide-easing": motion.easing, "--glide-duration": `${motion.duration}ms` };
-    hold(name, [{ [name]: from, ...along }, { [name]: to, ...along }], motion);
+    // What eases beside it meanwhile (the side, right-panel.tsx) takes its curve and time: set, not animated, as every
+    // part inherits them and would restyle at the spring's start and end.
+    el.style.setProperty("--glide-easing", motion.easing);
+    el.style.setProperty("--glide-duration", `${motion.duration}ms`);
+    hold(name, [{ [name]: from }, { [name]: to }], motion);
   };
   const pageAt = useCallback(() => {
     const el = ground.current;
@@ -115,6 +120,7 @@ export function SidebarProvider({
     const page = moving.current.get("--sidebar-page");
     const held = page?.playState === "paused" ? page : hold("--sidebar-page", [{}, {}], { duration: 1 });
     held.pause();
+    setScrubbing(true);
     (held.effect as KeyframeEffect).setKeyframes([{ "--sidebar-page": at }, { "--sidebar-page": at }]);
   }, []);
   const setOpen = useCallback(
@@ -131,6 +137,7 @@ export function SidebarProvider({
     // No tap here: a click gets none, a swipe taps itself as it crosses halfway, fingers still down.
     (next: boolean, { how = SPRINGS.library }: Motion = {}) => {
       glide("--sidebar-page", next ? 1 : 0, how);
+      setScrubbing(false);
       if (next === library) return;
       showLibrary(next);
     },
@@ -142,6 +149,7 @@ export function SidebarProvider({
       moving.current.get("--sidebar-page")?.cancel();
       moving.current.delete("--sidebar-page");
       showLibrary(false);
+      setScrubbing(false);
     }
     setOpen(!open);
   }, [open, library, setOpen]);
@@ -157,8 +165,8 @@ export function SidebarProvider({
   }, [toggleSidebar]);
 
   const context = useMemo<SidebarContextProps>(
-    () => ({ open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange }),
-    [open, setOpen, library, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange],
+    () => ({ open, setOpen, library, libraryShown: library || scrubbing, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange }),
+    [open, setOpen, library, scrubbing, setLibrary, scrub, pageAt, toggleSidebar, onWidthChange],
   );
 
   return (

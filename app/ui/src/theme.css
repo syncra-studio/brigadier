@@ -1784,14 +1784,16 @@
   }
 }
 
+/* The page and the fold reach only the parts that read them (sidebar-width-source), so their springs restyle those few
+   each frame, not the chat and the lists under them. */
 @property --sidebar-page {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
 }
 @property --sidebar-fold {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
 }
 /* The colour the ground is tinted with (frame-ground), eased as a space opens. */
@@ -1815,10 +1817,13 @@
   &[data-library-open] {
     --sidebar-page: 1;
   }
-  /* How far a Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
-  --sidebar-push: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
-  /* Where the content card's edge shows: what a right panel leaves it. */
-  --sidebar-shown: calc((var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
+  & > *,
+  & > * > :is(.sidebar-room, main, .titlebar-search),
+  & .sidebar-room > *,
+  & main > .right-panel-width-source {
+    --sidebar-page: inherit;
+    --sidebar-fold: inherit;
+  }
   /* The titlebar's Back, Forward and toggle (2px apart), and 8px past them [D265 D297 D934]; with the sidebar hidden,
      Search too, growing in with the fold (titlebar-search). */
   --toggle-room: calc(var(--spacing) * 27);
@@ -1830,10 +1835,12 @@
   }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge, or past the toggle where that's
      further. Shown and hidden are its two ends, and the fold carries it straight between them, so it never doubles back. */
-  --tabs-start: calc(
-    max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) *
-      (1 - var(--sidebar-fold)) + (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
-  );
+  & > .titlebar-clear {
+    --tabs-start: calc(
+      max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) *
+        (1 - var(--sidebar-fold)) + (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
+    );
+  }
   /* While the Library is open, the top row hides and the content card rises to the top inset. Once settled,
      visibility: hidden also drops the fixed header from Electron's drag regions over the Library's top controls. */
   & > :is(.titlebar-nav, .session-tab-bar) {
@@ -1850,8 +1857,9 @@
     margin-top: calc(var(--spacing-tab-bar) - (var(--spacing-tab-bar) - var(--spacing) * 2.5) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
     clip-path: inset(calc(var(--spacing-tab-bar) * -1 * (1 - var(--sidebar-page) * (1 - var(--sidebar-fold)))) 0 0 0 round var(--radius-content-card));
   }
+  /* A Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
   &:is([data-library-open], [data-paging]) > .content-card {
-    translate: var(--sidebar-push) 0;
+    translate: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold))) 0;
   }
   &[data-library-open]:not([data-paging]) > .content-card {
     transition: translate var(--duration-fold) var(--ease-sidebar);
@@ -1925,21 +1933,21 @@
   width: var(--sidebar-open-width);
 }
 /* The sidebar's room: its width, narrowing to a Library narrower than it as the page goes (a wider one pushes the
-   content card instead, sidebar-push), and to none as it hides, sliding out to the left. Under the Library the sidebar
-   fades over the first 45% of the way and drifts after the content card at a fifth of its speed; the Library slides
-   in from the left, the window's edge hiding it [Arc's recording, measured]. */
+   content card instead), and to none as it hides, sliding out to the left. Under the Library the sidebar
+   stays and fades over the first 45% of the way [Arc's recording, measured]. */
 @utility sidebar-room {
   width: calc((var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
 }
 @utility sidebar-page {
   opacity: clamp(0, 1 - var(--sidebar-page) / 0.45, 1);
   clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
-  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1 + var(--sidebar-push) * 0.2) 0;
+  translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
 }
-/* The Library stays clear until the sidebar has faded, then comes in as it lands, and the other way back. */
+/* The Library lies at its place and width under the content card, fading in as the sidebar fades out; the card's edge
+   sliding off it and back over it is the one thing that moves. */
 @utility library-page {
-  opacity: clamp(0, (var(--sidebar-page) - 0.45) / 0.55, 1);
-  translate: calc((var(--sidebar-page) - 1 - var(--sidebar-fold)) * var(--spacing-rail)) 0;
+  opacity: clamp(0, var(--sidebar-page) / 0.45, 1);
+  translate: calc(var(--sidebar-fold) * var(--spacing-rail) * -1) 0;
 }
 /* The titlebar's Search, there as the sidebar hides: it grows in and fades with the fold. */
 @utility titlebar-search {
@@ -1949,7 +1957,7 @@
   overflow: clip;
 }
 /* The page's own spring moves the room, tabs and pane: they don't ease meanwhile. */
-[data-paging] :is(.sidebar-room, .titlebar-clear, .library-pane) {
+[data-paging] :is(.sidebar-room, .titlebar-clear) {
   transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
@@ -2423,14 +2431,11 @@
     padding-top: calc(var(--spacing) * 3.5);
   }
 }
-/* The Library's bare pane beside its rail: one hairline between them, width fitting the part. */
+/* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
+   edge sliding to it. */
 @utility library-pane {
   width: var(--library-pane-width);
   border-inline-start: 1px solid var(--color-border);
-  transition: width var(--duration-fold) var(--ease-sidebar);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 }
 /* A Library part in its rail: 88×74, 24 icon over semi-bold name; the lit tile's icon takes the link colour. */
 @utility library-tile {
@@ -2472,11 +2477,14 @@
     @apply focus-ring;
   }
 }
-/* A page in the Library's pane (library-pages.tsx): its list bare on the Library's ground, what it opens on the
-   detail's fill, as Projects' list and the chosen project. */
+/* A page in the Library's pane (library-pages.tsx): its list bare on the Library's ground, one width in every page, what
+   it opens on the detail's fill, as Projects' list and the chosen project. */
 @utility library-sheet {
   & .page-card {
     background-color: transparent;
+  }
+  & nav.page-card {
+    width: calc(var(--spacing) * 68);
   }
   & main.page-card {
     background-color: var(--color-fill-subtle);
