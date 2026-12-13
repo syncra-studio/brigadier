@@ -339,7 +339,7 @@ pub(super) fn serve(
             }
             // This connection's page runs the agents' browser calls, pushed as `{"browser": …}` [D516].
             "browser" => {
-                brigadier::browser::page(conn, out.clone());
+                brigadier::browser::page(conn, out.clone(), req["chat"].as_str().unwrap_or(""));
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // Brigadier Computer Use, connected out: the driver's calls go to it, its answers come back [D913].

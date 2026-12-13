@@ -1,13 +1,20 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { CHAT, useTabs, useTabsRead } from "../shell/tab-store";
 import { seen } from "./actions";
 import type { SessionRow } from "./words";
 
+const onFocus = (listener: () => void) => {
+  addEventListener("focus", listener);
+  addEventListener("blur", listener);
+  return () => (removeEventListener("focus", listener), removeEventListener("blur", listener));
+};
+
 /**
  * The open session is read up to the end its row shows: on opening it, and each time a later end comes in
  * while it stays open (as the old app did) [D173], but only while its Chat tab is in front: behind a web page it
- * stays unread. Its row draws no dot meanwhile.
+ * stays unread. Its row draws no dot meanwhile. Only in the window that has focus: one behind another, or a second
+ * window, leaves it unread till it's looked at.
  */
 export function useSeen(open: SessionRow | undefined): void {
   const id = open?.id;
@@ -16,7 +23,8 @@ export function useSeen(open: SessionRow | undefined): void {
   // Before Rust answers, the tabs read as Chat in front; wait for its answer.
   const read = useTabsRead(id ?? "");
   const chatInFront = useTabs(id ?? "").active === CHAT;
+  const focused = useSyncExternalStore(onFocus, () => document.hasFocus());
   useEffect(() => {
-    if (id && read && chatInFront) seen(id, finished);
-  }, [id, finished, read, chatInFront]);
+    if (id && read && chatInFront && focused) seen(id, finished);
+  }, [id, finished, read, chatInFront, focused]);
 }

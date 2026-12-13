@@ -1,3 +1,4 @@
+import { newWindow, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -59,6 +60,7 @@ import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { tintOf } from "./sidebar/row";
 import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
 import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
+import { INBOX } from "./sidebar/space";
 import { Library, useLibrary } from "./sidebar/library";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
@@ -85,7 +87,7 @@ const useHash = (): string => useSyncExternalStore(onHash, () => window.location
 
 // The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and Settings is a
 // window of its own, so the main window never opens on either.
-if (!window.location.hash) window.location.hash = localStorage.getItem("route") ?? "";
+if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
 if (window.location.hash === "#accounts" || (!inSettingsWindow && window.location.hash.startsWith("#settings"))) window.location.hash = "";
 // A project's settings were a page; they're a dialog now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
@@ -265,6 +267,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
   const home = active === null;
+  useWindowShows(active, here?.name ?? INBOX, home ? "New chat" : titled?.title || "Untitled");
   // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);

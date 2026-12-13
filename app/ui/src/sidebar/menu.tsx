@@ -14,6 +14,8 @@ import {
   DropdownMenuSubTrigger,
 } from "../components/menu";
 import { Copy, FolderOpen, Pencil, Pin, Settings, Spinner, Unpin } from "../icons";
+import { ExternalLink } from "../icons/review";
+import { openInNewWindow } from "../windows/windows";
 import { openProject } from "../projects/store";
 import { ArchiveMenuItem } from "../sessions/archive";
 import { DeleteMenuItem } from "../sessions/archived";
@@ -38,6 +40,15 @@ export function RowMenuItems({ row, project, canPin = true, onRename, onFork }: 
   ];
   return (
     <>
+      {window.brigadier && !row.archived && (
+        <>
+          <DropdownMenuItem onClick={() => openInNewWindow(row.id)}>
+            <ExternalLink />
+            Open in New Window
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
       {canPin && (
         <DropdownMenuItem onClick={() => pin(row, !pinned)}>
           {pinned ? <Unpin /> : <Pin />}

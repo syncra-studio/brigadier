@@ -15,7 +15,7 @@ import { openThread } from "../daemon";
 import { store } from "../onboarding/api";
 import { IntroMark } from "../onboarding/mark";
 import { daemonRun } from "../session/composer";
-import { draftOf, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
+import { draftOf, flushDraft, freshDraft, type Given, givenRefused, HOME_DRAFT, onGiven } from "../session/draft";
 import { usePutBack } from "../session/side";
 import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
@@ -175,6 +175,21 @@ export function HomeView(props: HomeProps) {
     field.current?.set(now.parts);
     setEmpty(isEmpty(now));
   }), [covered]);
+  // Two windows on the same Home share its draft: leaving one saves what was typed there, and the other takes it on coming to the front.
+  useEffect(() => {
+    const key = props.draft;
+    if (bar || key === undefined) return;
+    const save = () => void flushDraft(daemonRun, key);
+    const take = () =>
+      void freshDraft(daemonRun, key).then((now) => {
+        if (!now || JSON.stringify(now.parts) === JSON.stringify(field.current?.parts())) return;
+        field.current?.set(now.parts);
+        setEmpty(isEmpty(now));
+      });
+    addEventListener("blur", save);
+    addEventListener("focus", take);
+    return () => (removeEventListener("blur", save), removeEventListener("focus", take));
+  }, [props.draft]);
   // After a restart the draft is Rust's alone: it comes back unless something was typed first.
   useEffect(() => {
     if (props.initial?.attachmentIds.length) files.restore(props.initial.attachmentIds);

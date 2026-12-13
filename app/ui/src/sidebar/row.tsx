@@ -18,6 +18,8 @@ import { isApproval } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
 import { Clock } from "../icons/source";
+import { PictureInPicture } from "../icons/note";
+import { useElsewhere } from "../windows/windows";
 import { useScheduledRun } from "../scheduled/store";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
@@ -201,6 +203,8 @@ export const SessionRowItem = memo(function SessionRowItem({
   const mark = useMark(row, active);
   const words = useStatusWords(row);
   const scheduled = useScheduledRun(row.id);
+  // Open in another window: its mark says so, and a click brings that window forward (windows/windows.ts).
+  const elsewhere = useElsewhere().has(row.id);
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no Pin or Archive.
   const live = !menu && !row.archived;
@@ -238,7 +242,15 @@ export const SessionRowItem = memo(function SessionRowItem({
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
-              {keycap ? <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span> : <SidebarMark mark={mark} label={words ?? ""} row={row} />}
+              {keycap ? (
+                <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span>
+              ) : elsewhere ? (
+                <span role="img" aria-label="Open in another window" className={cx(ROW_SLOT, "text-muted-foreground")}>
+                  <PictureInPicture className="size-icon-sm" />
+                </span>
+              ) : (
+                <SidebarMark mark={mark} label={words ?? ""} row={row} />
+              )}
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>

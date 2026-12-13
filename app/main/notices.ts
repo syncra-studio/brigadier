@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, shell } from "electron";
 
+import { bringForward, frontMain, isMain, showChat } from "./windows";
+
 // A notice plays a sound by name, from macOS's own or ~/Library/Sounds: the file the user picks is copied there, so it
 // plays by Focus's rules as macOS's do. None ships in the app.
 const OWN_SOUND = "Brigadier notice.caf";
@@ -21,16 +23,17 @@ const shown = new Set<Notification>();
 export function serveNotices(panel: () => { notifications?: () => string | null } | undefined): void {
   ipcMain.handle("notify", (event, { title, body, silent, sound, session }: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => {
     const window = BrowserWindow.fromWebContents(event.sender);
+    // Every main window's page hears the same rows: only the front one's notice shows, so each event shows once.
+    if (isMain(window) && window !== frontMain()) return "skipped";
     const named = process.platform === "darwin" && !silent && soundFile(sound) ? (sound === "file" ? OWN_SOUND : sound) : undefined;
     const notice = new Notification({ title, body, silent, sound: named });
     shown.add(notice);
+    // Its chat opens in the window that has it, else the front one.
     notice.on("click", () => {
       shown.delete(notice);
-      if (!window || window.isDestroyed()) return;
-      if (window.isMinimized()) window.restore();
-      window.show();
-      window.focus();
-      if (session) window.webContents.send("notice-click", session);
+      const main = isMain(window) ? window : frontMain();
+      if (session) showChat(session, () => undefined);
+      else if (main) bringForward(main);
     });
     notice.on("close", () => shown.delete(notice));
     return new Promise<"shown" | "blocked" | "failed">((resolve) => {

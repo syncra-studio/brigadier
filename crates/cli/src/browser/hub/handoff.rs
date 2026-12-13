@@ -52,6 +52,17 @@ pub(super) fn ended() {
     }
 }
 
+/// `session`'s window went: what waited on the user there waits no more, and its tabs go on.
+pub(super) fn closed(session: &str) -> Vec<String> {
+    let gone: Vec<_> = lock(&OPEN).extract_if(|_, (_, s)| s == session).collect();
+    let tabs = gone.iter().map(|(tab, _)| tab.clone()).collect();
+    for (tab, (data, session)) in gone {
+        let item = json!({"kind": "browser_handoff_done", "tab": tab, "status": "ended"});
+        std::thread::spawn(move || tell(&data, &session, item));
+    }
+    tabs
+}
+
 fn tell(data: &Path, session: &str, item: Value) {
     let note = json!({"event": "browser", "item": item});
     let _ = owner::call(data, session, json!({"op": "note", "data": note}));
