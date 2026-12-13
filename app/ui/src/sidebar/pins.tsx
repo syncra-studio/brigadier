@@ -1,4 +1,4 @@
-import { type ComponentProps, type ComponentType, type DragEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ComponentType, createElement, type DragEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -20,8 +20,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
 import { newChat, newSession, useHomeDraft } from "../home/start";
-import { BarChart, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
-import { BarChartFilled, GlobeFilled, HouseFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
+import { BarChart, Clock, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
+import { BarChartFilled, ClockFilled, GlobeFilled, HouseFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
 import { House, StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
@@ -119,19 +119,15 @@ function useTileMotion(nav: RefObject<HTMLElement | null>): void {
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-function pageIcon(page: AppPagePinId): ReactNode {
-  if (page === "home") return <House />;
-  if (page === "pulls") return <PullRequestOpen />;
-  if (page === "notes") return <StickyNote />;
-  if (page === "extensions") return <Plugin />;
-  return <BarChart />;
-}
+const PAGE_ICONS: Record<AppPagePinId, ComponentType<IconProps>> = { home: House, pulls: PullRequestOpen, notes: StickyNote, scheduled: Clock, extensions: Plugin, usage: BarChart };
+const pageIcon = (page: AppPagePinId): ReactNode => createElement(PAGE_ICONS[page]);
 
 // A tile's colour (a theme group's, over its plain fill) and its filled white picture, 20 across.
 const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: string }> = {
   home: { icon: HouseFilled, tone: "bg-group-blue!" },
   pulls: { icon: PullRequestFilled, tone: "bg-group-green!" },
   notes: { icon: StickyNoteFilled, tone: "bg-group-yellow!" },
+  scheduled: { icon: ClockFilled, tone: "bg-group-teal!" },
   extensions: { icon: PluginFilled, tone: "bg-group-purple!" },
   usage: { icon: BarChartFilled, tone: "bg-group-orange!" },
 };
@@ -312,9 +308,11 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       ? "home"
       : hash.startsWith("#pull-requests")
         ? "pulls"
-        : openNoteOnPage !== null
-          ? "notes"
-          : null;
+        : hash.startsWith("#scheduled")
+          ? "scheduled"
+          : openNoteOnPage !== null
+            ? "notes"
+            : null;
 
   const owner = active ?? "";
   const isLit = (pin: Pin): boolean => {

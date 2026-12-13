@@ -17,6 +17,8 @@ import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useSt
 import { isApproval } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
+import { Clock } from "../icons/source";
+import { useScheduledRun } from "../scheduled/store";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 /** What a dragged session row carries: its id, dropped among the favourites or the rest to go there, or a chat on a project. */
@@ -195,6 +197,7 @@ export const SessionRowItem = memo(function SessionRowItem({
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
+  const scheduled = useScheduledRun(row.id);
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no Pin or Archive.
   const live = !menu && !row.archived;
@@ -226,6 +229,8 @@ export const SessionRowItem = memo(function SessionRowItem({
             {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
             {/* A favourite in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
+            {/* A schedule's run: its Clock where a pinned row has its pin. */}
+            {!badged && !row.pinned && scheduled && <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
