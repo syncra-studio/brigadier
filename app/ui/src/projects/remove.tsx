@@ -133,7 +133,7 @@ function RemoveFlow({ project, first, onClose }: { project: Project; first: Look
   const [attempt, setAttempt] = useState(0);
   const { rows } = useDaemon();
   const sessionStates = JSON.stringify(rows?.filter((row) => row.project === project.id).map((row) => [row.id, row.state, row.mark, row.archived, row.lifecycle]));
-  const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New session";
+  const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New chat";
 
   useEffect(() => {
     let current = true;
@@ -183,7 +183,7 @@ function RemoveFlow({ project, first, onClose }: { project: Project; first: Look
         {anything && <p className="text-sm text-muted-foreground">Only what Brigadier made for this project is deleted:</p>}
         {preview && anything && (
           <ul aria-label="What is deleted" className="flex flex-col divide-y divide-divider rounded-surface bg-fill-subtle">
-            {sessions > 0 && <SummaryRow icon={<Chats />} label={plural(sessions, "session", "sessions")} detail="Can't be undone" />}
+            {sessions > 0 && <SummaryRow icon={<Chats />} label={plural(sessions, "chat", "chats")} detail="Can't be undone" />}
             {notes > 0 && <SummaryRow icon={<StickyNote />} label={plural(notes, "note", "notes")} detail="With their chats" />}
             {simulators > 0 && <SummaryRow icon={<Phone />} label={plural(simulators, "running simulator", "running simulators")} detail="Will shut down" />}
             {preview.worktrees > 0 && <SummaryRow icon={<Folder />} label={plural(preview.worktrees, "worktree", "worktrees")} detail={sizeOf(preview)} />}
@@ -291,7 +291,7 @@ function Removed({ name, repo, kept, preview, onClose }: { name: string; repo: s
           {(sessions > 0 || notes > 0) && (
             <SummaryRow
               icon={<Chats />}
-              label={[sessions > 0 && plural(sessions, "session", "sessions"), notes > 0 && plural(notes, "note", "notes")].filter(Boolean).join(", ")}
+              label={[sessions > 0 && plural(sessions, "chat", "chats"), notes > 0 && plural(notes, "note", "notes")].filter(Boolean).join(", ")}
               detail="Deleted"
             />
           )}

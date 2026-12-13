@@ -44,6 +44,7 @@ pub mod relay;
 mod rename;
 pub mod rewind;
 mod routing;
+pub mod schedules;
 mod send;
 use send::send;
 mod sessions;
@@ -53,6 +54,7 @@ mod setup;
 mod side;
 pub mod signin;
 pub mod sim;
+mod spaces;
 mod start;
 mod storage;
 mod switching;
@@ -218,7 +220,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
-        | "storage" | "voice" | "sim" | "pins" => &[][..],
+        | "storage" | "voice" | "sim" | "pins" | "schedule" | "space" | "folder" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -267,6 +269,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .map_err(|_| io::Error::other(format!("bad time {at:?}")))?;
             core::load(data, id)?;
             let dir = core::session_dir(data, id);
+            // Mark unread: seen up to the end before its last, so that last one is news again.
+            if has(args, "--unread") {
+                core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
+                return Ok(json!({"ok": true, "at": index::touched(&dir)}));
+            }
             core::host::opened(&dir)?;
             let old: u64 = fs::read_to_string(dir.join("seen"))
                 .ok()
@@ -281,7 +288,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // answers the folder's time after the write: the row that shows it has `touched` as late.
         // `pin --at` and `place` are a drag's: the place it was let go in its list, a sort key as
         // the list's own (pin time, last send). A place holds until the next send moves it up.
-        "rename" | "pin" | "place" | "join" => {
+        "rename" | "pin" | "place" | "join" | "snooze" => {
             let id = arg(args, 1)?;
             let mut spec = core::load(data, id)?;
             let dir = core::session_dir(data, id);
@@ -300,6 +307,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
                 }
                 "place" if has(args, "--off") => remove(&dir.join("placed"))?,
+                // Out of the Inbox's way till `until` (ms), or back now [snooze].
+                "snooze" if has(args, "--off") => remove(&dir.join("snoozed"))?,
+                "snooze" => core::write_atomic(
+                    &dir.join("snoozed"),
+                    key(arg(args, 2)?)?.to_string().as_bytes(),
+                )?,
                 "place" => {
                     let at = key(arg(args, 2)?)?;
                     core::write_atomic(
@@ -319,7 +332,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     core::write_atomic(
                         &dir.join("session.json"),
                         serde_json::to_string_pretty(&spec)?.as_bytes(),
-                    )?
+                    )?;
+                    // Out of a folder that no longer takes it.
+                    let _ = core::spaces::settle(data);
                 }
             }
             Ok(json!({"ok": true, "at": index::touched(&dir)}))
@@ -429,6 +444,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "routing" => routing::run(data, args),
         "plugins" => plugins::run(data, args),
         "pins" => pins::run(data, args),
+        "space" | "folder" => spaces::run(data, args),
+        "schedule" => schedules::run(data, args),
         "models" | "set" => models::run(data, args),
         "accounts" | "switching" | "switch" | "rebirth" | "reconnect" => accounts::run(data, args),
         "reset" => accounts::run(data, args),

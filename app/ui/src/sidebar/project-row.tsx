@@ -12,6 +12,7 @@ import { openProject } from "../projects/store";
 import { pinProject, setProject, type Project } from "../projects/projects";
 import { openRemoveProject } from "../projects/remove";
 import { PinMenuItem } from "./pin-menu";
+import { MoveToSpaceItems } from "./space-menu";
 import { archiveRows } from "../sessions/archive";
 import type { SessionRow } from "./words";
 import { fileManager } from "../../../shared/files";
@@ -30,6 +31,7 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         <Settings />
         Settings
       </DropdownMenuItem>
+      <MoveToSpaceItems project={project} />
       <DropdownMenuItem onClick={() => pinProject(project, !project.pinned)}>
         {project.pinned ? <Unpin /> : <Pin />}
         {project.pinned ? "Unpin" : "Pin"}

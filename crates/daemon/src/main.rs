@@ -100,6 +100,8 @@ struct State {
     indexing: bool,
     rows: BTreeMap<String, Value>,
     projects: BTreeMap<String, Value>,
+    /// The spaces and folders as last sent, and what marks the rows and projects.
+    spaces: brigadier_core::spaces::Saved,
     lid: Value,
     /// When the accounts as kept last changed (`usage::stamp`).
     usage: u64,
@@ -371,6 +373,7 @@ fn main() -> io::Result<()> {
         brigadier::peers::pass(&data, &index.rows);
         brigadier::signin::pass(&data);
         brigadier::overnight::pass(&data, &index.rows);
+        brigadier::schedules::pass(&data);
         // A failed pass keeps its folded rows.
         let on = awake::wanted(&data, &index.rows);
         // The phone's Keep this Mac awake holds too, apart from the setting (remote design §4.6).

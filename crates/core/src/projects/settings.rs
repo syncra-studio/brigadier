@@ -103,7 +103,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             taken(list, &folder)?;
             let p = find(list, id)?;
             if count > 0 {
-                let sessions = if count == 1 { "session" } else { "sessions" };
+                let sessions = if count == 1 { "chat" } else { "chats" };
                 return err(format!(
                     "\"{}\" has {count} {sessions}, so its folder can't change.",
                     p.name

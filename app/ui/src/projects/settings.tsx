@@ -23,8 +23,6 @@ import { HERE } from "../onboarding/parts";
 import { useSettings } from "../settings/api";
 import { shortPath } from "../onboarding/sources";
 import { IconPicker } from "./icon-picker";
-import { ColourDots } from "./next-space";
-import { tintOf } from "../sidebar/row";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject } from "./remove";
 import { plural } from "../../../shared/words";
@@ -178,7 +176,7 @@ const GROUPS = [
   { id: "remove", label: "Remove", line: "Take it out of Brigadier", icon: Trash, tone: "bg-group-red" },
 ] as const;
 /** Project's second section: how each new session here starts. */
-const NEW_SESSIONS = { label: "New sessions", line: "How each new session here starts" };
+const NEW_SESSIONS = { label: "New chats", line: "How each new chat here starts" };
 
 const Heading = ({ label, line, className }: { label: string; line: string; className?: string }) => (
   <div className={cx("flex flex-col gap-0.5 px-2", className)}>
@@ -295,8 +293,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
   return (
     <>
       <div className="flex shrink-0 items-center gap-3.5 ps-6 pe-12 pt-6 pb-5">
-        {/* An image shows once Rust has copied it in; a colour or emoji at once [D30]. A colour keeps the icon, as Rust does. */}
-        <IconPicker big id={project.id} name={project.name} icon={project.icon} colour={project.colour} onChange={(icon) => save("icon", icon.startsWith("tag:") ? { colour: Number(icon.slice(4)) } : icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
+        {/* An image shows once Rust has copied it in; an emoji at once [D30]. No colour to pick: its badge takes its name's, or one saved before. */}
+        <IconPicker big hideColours id={project.id} name={project.name} icon={project.icon} colour={project.colour} onChange={(icon) => save("icon", icon.startsWith("image:") ? {} : { icon: icon || null }, ["--icon", icon])} />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           <SavedInput
             plain
@@ -306,8 +304,6 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             onSave={(name) => (name.trim() ? save("name", { name: name.trim() }, ["--name", name.trim()]) : refuse("name", "Name can't be empty."))}
             onBack={() => clear("name")}
           />
-          {/* Its own, beside its icon: picked, the space and its badge take it at once. */}
-          <ColourDots value={tintOf(project)} onPick={(tint) => save("icon", { colour: tint }, ["--icon", `tag:${tint}`])} />
           <ErrorLine error={errors.name ?? errors.icon} />
         </div>
       </div>
@@ -345,7 +341,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             <ul aria-label={picked.label}>
               {group === "project" && (
                 <>
-                  <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
+                  <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "chat", "chats")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
                     <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
                     <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
                       <FolderOpen />
@@ -358,7 +354,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
                     </Button>
                   </Row>
                   {folderKind && (
-                  <Row label="Repositories" line="The repositories in this folder; a session works on its own copies of the ones it needs" error={errors.repos}>
+                  <Row label="Repositories" line="The repositories in this folder; a chat works on its own copies of the ones it needs" error={errors.repos}>
                     <span className="min-w-0 truncate text-end text-xs text-muted-foreground" title={repos?.join(", ")}>
                       {repos === null ? (errors.repos ? "" : "Reading…") : repos.length === 0 ? "None yet" : `${plural(repos.length, "repository", "repositories")} · ${repos.slice(0, 3).join(", ")}${repos.length > 3 ? ` + ${repos.length - 3}` : ""}`}
                     </span>

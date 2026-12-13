@@ -47,13 +47,16 @@ function usePinnedTop(area: HTMLElement | null | undefined) {
 /**
  * Base UI's modal only hides the page from screen readers, so code focusing a field behind it (the composer)
  * would let typing and Enter reach it. While the card is open, focus that lands outside every popup comes back
- * to it.
+ * to where it was in the card (a field the user is typing in), else to the card.
  */
 function holdFocus(card: HTMLDivElement | null) {
   if (!card) return;
+  let last: HTMLElement = card;
   const take = (event: FocusEvent) => {
+    if (!(event.target instanceof Element)) return;
+    if (card.contains(event.target)) return void (event.target instanceof HTMLElement && (last = event.target));
     // Focus moved inside a focus event doesn't take: moved right after it.
-    if (card.hasAttribute("data-open") && event.target instanceof Element && !event.target.closest("[data-base-ui-portal]")) queueMicrotask(() => card.focus());
+    if (card.hasAttribute("data-open") && !event.target.closest("[data-base-ui-portal]")) queueMicrotask(() => (last.isConnected ? last : card).focus());
   };
   document.addEventListener("focusin", take, true);
   return () => document.removeEventListener("focusin", take, true);

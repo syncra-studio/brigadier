@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ArrowLeft, Spinner } from "../icons";
+import { ArrowLeft, ArrowRotateCw, Spinner } from "../icons";
 
 /*
  * What the setup's steps share, as the old app drew them [D48]: the strip of step marks along the
@@ -118,22 +118,37 @@ export function ContinueButton({ ready, busy = false, intro = false, onClick, fo
   );
 }
 
+/** Replay, under the intro's Continue: quiet, in the room Continue leaves beneath it. */
+export function ReplayButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant={null} size={null} onClick={onClick} className={cx(BACK_BUTTON, "absolute inset-x-0 bottom-4.5 mx-auto w-fit")}>
+      <ArrowRotateCw className="size-3.25" />
+      Replay
+    </Button>
+  );
+}
+
 /**
  * The footer, under a rule: Back (⌘[) at the start; at the end how many are chosen, then the
  * step's action, which Enter presses wherever the focus is.
  */
-export function StepFooter({ onBack, count, primary }: {
+export function StepFooter({ onBack, count, primary, wide }: {
   onBack?: () => void;
   count?: ReactNode;
+  /** In a sheet: the row runs the sheet's width, not the step's column. */
+  wide?: boolean;
   primary: { label: string; onClick: () => void; disabled?: boolean; busy?: boolean };
 }) {
   const { onClick, busy = false } = primary;
   const blocked = primary.disabled === true || busy;
+  const footer = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.isComposing) return;
-      if (event.target instanceof Element && event.target.closest(OWN_ENTER)) return;
+      // A dialog's own Enter, unless it's the dialog this footer is in (the Add project sheet).
+      const own = event.target instanceof Element && event.target.closest(OWN_ENTER);
+      if (own && !own.contains(footer.current)) return;
       event.preventDefault();
       event.stopPropagation();
       const others = event.altKey || event.shiftKey || event.ctrlKey;
@@ -155,8 +170,8 @@ export function StepFooter({ onBack, count, primary }: {
   }, [onBack, busy]);
 
   return (
-    <footer className="shrink-0 border-t border-divider px-6 py-4">
-      <div className="mx-auto flex w-full max-w-onboarding items-center gap-2">
+    <footer ref={footer} className="shrink-0 border-t border-divider px-6 py-4">
+      <div className={`flex w-full items-center gap-2 ${wide ? "" : "mx-auto max-w-onboarding"}`}>
         {onBack && (
           <Button
             variant={null}

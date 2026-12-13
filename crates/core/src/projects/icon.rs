@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The sidebar's tile colours (app/ui sidebar/row.tsx TAGS).
-const TAGS: u32 = 10;
+pub(crate) const TAGS: u32 = 10;
 /// Proposed: an icon image is at most this big.
 pub(super) const IMAGE_BYTES: u64 = 5 << 20;
 const IMAGE_KINDS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -27,7 +27,7 @@ pub(super) fn checked(
         Some(("tag", _)) if tag(value).is_some() => (Some(value.into()), None),
         Some(("emoji", e)) if one_emoji(e) => (Some(value.into()), None),
         Some(("image", path)) => {
-            let name = copy(data, id, Path::new(path))?;
+            let name = copy(&dir(data, id), Path::new(path))?;
             (Some(format!("image:{name}")), Some(name))
         }
         _ => return err(format!("\"{value}\" isn't an icon.")),
@@ -66,7 +66,7 @@ pub(super) fn tidy(data: &Path, id: &str, saved: Option<Option<String>>, copied:
 
 /// Whether `e` is one emoji, as near as a check without Unicode's tables gets: one base character,
 /// with its modifiers, selectors and keycap, others joined to it by ZWJ, or a flag's two letters.
-fn one_emoji(e: &str) -> bool {
+pub(crate) fn one_emoji(e: &str) -> bool {
     let (mut bases, mut joined, mut letters) = (0, false, 0);
     for c in e.chars() {
         match c {
@@ -91,9 +91,10 @@ fn one_emoji(e: &str) -> bool {
     bases == 1 && letters <= 2 && e.chars().count() <= 11
 }
 
-/// Copies a picked image into the project's folder as `icon-<ns>-<n>.<kind>`: a new name each
-/// time, so the window never shows the one it had cached and no copy lands on another.
-fn copy(data: &Path, id: &str, from: &Path) -> io::Result<String> {
+/// Copies a picked image into `to` (a project's or a space's own folder) as `icon-<ns>-<n>.<kind>`:
+/// a new name each time, so the window never shows the one it had cached and no copy lands on
+/// another.
+pub fn copy(to: &Path, from: &Path) -> io::Result<String> {
     let kind = from
         .extension()
         .and_then(|e| e.to_str())
@@ -122,13 +123,13 @@ fn copy(data: &Path, id: &str, from: &Path) -> io::Result<String> {
     if !is(&kind, &bytes) {
         return not_image();
     }
-    fs::create_dir_all(dir(data, id))?;
+    fs::create_dir_all(to)?;
     // Nanoseconds, so a name a set in the same instant just freed isn't taken again.
     let ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     for n in 0.. {
-        let (name, to) = (format!("icon-{ns}-{n}.{kind}"), dir(data, id));
+        let name = format!("icon-{ns}-{n}.{kind}");
         match OpenOptions::new()
             .write(true)
             .create_new(true)

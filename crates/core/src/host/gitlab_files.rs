@@ -14,7 +14,7 @@ const FILES_SECS: u64 = 60;
 pub(super) fn files(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io::Result<Value> {
     let page = kept_view(&pr.dir, other, number);
     if page.is_null() {
-        return err(format!("#{number} isn't one of this session's MRs."));
+        return err(format!("#{number} isn't one of this chat's MRs."));
     }
     let ep = format!(
         "projects/{}/merge_requests/{number}/diffs?per_page=100",

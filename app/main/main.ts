@@ -24,6 +24,7 @@ import { serveNotices } from "./notices";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
+import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
@@ -132,11 +133,12 @@ function serveUi(): void {
       const file = path.join(dataDir, "avatars", `${login}.png`);
       return PLAIN.test(login) && existsSync(file) ? net.fetch(pathToFileURL(file).toString()) : new Response(null, { status: 404 });
     }
-    if (url.host === APP_ID && url.pathname.startsWith("/project-icon/")) {
-      // `/project-icon/<id>/<file>`: the image picked in its settings, as Rust copied it into the project's folder.
+    const space = url.pathname.startsWith("/space-icon/");
+    if (url.host === APP_ID && (space || url.pathname.startsWith("/project-icon/"))) {
+      // `/project-icon/<id>/<file>`, `/space-icon/<id>/<file>`: the image picked for it, as Rust copied it into its folder.
       const [, , id = "", picked] = url.pathname.split("/");
-      const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, "projects", id, picked) : null;
-      const file = own ? (existsSync(own) ? own : null) : projectLogo(dataDir, url);
+      const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, space ? "spaces" : "projects", id, picked) : null;
+      const file = own ? (existsSync(own) ? own : null) : space ? null : projectLogo(dataDir, url);
       // A logo found once may since have gone: a 404 too, with the same headers.
       const missing = () => new Response(null, { status: 404 });
       const fetched = file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing();
@@ -154,14 +156,15 @@ function serveUi(): void {
   });
 }
 
-function openWindow(route = "", replay = false): void {
+function openWindow(route = "", replay = false, near: BrowserWindow | null = null): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
-  // a replay is the user's own press, so it stages there too.
-  const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || !behind);
+  // a replay is the user's own press, so it stages there too. Only the first window plays it.
+  const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || (!behind && mainCount() === 0));
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
+    ...nextTo(near),
     minWidth: 900,
     minHeight: 560,
     title: APP_NAME,
@@ -177,8 +180,9 @@ function openWindow(route = "", replay = false): void {
     // without it a click on the chat's "…" over a window already showing its tooltip did nothing [D211].
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 16, y: 13 }, acceptFirstMouse: true } : {}),
     // Windows draws its own caption buttons over the tab bar's end, in the theme's colours [new-design]; Linux the same. A pixel
-    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge.
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: themeBackground, symbolColor: themeForeground } } : {}),
+    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge. Their buttons have no
+    // ground of their own, so the page's bar shows under them.
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: introColours.clear, symbolColor: themeForeground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${platform}`],
       preload: path.join(__dirname, "preload.js"),
@@ -202,8 +206,7 @@ function openWindow(route = "", replay = false): void {
 
   connect(window, socketPath);
   window.webContents.once("did-finish-load", () => {
-    page = window.webContents;
-    if (opened.length > 0) page.send("menu", "open-folders", opened.splice(0));
+    if (opened.length > 0) window.webContents.send("menu", "open-folders", opened.splice(0));
   });
   window.webContents.once("did-finish-load", warmFolderPanel);
   // A crash leaves the window blank; reloading draws it again and reconnects to the daemon.
@@ -235,6 +238,7 @@ function openWindow(route = "", replay = false): void {
   }
   // The Windows or Linux stand-in on a Mac has no traffic lights; the page draws its caption buttons.
   if (process.platform === "darwin" && platform !== "darwin") window.setWindowButtonVisibility(false);
+  addMain(window);
   keepOnClose(window);
   void window.loadURL(`${ORIGIN}/${route}`);
 }
@@ -322,7 +326,7 @@ const settingsKit = {
   bar: TAB_BAR - 1,
   wire: (window: BrowserWindow) => connect(window, socketPath),
   openLink,
-  main: () => (page && !page.isDestroyed() ? page : null),
+  main: () => frontMain()?.webContents ?? null,
   openMain: (route: string) => openWindow(route),
 };
 const openSettings = () => openSettingsWindow(settingsKit, { route: "general" });
@@ -332,6 +336,13 @@ const openSettings = () => openSettingsWindow(settingsKit, { route: "general" })
 function setMenu(): void {
   const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) =>
     isSettingsWindow(window) && command !== "undo" ? toMain(settingsKit, command, paths) : window?.webContents.send("menu", command, paths);
+  // The page asks for it with its space (windows.ts); one closed to the menu bar comes back instead, and the first launch's waits for its intro.
+  const newWindow = (window: BrowserWindow | undefined) => {
+    const main = isMain(window) ? window : frontMain();
+    if (main && !main.isVisible()) bringForward(main);
+    else if (!main) openWindow();
+    else if (introSeen(dataDir)) tell(main, "new-window");
+  };
   const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && closesTab.has(window.webContents) ? tell(window, "close-tab") : window?.close());
   const openFolder = async (window: BrowserWindow | undefined) => {
     const paths = await pickFolders(window ?? null, { multi: true });
@@ -361,6 +372,7 @@ function setMenu(): void {
         label: "File",
         submenu: [
           { label: "New Chat", accelerator: keysOf("new-session"), click: (_item, window) => tell(window as BrowserWindow | undefined, "new-session") },
+          { label: "New Window", accelerator: keysOf("new-window"), click: (_item, window) => newWindow(window as BrowserWindow | undefined) },
           { type: "separator" },
           { label: "Open Folder…", accelerator: keysOf("open-folder"), click: (_item, window) => void openFolder(window as BrowserWindow | undefined) },
           { type: "separator" },
@@ -411,30 +423,45 @@ function setMenu(): void {
           { label: "Forward", accelerator: keysOf("forward"), click: (_item, window) => tell(window as BrowserWindow | undefined, "forward") },
         ],
       },
-      // Off macOS the stock Window menu has its own Close on the same key.
-      process.platform === "darwin" ? { role: "windowMenu" as const } : { label: "Window", submenu: [{ role: "minimize" as const }, { role: "zoom" as const }] },
+      { role: "help", submenu: [{ label: "Send Feedback…", click: (_item, window) => tell(window as BrowserWindow | undefined, "feedback") }] },
+      // macOS's own lists every window by its title, the page's "space · chat", the front one ticked; elsewhere the
+      // main windows are listed here. Off macOS the stock Window menu has its own Close on the same key.
+      process.platform === "darwin"
+        ? { role: "windowMenu" as const }
+        : {
+            label: "Window",
+            submenu: [
+              { role: "minimize" as const },
+              { role: "zoom" as const },
+              { type: "separator" as const },
+              ...mainWindows().map((each, at) => ({ label: each.getTitle(), type: "checkbox" as const, checked: at === 0, click: () => bringForward(each) })),
+            ],
+          },
     ]),
   );
 }
 
 // Folders opened with the app: Finder's Open With, the Dock, `open -a`; one that launches it comes before the window,
-// so it waits for the page. The page takes them as ⇧⌘O's [D165, D2004].
+// so it waits for the page. The page takes them as ⇧⌘O's [D165, D2004], the front window's.
 const opened: string[] = [];
-let page: Electron.WebContents | null = null;
 app.on("open-file", (event, file) => {
   event.preventDefault();
-  if (page && !page.isDestroyed()) page.send("menu", "open-folders", [file]);
+  const page = frontMain()?.webContents;
+  if (page && !page.isLoading()) page.send("menu", "open-folders", [file]);
   else opened.push(file);
 });
 
 void app.whenReady().then(() => {
   startDaemon();
   setMenu();
+  // Off macOS the Window menu lists the windows, so it's made again as they change.
+  if (process.platform !== "darwin") onMains(setMenu);
+  serveWindows((route, near) => openWindow(route, false, near), () => introSeen(dataDir));
   serveNotices(panel);
   useLocationAddon(panel);
   serveTray();
   serveScreens(panel, introColours.clear);
-  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
+  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveSettingsWindow(settingsKit);
   serveCaptures();
   serveUpdates();

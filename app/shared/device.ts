@@ -163,10 +163,10 @@ export const DEVICE_WORDS = {
     androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
   inUse: (session: string) => `“${session}” is using this device`,
-  inUseLine: "Each session keeps its own device lease. Switch it here, pick another device, or open that session.",
+  inUseLine: "Each chat keeps its own device lease. Switch it here, pick another device, or open that chat.",
   inUseBy: (session: string) => `In use · ${session}`,
   useHere: "Use here",
-  openSession: "Open session",
+  openSession: "Open chat",
   manageSimulators: "Manage simulators…",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
@@ -175,7 +175,7 @@ export const DEVICE_WORDS = {
   // Add's chooser: what to make, then Create.
   newSimulator: "New simulator",
   newEmulator: "New emulator",
-  newLine: "Available to all sessions once created.",
+  newLine: "Available to all chats once created.",
   model: "Model",
   name: "Name",
   system: "OS",
@@ -316,10 +316,10 @@ export const DEVICE_WORDS = {
 
 export const SIMULATOR_WORDS = {
   title: "Simulators",
-  description: "iOS Simulators and Android emulators in a session's Device tab, for you and its agents.",
+  description: "iOS Simulators and Android emulators in a chat's Device tab, for you and its agents.",
   gets: "What you get",
   getsRows: [
-    ["iPhone and iPad simulators", "Boot one and watch it in the session's Device tab"],
+    ["iPhone and iPad simulators", "Boot one and watch it in the chat's Device tab"],
     ["Android emulators", "Add the Android SDK here once it's installed"],
     ["Agents can drive them", "Tap, type, change conditions and read logs"],
   ] as const,

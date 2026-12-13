@@ -1,14 +1,6 @@
 // The sidebar pins' filled pictures. BarChartFilled and GlobeFilled are from @openai/apps-sdk-ui 0.2.2 (MIT, see
-// THIRD_PARTY_NOTICES.md); it has no filled house, pull request, plugin or note, so those four are drawn here.
+// THIRD_PARTY_NOTICES.md); it has no filled pull request, plugin or note, so those three are drawn here.
 import type { IconProps } from ".";
-
-export function HouseFilled(props: IconProps) {
-  return (
-    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
-      <path d="M3.5 11.3 12 3.8l8.5 7.5v8.2A1.5 1.5 0 0 1 19 21h-4.2v-5.8H9.2V21H5a1.5 1.5 0 0 1-1.5-1.5z" />
-    </svg>
-  );
-}
 
 export function PullRequestFilled(props: IconProps) {
   return (
@@ -48,6 +40,14 @@ export function GlobeFilled(props: IconProps) {
       <path d="M14.9831 13H9.0168C9.103 15.5438 9.51391 17.7936 10.1113 19.4364C10.4501 20.3681 10.8299 21.0517 11.2012 21.4836C11.5754 21.9189 11.8488 22 11.9999 22C12.1511 22 12.4245 21.9189 12.7986 21.4836C13.17 21.0517 13.5498 20.3681 13.8886 19.4364C14.486 17.7936 14.8969 15.5438 14.9831 13Z" />
       <path d="M15.1751 21.4854C15.3937 21.0654 15.5912 20.6066 15.7682 20.1199C16.458 18.2229 16.8975 15.7328 16.9841 13H21.9506C21.5562 16.9717 18.8381 20.2597 15.1751 21.4854Z" />
       <path d="M8.82476 21.4854C5.16174 20.2597 2.44365 16.9717 2.04932 13H7.01573C7.10242 15.7328 7.54188 18.2229 8.23172 20.1199C8.40869 20.6066 8.60615 21.0654 8.82476 21.4854Z" />
+    </svg>
+  );
+}
+
+export function ClockFilled(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Zm1-15a1 1 0 1 0-2 0v4.586l-2.207 2.207a1 1 0 1 0 1.414 1.414l2.5-2.5A1 1 0 0 0 13 12V7Z" />
     </svg>
   );
 }

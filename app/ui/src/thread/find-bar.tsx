@@ -1,6 +1,8 @@
 import type { KeyboardEvent, RefObject } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
+import { MAC } from "../device/menus";
+import { pressOf } from "../shortcuts";
 import { ChevronLeft, ChevronRight, X } from "../icons";
 import { Search } from "../icons/tab";
 
@@ -72,10 +74,10 @@ export function FindBar({
           {older && <span className="ms-1.5">· {OLDER[older]}</span>}
         </span>
       )}
-      <TooltipIconButton tooltip="Previous result" shortcut="⇧↵" size="icon-xs" onKeyDown={onEscape} disabled={none} onClick={() => onStep(-1)}>
+      <TooltipIconButton tooltip="Previous result" shortcut={MAC ? "⇧↵" : pressOf("Shift+Enter")} size="icon-xs" onKeyDown={onEscape} disabled={none} onClick={() => onStep(-1)}>
         <ChevronLeft />
       </TooltipIconButton>
-      <TooltipIconButton tooltip="Next result" shortcut="↵" size="icon-xs" onKeyDown={onEscape} disabled={none} onClick={() => onStep(1)}>
+      <TooltipIconButton tooltip="Next result" shortcut={MAC ? "↵" : pressOf("Enter")} size="icon-xs" onKeyDown={onEscape} disabled={none} onClick={() => onStep(1)}>
         <ChevronRight />
       </TooltipIconButton>
       <span aria-hidden className="h-4 w-px shrink-0 bg-border" />

@@ -15,9 +15,10 @@ import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/st
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
+import { openFeedback } from "../feedback/state";
+import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
-import { showProject } from "../projects/store";
+import { openAddProject, showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
 import { toggleSummary } from "../shell/right-panel";
 import { matches } from "../shortcuts";
@@ -84,13 +85,15 @@ type Result =
   | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit }
   | { kind: "command"; id: string; title: string; page?: AppPagePinId; at?: [number, number][] }
   | { kind: "add"; id: string; candidate: Candidate };
-type Group = { value: "Projects" | "Sessions" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
+type Group = { value: "Projects" | "Chats" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
 
 /** What ⌘K runs besides opening things [D3109], the app's pages as their pins; the session in front's PR commands join them [D170]. */
-const COMMANDS: { id: string; title: string; page?: AppPagePinId }[] = [
+const COMMANDS: { id: string; title: string; page?: AppPagePinId; also?: string }[] = [
   { id: "tour", title: "Take the tour" },
+  { id: "feedback", title: "Send feedback", also: "bug report issue problem idea" },
   { id: "summary", title: "Toggle summary" },
   { id: "settings", title: "Settings" },
+  { id: "add-project", title: "Add project…", also: "repo folder clone github" },
   ...APP_PAGES.map((each) => ({ id: `page:${each.page}`, title: each.label, page: each.page })),
 ];
 
@@ -106,14 +109,15 @@ function results(rows: PaletteRow[], projects: Project[], query: string, hits: H
   const commands: Group = {
     value: "Commands",
     items: [...COMMANDS, ...prCommands(), ...pinCommands()].flatMap((command) => {
-      const at = query.trim() ? wordStarts(command.title, query) : [];
+      // Its other words find it too; only the title's are marked.
+      const at = query.trim() ? wordStarts(`${command.title} ${"also" in command ? command.also : ""}`, query)?.filter(([start]) => start < command.title.length) : [];
       return at ? [{ kind: "command" as const, ...command, at }] : [];
     }),
   };
   if (!query.trim()) {
     const needs = (each: { row: PaletteRow }) => Number(each.row.mark === "needs");
     const recent = rows.map((row) => ({ kind: "session" as const, id: row.id, row }));
-    const sessions: Group = { value: "Sessions", items: recent.toSorted((a, b) => archivedLast(a, b) || needs(b) - needs(a) || byLastSend(a, b)).slice(0, MAX) };
+    const sessions: Group = { value: "Chats", items: recent.toSorted((a, b) => archivedLast(a, b) || needs(b) - needs(a) || byLastSend(a, b)).slice(0, MAX) };
     return [sessions, commands].filter((group) => group.items.length > 0);
   }
   const named = projects
@@ -137,7 +141,7 @@ function results(rows: PaletteRow[], projects: Project[], query: string, hits: H
   });
   const groups: Group[] = [
     { value: "Projects", items: named.slice(0, MAX) },
-    { value: "Sessions", items: [...titled, ...texted].toSorted(archivedLast).slice(0, MAX) },
+    { value: "Chats", items: [...titled, ...texted].toSorted(archivedLast).slice(0, MAX) },
     commands,
   ];
   return groups.filter((group) => group.items.length > 0);
@@ -197,7 +201,7 @@ function ResultRow({ result, projects }: { result: Result; projects: Map<string,
   }
   if (result.kind === "project") {
     const { project, at, count } = result;
-    return <MenuRow icon={<Folder />} title={<Marked text={project.name} at={at} />} hint={end(`${count} ${count === 1 ? "session" : "sessions"}`)} />;
+    return <MenuRow icon={<Folder />} title={<Marked text={project.name} at={at} />} hint={end(`${count} ${count === 1 ? "chat" : "chats"}`)} />;
   }
   const { row, at, hit } = result;
   const words = statusWords(row);
@@ -266,7 +270,7 @@ function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenPro
         <MagnifyingGlassSmSearch className="size-icon-lg shrink-0 text-muted-foreground" />
         <Autocomplete.Input
           aria-label="Search"
-          placeholder="Search projects, sessions and commands"
+          placeholder="Search projects, chats and commands"
           className="min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
         />
         {hint}
@@ -290,7 +294,7 @@ function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenPro
           </Autocomplete.List>
         )}
         {rows === undefined ? (
-          <p className={NOTE}>Loading sessions…</p>
+          <p className={NOTE}>Loading chats…</p>
         ) : query && offline ? (
           <p className={NOTE}>Searching titles only · reconnecting…</p>
         ) : text.slow ? (
@@ -317,7 +321,7 @@ function ModeHint({ mode, onSwitch }: { mode: Mode; onSwitch: () => void }) {
   return (
     <button type="button" tabIndex={-1} onClick={onSwitch} className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-control text-xs text-faint-foreground hover:text-muted-foreground focus-visible:focus-ring">
       <Kbd>tab</Kbd>
-      {mode === "new" ? "Search" : "New session"}
+      {mode === "new" ? "Search" : "New chat"}
     </button>
   );
 }
@@ -365,8 +369,8 @@ function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...props }
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* New session's field first, not the + before it. */}
       <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab} initialFocus={() => document.querySelector<HTMLElement>(".commander-composer [contenteditable]") ?? true}>
-        <DialogTitle className="sr-only">{mode === "new" ? "New session" : "Search"}</DialogTitle>
-        <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a session in the project." : "Find projects and sessions by title or by what was said in them."}</DialogDescription>
+        <DialogTitle className="sr-only">{mode === "new" ? "New chat" : "Search"}</DialogTitle>
+        <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a chat in the project." : "Find projects and chats by title or by what was said in them."}</DialogDescription>
         {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />)}
       </DialogContent>
     </Dialog>
@@ -429,9 +433,9 @@ export function GlobalSearch() {
         showProject(id, false);
       }}
       onCommand={(id) =>
-        runPrCommand(id) || runPinCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
+        runPrCommand(id) || runPinCommand(id) || (id === "feedback" ? void openFeedback() : id === "add-project" ? openAddProject() : id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
       }
-      onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
+      onAdd={(candidate) => void addAndLand(candidate)}
     />
   );
 }

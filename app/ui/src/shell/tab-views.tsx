@@ -62,7 +62,7 @@ function Card({ why, children }: { why: string | null; children: ReactNode }) {
 
 /** The old app's New tab, under the browser's toolbar: what's picked replaces it [D361, D388, D244, D508]. */
 function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; archived: boolean; active: boolean }) {
-  const shut = archived ? "This session is archived." : null;
+  const shut = archived ? "This chat is archived." : null;
   const mockups = useSessionMockups(owner).length;
   return (
     <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 py-8 text-label text-foreground">

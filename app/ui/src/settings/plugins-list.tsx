@@ -306,7 +306,7 @@ export function AddCatalog({
   const line = "Every agent gets what you add, in all your projects or only some.";
   const body = (
     <>
-      <div className="flex shrink-0">
+      <div className="flex w-80 max-w-full shrink-0">
         <SearchField label="Search services and skills" value={query} onChange={setQuery} />
       </div>
       {query.trim() ? (

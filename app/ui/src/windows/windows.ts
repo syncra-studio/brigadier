@@ -1,0 +1,74 @@
+import { useEffect, useSyncExternalStore } from "react";
+
+import { setBrowserChat } from "../daemon";
+
+/*
+ * Several main windows (app/main/windows.ts), each with its own space and chat: a chat is open in one at a time. This
+ * page says which chat it shows and hears which the others show. Their rows wear a mark, and any way into one (a row, a
+ * link, a notice, Back) brings its window forward instead. Imported first, so its hash guard runs before the app's.
+ */
+
+const SPACE = "sidebar.space";
+const query = new URLSearchParams(location.search);
+const isMain = Boolean(window.brigadier) && !query.has("settings") && !query.has("device");
+/** A window New Window or Open in New Window made: it opens where it was asked, not on the last route. */
+export const newWindow = query.has("space");
+// Its space is the one it came from, till the user picks another in it (sessionStorage outlives a reload).
+if (newWindow && sessionStorage.getItem(SPACE) === null) sessionStorage.setItem(SPACE, JSON.stringify(query.get("space") || "all"));
+
+/** This window's space: its own, else the last picked in any. */
+const spaceHere = (): string => JSON.parse(sessionStorage.getItem(SPACE) ?? localStorage.getItem(SPACE) ?? '"all"') as string;
+const chatOf = (hash: string) => (hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null);
+
+let elsewhere = new Set<string>();
+const heard = new Set<() => void>();
+
+if (isMain) {
+  window.brigadier!.onWindows((chats) => {
+    elsewhere = new Set(chats);
+    for (const listener of heard) listener();
+  });
+  // A way into a chat another window has: that window comes forward, and this one stays where it was.
+  addEventListener("hashchange", (event) => {
+    const chat = chatOf(location.hash);
+    if (chat === null || !elsewhere.has(chat)) return;
+    event.stopImmediatePropagation();
+    history.replaceState(history.state, "", event.oldURL);
+    window.brigadier!.focusChat(chat);
+  });
+  // File › New Window (⇧⌘N): on this window's space, its composer ready.
+  window.brigadier!.onMenu((command) => command === "new-window" && window.brigadier!.openWindow({ space: spaceHere() }));
+}
+
+/** The chats other windows show, for their rows' mark. */
+export const useElsewhere = (): Set<string> =>
+  useSyncExternalStore(
+    (listener) => (heard.add(listener), () => void heard.delete(listener)),
+    () => elsewhere,
+  );
+
+/** Brings forward the window that shows `chat`. */
+export const focusChat = (chat: string) => window.brigadier?.focusChat(chat);
+
+/** A chat's Open in New Window: a window on this space opens on it; one showing it already comes forward. Shown here, this one goes Home first. */
+export function openInNewWindow(chat: string): void {
+  if (elsewhere.has(chat)) return focusChat(chat);
+  if (chatOf(location.hash) === chat) {
+    window.brigadier?.windowShows(null);
+    location.hash = "";
+  }
+  window.brigadier?.openWindow({ space: spaceHere(), chat });
+}
+
+/**
+ * Tells the app which chat this window shows, for the other windows and the agents' browser calls, and names the
+ * window "space · chat" where the system lists it (the Window menu).
+ */
+export function useWindowShows(chat: string | null, space: string, title: string): void {
+  useEffect(() => {
+    if (!isMain) return;
+    window.brigadier!.windowShows(chat);
+    setBrowserChat(chat ?? "");
+  }, [chat]);
+  useEffect(() => void (isMain && (document.title = `${space} · ${title}`)), [space, title]);
+}

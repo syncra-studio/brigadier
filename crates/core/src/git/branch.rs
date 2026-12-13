@@ -80,7 +80,7 @@ pub fn fence(data: &Path, folder: &Path) -> io::Result<fs::File> {
 
 fn folder_only(checkout: &Checkout) -> io::Result<()> {
     match checkout.worktree {
-        true => err("This session works on its own branch, so it doesn't switch."),
+        true => err("This chat works on its own branch, so it doesn't switch."),
         false => Ok(()),
     }
 }

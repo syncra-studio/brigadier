@@ -26,7 +26,7 @@ export { asGroups } from "../../../shared/session/model";
 // The sidebar card's names before any view has read a list: one cached read of Rust's, shared by every card.
 let reading: Promise<ModelGroup[] | null> | null = null;
 
-function useModelGroups(): ModelGroup[] | null {
+export function useModelGroups(): ModelGroup[] | null {
   const [groups, setGroups] = useState(modelLists.last);
   useEffect(() => {
     if (groups) return;

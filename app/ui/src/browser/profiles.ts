@@ -142,7 +142,7 @@ export async function switchProfile(owner: string, profile: string, { keyboard =
   const tab = tabs.find((each) => each.id === active);
   void pickSession(owner, profile);
   if (tab?.kind !== "browser") {
-    if (tab?.kind !== "new") showToast(`New tabs in this session open in ${nameOf(profile)}`);
+    if (tab?.kind !== "new") showToast(`New tabs in this chat open in ${nameOf(profile)}`);
     return;
   }
   const current = known(tab.profile) ?? (await sessionProfile(owner));

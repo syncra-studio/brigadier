@@ -1,0 +1,222 @@
+import { type ReactElement, type ReactNode, useState } from "react";
+
+import { Button } from "../components/button";
+import { TooltipIconButton } from "../components/icon-button";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
+import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
+import { useSidebar } from "../components/sidebar";
+import { ArrowRight, ChatCompose, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
+import { SimpleSmile } from "../icons/note";
+import { newSession } from "../home/start";
+import { store } from "../onboarding/api";
+import { openAddProject } from "../projects/store";
+import type { Project } from "../projects/projects";
+import { NewFolderItem } from "./folders";
+import { setSpaceHere } from "./here";
+import { LiveFolderItems } from "./live";
+import { SpaceMark } from "./space-mark";
+import { deleteSpace, editSpace, heldIntensity, newFolder, newSpace, putProject, useSpaces } from "./spaces";
+import { LookPopover } from "./space-look";
+import type { Space } from "../../../shared/spaces";
+
+/*
+ * A space's menu (rename, icon and colour, delete with its one-line ask), a project's Move to space, a new space's empty
+ * list, and the one line after the update saying + makes a space.
+ */
+
+/** The space whose icon picker shows, from its menu's Change icon and colour. */
+export const iconing = store<string | null>(null);
+/** The space whose Delete asks. */
+const deleting = store<string | null>(null);
+
+/** A space's "…": add a project, its name, its icon and colour, then Delete unless it's the only one. */
+export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: boolean; onRename: () => void }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
+        <FolderPlus />
+        Add a project…
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onRename}>
+        <Pencil />
+        Rename space
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => iconing.set(space.id)}>
+        <SimpleSmile />
+        Change icon and colour
+      </DropdownMenuItem>
+      {!only && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onClick={() => deleting.set(space.id)}>
+            <Trash />
+            Delete space…
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Right-clicked anywhere in a space a row's own menu doesn't take (its header, the gaps, New chat): a new
+ * chat, folder or project there, its "⋯" items, then New space. The Inbox's: New space only.
+ */
+export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, children }: {
+  space?: Space;
+  only: boolean;
+  onRename: () => void;
+  onNewSpace: () => void;
+  render: ReactElement;
+  children: ReactNode;
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={render}>{children}</ContextMenuTrigger>
+      <ContextMenuContent>
+        {space && (
+          <>
+            <DropdownMenuItem onClick={() => newSession(null)}>
+              <ChatCompose />
+              New chat
+            </DropdownMenuItem>
+            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+            <LiveFolderItems space={space.id} />
+            <SpaceMenuItems space={space} only={only} onRename={onRename} />
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem onClick={onNewSpace}>
+          <Plus />
+          New space
+        </DropdownMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** The look popover from the space's badge, open, as its menu's Change icon and colour asked. */
+export function SpaceIconAsk({ space }: { space: Space }) {
+  return (
+    <LookPopover
+      open
+      side="bottom"
+      trigger={<span aria-hidden className="absolute inset-y-0 start-0 w-7" />}
+      space={space}
+      onLook={(part) => {
+        heldIntensity.set(null);
+        void editSpace(space.id, part);
+      }}
+      onHold={(intensity) => heldIntensity.set({ id: space.id, intensity })}
+      onOpenChange={(open) => !open && (heldIntensity.set(null), iconing.set(null))}
+    />
+  );
+}
+
+/** Delete's ask, mounted once: where the space's projects and chats go, in one line. */
+export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects: number; chats: number } }) {
+  const id = deleting.use();
+  const { list } = useSpaces();
+  const at = list.findIndex((each) => each.id === id);
+  const space = list[at];
+  const to = list[at === 0 ? 1 : at - 1];
+  const { projects, chats } = id ? counts(id) : { projects: 0, chats: 0 };
+  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  return (
+    <ConfirmDialog
+      open={Boolean(space && to)}
+      onOpenChange={(open) => !open && deleting.set(null)}
+      title={space && to ? `Delete ${space.name}?` : null}
+      description={projects + chats === 0 ? "It holds nothing." : `Its ${[projects && plural(projects, "project"), chats && plural(chats, "chat")].filter(Boolean).join(" and ")} move to ${to?.name}.`}
+      confirm="Delete space"
+      destructive
+      onConfirm={() => {
+        deleting.set(null);
+        if (!space) return;
+        if (to) setSpaceHere(to.id);
+        deleteSpace(space.id, list);
+      }}
+    />
+  );
+}
+
+/** A project's Move to another space: the user's other spaces, then a new one holding it. */
+export function MoveToSpaceItems({ project }: { project: Project }) {
+  const spaces = useSpaces();
+  const { setLibrary } = useSidebar();
+  const here = spaces.ofProject(project);
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <ArrowRight />
+        Move to another space
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        {spaces.list
+          .filter((each) => each.id !== here)
+          .map((each) => (
+            <DropdownMenuItem key={each.id} onClick={() => void putProject(project, each.id)}>
+              <SpaceMark space={each} />
+              {each.name}
+            </DropdownMenuItem>
+          ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => {
+            setLibrary(false);
+            newSpace(spaces.list, [project.id]);
+          }}
+        >
+          <Plus />
+          New space
+        </DropdownMenuItem>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/** A space with nothing in it yet: its badge, one line, New chat and Add project side by side. */
+export function SpaceWelcome({ space }: { space: Space }) {
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-10 pb-6 text-center">
+      <SpaceMark space={space} size="size-9 text-sm" glyph="size-1/2" />
+      <p className="text-xs text-quiet-foreground">Start a chat or bring in a project.</p>
+      <div className="flex gap-1.5">
+        <Button size="sm" onClick={() => newSession(null)}>
+          <ChatCompose />
+          New chat
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => openAddProject("", space.id)}>
+          <FolderPlus />
+          Add project
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const HINT = "sidebar.spacesHint";
+
+/** After the update, while there's one space: one line saying + makes a space, until dismissed. */
+export function SpacesHint({ only, name }: { only: boolean; name: string }) {
+  const [gone, setGone] = useState(() => localStorage.getItem(HINT) !== null);
+  if (gone || !only) return null;
+  return (
+    <div role="status" className="flex shrink-0 items-start gap-1 ps-2 pe-0.5 pt-0.5 pb-1.5">
+      <p className="min-w-0 flex-1 pt-0.5 text-2xs text-faint-foreground">All your projects are here, in {name}. Press + at the bottom to make a space and split them up.</p>
+      <TooltipIconButton
+        tooltip="Dismiss"
+        size="icon-xs"
+        className="text-faint-foreground"
+        onClick={() => {
+          localStorage.setItem(HINT, "1");
+          setGone(true);
+        }}
+      >
+        <X />
+      </TooltipIconButton>
+    </div>
+  );
+}

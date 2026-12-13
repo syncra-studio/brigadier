@@ -277,9 +277,9 @@ function UpdatePane({ item, onUpdate, onCancel, onSkip }: { item: UpdateItem; on
       {/* A restart that failed still says why its Try again waits. */}
       {action.type === "restart" && action.waiting && <span className="text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>}
       {action.type === "restart" && !action.waiting && progress.type !== "failed" && (
-        <span className="text-xs text-muted-foreground">Downloaded. Your sessions keep working while Brigadier restarts.</span>
+        <span className="text-xs text-muted-foreground">Downloaded. Your chats keep working while Brigadier restarts.</span>
       )}
-      {!app && (progress.type === "updating" || progress.type === "updated") && <span className="text-xs text-muted-foreground">Sessions already running keep the version they started with.</span>}
+      {!app && (progress.type === "updating" || progress.type === "updated") && <span className="text-xs text-muted-foreground">Chats already running keep the version they started with.</span>}
       {progress.type === "updating" && (
         <div className="flex items-center justify-end">
           <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onCancel}>

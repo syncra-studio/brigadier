@@ -139,5 +139,5 @@ pub fn title(spec: &Spec) -> String {
             });
             (!found.is_empty()).then_some(found)
         })
-        .unwrap_or_else(|| "Another session".into())
+        .unwrap_or_else(|| "Another chat".into())
 }

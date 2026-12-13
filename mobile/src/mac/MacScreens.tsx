@@ -40,7 +40,7 @@ const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
 const navRef = createNavigationContainerRef<Screens>();
 
-const screenNames: Record<keyof Screens, string> = { sessions: "Sessions", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
+const screenNames: Record<keyof Screens, string> = { sessions: "Chats", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 

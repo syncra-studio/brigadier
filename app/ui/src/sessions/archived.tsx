@@ -101,7 +101,7 @@ function deleteRows(rows: Deleted[]) {
       return;
     }
     const retryRows = failed.map((f) => f.row);
-    showToast(`Couldn't delete ${failed.length} sessions: ${deleteFailureReason(failed[0]!.reply)}`, {
+    showToast(`Couldn't delete ${failed.length} chats: ${deleteFailureReason(failed[0]!.reply)}`, {
       tone: "error",
       actions: [{ label: "Retry", run: () => deleteRows(retryRows) }],
     });

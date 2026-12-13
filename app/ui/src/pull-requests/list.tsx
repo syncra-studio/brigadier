@@ -10,12 +10,14 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Skeleton } from "../components/skeleton";
 import { useDaemon } from "../daemon";
-import { Check, DotsHorizontal, Filter, MagnifyingGlassSearch, Spinner, X, XCircleFilled } from "../icons";
+import { Check, DotsHorizontal, Filter, Spinner, X } from "../icons";
 import { PullRequestOpen } from "../icons/source";
 import { Avatar } from "../landing/pr-parts";
 import { Login } from "../projects/settings";
+import { SearchField } from "../settings/archived-toolbar";
 import { useStored } from "../sidebar/sidebar";
-import { INBOX } from "../sidebar/space";
+import { ALL as INBOX_ID, spaceHere } from "../sidebar/here";
+import { spaceProject } from "../home/start";
 import { ALL, inProject, useScoped, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
 import { blocked } from "../shell/titlebar";
@@ -51,10 +53,10 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   const [typed, setTyped] = useState("");
   const words = useSettled(typed.trim());
   const { daemon, projects } = useDaemon();
-  // Opened from a project's space, that project; from All or the Inbox, the pick kept. Read once, as New chat reads it.
+  // Opened from a space, the project New chat would take there; from the Inbox, the pick kept. Read once, as New chat reads it.
   useEffect(() => {
-    const space = JSON.parse(localStorage.getItem("sidebar.space") ?? `"${ALL}"`) as string;
-    if (space !== ALL && space !== INBOX && space !== pick.project) setPick({ ...pick, project: space });
+    const project = spaceHere() !== INBOX_ID && spaceProject();
+    if (project && project !== pick.project) setPick({ ...pick, project });
   }, []);
   // With no account picked, the project's own, as its Pull requests tab was preset.
   const { scopes, project, account, repos, scoped, as } = useScoped(pick, projects?.find((each) => each.id === pick.project)?.github_account ?? ALL);
@@ -166,30 +168,18 @@ export function PrCards({ current, children }: { current: string; children?: Rea
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <label className="flex h-7.5 shrink-0 min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
-          <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
-          <input
-            aria-label="Search pull requests"
-            placeholder="Search pull requests"
+        <div className="flex shrink-0">
+          <SearchField
+            label="Search pull requests"
             value={typed}
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 cursor-text bg-transparent text-sm outline-none placeholder:text-faint-foreground"
-            onChange={(event) => {
-              // A pasted link opens its PR at once.
-              const ref = pastedRef(event.target.value);
+            // A pasted link opens its PR at once.
+            onChange={(value) => {
+              const ref = pastedRef(value);
               if (ref) openPrPage(ref);
-              else setTyped(event.target.value);
+              else setTyped(value);
             }}
-            onKeyDown={(event) => event.key === "Escape" && typed && (event.stopPropagation(), setTyped(""))}
           />
-          {typed && (
-            <button type="button" aria-label="Clear search" className="flex shrink-0 cursor-pointer items-center rounded-capsule text-faint-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => setTyped("")}>
-              <XCircleFilled className="size-icon-sm" />
-            </button>
-          )}
-        </label>
+        </div>
         <div className="scroll-edge-fade edge-fade-sidebar flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">{body}</div>
       </nav>
       {current ? children : (

@@ -37,13 +37,14 @@ export function IconPicker({
   onPreviewUrl,
   onOpenChange,
   defaultOpen = false,
+  images = true,
 }: {
   id: string;
   name: string;
   icon?: string | null;
   /** Its colour (0–9) picked; none: its name's. */
   colour?: number | null;
-  /** Hide the colour grid when colours sit outside the popover (New project page). */
+  /** Hide the colour grid: a project has none to pick, a space has. */
   hideColours?: boolean;
   /** Local object URL for an image picked before the project exists in Rust. */
   previewUrl?: string | null;
@@ -56,6 +57,8 @@ export function IconPicker({
   onPreviewUrl?: (url: string | null) => void;
   onOpenChange?: (open: boolean) => void;
   defaultOpen?: boolean;
+  /** Offer an image of your own: a space has only colours and emoji. */
+  images?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const file = useRef<HTMLInputElement>(null);
@@ -114,10 +117,12 @@ export function IconPicker({
           ))}
         </div>
         <div className="mt-1 flex items-center gap-1 border-t border-divider pt-2">
-          <Button size="sm" variant="ghost" onClick={() => file.current?.click()}>
-            <ImageSquare />
-            Choose image…
-          </Button>
+          {images && (
+            <Button size="sm" variant="ghost" onClick={() => file.current?.click()}>
+              <ImageSquare />
+              Choose image…
+            </Button>
+          )}
           {icon && (
             <Button size="sm" variant="ghost" className="ms-auto" onClick={() => pick("")}>
               <Undo />

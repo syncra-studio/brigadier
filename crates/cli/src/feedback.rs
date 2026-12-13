@@ -1,5 +1,5 @@
 //! Send feedback [D2100]: write up the reporter’s note and check for duplicates.
-//! The screenshot desk previews the selected evidence, then posts through the user’s GitHub CLI.
+//! The feedback bar sends one note, its screenshot and diagnostics, through the user’s GitHub CLI.
 //! The original write/file commands also support a prefilled issue when no writer is available.
 
 use crate::{accounts, arg, commit, models};

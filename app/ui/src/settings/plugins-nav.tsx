@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { Cursor, Phone, Plug, Plugin } from "../icons";
 import { Mic } from "../icons/browser";
 import { store } from "../onboarding/api";
+import { openInPlace } from "../sidebar/in-place";
 import { openSettingsRoute } from "./shell";
 
 /* What the Extensions sheet shows and the way to add it is on, which the composer's Browse and add set too. */
@@ -24,11 +25,13 @@ export function setCapsView(change: Partial<View>): void {
 
 /** The main window's Extensions sheet (plugins-sheet): open, and the detail of the `plugins/<detail>` route it shows. */
 export const sheet = store<{ open: boolean; detail: string | null }>({ open: false, detail: null });
-/** Opens the sheet at a `plugins` route, on Add's `way` where given; under Skills for a skill, else MCP servers unless it last showed Skills. */
+/** Opens the sheet at a `plugins` route, on Add's `way` where given; under Skills for a skill, else MCP servers unless it last
+ *  showed Skills. The Library's pane takes it where it shows Extensions. */
 export function openExtensionsSheet(route: string, way?: string): void {
   const detail = route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null;
   const skill = detail?.startsWith("skill:") || (!detail?.startsWith("server:") && view.show === "skill");
   setCapsView({ add: (way as Way | undefined) ?? null, show: skill ? "skill" : "mcp" });
+  if (!sheet.get().open && openInPlace("extensions", detail)) return;
   sheet.set({ open: true, detail });
 }
 

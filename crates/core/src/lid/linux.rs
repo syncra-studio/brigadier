@@ -13,7 +13,7 @@ const OBJECT: &str = "/org/freedesktop/login1";
 const WHAT: &str = "handle-lid-switch";
 
 fn reason(data: &Path) -> String {
-    format!("Sessions are working ({})", data.display())
+    format!("Chats are working ({})", data.display())
 }
 
 async fn inhibit(conn: &zbus::Connection, data: &Path) -> zbus::Result<OwnedFd> {

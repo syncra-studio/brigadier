@@ -271,7 +271,7 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     crate::attach::note::settle(data);
     if crate::attach::note::holds(&spec.dir) {
         return Err(io::Error::other(
-            "a note of this session waits for its chat to stop before it moves to the project; try again then",
+            "a note of this chat waits for it to stop before it moves to the project; try again then",
         ));
     }
     // Marked first: its row goes at once, and a crash during the stop goes on at the next start.
@@ -287,6 +287,7 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
         crate::workers::prune_reviews(data);
         // Gone already: a pins file that can't be written only leaves a tile the app hides.
         let _ = crate::pins::drop_session(data, id);
+        let _ = core::spaces::drop_session(data, id);
         // Standalone CLI delete (daemon not running): clean sim-records synchronously too.
         if !core::os::is_daemon_mode() {
             crate::sim::removed(data, id);

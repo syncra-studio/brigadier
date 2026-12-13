@@ -189,10 +189,7 @@ pub fn ensure(
         }
     }
     create(spec, project, base, None, title, None)?;
-    if carry {
-        copy::carry(&spec.dir)?;
-    }
-    Ok(())
+    carry.then(|| copy::carry(&spec.dir)).transpose().map(drop)
 }
 
 /// Makes the session's worktree from `base`, else the project's current branch, with its files to copy. A failure undoes what
@@ -215,7 +212,7 @@ pub fn create(
     // Gone: a delete (Remove project's) holding the lock meanwhile took the session (a claim's too).
     let session = (spec.dir.ancestors().find(|d| d.ends_with(&spec.id))).unwrap_or(&spec.dir);
     if !session.join("session.json").exists() || read(&spec.dir)?.is_some() {
-        return err("This session is gone or already has a worktree record.".into());
+        return err("This chat is gone or already has a worktree record.".into());
     }
     let (base_commit, base) = match base {
         // A fork's commit stands in below, whatever became of its base since.

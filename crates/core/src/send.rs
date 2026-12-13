@@ -454,7 +454,7 @@ fn sent(
     snap.join();
     let mut reply = crate::host::accounts::launch(&run, call, req).unwrap_or_else(unanswered);
     if picking && reply["error"] == "changed" {
-        reply["message"] = "The session changed while switching. Try again.".into();
+        reply["message"] = "The chat changed while switching. Try again.".into();
     }
     // "sent", as an input's: its caller waits for the agent's reply once it holds no lock, so a
     // Stop never waits behind a slow start [D66].

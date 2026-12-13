@@ -3,26 +3,26 @@ import type { ComponentType, ReactNode } from "react";
 import type { AppPagePinId } from "../../../shared/pins";
 import { NavBadge } from "../components/nav";
 import { FileIcon } from "../icons/file-types";
-import { BarChart, type IconProps, Plugin, PullRequestOpen } from "../icons";
-import { BarChartFilled, GlobeFilled, HouseFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
-import { House, StickyNote } from "../icons/tab";
+import { BarChart, Clock, type IconProps, Plugin, PullRequestOpen } from "../icons";
+import { BarChartFilled, ClockFilled, GlobeFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
+import { StickyNote } from "../icons/tab";
 import { type TabKind, TAB_KINDS } from "../shell/tab-store";
 
 // How each kind of pin looks: its picture, and its colour as a theme group's over the tile's plain fill.
 
 export function pageIcon(page: AppPagePinId): ReactNode {
-  if (page === "home") return <House />;
   if (page === "pulls") return <PullRequestOpen />;
   if (page === "notes") return <StickyNote />;
+  if (page === "scheduled") return <Clock />;
   if (page === "extensions") return <Plugin />;
   return <BarChart />;
 }
 
 // A tile's colour (a theme group's, over its plain fill) and its filled white picture, 20 across.
 export const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: string }> = {
-  home: { icon: HouseFilled, tone: "bg-group-blue!" },
   pulls: { icon: PullRequestFilled, tone: "bg-group-green!" },
   notes: { icon: StickyNoteFilled, tone: "bg-group-yellow!" },
+  scheduled: { icon: ClockFilled, tone: "bg-group-teal!" },
   extensions: { icon: PluginFilled, tone: "bg-group-purple!" },
   usage: { icon: BarChartFilled, tone: "bg-group-orange!" },
 };

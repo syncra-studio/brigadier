@@ -46,7 +46,7 @@ pub(in crate::sim) fn who(data: &Path, rows: &[Value], me: &str, chat: &str, oth
     match () {
         _ if other == chat => format!("this chat's lead \"{t}\" ({other})"),
         _ if crate::workers::place(data, other).0 != chat => {
-            format!("the session \"{t}\" ({other})")
+            format!("the chat \"{t}\" ({other})")
         }
         _ if me == chat => format!("your worker \"{t}\" ({other})"),
         _ => format!("this chat's worker \"{t}\" ({other})"),

@@ -387,12 +387,14 @@ function Account({ github, repos, repo, typed, picked, current, busy, onRepo, on
         />
       </div>
       <List>
-        {github && "gh" in github ? (
+        {github === null ? (
+          <Note>Reading your repositories…</Note>
+        ) : "gh" in github ? (
           <Note>
             {github.gh === "missing" ? "Install the GitHub CLI (gh) to see your repositories here." : "Connect GitHub to see your repositories here."} Any
             repository's URL works too.
           </Note>
-        ) : github && shown.length === 0 ? (
+        ) : shown.length === 0 ? (
           <Note>{repos.length ? (typed ? "Not in your list; it'll be cloned from its address." : "No repository matches.") : "No repositories on GitHub yet."}</Note>
         ) : (
           shown.map((each, index) => <RepoRow key={each.name} repo={each} on={picked.includes(each.name)} current={current === each.name && picked.includes(each.name)} busy={busy} props={rows.row(index)} />)
@@ -428,9 +430,11 @@ function ThisMac({ query, onQuery, paths, plain, chosen, onChoose, onPick, onSub
         </TooltipIconButton>
       </div>
       <List>
-        {paths?.length === 0 ? (
+        {paths === null ? (
+          <Note>Looking for your projects…</Note>
+        ) : paths.length === 0 ? (
           <Note>No projects in your agents' history yet. Choose any folder with the folder button.</Note>
-        ) : paths && shown.length === 0 ? (
+        ) : shown.length === 0 ? (
           <Note>No folder matches.</Note>
         ) : (
           shown.map((path, index) => (

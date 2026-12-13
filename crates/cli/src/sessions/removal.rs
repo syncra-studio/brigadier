@@ -36,7 +36,7 @@ pub(crate) fn removal(
     if working > 0 {
         projects::set_removing(data, id, false)?;
         return Err(io::Error::other(format!(
-            "{working} of its sessions {} working. Stop {} or let {} finish first.",
+            "{working} of its chats {} working. Stop {} or let {} finish first.",
             if working == 1 { "is" } else { "are" },
             if working == 1 { "it" } else { "them" },
             if working == 1 { "it" } else { "them" },
@@ -103,6 +103,8 @@ pub(crate) fn removal(
             Ok(()) => {
                 let _ = crate::pins::drop_project(data, id);
                 crate::sim::views::remove_project_home(data, id);
+                let _ = core::spaces::drop_project(data, id);
+                let _ = crate::spaces::drop_gone_folders(data);
                 // Remove project home drafts and prune any dead Brigadier worktree metadata.
                 let _ = fs::remove_file(data.join(format!("home-draft-{id}")));
                 let _ = fs::remove_file(data.join(format!("home-tabs-{id}.json")));

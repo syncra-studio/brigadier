@@ -34,8 +34,9 @@ const folds: Record<string, boolean> = JSON.parse(localStorage.getItem(FOLDS) ??
 export function CardSection({ title, fold, end, count, children }: { title: ReactNode; fold: string; end?: ReactNode; count?: number; children?: ReactNode }) {
   const body = useId();
   const [folded, setFolded] = useState(() => folds[fold] ?? false);
+  // Another window's folds since, kept: it writes the same key whole.
   const toggle = () => {
-    folds[fold] = !folded;
+    Object.assign(folds, JSON.parse(localStorage.getItem(FOLDS) ?? "{}"), { [fold]: !folded });
     localStorage.setItem(FOLDS, JSON.stringify(folds));
     setFolded(!folded);
   };
@@ -197,7 +198,7 @@ export function ChangesCard({
     return (
       <CardSection title="Changes" fold="changes">
         <WarnLine
-          text={data.truth.freed ? "Its folder was freed when it finished" : "This session's folder is gone"}
+          text={data.truth.freed ? "Its folder was freed when it finished" : "This chat's folder is gone"}
           end={
             data.truth.restorable ? (
               <button type="button" disabled={restoring || offline} onClick={ops.restore} className={TRY}>

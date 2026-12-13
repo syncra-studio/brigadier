@@ -75,7 +75,7 @@ export function BrowserOptions({
             onClick={() => toggleWebPin(url!, title || shownAddress(url!, false), favicon)}
           >
             {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
-            {pinned ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
+            {pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator className="mx-2" />

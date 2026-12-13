@@ -120,13 +120,13 @@ fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
     if !(ping["caps"].as_array()).is_some_and(|c| c.iter().any(|c| c == "rewind")) {
         return Err(refused(
             "old_host",
-            "This session's host is on an older build. It moves to the new one once nothing runs.",
+            "This chat's host is on an older build. It moves to the new one once nothing runs.",
         ));
     }
     if live.owner != Owner::Alive {
         return Err(refused(
             "no_host",
-            "This session isn't reachable right now.",
+            "This chat isn't reachable right now.",
         ));
     }
     if !f.turn.is_none() {
@@ -135,7 +135,7 @@ fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
     if live.jobs > 0 {
         return Err(refused(
             "jobs",
-            "Background work from this session is still running. Stop it first.",
+            "Background work from this chat is still running. Stop it first.",
         ));
     }
     if !f.agents.is_empty() {
@@ -224,7 +224,7 @@ fn note(spec: &Spec, op: &Op, call: Call) -> Result<(), String> {
         }
         thread::sleep(Duration::from_millis(50));
     }
-    Err("the session kept changing".into())
+    Err("the chat kept changing".into())
 }
 
 fn landed(spec: &Spec, f: &Fold, op: &Op) -> Landing {

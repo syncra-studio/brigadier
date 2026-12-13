@@ -1,224 +1,245 @@
-// The guided tour [D3109]: a few cards over the real app, each with one part lit and the rest dimmed. Offered once on Home
-// after onboarding; ⌘K's Take the tour and Settings › General start it again. It only points: it never sends, starts
-// a session or changes a setting.
-import { useEffect, useId, useLayoutEffect, useState } from "react";
-import { createPortal } from "react-dom";
+// The first-run tour [D3109]: on first landing the window wakes round the intro's mark, which then shows the user five
+// parts, one colour each, and has them do the main things themselves: open ⌘K, make a space and swipe to it, open the
+// Library. Every step the user does also has Next, and one that can't happen is shown, not asked. ⌘K's Take the tour
+// and Settings › General start it again, without the opening.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { Button } from "../components/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
-import { Popover, PopoverContent } from "../components/popover";
-import { holdShortcuts } from "../shortcuts";
+import { useSidebar } from "../components/sidebar";
+import { holdShortcuts, keysOf } from "../shortcuts";
+import { openLibrary } from "../sidebar/library";
+import { spaceHere } from "../sidebar/here";
+import { draftSpace } from "../sidebar/spaces";
 import { setProfile, store, useProfile } from "./api";
+import { boxOf, hideHomeMark, homeMark, lights, type MarkAt, place, type Side, Stage, useTarget, wake } from "./tour-stage";
 
-type Side = "top" | "bottom" | "left" | "right";
-type Step = { target: string; side: Side; title: string; line: string };
-
-/** The app as it is today, in the order a first-time user meets it; a step whose part isn't on screen shows centred. */
-const STEPS: readonly Step[] = [
-  { target: ".sidebar-pill", side: "right", title: "Search or start", line: "Click it or press ⌘K to find any session, project or command, or to start a session. In a session it shows the branch instead, and a click opens the branch's menu." },
-  { target: ".sidebar-tiles", side: "right", title: "Pins", line: "The places you keep one click away: pages, sessions, tabs, projects, notes, web pages, devices and pull requests. + pins what's open now; drag a tile to move it." },
-  { target: "[data-space-active]", side: "right", title: "Inbox and projects", line: "The Inbox lists every session: what needs you, what's working, then the rest. Each project has its own space, its favourites on top. Switch with the icons at the foot, ⌃1–9 or two fingers across the list." },
-  { target: '.sidebar-foot-button[aria-label^="Library"]', side: "top", title: "The Library", line: "Projects, pull requests, notes, extensions and archived sessions, with updates when one is ready and Settings at its foot. ⇧⌘L opens it too." },
-  { target: '[data-slot="composer"]', side: "top", title: "Start a session", line: "Type a task and send it; the pickers set the project, its worktree and branch, what the agent may do unasked and the model, and ⌘N starts one from anywhere." },
-  { target: ".titlebar-nav", side: "bottom", title: "The sidebar, Back and Forward", line: "The first button, or ⌘B, hides the sidebar and brings it back; while it's hidden, Search sits here too. Back and Forward retrace where you've been." },
-  { target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "bottom", title: "Tabs", line: "The chat is the first tab. + or ⌘T opens a new one: a web page, a terminal, a note or pull requests. A file you open lands here too." },
-  { target: "[data-summary-toggle]", side: "bottom", title: "The side", line: "These open the side: the device where Simulators is installed, the Summary of the session's changes, pull requests and workers, and its Files. ⌥⌘B shows or hides it." },
-  { target: '[data-slot="session-tabs"] [aria-label="Settings"]', side: "bottom", title: "Settings", line: "The gear opens Settings in its own window, as ⌘, does. Settings › General and ⌘K can start this tour again." },
-];
-
-const at = store<number | null>(null);
-
-/** Starts the tour from its first step. */
-export const startTour = () => at.set(0);
-
-/** Marks the tour offered or taken, so it never comes back on its own. */
-const seen = () => void setProfile(["--tour"], { tour_seen: true }).catch((error: unknown) => console.error(error));
-
-const end = () => {
-  at.set(null);
-  seen();
+type Beat = {
+  /** The dash it belongs to: a stop may take the user through a few beats. */
+  stop: number;
+  target: string;
+  side: Side;
+  title: string;
+  line: string;
+  /** A beat the user does: the app's state it waits on (`from`, the space it began on); met, the tour moves on. */
+  done?: (from: string | null) => boolean;
+  /** Left out when it can't happen or isn't happening. */
+  when?: () => boolean;
+  /** The tour stands aside while the app's own layer is up. */
+  aside?: boolean;
 };
 
-const next = (index: number) => (index === STEPS.length - 1 ? end() : at.set(index + 1));
+/** Another layer is up: the palette, a dialog, a menu or a list the user is working in (a note keeps an empty one, no menu). */
+const layerUp = () => document.querySelector("[data-slot=dialog-content], [role=menu], [role=listbox]:not(:empty)") !== null;
+const libraryOpen = () => document.querySelector("[data-slot=sidebar-wrapper][data-library-open]") !== null;
+const SIDEBAR = '[data-sidebar="sidebar"]';
 
-/**
- * While the tour is open no key reaches the app [D3109]: Esc ends it, ← and → (and Enter, off its buttons) step, and
- * Tab, Enter and Space work its card's buttons. Capture, ahead of the app's own keys; the shortcuts and the menu's are held.
- */
-function useTourKeys(touring: boolean) {
+// The stops' colours, PROJECT_ICONS' order (theme.css's data-tint): sky, sunflower, mint, rose, violet.
+const STOPS = [{ tint: 4 }, { tint: 2 }, { tint: 1 }, { tint: 9 }, { tint: 3 }];
+
+const BEATS: readonly Beat[] = [
+  { stop: 0, target: '[data-slot="composer"]', side: "below", title: "Say what you want built.", line: "Pick the project and the model, then send." },
+  { stop: 1, target: ".sidebar-pill", side: "right", title: "Find anything. Start anything.", line: `Press ${keysOf("search")[0]} now, from anywhere.`, done: layerUp },
+  { stop: 1, target: ".sidebar-pill", side: "right", title: "", line: "", aside: true, when: layerUp, done: () => !layerUp() },
+  { stop: 2, target: ".sidebar-plus-btn", side: "right", title: "Give each kind of work a space.", line: "Press +, then New space.", done: () => draftSpace.get() !== null },
+  { stop: 2, target: SIDEBAR, side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
+  // The Inbox and a space are always there, so there's always one to swipe to.
+  { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's icon below it.", done: (from) => spaceHere() !== from },
+  // The whole sidebar lit, so its button takes the click and its list the swipe.
+  { stop: 3, target: SIDEBAR, side: "right", title: "Open the Library.", line: `Its button, ${keysOf("library")[0]}, or swipe right past the first space.`, when: () => !libraryOpen(), done: libraryOpen },
+  { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
+  { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals, web pages and pull requests, as tabs." },
+];
+const LIBRARY = 7;
+
+/** The opening film, a beat, or the ending. */
+type At = "film" | "end" | number;
+const at = store<At | null>(null);
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let film: Animation[] = [];
+
+/** The first beat from `index` on that can happen now. */
+const from = (index: number): At => {
+  for (let i = index; i < BEATS.length; i++) if (BEATS[i]!.when?.() ?? true) return i;
+  return "end";
+};
+
+/** Starts the tour from its first stop: ⌘K's Take the tour, Settings › General. */
+export const startTour = () => at.set(from(0));
+
+/** Marks the tour taken, so it never comes back on its own. */
+const seen = () => void setProfile(["--tour"], { tour_seen: true }).catch((error: unknown) => console.error(error));
+
+/** The app is theirs: the tour gone, its film cut short, the composer focused. */
+function close() {
+  at.set(null);
+  film.forEach((each) => each.finish());
+  film = [];
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-slot="composer"] [contenteditable="true"]')?.focus());
+}
+
+/** The mark's place by Home's greeting, else the window's middle. */
+function homeAt(): MarkAt {
+  const found = homeMark();
+  if (!found) return { x: innerWidth / 2, y: innerHeight / 2 - 40, size: 56 };
+  const box = boxOf(found);
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2, size: box.width, home: true };
+}
+
+/** The opening's moments and the ending's, each `[at ms, what]`, cut short by anything that moves the tour on. */
+function useTimeline(steps: [number, () => void][], on: boolean) {
   useEffect(() => {
-    if (!touring) return;
-    holdShortcuts(true);
+    if (!on) return;
+    const timers = steps.map(([ms, run]) => setTimeout(run, ms));
+    return () => timers.forEach(clearTimeout);
+    // The steps are made each render; only `on` starts them.
+  }, [on]);
+}
+
+export function TourHost({ home }: { home: boolean }) {
+  const now = at.use();
+  const profile = useProfile().value;
+  const sidebar = useSidebar();
+  const beat = typeof now === "number" ? BEATS[now]! : null;
+  const { box: target, ready } = useTarget(beat && !beat.aside ? beat.target : undefined);
+  const [mark, setMark] = useState<MarkAt>(() => ({ x: innerWidth / 2, y: innerHeight / 2, size: 112 }));
+  const [moment, setMoment] = useState<"dark" | "lit" | "wake" | undefined>();
+  const [ending, setEnding] = useState<MarkAt | null>(null);
+  const sidebarRef = useRef(sidebar);
+  sidebarRef.current = sidebar;
+
+  // On first landing, once: no offer, it starts by itself and is seen from then on.
+  useEffect(() => {
+    if (!home || !profile?.onboarded || profile.tour_seen !== false || at.get() !== null) return;
+    seen();
+    at.set(reduced() ? from(0) : "film");
+  }, [home, profile?.onboarded, profile?.tour_seen]);
+
+  // Each start, the sidebar shown and the Library shut, so every stop's part is there to press.
+  useEffect(() => {
+    if (now === null) return;
+    const { open, setOpen, setLibrary } = sidebarRef.current;
+    if (!open) setOpen(true);
+    setLibrary(false);
+  }, [now === null]);
+
+  // Leaving the Library's stop, it slides out once its light is out, so no ring sits on a moving page.
+  const leaveLibrary = () => setTimeout(() => sidebarRef.current.setLibrary(false), 220);
+  const next = () => {
+    const index = at.get();
+    if (index === "film") return at.set(from(0));
+    if (typeof index !== "number") return close();
+    const to = from(index + 1);
+    if (index === LIBRARY && to !== LIBRARY) leaveLibrary();
+    at.set(to);
+  };
+  // Skip from the Library's stop leaves the app as it was: the tour opened the Library there.
+  const skip = () => {
+    if (at.get() === LIBRARY) sidebarRef.current.setLibrary(false);
+    close();
+  };
+  const back = () => {
+    const index = at.get();
+    if (typeof index !== "number" || BEATS[index]!.stop === 0) return;
+    if (index === LIBRARY) leaveLibrary();
+    at.set(from(BEATS.findIndex((each) => each.stop === BEATS[index]!.stop - 1)));
+  };
+
+  // The opening, on the intro's ground: the mark comes, lights in the ten colours, the window wakes under it and the
+  // mark glides to its place by Home's greeting.
+  useTimeline(
+    [
+      [0, () => setMoment("dark")],
+      [250, () => setMoment("lit")],
+      [900, lights],
+      [2000, () => ((film = wake()), setMoment("wake"))],
+      [2300, () => (hideHomeMark(2000), setMark(homeAt()))],
+      [4300, () => at.get() === "film" && at.set(from(0))],
+    ],
+    now === "film",
+  );
+  useLayoutEffect(() => {
+    if (now !== "film") setMoment(undefined);
+    if (now !== "end") setEnding(null);
+    if (now === null) setMark({ x: innerWidth / 2, y: innerHeight / 2, size: 112 });
+    // Home first: the film's mark glides onto Home's own.
+    if (now === "film") (document.activeElement as HTMLElement | null)?.blur();
+  }, [now]);
+
+  // The ending: the mark flies home and lights in all ten colours over "Your move", then the app is theirs.
+  useTimeline(
+    [
+      [0, () => (setEnding(homeAt()), hideHomeMark(3200))],
+      [900, lights],
+      [3200, close],
+    ],
+    now === "end",
+  );
+
+  // Each beat: the mark beside its part; Library's opens it for the user who pressed Next; one the user does, met, moves on.
+  useEffect(() => {
+    if (!beat) return;
+    if (now === LIBRARY && !libraryOpen()) openLibrary(sidebarRef.current);
+    if (!beat.done) return;
+    const begun = spaceHere();
+    const watch = setInterval(() => beat.done!(begun) && next(), 150);
+    return () => clearInterval(watch);
+  }, [now]);
+  const placed = place(target, beat?.side ?? "right");
+  // The mark and the line come with the light, once the part rests; till then the mark waits where it was.
+  useLayoutEffect(() => {
+    if (beat && !beat.aside && ready) setMark(placed.mark);
+  }, [now, ready, target?.left, target?.top, target?.width, target?.height]);
+
+  // A step the user does lets the app's shortcuts through; one only shown holds them, as the film and ending do.
+  const asking = Boolean(beat?.done);
+  useEffect(() => {
+    if (now === null) return;
+    holdShortcuts(!asking);
+    // Capture, ahead of the app's own keys; a layer the user is working in (the palette, a menu, a field) keeps its keys.
     const onKeyDown = (event: KeyboardEvent) => {
-      const index = at.get();
-      if (index === null) return;
-      event.stopImmediatePropagation();
-      const onButton = event.target instanceof Element && event.target.closest("[data-slot=tour-card] button");
-      if (onButton && (event.key === "Enter" || event.key === " ")) return;
-      event.preventDefault();
-      // Tab goes round the card's buttons: the kit's Popover traps focus only with a Close part.
-      if (event.key === "Tab") {
-        const buttons = [...document.querySelectorAll<HTMLElement>("[data-slot=tour-card] button")];
-        const now = buttons.indexOf(document.activeElement as HTMLElement);
-        return buttons[now < 0 ? 0 : (now + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
-      }
+      // The tour's own buttons keep only Enter and Space; the app's fields keep keys only on a step the user does.
+      const on = (selector: string) => event.target instanceof Element && event.target.closest(selector) !== null;
+      if (layerUp() || (asking && on("input, textarea, [contenteditable=true]")) || ((event.key === "Enter" || event.key === " ") && on("[data-slot=tour] button"))) return;
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-      if (event.key === "Escape") end();
+      if (event.key === "Escape") skip();
       else if (!plain || event.repeat) return;
-      else if (event.key === "ArrowLeft" && index > 0) at.set(index - 1);
-      else if (event.key === "Enter" || (event.key === "ArrowRight" && index < STEPS.length - 1)) next(index);
+      else if (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ") next();
+      else if (event.key === "ArrowLeft") back();
+      else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     };
     addEventListener("keydown", onKeyDown, true);
     return () => {
       removeEventListener("keydown", onKeyDown, true);
       holdShortcuts(false);
     };
-  }, [touring]);
-}
+  }, [now === null, asking]);
 
-/** The part a step lights: the first match on screen and drawn (the folded sidebar keeps its full rows, unseen). */
-function shown(selector: string): Element | null {
-  return (
-    [...document.querySelectorAll(selector)].find((found) => {
-      const box = found.getBoundingClientRect();
-      return box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight && !clipped(found, box) && found.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    }) ?? null
-  );
-}
-
-/** Scrolled or cut out of sight by a box around it that clips, as the sidebar's list scrolled down. */
-function clipped(found: Element, box: DOMRect): boolean {
-  // Not body: its overflow is the viewport's, checked above, and its own box can be empty.
-  for (let up = found.parentElement; up && up !== document.body; up = up.parentElement) {
-    const { overflow, overflowY } = getComputedStyle(up);
-    if (overflow === "visible") continue;
-    const clip = up.getBoundingClientRect();
-    // A list that scrolls must show the part whole; a box that only clips (the folded sidebar), some of it.
-    const whole = overflowY === "auto" || overflowY === "scroll";
-    if (whole ? box.top < clip.top - 1 || box.bottom > clip.bottom + 1 : box.bottom <= clip.top || box.top >= clip.bottom) return true;
-    if (box.right <= clip.left || box.left >= clip.right) return true;
+  if (now === null) return null;
+  if (now === "end") {
+    const composer = document.querySelector(".home-composer")?.getBoundingClientRect();
+    const markAt = ending ?? mark;
+    const say = composer && markAt.home ? { left: composer.left + composer.width / 2, top: composer.bottom + 40, centre: true } : { left: innerWidth / 2, top: markAt.y + markAt.size / 2 + 24, centre: true };
+    const name = profile?.name.trim();
+    return <Stage spot={null} veil={false} asking={false} aside={false} mark={markAt} say={say} title={name ? `Your move, ${name}.` : "Your move."} sayKey="end" stop={null} stops={STOPS} onNext={close} onSkip={skip} />;
   }
-  return false;
-}
-
-/** The step's part and its box, measured again after the paint (a part still sliding in) and as it or the window resizes. */
-function useTarget(selector: string) {
-  const [found, setFound] = useState<{ element: Element; box: DOMRect } | null>(null);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(() => measure());
-    const measure = () => {
-      const element = shown(selector);
-      if (element) observer.observe(element);
-      setFound(element && { element, box: element.getBoundingClientRect() });
-    };
-    measure();
-    const frame = requestAnimationFrame(measure);
-    addEventListener("resize", measure);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      removeEventListener("resize", measure);
-    };
-  }, [selector]);
-  return found;
-}
-
-/** A step's words and its way on: Back, Next (Done on the last), Skip tour and where you are. */
-function Card({ step, index, titleId, lineId }: { step: Step; index: number; titleId: string; lineId: string }) {
-  const last = index === STEPS.length - 1;
   return (
-    <div data-slot="tour-card" className="flex w-80 flex-col gap-1.5 p-2">
-      <p id={titleId} className="text-sm font-medium">
-        {step.title}
-      </p>
-      <p id={lineId} className="text-sm text-muted-foreground">
-        {step.line}
-      </p>
-      <div className="mt-2 flex items-center gap-1.5">
-        <span className="flex-1 text-xs text-muted-foreground tabular-nums">
-          {index + 1} of {STEPS.length}
-        </span>
-        <Button variant="ghost" size="sm" onClick={end}>
-          Skip tour
-        </Button>
-        {index > 0 && (
-          <Button variant="outline" size="sm" onClick={() => at.set(index - 1)}>
-            Back
-          </Button>
-        )}
-        <Button size="sm" onClick={() => next(index)}>
-          {last ? "Done" : "Next"}
-        </Button>
-      </div>
-    </div>
+    <Stage
+      film={now === "film" ? (moment ?? "dark") : undefined}
+      spot={ready ? placed.spot : null}
+      veil={beat !== null}
+      asking={asking}
+      aside={Boolean(beat?.aside)}
+      tint={beat ? STOPS[beat.stop]!.tint : undefined}
+      mark={mark}
+      say={beat && ready ? placed.say : null}
+      title={beat?.title}
+      line={beat?.line}
+      sayKey={String(now)}
+      stop={beat?.stop ?? null}
+      stops={STOPS}
+      onNext={next}
+      onSkip={skip}
+    />
   );
-}
-
-/** The tour's current step: lit with its card beside it, or its card centred over the dimmed window. */
-function Tour({ index }: { index: number }) {
-  const step = STEPS[index];
-  const target = useTarget(step.target);
-  const titleId = useId();
-  const lineId = useId();
-  const card = <Card step={step} index={index} titleId={titleId} lineId={lineId} />;
-  if (!target) {
-    return (
-      <Dialog open>
-        <DialogContent showCloseButton={false} frame="max-w-fit p-3" aria-labelledby={titleId} aria-describedby={lineId}>
-          {card}
-        </DialogContent>
-      </Dialog>
-    );
-  }
-  const { box } = target;
-  return (
-    <>
-      {/* The whole window catches clicks, the lit part too: the tour only points. An outline, not a ring: a ring is a box-shadow and would replace the dim. */}
-      {createPortal(
-        <div aria-hidden className="fixed inset-0 z-popup">
-          <div data-left={box.left - 4} data-top={box.top - 4} data-width={box.width + 8} data-height={box.height + 8} className="tour-spot fixed rounded-control outline-2 outline-ring" />
-        </div>,
-        document.body,
-      )}
-      <Popover open modal>
-        <PopoverContent anchor={target.element} side={step.side} collisionAvoidance={{ side: "flip", align: "shift" }} aria-labelledby={titleId} aria-describedby={lineId}>
-          {card}
-        </PopoverContent>
-      </Popover>
-    </>
-  );
-}
-
-/** On Home, once, after onboarding: "Take a 1-minute tour?" Either answer marks it offered. */
-function Offer() {
-  return (
-    <Dialog open onOpenChange={(open) => !open && seen()}>
-      <DialogContent showCloseButton={false}>
-        <DialogTitle>Take a 1-minute tour?</DialogTitle>
-        <DialogDescription>See where projects, sessions and tabs live, and how to get around.</DialogDescription>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={seen}>
-            Not now
-          </Button>
-          <Button
-            onClick={() => {
-              seen();
-              startTour();
-            }}
-          >
-            Show me
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** The tour and its first offer, past onboarding; `home` says Home is in front, where the offer waits. */
-export function TourHost({ home }: { home: boolean }) {
-  const index = at.use();
-  const profile = useProfile().value;
-  useTourKeys(index !== null);
-  if (index !== null) return <Tour index={index} />;
-  return home && profile?.onboarded && profile.tour_seen === false && <Offer />;
 }

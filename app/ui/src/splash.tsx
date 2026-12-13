@@ -64,7 +64,7 @@ export function Splash() {
     return () => clearTimeout(timer);
   }, [up]);
   if (!splash) return null;
-  const waiting = daemon ? "Loading your sessions…" : stuck ? "Daemon not reachable · reconnecting…" : "Connecting to the daemon…";
+  const waiting = daemon ? "Loading your chats…" : stuck ? "Daemon not reachable · reconnecting…" : "Connecting to the daemon…";
   return createPortal(
     <>
       <IntroMark clock={launchClock} settled={false} still={Boolean(failed) || stillMark()} className="splash-mark" />
