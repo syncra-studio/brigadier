@@ -308,7 +308,7 @@ export const DEVICE_WORDS = {
   showHere: "Show here",
   shutDownTitle: "Shut down",
   noDevices: "No devices here yet",
-  noDevicesLine: "Add one with +, or from an agent's brigadier sim boot.",
+  noDevicesLine: "Add one with +, or ask an agent to boot one.",
 };
 
 export const SIMULATOR_WORDS = {

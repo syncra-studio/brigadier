@@ -362,7 +362,8 @@ pub(super) fn diff(a: &Screen, b: &Screen) -> String {
     for (r, e) in &b.items {
         match a.get(*r) {
             None => lines.push(format!("+ e{r} {}", e.line())),
-            Some(was) if was != e => {
+            // What the agent reads: a frame's sub-point size alone would print the same line twice.
+            Some(was) if was.line() != e.line() => {
                 lines.push(format!("~ e{r} {} (was {})", e.line(), was.line()))
             }
             _ => {}
