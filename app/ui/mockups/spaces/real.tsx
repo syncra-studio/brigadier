@@ -7,6 +7,7 @@
 // menu (`&confirm=1` its Delete asking), `menu=2` a project's, `drag=1` a chat held over Main's icon, `drag=2` a project,
 // `first=1` after the update, `inbox=1` the Inbox across spaces.
 // Folders: `folder=` new, naming, closed, hover, drag, into, menu. Windows: `win=` two, menu, elsewhere, list.
+// Live folders: `live=` runs, runs-closed, runs-menu, prs, prs-empty, prs-menu, make, keep, both. Any view: `theme=light`.
 // `frame=1` is one window of `win=two`, uncaptioned; with `space=main&chat=c4` it's on Main and its loose chat.
 import "./shim";
 // First, as main.tsx starts with Git's panel: it sets the daemon's Git handler once the daemon has loaded.
@@ -16,6 +17,7 @@ import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
 import { ConfirmDialog } from "../../src/components/confirm-dialog";
+import { Sheet } from "../../src/components/dialog";
 import { DropdownMenuItem } from "../../src/components/menu";
 import { SidebarProvider } from "../../src/components/sidebar";
 import { ExternalLink, FolderPlus } from "../../src/icons";
@@ -31,10 +33,13 @@ import { tintOf } from "../../src/sidebar/row";
 import { ALL, ClearLine, SectionLabel, type Space } from "../../src/sidebar/space";
 import { ADD_WORDS } from "../../../shared/projects";
 import { attentionOf, needsYou, type Project } from "../../../shared/rows";
+import type { SessionRow } from "../../src/sidebar/words";
 import { Lights } from "../pages/project";
 import { ThreadBody } from "../pages/thread";
-import { ACTIVE, fakeDaemon, IN_WORK, MAIN, projectOf, PROJECTS, ROWS, rowsIn, rowsOf, spaceIdOf, UNTITLED, WORK } from "./fake";
+import { ACTIVE, fakeDaemon, IN_WORK, MAIN, projectOf, PROJECTS, PULLS, ROWS, RUNS, rowsIn, rowsOf, spaceIdOf, UNTITLED, WORK } from "./fake";
 import { ChatMenu, FolderMenuItems, FolderRow, Group, Held, InsertBar, RightClick, Row } from "./folders";
+import { CLOCK, PR, PullRow, PullsMenuItems, QuietLine, RunsMenuItems, ScheduleRowMenu, SpaceRightClick } from "./live";
+import { ScheduledDetail, ScheduledList } from "../scheduled/parts";
 import { ElsewhereRow, OtherThread, TwoWindows, WindowMenu } from "./windows";
 import { BadgeRow, Caption, Column, type Drag, EmptyNewSpace, Foot, type FootIcon, HeldChat, Header, Hint, ProjectMenuItems, QuietRow, SpaceMenuItems, SpaceProjectSheet, Switcher } from "./parts";
 
@@ -46,8 +51,12 @@ const drag = query.get("drag");
 const [making, swiping, adding, picking, switching, first, inbox] = ["new", "swipe", "add", "picker", "switch", "first", "inbox"].map(flag);
 const folder = query.get("folder");
 const win = query.get("win");
+const live = query.get("live");
+// Light: the mockups' light theme (theme.css's theme-light), which has no thread yet, so the window shows Home's composer.
+const light = query.get("theme") === "light";
+if (light) document.documentElement.classList.add("theme-light");
 const [framed, onMain, confirming] = ["frame", "space", "confirm"].map((key) => Boolean(query.get(key)));
-const home = making || picking;
+const home = making || picking || light;
 
 // The New project page, headed for the space it adds to.
 if (adding) Object.assign(ADD_WORDS as Record<string, unknown>, { field: "Add to Work" });
@@ -93,9 +102,46 @@ const firstItem = (icon: ReactNode, words: string) => (
 // c1's right-click menu, opened, where a view adds to it: New Folder first, or Open in New Window.
 const C1_MENU = folder === "new" ? firstItem(<FolderPlus />, "New Folder") : win === "menu" ? firstItem(<ExternalLink />, "Open in New Window") : null;
 
+// The new pull request, rolled into the closed Pull requests folder's mark.
+const FRESH = [{ id: "pr", mark: "unread" } as unknown as SessionRow];
+
+/** The two live folders, as `live=` shows them: Morning triage's runs and Work's pull requests waiting on you. */
+function LiveFolders() {
+  const runs = live === "runs" || live === "runs-menu";
+  const pulls = live === "prs" || live === "prs-empty" || live === "prs-menu" || live === "both";
+  const empty = live === "prs-empty";
+  const runItems = (
+    <>
+      {RUNS.slice(0, 1).map((each) => <Row key={each.id} row={each} indent />)}
+      <QuietLine>Fri · skipped, Mac asleep</QuietLine>
+      {RUNS.slice(1).map((each) => <Row key={each.id} row={each} indent />)}
+    </>
+  );
+  return (
+    <>
+      <FolderRow
+        name="Morning triage"
+        open={runs}
+        rows={RUNS}
+        menu={<RunsMenuItems />}
+        menuOpen={live === "runs-menu"}
+        live={{ mark: CLOCK, count: 12, tip: live === "runs" ? "Next run tomorrow at 09:00 · Weekdays" : undefined, items: runItems }}
+      />
+      <FolderRow
+        name="Pull requests"
+        open={pulls}
+        rows={empty ? [] : FRESH}
+        menu={<PullsMenuItems />}
+        menuOpen={live === "prs-menu"}
+        live={{ mark: PR, count: empty ? 0 : PULLS.length, items: empty ? <QuietLine>No pull requests waiting</QuietLine> : PULLS.map((each) => <PullRow key={each.number} pull={each} />) }}
+      />
+    </>
+  );
+}
+
 /** Work, as project groups: New chat, its loose chats and folders, each project with its chats, Add project. */
 function Groups() {
-  const closed = ["closed", "hover", "into"].includes(folder ?? "");
+  const closed = ["closed", "hover", "into"].includes(folder ?? "") || (Boolean(live) && live !== "both");
   const lifted = folder === "drag" || folder === "into";
   return (
     <>
@@ -115,6 +161,7 @@ function Groups() {
           held={folder === "into" && holding}
           insert={folder === "drag" ? { at: 2, bar: <InsertBar indent held={holding} /> } : undefined}
         />
+        {live && live !== "make" && live !== "keep" && <LiveFolders />}
         {folder !== "naming" && <Row row={c1} menu={C1_MENU && <ChatMenu row={c1} first={C1_MENU} />} dim={lifted} />}
         {row("c2")}
       </ul>
@@ -129,6 +176,7 @@ function Groups() {
         </Group>
         <Group project={projectOf("relay")} rows={rowsOf("r1")} open={false} held={drag === "2"} />
         <QuietRow>Add project</QuietRow>
+        {live === "make" && <SpaceRightClick />}
       </div>
       {C1_MENU && <RightClick id="c1" />}
     </>
@@ -269,6 +317,15 @@ const CAPTIONS: [boolean, string][] = [
   [win === "two", "Each window has its own space, chat, tabs and side panel."],
   [win === "menu", "A chat's menu: Open in New Window. File > New Window (⇧⌘N) opens on the same space with the composer ready"],
   [win === "elsewhere", "Docs search is open in another window: the mark takes you there. A chat shows in one window at a time"],
+  [live === "runs", "A live folder: Morning triage keeps the chats it starts, newest first. Its clock marks it, resting shows the next run, a skipped run is a quiet line, the newest unread has its dot. Drag a run out to keep it"],
+  [live === "runs-closed", "Live folders closed: a folder like any, with a quiet count, and what waits on you rolled into one dot"],
+  [live === "runs-menu", "A schedule's folder menu: open it, run it, pause it, how many runs to keep. Removing the folder keeps the schedule"],
+  [live === "prs", "A live folder of Work's pull requests waiting on you: state and number, a new one unread. A click opens it as the Pull requests page does; merged or closed, it leaves by itself"],
+  [live === "prs-empty", "Nothing waiting: the folder stays, saying so"],
+  [live === "prs-menu", "Pull requests' folder menu: which ones it shows. Removing it closes no pull request"],
+  [live === "make", "Right-click the list: Live folder, under New folder, fills one with this space's pull requests or a schedule's runs"],
+  [live === "keep", "Or from the Scheduled page: Keep runs in a folder, in the schedule's own menu"],
+  [live === "both", "Live folders among the rest: Launch week, Morning triage and Pull requests read as one kind, only the small mark and count differ"],
   [win === "list", "The Window menu: each window as space · chat, the front one ticked"],
   [list, "Inside a space, as one list: newest first, each chat with its project's badge, the badges above to show one project"],
   [true, "Inside a space, as groups: loose chats and folders first, then each project with its chats (a count, and N more where some are left out), then Add project"],
@@ -322,6 +379,17 @@ function Page() {
       {picking && sheet && <SpaceProjectSheet projects={IN_WORK.map(projectOf)} picked="brigadier" />}
       {menu === "1" && confirming && (
         <ConfirmDialog open title="Delete Work?" description={`Its ${IN_WORK.length} projects and ${inWork} chats move to Main.`} confirm="Delete space" destructive onConfirm={() => {}} onOpenChange={() => {}} />
+      )}
+      {live === "keep" && (
+        <>
+          <Sheet open onClose={() => {}} title="Scheduled" page>
+            <div className="@container flex min-h-0 flex-1 gap-2.5">
+              <ScheduledList picked="triage" />
+              <ScheduledDetail />
+            </div>
+          </Sheet>
+          <ScheduleRowMenu />
+        </>
       )}
       {win === "list" && <WindowMenu windows={["Work · Split invoice export", "Work · Docs search", "Main · Plan the Lisbon trip"]} />}
       {!framed && <Caption>{CAPTION}</Caption>}
