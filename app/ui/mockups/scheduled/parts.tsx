@@ -27,7 +27,7 @@ import type { SessionRow } from "../../src/sidebar/words";
 import { PROJECTS, RUNS, type Schedule, SCHEDULES, STARTERS } from "./fake";
 
 // A run waiting on a question, so its dot is the sidebar's amber one.
-const ASKING = { state: "waiting_answer", reason: "Close #412 as a duplicate?" } as unknown as SessionRow;
+const ASKING = { state: "waiting_answer", reason: "Close issue 412 as a duplicate?" } as unknown as SessionRow;
 
 const badge = (id: string) => {
   const each = PROJECTS.find((one) => one.id === id)!;
