@@ -18,15 +18,18 @@ pub(super) struct View<'a> {
 
 impl<'a> View<'a> {
     pub(super) fn new(saved: &'a Saved, list: &'a [Project], rows: &[Value], me: &str) -> Self {
+        let mark = |r: &Value| {
+            let mut r = r.clone();
+            saved.mark_row(&mut r);
+            r
+        };
+        let me = rows.iter().find(|r| r["id"] == me).map(mark);
+        // The sidebar's chats: workers and note chats aren't rows of their own there.
         let chats: Vec<Value> = (rows.iter())
             .filter(|r| r["archived"].is_null() || r["archived"] == false)
-            .map(|r| {
-                let mut r = r.clone();
-                saved.mark_row(&mut r);
-                r
-            })
+            .filter(|r| r["worker"].is_null() && r["noteChat"] != true)
+            .map(mark)
             .collect();
-        let me = chats.iter().find(|r| r["id"] == me).cloned();
         View {
             saved,
             list,
