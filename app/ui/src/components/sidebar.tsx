@@ -1,4 +1,4 @@
-import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { matches } from "../shortcuts";
 import { spring, type Spring, SPRINGS } from "../sidebar/motion";
@@ -59,10 +59,13 @@ export function SidebarProvider({
   onOpenChange,
   width = null,
   onWidthChange = () => {},
+  "data-library": libraryWidth,
   className,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "onChange"> & {
+  /** Which width the Library's page takes (theme.css); a change springs the card's edge there. */
+  "data-library"?: string;
   /** Shown while the window has room: the app's remembered choice. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -110,6 +113,18 @@ export function SidebarProvider({
     const along = { "--glide-easing": motion.easing, "--glide-duration": `${motion.duration}ms` };
     hold(name, [{ [name]: from, ...along }, { [name]: to, ...along }], motion);
   };
+  // A page of another width: the card's edge springs to it from where it is, read before the new width lands.
+  const widthWas = useRef(libraryWidth);
+  const widthFrom = useRef<string | null>(null);
+  if (widthWas.current !== libraryWidth) {
+    widthWas.current = libraryWidth;
+    widthFrom.current = ground.current && getComputedStyle(ground.current).getPropertyValue("--spacing-rail");
+  }
+  useLayoutEffect(() => {
+    const from = widthFrom.current;
+    widthFrom.current = null;
+    if (from && library) hold("--spacing-rail", [{ "--spacing-rail": from }, {}], spring(SPRINGS.fold));
+  }, [libraryWidth]);
   const pageAt = useCallback(() => {
     const el = ground.current;
     return el ? Number(getComputedStyle(el).getPropertyValue("--sidebar-page")) || 0 : 0;
@@ -175,6 +190,7 @@ export function SidebarProvider({
           data-slot="sidebar-wrapper"
           data-state={open ? "expanded" : "collapsed"}
           data-library-open={library || undefined}
+          data-library={libraryWidth}
           data-width={width ?? undefined}
           className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full overflow-clip", className)}
           {...props}

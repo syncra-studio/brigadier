@@ -1800,6 +1800,12 @@
   inherits: false;
   initial-value: 0;
 }
+/* The Library's width with its rail: a length, so the card's edge can spring from one page's width to the next. */
+@property --spacing-rail {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 /* The curve and time of the spring moving the page or the fold (components/sidebar.tsx), for the side easing beside
    it: like them, reaching only the parts that read them. */
 @property --glide-easing {
@@ -1837,6 +1843,7 @@
   & main > .right-panel-width-source {
     --sidebar-page: inherit;
     --sidebar-fold: inherit;
+    --spacing-rail: inherit;
     --glide-easing: inherit;
     --glide-duration: inherit;
   }
@@ -1875,17 +1882,16 @@
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
     margin-top: calc(var(--spacing-tab-bar) - (var(--spacing-tab-bar) - var(--spacing) * 2.5) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
-    clip-path: inset(calc(var(--spacing-tab-bar) * -1 * (1 - var(--sidebar-page) * (1 - var(--sidebar-fold)))) 0 0 0 round var(--radius-content-card));
+    clip-path: inset(
+      calc(var(--spacing-tab-bar) * -1 * (1 - var(--sidebar-page) * (1 - var(--sidebar-fold)))) 0 0 calc(var(--spacing) * -5 * var(--sidebar-page) * (1 - var(--sidebar-fold)))
+        round var(--radius-content-card)
+    );
   }
-  /* A Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end. */
+  /* A Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end; its leading
+     edge casts a shadow, so it reads as a card over the Library's own cards. */
   &:is([data-library-open], [data-paging]) > .content-card {
     translate: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold))) 0;
-  }
-  &[data-library-open]:not([data-paging]) > .content-card {
-    transition: translate var(--duration-fold) var(--ease-sidebar);
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
+    box-shadow: var(--shadow-find);
   }
 }
 /* The Settings window on the Mac: the window's own glass (main's vibrancy) under the sheets' tint, so it reads as
@@ -1980,11 +1986,14 @@
   clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
   translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
 }
-/* The Library lies at its place and width under the content card, fading in as the sidebar fades out; the card's edge
-   sliding off it and back over it is the one thing that moves. */
+/* The Library rides in from the left on the content card's leading edge, its end at that edge, fading in as the sidebar
+   fades out in place [Arc's recording, measured]; one narrower than the sidebar waits at the start for the edge. */
 @utility library-page {
   opacity: clamp(0, var(--sidebar-page) / 0.45, 1);
-  translate: calc(var(--sidebar-fold) * var(--spacing-rail) * -1) 0;
+  translate: calc(
+      min(0px, (var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)) - var(--spacing-rail))
+    )
+    0;
 }
 /* The titlebar's Search, there as the sidebar hides: it grows in and fades with the fold. */
 @utility titlebar-search {
@@ -2446,19 +2455,15 @@
     }
   }
 }
-/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, wide for Projects, and for a page
-   with a list and its detail up to 90% of the window with the rail). */
-[data-library="pane"] {
+/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane as wide as what it shows: a list alone
+   (Archive, Projects with none) 336; a list beside its detail, every other page, one width so a tile changes nothing,
+   the list's 296 and a reading width, but never past 90% of the window with the rail. */
+[data-library] {
   --library-pane-width: 21rem;
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
-[data-library="projects"] {
-  --library-pane-width: min(calc(var(--spacing) * 175), max(21rem, calc(100vw - 11rem)));
-  --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
-}
 [data-library="page"] {
-  --library-pane-width: max(21rem, calc(90vw - var(--spacing) * 28.5));
-  --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
+  --library-pane-width: min(calc(var(--spacing) * 74 + var(--container-reading)), max(21rem, calc(90vw - var(--spacing) * 28.5)));
 }
 /* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
 @utility library-rail {

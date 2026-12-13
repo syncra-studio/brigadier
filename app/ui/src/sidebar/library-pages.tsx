@@ -1,4 +1,4 @@
-import { type ComponentType, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { type ComponentType, lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSidebar } from "../components/sidebar";
 import type { OpenNote } from "../notes/route";
@@ -47,6 +47,12 @@ export function KeptPanes<P extends string>({ panes, pane, children }: { panes: 
     const el = shown.current;
     if (library && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
   }, [library, pane]);
+  // Another tile's pane comes in whole, at its width, with a quick fade; only the card's edge moves.
+  const paneWas = useRef(pane);
+  useLayoutEffect(() => {
+    if (paneWas.current !== pane) shown.current?.animate({ opacity: [0, 1] }, spring(SPRINGS.quick));
+    paneWas.current = pane;
+  }, [pane]);
   if (!libraryShown && !held) return null;
   return panes.filter((each) => each === pane || all).map((each) => (
     <div key={each} ref={each === pane ? shown : undefined} tabIndex={-1} hidden={each !== pane} className="flex min-h-0 flex-1 flex-col outline-none">
