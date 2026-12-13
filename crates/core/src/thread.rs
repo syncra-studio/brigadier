@@ -237,6 +237,9 @@ impl Thread {
             }
         }
         if answering {
+            if item["origin"] == "user" {
+                self.mockup_pick(item["text"].as_str().unwrap_or(""));
+            }
             if let Some(at) = self.open.as_mut().and_then(|o| o.asked.take()) {
                 self.items[at]["answer"] = item["text"].clone();
                 self.items[at]["files"] = json!([item["parts"]["files"]]);

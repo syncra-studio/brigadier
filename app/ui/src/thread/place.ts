@@ -15,5 +15,7 @@ export function showRow(id: string, n: number): void {
   showListeners.forEach((listener) => listener());
 }
 export const shownRow = (id: string | undefined): number | undefined => (id === undefined ? undefined : toShow.get(id));
-export const takeShown = (id: string) => void toShow.delete(id);
+export function takeShown(id: string): void {
+  if (toShow.delete(id)) showListeners.forEach((listener) => listener());
+}
 export const onShow = (listener: () => void) => (showListeners.add(listener), () => void showListeners.delete(listener));

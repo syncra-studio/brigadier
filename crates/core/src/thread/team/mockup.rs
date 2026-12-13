@@ -49,10 +49,14 @@ impl Thread {
             }
             return;
         }
-        if row["kind"] != "message" || row["role"] != "user" || row["origin"] != "user" {
-            return;
+        if row["kind"] == "message" && row["role"] == "user" && row["origin"] == "user" {
+            self.mockup_pick(row["text"].as_str().unwrap_or(""));
         }
-        let Some((key, title)) = row["text"].as_str().and_then(build_pick) else {
+    }
+
+    /// The user's words, sent or answering a question, mark the newest set a Build line names picked.
+    pub(in crate::thread) fn mockup_pick(&mut self, text: &str) {
+        let Some((key, title)) = text.lines().filter_map(build_pick).last() else {
             return;
         };
         if let Some((_, mark)) = self

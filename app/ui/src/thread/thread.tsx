@@ -16,7 +16,7 @@ import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
-import { useRow } from "../daemon";
+import { type Paged, useRow } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { ScrollFade } from "../components/scroll-fade";
 
@@ -381,10 +381,15 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       asked.current = null;
       return void requestAnimationFrame(() => toIndex(at));
     }
-    const jump = (sourceRef.current as { jump?: (n: number) => Promise<unknown> }).jump;
+    const jump = (sourceRef.current as { jump?: (n: number) => Promise<Paged> }).jump;
     if (asked.current !== shown && jump) {
       asked.current = shown;
-      void jump(shown);
+      // Not ready yet: asked again once the rows come; failed otherwise: dropped.
+      void jump(shown).then((paged) => {
+        if (paged.ok) return;
+        asked.current = null;
+        if (paged.error !== "loading") takeShown(id);
+      });
     }
   }, [shown, data, id, listed, toIndex]);
 
