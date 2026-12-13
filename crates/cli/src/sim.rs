@@ -110,9 +110,11 @@ pub fn agent(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
-    let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
+    let help = args.get(1).is_none_or(|v| v == "help")
+        || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
-        return serde_json::json!({"ok": true, "text": HELP});
+        let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
+        return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
@@ -125,6 +127,45 @@ pub fn agent(
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
     let args = asked::without_asked(args);
     verbs::run(data, me, &args[1..], rows, here, line.as_deref())
+}
+
+/// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole
+/// help for none.
+fn usage(verb: Option<&str>) -> String {
+    let Some(verb) = verb.filter(|v| !v.starts_with('-')) else {
+        return HELP.into();
+    };
+    let first = |l: &str| l.split_whitespace().next() == Some(verb);
+    // `brigadier sim <verb>`, or one of several on a line: `… · twist <degrees>`.
+    let names = |l: &str| {
+        let mut parts = l.trim_start().split("   ·   ");
+        parts.next().and_then(|p| p.strip_prefix("brigadier sim ")).is_some_and(first)
+            || parts.any(first)
+    };
+    let (mut out, mut inside) = (vec![], false);
+    for line in HELP.lines() {
+        // A line indented past the verbs' goes on with the one before (set's values).
+        let goes_on = inside && line.starts_with("      ");
+        inside = names(line) || goes_on;
+        if inside {
+            let indent = if goes_on { "  " } else { "" };
+            out.push(format!("{indent}{}", line.trim_start()));
+        }
+    }
+    if out.is_empty() {
+        return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
+    }
+    let drives = ["tap", "type", "key", "swipe", "pinch", "twist", "wait", "run"].contains(&verb);
+    for note in HELP.lines().filter(|l| !l.starts_with(' ')) {
+        let opens = note.split_whitespace().take(2).any(|w| w.eq_ignore_ascii_case(verb));
+        if opens || drives && note.starts_with("Refs last") {
+            out.push(String::new());
+            out.push(note.into());
+        }
+    }
+    out.push(String::new());
+    out.push("Every verb takes --device. `brigadier sim --help` has them all.".into());
+    out.join("\n")
 }
 
 /// A launchable build's extension, shared with the CLI's path resolution.
