@@ -15,7 +15,7 @@ import { useSettings } from "../settings/api";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { GENERAL_WORDS, keptAwakeTip } from "../../../shared/settings";
+import { GENERAL_WORDS, keptAwakeTip, sleptLine } from "../../../shared/settings";
 import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-store";
 
 // A browser's history [D170 replaced]: Back and Forward walk every page, chat and tab as they were visited, in order,
@@ -134,11 +134,12 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   useEffect(() => record(here), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
-  const { projects, rows: daemonRows } = useDaemon();
+  const { projects, rows: daemonRows, lid } = useDaemon();
   const awakeMode = useSettings().value?.awake;
   const working = daemonRows?.filter((row) => row.works).length ?? 0;
   const night = Boolean(daemonRows?.some((row) => row.overnight?.state === "night"));
-  const awakeTip = keptAwakeTip(awakeMode, working, night, window.brigadier?.platform);
+  // An unseen sleep a low battery brought shows too, its line the tip, till Settings › General is seen.
+  const awakeTip = (lid?.slept && sleptLine(lid.slept)) || keptAwakeTip(awakeMode, working, night, window.brigadier?.platform);
   const up = nextOf(-1, here, rows, projects);
   const forward = nextOf(1, here, rows, projects);
   const stepBack = () => {

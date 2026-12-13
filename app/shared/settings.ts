@@ -1,6 +1,8 @@
 // The app's settings as Rust keeps them (`settings`), and Settings › General's and Configuration's words both apps say:
 // the desktop's (settings/) and the phone's (mobile/src/settings) [D71, D2004, D103].
 
+import { hhmm } from "./words";
+
 /** The app's settings as Rust keeps them, each with Rust's default [D71, D2004]. */
 export type Settings = {
   default_level: "ask" | "auto" | "full";
@@ -95,6 +97,9 @@ export function keptAwakeTip(mode: Settings["awake"] | undefined, working: numbe
   if (mode !== "off" && working > 0) return `This ${computer} is kept awake while agents work. Click to change.`;
   return null;
 }
+
+/** The sleep a low battery brought with the lid closed, till seen: the old Keep awake menu's line. */
+export const sleptLine = ({ at, percent }: { at: number; percent: number }) => `Slept at ${hhmm(at)}, battery at ${percent}%, lid closed`;
 
 /** macOS's own alert sounds, in /System/Library/Sounds, Funk the default: a notice plays one by its name. */
 export const NOTICE_SOUNDS = ["Funk", "Basso", "Blow", "Bottle", "Frog", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;

@@ -84,6 +84,11 @@ function loadLid(): void {
 /** Whether the lid's rows show: where Rust has a hold for it, which macOS always has, so it shows there before Rust answers. */
 export const lidShown = (state: LidState | undefined): boolean => (state === undefined ? window.brigadier?.platform === "darwin" : state !== "unsupported");
 
+/** The user has seen that a low battery slept the computer: Rust's next list drops it. */
+export function seenSlept(at: number): void {
+  run(["awake", "lid-seen", String(at)]).catch((cause: unknown) => console.error(cause));
+}
+
 let inSetup = false;
 
 /** On or off; the first time on asks for the administrator password once, and without it stays off, as the old app. */
