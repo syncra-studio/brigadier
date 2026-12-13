@@ -1,7 +1,7 @@
 // Mockup only: the sidebar's column, header, switcher and foot (sidebar.tsx, space.tsx and bottom.tsx's markup, copied
 // so their words and states can be set), and what the real sidebar has no part for yet: folders of sessions, a space's
 // project groups, the menus of a space of several, and New space as a form. Drawn with the kit; nothing is wired. Not the app.
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { CheckboxMark } from "../../src/components/checkbox";
@@ -123,11 +123,6 @@ export type FootIcon = { space: Space; pressed?: boolean; dot?: boolean; count?:
 /** The foot (SidebarBottom's markup): the Library, the spaces' icons, +. `newTint`: the New space page is open, its
  *  icon at the end. `drag`: one icon lifted and held over another, ringed, with what letting go does. */
 export function Foot({ icons, newTint, drag }: { icons: FootIcon[]; newTint?: number; drag?: { held: string; over: string; label: string } }) {
-  const target = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<DOMRect | null>(null);
-  useLayoutEffect(() => {
-    if (drag) setAt(target.current!.getBoundingClientRect());
-  }, []);
   const held = drag && icons.find((each) => each.space.id === drag.held)!.space;
   return (
     <div className="-mx-2 flex h-7.5 shrink-0 items-center">
@@ -144,12 +139,11 @@ export function Foot({ icons, newTint, drag }: { icons: FootIcon[]; newTint?: nu
               <TooltipTrigger
                 render={
                   <button
-                    ref={over ? target : undefined}
                     type="button"
                     aria-label={name}
                     aria-pressed={Boolean(each.pressed)}
                     data-drop={over ? "join" : undefined}
-                    className={cx("sidebar-space-icon", drag?.held === each.space.id && "opacity-30")}
+                    className={cx("sidebar-space-icon", over && "drop-anchor", drag?.held === each.space.id && "opacity-30")}
                   />
                 }
               >
@@ -173,9 +167,8 @@ export function Foot({ icons, newTint, drag }: { icons: FootIcon[]; newTint?: nu
       </FootButton>
       {/* The held icon, a little larger and lifted, over the one it would join. */}
       {held &&
-        at &&
         createPortal(
-          <span className="pointer-events-none fixed z-popup rounded-badge shadow-overlay" style={{ left: at.left + at.width / 2 - 6, top: at.top + at.height / 2 - 14 }}>
+          <span className="drop-held pointer-events-none fixed z-popup rounded-badge shadow-overlay">
             <SpaceBadge space={held} size="size-5 text-badge" />
           </span>,
           document.body,
