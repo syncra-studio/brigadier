@@ -80,6 +80,7 @@ function Inside({ space, name, path }: { space: string; name: string; path: stri
       }
       inset="mt-5 pb-5"
       one="Add"
+      wide
     />
   );
 }
