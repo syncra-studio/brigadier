@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { reloadAfterCrash } from "./crashes";
+import { bringForward } from "./windows";
 
 import { app, BrowserWindow, ipcMain, type WebContents } from "electron";
 
@@ -25,19 +26,12 @@ type Kit = {
   bar: number;
   wire: (window: BrowserWindow) => void;
   openLink: (url: string) => void;
-  /** The main window's page, or null while there is none, and a new one at a route. */
+  /** The front main window's page, or null while there is none, and a new one at a route. */
   main: () => WebContents | null;
   openMain: (route: string) => void;
 };
 
 let settings: BrowserWindow | null = null;
-
-function bringForward(window: BrowserWindow, behind: boolean): void {
-  if (window.isMinimized()) window.restore();
-  if (behind) return void window.showInactive();
-  window.show();
-  window.focus();
-}
 
 /** A test copy's windows open behind the user's (kit.behind), but not on the user's own ask, made with the app in front. */
 const behindNow = (kit: Kit) => kit.behind && BrowserWindow.getFocusedWindow() === null;
@@ -46,7 +40,7 @@ export function openSettingsWindow(kit: Kit, open: Open): void {
   const behind = behindNow(kit);
   if (settings && !settings.isDestroyed()) {
     settings.webContents.send("settings-open", open);
-    return bringForward(settings, behind);
+    return bringForward(settings);
   }
   const window = new BrowserWindow({
     width: 960,
@@ -96,7 +90,7 @@ export function toMain(kit: Kit, command: string, args?: string[]): void {
     app.once("browser-window-created", (_event, made) => made.webContents.once("did-finish-load", () => made.webContents.send("menu", command, args)));
     return kit.openMain("");
   }
-  bringForward(window, behindNow(kit));
+  bringForward(window);
   main.send("menu", command, args);
 }
 

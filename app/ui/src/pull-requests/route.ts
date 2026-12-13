@@ -36,6 +36,8 @@ function kept<T>(key: string, initial: T) {
     localStorage.setItem(key, JSON.stringify(next));
     set(next);
   };
+  // Another window's change is this one's too, so its next write doesn't undo it.
+  addEventListener("storage", (event) => event.key === key && event.newValue !== null && set(JSON.parse(event.newValue) as T));
   return value;
 }
 

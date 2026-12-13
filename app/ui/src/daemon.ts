@@ -46,6 +46,7 @@ export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 export const simHandlers = new Set<(frame: Record<string, any>) => void>();
 let onGit: ((frame: Record<string, any>) => void) | undefined;
 let onBrowser: ((call: Record<string, any>) => void) | undefined;
+let browserChat = "";
 
 /** The open thread's request: what the view shows beside the rows (loading, not found, an error). */
 type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
@@ -140,8 +141,10 @@ export function setGitHandler(handler: typeof onGit): void {
 /** Where agents' browser calls go: this window runs them once the daemon is told so, on each connect [D516]. */
 export function setBrowserHandler(handler: typeof onBrowser): void {
   onBrowser = handler;
-  if (view.daemon) send({ op: "browser" });
+  if (view.daemon) send({ op: "browser", chat: browserChat });
 }
+/** The chat this window shows: its agent's browser calls come here first, once this window runs them. */
+export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && view.daemon && send({ op: "browser", chat }));
 
 let threadFrame = 0;
 function flushThread(): void {
@@ -285,7 +288,7 @@ function onFrame(frame: Record<string, any>): void {
     lasting = undefined;
     set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined, stuck: undefined });
     subscribe();
-    if (onBrowser) send({ op: "browser" });
+    if (onBrowser) send({ op: "browser", chat: browserChat });
     // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
     watch(reachOf(session));
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
