@@ -57,6 +57,11 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         "agent_thought_chunk" => {
             super::steer::output(st);
             super::question::flush_held(st);
+            // Text before a new thought block ends there, so the two keep their order.
+            if !st.writing.is_empty() {
+                let t = std::mem::take(&mut st.writing);
+                emit("brigadier.text", json!({"text": t}));
+            }
             if let Some(t) = u["content"]["text"].as_str() {
                 st.thinking.push_str(t);
                 emit("brigadier.reasoning_delta", json!({"text": t}));
@@ -68,8 +73,8 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
             message(st, u["content"]["text"].as_str().unwrap_or(""));
         }
         "tool_call" | "tool_call_update" => handle_tool(st, u),
+        // Not a boundary for text: agy may report usage mid-reply, which would split it in two.
         "usage_update" => {
-            flush_buffers(st);
             super::steer::step_end(st);
             emit(
                 "brigadier.context",
@@ -85,6 +90,7 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
                 || st.elicit.is_some()
                 || !st.awaiting.is_empty();
             if st.wake && st.prompts == 0 && !busy {
+                flush_buffers(st);
                 st.wake = false;
                 let end = (st.notice.take()).map_or(json!({"ok": true}), |n| notices::ending(&n));
                 settle::end_turn(st, end);

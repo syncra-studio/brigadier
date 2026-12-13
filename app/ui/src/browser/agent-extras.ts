@@ -1,50 +1,73 @@
-// Extra browser agent capabilities: privileged credential fill-by-reference and optional idle
+// Extra browser agent capabilities: privileged credential fill-by-reference and idle
 // cleanup of agent-opened tabs. Kept separate from agent.ts to stay concise.
 import { run } from "../onboarding/api";
-import { closeTab, tabsOf } from "../shell/tab-store";
+import { allTabs, closeTab, type Tab, tabsOf } from "../shell/tab-store";
 import { errorOf, failed, type Result } from "./agent-answer";
 import { settled } from "./agent-load";
 import { agentPage } from "./layer";
 import { closeBrowserPage } from "./pages";
 import { askedOf, isPaused } from "./pause";
 
-const cleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const cleanupTimers = new Map<string, { driver: string; timer: ReturnType<typeof setTimeout> }>();
+/** Bumped when an agent acts again, so a cleanup still reading the setting sets no timer. */
+const epochs = new Map<string, number>();
+/** A worker's turn ended: its untouched tabs close after this, sooner than the setting's wait. */
+const WORKER_GRACE_MINS = 2;
 
 /** Cancels any pending idle auto-cleanup timer for `tabId` (e.g. when the agent acts again). */
 export function cancelTabCleanup(tabId: string): void {
-  const timer = cleanupTimers.get(tabId);
-  if (timer) {
-    clearTimeout(timer);
+  const entry = cleanupTimers.get(tabId);
+  if (entry) {
+    clearTimeout(entry.timer);
     cleanupTimers.delete(tabId);
   }
 }
 
+/** The agent `driver` acts again: none of its tabs closes under it. */
+export function cancelAgentTabCleanup(driver: string): void {
+  epochs.set(driver, (epochs.get(driver) ?? 0) + 1);
+  for (const [tabId, entry] of cleanupTimers) if (entry.driver === driver) cancelTabCleanup(tabId);
+}
+
+/** Never one the user is looking at, dragged out, gave, paused or was asked to help on. */
+function untouched(owner: string, tab: Tab, driver: string): boolean {
+  return tab.kind === "browser" && tab.driver === driver && !tab.given && !isPaused(tab.id) && !askedOf(tab.id) && tabsOf(owner).active !== tab.id;
+}
+
+function closeIfUntouched(owner: string, tabId: string, driver: string): void {
+  const tab = tabsOf(owner).tabs.find((t) => t.id === tabId);
+  if (!tab || !untouched(owner, tab, driver)) return;
+  closeTab(owner, tabId);
+  closeBrowserPage(tabId);
+}
+
 /**
  * Schedules idle auto-cleanup for tabs opened by `driver` according to Settings › Browser ›
- * "Clean up agent-opened tabs". Tabs dragged out by the user, given by the user, paused, or
- * waiting on a handoff are never auto-closed.
+ * "Clean up agent-opened tabs"; a worker's (`owner !== driver`) go after a short grace instead.
  */
 export function scheduleAgentTabCleanup(owner: string, driver: string, tabIds: readonly string[]): void {
   if (tabIds.length === 0) return;
+  const epoch = epochs.get(driver);
   void run(["settings"]).then((reply) => {
-    const mins = Number((reply as { settings?: { agent_tab_cleanup_mins?: string } })?.settings?.agent_tab_cleanup_mins ?? "0");
-    if (!Number.isFinite(mins) || mins <= 0) return;
-    const delayMs = mins * 60_000;
+    const mins = Number((reply as { settings?: { agent_tab_cleanup_mins?: string } })?.settings?.agent_tab_cleanup_mins ?? "15");
+    if (!Number.isFinite(mins) || mins <= 0 || epochs.get(driver) !== epoch) return;
+    const delayMs = (owner === driver ? mins : Math.min(mins, WORKER_GRACE_MINS)) * 60_000;
     for (const tabId of tabIds) {
       cancelTabCleanup(tabId);
-      cleanupTimers.set(
-        tabId,
-        setTimeout(() => {
-          cleanupTimers.delete(tabId);
-          const tab = tabsOf(owner).tabs.find((t) => t.id === tabId && t.kind === "browser");
-          if (!tab || tab.driver !== driver || tab.given) return;
-          if (isPaused(tabId) || askedOf(tabId)) return;
-          closeTab(owner, tabId);
-          closeBrowserPage(tabId);
-        }, delayMs),
-      );
+      const timer = setTimeout(() => {
+        cleanupTimers.delete(tabId);
+        closeIfUntouched(owner, tabId, driver);
+      }, delayMs);
+      cleanupTimers.set(tabId, { driver, timer });
     }
   }, () => {});
+}
+
+/** Session `driver` was deleted: its untouched tabs close now, in whichever session's group they are. */
+export function closeGoneAgentTabs(driver: string): void {
+  cancelAgentTabCleanup(driver);
+  epochs.delete(driver);
+  for (const { owner, tab } of allTabs()) if (tab.driver === driver) closeIfUntouched(owner, tab.id, driver);
 }
 
 /** Runs a privileged `fillSecret` op in Electron's main process and returns the settled, scrubbed page. */

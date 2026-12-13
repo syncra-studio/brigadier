@@ -142,6 +142,41 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
     reply
 }
 
+/// The caller's side, before the daemon: an option's relative file found in the caller's folder
+/// goes as its full path; one not there stays as typed, for the session's folder.
+pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
+    if args.first().map(String::as_str) != Some("mockup") {
+        return args;
+    }
+    let Ok(here) = std::env::current_dir() else {
+        return args;
+    };
+    let values = spec("mockup").map_or(&[][..], |s| s.1);
+    // `file` the whole value (`--file`), else the last of "<name>|<why>|<file>".
+    let full = |raw: &str, whole: bool| {
+        let (head, file) = match raw.rsplit_once('|') {
+            Some((h, f)) if !whole => (Some(h), f),
+            _ => (None, raw),
+        };
+        let found = here.join(file.trim());
+        if file.trim().is_empty() || file.contains("://") || !found.is_file() {
+            return raw.to_string();
+        }
+        let found = found.to_string_lossy();
+        head.map_or_else(|| found.to_string(), |h| format!("{h}|{found}"))
+    };
+    for i in 1..args.len() {
+        let before = args[i - 1].as_str();
+        args[i] = match before {
+            "--file" => full(&args[i], true),
+            "--option" => full(&args[i], false),
+            _ if !args[i].starts_with('-') && !values.contains(&before) => full(&args[i], false),
+            _ => continue,
+        };
+    }
+    args
+}
+
 /// Runs a relay command, or None for another.
 pub fn run(
     data: &Path,

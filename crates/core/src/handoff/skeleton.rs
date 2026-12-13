@@ -33,9 +33,24 @@ pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
     }
 }
 
+/// An entry's words with each text it pasted after them, read from the session's sent files, so a
+/// paste-only message isn't blank.
+fn words(dir: &std::path::Path, e: &Entry) -> String {
+    let sent = crate::message::sent(dir);
+    let pastes = (e.pasted.iter())
+        .filter_map(|id| crate::message::file_in(&sent, id))
+        .filter_map(|f| std::fs::read_to_string(f).ok());
+    let all: Vec<String> = std::iter::once(e.text.clone()).chain(pastes).collect();
+    all.iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `s` whole up to `max` characters, else its start and end around a pointer to it whole.
-fn clip(id: &str, e: &Entry, max: usize) -> String {
-    let s = e.text.trim_end();
+fn clip(id: &str, e: &Entry, s: &str, max: usize) -> String {
+    let s = s.trim_end();
     let n = s.chars().count();
     if n <= max {
         return s.into();
@@ -102,7 +117,8 @@ struct TurnBlock {
 }
 
 /// Renders the conversation as per-turn blocks, capturing short raw Q&A pairs for depth-1 overflow.
-fn blocks(id: &str, p: &Past) -> Vec<TurnBlock> {
+fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
+    let id = spec.id.as_str();
     let starts = super::pointers::conversations(p);
     let stretch = |at: &str| {
         (starts.iter())
@@ -157,8 +173,12 @@ fn blocks(id: &str, p: &Past) -> Vec<TurnBlock> {
             cur += &format!("[Turn {turn} | {now}]\n");
             lane = now;
         }
-        if e.from == "user" && e.text.trim().chars().count() <= SHORT_FACT {
-            u_short = Some(clean(&e.text));
+        let text = match e.from {
+            "user" | "peer" => words(&spec.dir, e),
+            _ => e.text.clone(),
+        };
+        if e.from == "user" && text.trim().chars().count() <= SHORT_FACT {
+            u_short = Some(clean(&text));
         }
         if e.from == "agent" && e.text.trim().chars().count() <= SHORT_FACT {
             let line = clean(&e.text);
@@ -167,8 +187,8 @@ fn blocks(id: &str, p: &Past) -> Vec<TurnBlock> {
             }
         }
         cur += &match e.from {
-            "user" | "peer" => format!("{}\n", clip(id, e, 8_000)),
-            "agent" => format!("{}\n", clip(id, e, 4_000)),
+            "user" | "peer" => format!("{}\n", clip(id, e, &text, 8_000)),
+            "agent" => format!("{}\n", clip(id, e, &text, 4_000)),
             _ => receipt(id, e),
         };
     }
@@ -194,7 +214,11 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
         .map(|e| {
             (
                 key(&e.at),
-                format!("- [{id}#{}] {}\n", e.at, clip(id, e, 8_000)),
+                format!(
+                    "- [{id}#{}] {}\n",
+                    e.at,
+                    clip(id, e, &words(&spec.dir, e), 8_000)
+                ),
             )
         })
         .collect();
@@ -224,32 +248,27 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
 }
 
 /// Section 2: explicit kept lines plus deterministic depth-1 short Q&A facts from spilled turns.
+/// Kept lines go in first, whole (`keeps` caps them well under `FACT_BANK`); facts fill what's left,
+/// the newest first.
 fn fact_bank(spec: &Spec, p: &Past, spilled: &[TurnBlock], cap: usize) -> String {
-    let mut lines: Vec<String> = crate::keeps::list(&spec.dir)
+    let kept: Vec<String> = crate::keeps::list(&spec.dir)
         .into_iter()
         .map(|l| match l.ts {
             0 => format!("- [kept] {}\n", l.text.trim()),
             ts => format!("- [kept {}] {}\n", clock(ts, p.end), l.text.trim()),
         })
         .collect();
-    for b in spilled {
-        if let Some(f) = &b.fact {
-            lines.push(f.clone());
-        }
-    }
+    let facts = spilled.iter().filter_map(|b| b.fact.clone());
     let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
-    if lines.is_empty() || cap == 0 {
+    let mut left = cap;
+    let mut fit = |l: &String| (l.len() <= left).then(|| left -= l.len()).is_some();
+    let kept: String = kept.into_iter().take_while(|l| fit(l)).collect();
+    let mut facts: Vec<String> = facts.rev().take_while(|l| fit(l)).collect();
+    facts.reverse();
+    if kept.is_empty() && facts.is_empty() {
         return out + "Empty.\n";
     }
-    let (mut kept, mut left) = (vec![], cap);
-    for l in lines.into_iter().rev() {
-        if l.len() > left {
-            break;
-        }
-        left -= l.len();
-        kept.push(l);
-    }
-    out + &kept.into_iter().rev().collect::<String>()
+    out + &kept + &facts.concat()
 }
 
 /// Metadata describing why a renewal/switch/fork hand-off is being built.
@@ -407,7 +426,7 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
     if room == 0 {
         return minimal();
     }
-    let all = blocks(id, p);
+    let all = blocks(spec, p);
     let mut caps = (RULES, FACT_BANK, HISTORY, LIVE);
     let mut out = render(spec, f, p, &all, ctx, caps);
     // Fit to the destination model's token room: trim history -> fact bank -> rules -> live body.
@@ -440,7 +459,7 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
 /// Emergency post-compaction recovery block: never reads any CLI's compaction summary text.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let id = spec.id.as_str();
-    let all = blocks(id, p);
+    let all = blocks(spec, p);
     let (spilled, recent) = split_history(&all, RECOVERY_HISTORY);
     let mut out = format!(
         "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n"

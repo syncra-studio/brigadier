@@ -62,6 +62,7 @@ pub fn finish(
 pub fn sweep(data: &Path) {
     for id in ids(data) {
         let dir = session_dir(data, &id);
+        prune_tmp(&crate::background::tmp(&dir));
         let Some(cut) = intent(&dir) else { continue };
         // One whose host wasn't stopped yet goes on from the CLI's pass, which stops it first.
         if !matches!(cut["op"].as_str(), Some("archive" | "restore"))
@@ -72,6 +73,35 @@ pub fn sweep(data: &Path) {
         }
     }
     sweep_orphans(data);
+}
+
+/// A session's `tmp` keeps what `brigadier check` and Bun leave there on every run only while it may
+/// still be read: a check's log a day, its newest 50 whatever their age; Bun's unpacked native
+/// libraries (`.bun-*`), which it unpacks again when missing, a day. Nothing else there is ours to
+/// judge: previews, test copies and the agent's own files stay.
+fn prune_tmp(tmp: &Path) {
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+    const LOGS: usize = 50;
+    let now = std::time::SystemTime::now();
+    let mut logs = vec![];
+    for e in fs::read_dir(tmp).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let check = name.starts_with("check-") && name.ends_with(".log");
+        let Some(m) = e.metadata().ok().filter(|m| m.is_file()) else {
+            continue;
+        };
+        let at = m.modified().unwrap_or(now);
+        let old = now.duration_since(at).is_ok_and(|age| age > DAY);
+        if (check || name.starts_with(".bun-")) && old {
+            let _ = fs::remove_file(e.path());
+        } else if check {
+            logs.push((at, e.path()));
+        }
+    }
+    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    logs.iter()
+        .skip(LOGS)
+        .for_each(|(_, p)| drop(fs::remove_file(p)));
 }
 
 /// Removes leftover `sessions/<id>/` directories that have no `session.json` and no `retained`

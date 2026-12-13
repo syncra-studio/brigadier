@@ -12,6 +12,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier skill [name]      the user's skills and the agents' own commands, or one whole
   brigadier skill run <name>  run one on the agent that has it, in your folder, and wait for its result
   brigadier notes [id]        the user's notes in your project, or one whole
+  brigadier spaces            the user's spaces, projects, folders and chats; change them only when asked
   brigadier keep "<line>"     keep a goal change or a decision for good; it starts every fresh conversation
   brigadier search "…"        every session's past: messages, tool calls, errors holding these words
   brigadier show <file|url>   show the user a file at its line, or a web page, in your session's tabs

@@ -51,6 +51,7 @@ fn main() {
         }
         return;
     }
+    let args = brigadier::relay::mockup_paths(args);
     // Claude's edit hook keeps a folder chat's edits out of the repos' own checkouts [D494].
     let hook = args
         .get(1)

@@ -22,7 +22,7 @@ import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
-import { choiceOf, latestOf, type ModelRow, startModel } from "../../../shared/session/model";
+import { choiceOf, latestOf, listedAs, type ModelRow, startModel } from "../../../shared/session/model";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
@@ -51,6 +51,11 @@ export type OwnDraft = {
 
 /** What a row tells of the model its session last ran on (1q's fold). */
 type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | "picked">;
+
+/** Each model's name by "agent/id", as lists came: finds a pick under the id another login lists the same model by. */
+const seenNames = new Map<string, string>();
+/** The login each pick was made on, as its list named it: one another login doesn't offer gives way to its start model. */
+const pickedOn = new WeakMap<ModelChoice, string | null | undefined>();
 
 /**
  * Home's draft on Rust's data [D161], a project's or Chats'. The model: the one picked here, else the project's last session's, else the first an agent offers there,
@@ -114,6 +119,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     setProject(project, pick.change, ["--work-in", pick.arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
   };
   const groups = listed?.key === listKey ? listed.groups : null;
+  groups?.forEach((group) => group.models.forEach((each) => seenNames.set(`${group.provider}/${each.id}`, each.name)));
   // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.
   const freshOf = (provider: string | undefined) => listed?.key === listKey && provider !== undefined
     && (listed.fresh.includes(provider) || !listed.groups.some((each) => each.provider === provider));
@@ -171,7 +177,13 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const last = latestOf(ran, id ?? null);
   const lastChoice = last ? choiceOf(last as ModelRow) : null;
   const accountFor = (provider: string) => project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
-  const picked = draft.pickedModel ?? null;
+  const pinned = draft.pickedModel ?? null;
+  const pinnedGroup = groups?.find((each) => each.provider === pinned?.provider);
+  const asListed = listedAs(pinned, groups, seenNames);
+  // A pick made on another login (switched here, or routed) that this one doesn't offer, even by name, gives way to its start model; one picked on this login stays and says so.
+  const gone = Boolean(pinned && pickedOn.has(pinned) && pickedOn.get(pinned) !== pinnedGroup?.account && freshOf(pinned.provider)
+    && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
+  const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
   const projectDefault = picked ? undefined : project?.default_agent;
   const preferred = projectDefault ?? picked?.provider ?? lastChoice?.provider;
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
@@ -183,7 +195,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const fresh = Boolean(offered?.length && offered.every((each) => freshOf(each.provider)));
   const selected = picked
     ? picked
-    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh)
+    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh, seenNames)
       ?? (fixed ? candidate : null);
   const listedModel = groups?.find((group) => group.provider === selected?.provider)?.models.find((model) => model.id === selected?.model);
   const model = selected && freshOf(selected.provider) && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
@@ -237,7 +249,10 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
           if (value === undefined) delete picks[each];
           else picks[each] = value;
           // Held as a pick, so the model shown stays while the new login's models load and the picker stays open.
-          set({ accounts: picks, ...(candidate || !model ? {} : { model, pickedModel: model }) });
+          const hold = candidate || !model ? undefined : model;
+          const was = draft.pickedModel ?? hold;
+          if (was && !pickedOn.has(was)) pickedOn.set(was, groups?.find((group) => group.provider === was.provider)?.account);
+          set({ accounts: picks, ...(hold ? { model, pickedModel: hold } : {}) });
         },
       } : undefined,
     };
@@ -280,7 +295,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
-        onModel={(choice) => (mine || dropWarm(), set({ pickedModel: choice, model: choice }))}
+        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set({ pickedModel: choice, model: choice }))}
         usageFor={usageFor}
         pickerProvider={provider}
         accountBlocked={mine?.held ?? accountBlocked}

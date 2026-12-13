@@ -7,11 +7,26 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 
-pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Value {
+pub(super) fn sessions(
+    data: &Path,
+    me: &str,
+    limit: u64,
+    rows: &[Value],
+    space: Option<&str>,
+) -> Value {
+    let saved = core::spaces::read(data).unwrap_or_default();
+    let space = match space
+        .map(|s| super::spaces::space_id(&saved, s))
+        .transpose()
+    {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
     let mut rows: Vec<Value> = (rows.iter())
         .filter(|r| r["archived"].is_null() || r["archived"] == false)
         .map(|r| {
             let mut r = r.clone();
+            saved.mark_row(&mut r);
             let dir = core::session_dir(data, str_of(&r, "id"));
             r["updated"] = match crate::index::touched(&dir.join("log")) {
                 0 => Value::Null,
@@ -32,7 +47,13 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
         .collect();
     mine.retain(|w, _| !reviewers.contains_key(w));
     rows.retain(|r| !reviewers.contains_key(str_of(r, "id")));
-    let you = you(data, me, rows.iter().find(|r| r["id"] == me));
+    let you = you(data, me, rows.iter().find(|r| r["id"] == me), &saved);
+    // Your own line stays whatever the space asked.
+    rows.retain(|r| {
+        space
+            .as_ref()
+            .is_none_or(|s| r["space"] == *s || r["id"] == me)
+    });
     // How many it started and how many run now, whatever the limit lists [D18].
     let running = mine.values().filter(|w| *w == "running").count();
     let counts = json!({"started": mine.len(), "running": running});
@@ -47,7 +68,8 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
             let status = crate::status_of(data, str_of(r, "id"), &all).ok();
             let state = status.as_ref().map_or(&r["state"], |s| &s["state"]);
             let mut s = json!({"id": r["id"], "title": r["title"], "agent": r["backend"], "model": r["model"],
-            "state": state, "updated": r["updated"], "you": r["id"] == me, "worker": mine.get(str_of(r, "id"))});
+            "state": state, "updated": r["updated"], "you": r["id"] == me, "worker": mine.get(str_of(r, "id")),
+            "space": r["space"], "within": r["within"]});
             // Your own worker's outcome, the model it ran on and why, and its review [D23].
             if s["worker"].is_string() {
                 let w = &r["worker"];
@@ -101,8 +123,13 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
     // The cap cuts from the start: rows that don't fit go, never your line and the counts.
     let (mut room, mut text) = (CAP.saturating_sub(head.len() + 300), head);
     let mut cut = 0;
+    // A chat's space shows once there's more than one.
+    let names: HashMap<&str, &str> = (saved.spaces.iter())
+        .filter(|_| saved.spaces.len() > 1)
+        .map(|s| (s.id.as_str(), s.name.as_str()))
+        .collect();
     for s in &list {
-        let line = line(s);
+        let line = line(s, &names);
         if cut > 0 || line.len() > room {
             cut += 1;
             continue;
@@ -127,7 +154,7 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
 }
 
 /// One session's line, and under your worker's the model it ran on, why, and its review.
-fn line(s: &Value) -> String {
+fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
     let you = if s["you"] == true { " (you)" } else { "" };
     let worker = (s["worker"].as_str()).map_or(String::new(), |w| format!(" · your worker: {w}"));
     // Its outcome where the state doesn't say it: Failed, Merged into main, Finished · not merged…
@@ -142,7 +169,10 @@ fn line(s: &Value) -> String {
             _ => {}
         }
     }
-    let age = (s["updated"].as_u64()).map_or(String::new(), |ms| format!(" · {}", ago(ms)));
+    let mut age = (s["updated"].as_u64()).map_or(String::new(), |ms| format!(" · {}", ago(ms)));
+    if let Some(name) = s["space"].as_str().and_then(|id| spaces.get(id)) {
+        age += &format!(" · in {name}");
+    }
     let title = s["title"].as_str().filter(|t| !t.is_empty());
     let mut line = format!(
         "{}{you}  {}  · {} · {}{age}{worker}{outcome}\n",
@@ -163,7 +193,7 @@ fn line(s: &Value) -> String {
 
 /// The caller's own state in one line: agent, model, effort, account, level, context, compactions,
 /// cards waiting on the user and subagents running [D29, D46].
-fn you(data: &Path, me: &str, row: Option<&Value>) -> Value {
+fn you(data: &Path, me: &str, row: Option<&Value>, saved: &core::spaces::Saved) -> Value {
     let Some(r) = row else {
         return Value::Null;
     };
@@ -206,12 +236,18 @@ fn you(data: &Path, me: &str, row: Option<&Value>) -> Value {
         )),
         Some(format!("{} waiting on the user", n(cards, "card"))),
         Some(format!("{} running", n(f.agents.len(), "subagent"))),
+        (saved.spaces.iter())
+            .find(|s| r["space"] == s.id)
+            .map(|s| format!("space {}", s.name)),
+        (r["within"].as_str())
+            .and_then(|f| saved.folder(f))
+            .map(|f| format!("folder {}", f.name)),
     ];
     let text = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ") + "\n";
     json!({"agent": r["backend"], "model": r["model"], "effort": r["effort"], "account": account,
         "level": r["level"], "context": {"used": c["used"], "window": c["window"]},
         "compactions": f.cycle.done, "conversations_before": before, "cards": cards,
-        "subagents": f.agents.len(), "text": text})
+        "subagents": f.agents.len(), "space": r["space"], "folder": r["within"], "text": text})
 }
 
 /// Its account by the name Settings › Accounts gives it; none when that's unnamed or an email,

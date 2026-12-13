@@ -16,9 +16,9 @@ import { cx } from "../components/cx";
 import { ROW } from "../components/thread/activity-row";
 import { ArrowUpRight, Check, ImageSquare } from "../icons";
 import { Grid } from "../icons/tab";
+import { showToast } from "../components/toast";
+import { failure } from "../../../shared/session/run";
 import { daemonRun } from "../session/composer";
-import { answerWith } from "../session/decisions";
-import { sendMessage } from "../session/sent";
 import { openTab } from "../shell/tab-store";
 import { rememberMockup } from "./store";
 
@@ -95,6 +95,12 @@ function OptionThumb({
 }
 
 /** Inline mockup card rendered directly in the thread (or a quiet text line for legacy logs). */
+/** Build's message, sent plainly: never the answer to a question waiting on its card, which stays open. */
+export function sendBuild(owner: string, mockup: Mockup, option: MockupOption) {
+  const text = buildOptionMessage(mockup, option);
+  void daemonRun(["mockup", owner, "send", text, "--cid", crypto.randomUUID()]).then((reply) => reply.ok || showToast(failure(reply), { tone: "error" }));
+}
+
 export function MockupCard({
   mockup,
   text,
@@ -130,9 +136,7 @@ export function MockupCard({
   };
   const build = (option: MockupOption) => {
     if (!owner || !canBuild) return;
-    // A question waiting with answers given takes it as its open question's answer, so they aren't lost.
-    const text = buildOptionMessage(mockup, option);
-    if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] })) void sendMessage(daemonRun, owner, text);
+    sendBuild(owner, mockup, option);
   };
 
   const gridCols = single

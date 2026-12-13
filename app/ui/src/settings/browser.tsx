@@ -30,7 +30,7 @@ function LinkRow({ setting, row }: { setting: "web_links_in" | "local_links_in";
 }
 
 function CleanupRow() {
-  const value = useSettings().value?.agent_tab_cleanup_mins ?? "0";
+  const value = useSettings().value?.agent_tab_cleanup_mins ?? "15";
   const save = useSave();
   return (
     <SettingsRow label={BROWSER_ROWS.agentTabCleanup.label} description={BROWSER_ROWS.agentTabCleanup.description} error={save.error}>

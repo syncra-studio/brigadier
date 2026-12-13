@@ -22,17 +22,34 @@ pub struct Run {
 impl Run {
     /// What it ran, how it exited, how long before `end` (ms) and what was edited after it.
     pub fn said(&self, end: u64) -> String {
-        self.said_with(end, None)
+        self.said_with(end, None, None)
+    }
+
+    /// Whether every test or build it runs is a `brigadier check`, whose own exit Brigadier keeps
+    /// whatever pipe or step follows it: `brigadier check t 2>&1 | tail -4`.
+    pub fn only_checks(&self) -> bool {
+        let check = |p: &str| crate::adapters::runs_check(p);
+        check(&self.command)
+            && (split(&self.command).iter())
+                .filter(|p| tests_or_builds(p))
+                .all(|p| check(p))
     }
 
     /// Same as `said`, plus an optional count of files modified on disk in the git worktree after
-    /// the check ended (catching shell/formatter edits not emitted as structured edit steps).
-    pub fn said_with(&self, end: u64, disk_after: Option<usize>) -> String {
+    /// the check ended (catching shell/formatter edits not emitted as structured edit steps), and
+    /// `kept`: the exit its `brigadier check` runs kept for HEAD, where the line's own isn't theirs.
+    pub fn said_with(&self, end: u64, disk_after: Option<usize>, kept: Option<i64>) -> String {
         // The part it was taken for (a script's body may hold it); the exit is the whole command's.
         let whole = self.command.trim();
         let parts = crate::adapters::programs(whole);
+        // A check's own command may read as none (`brigadier check scripts/limits`): its part then,
+        // never a log's `tail` before it.
+        let checked = split(whole)
+            .into_iter()
+            .find(|p| crate::adapters::runs_check(p));
         let part = (parts.iter().map(String::as_str))
             .find(|p| tests_or_builds(p))
+            .or(checked.as_deref())
             .unwrap_or(whole);
         let cut = |c: &str| c.chars().take(200).collect::<String>();
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
@@ -41,7 +58,9 @@ impl Run {
         // The programs it ran, scripts of `sh -c` and `brigadier check` opened, so
         // `brigadier check "cargo test || true"` counts as longer.
         let ran = parts.iter().skip_while(|p| p.starts_with("cd ")).count();
-        let longer = commands(whole) > 1 || ran > 1;
+        // Brigadier's own record of its checks: their exit, whatever else the line ran.
+        let kept = kept.filter(|_| self.exit.is_none());
+        let longer = kept.is_none() && (commands(whole) > 1 || ran > 1);
         // A longer command is shown whole, so whose exit it is shows: `brigadier check t; git status`
         // exits as git status did (O11); one too long to show whole keeps its test in view.
         let what = if longer && whole.chars().count() > 200 {
@@ -53,13 +72,16 @@ impl Run {
         } else {
             format!("`{}`", cut(part))
         };
-        let exit = match self.exit {
-            Some(n) => format!(" exited {n}"),
+        let exit = match (self.exit, kept) {
+            (Some(n), _) => format!(" exited {n}"),
+            (None, Some(n)) => format!(" exited {n}, as `brigadier check` kept it for this HEAD"),
             // The fold keeps no exit when a step comes after the test: that exit may not be the test's.
-            None if !crate::adapters::last_part(whole).is_some_and(|p| tests_or_builds(&p)) => {
+            (None, None)
+                if !crate::adapters::last_part(whole).is_some_and(|p| tests_or_builds(&p)) =>
+            {
                 " has a step after its test, so its exit isn't counted as the test's".into()
             }
-            None => " reported no exit code".into(),
+            (None, None) => " reported no exit code".into(),
         };
         let ago = match end.saturating_sub(self.at) / 60_000 {
             0 => "under a minute".into(),
@@ -75,14 +97,14 @@ impl Run {
             (1, _) => "1 file edited after it".into(),
             (n, _) => format!("{n} files edited after it"),
         };
-        let status = match (self.exit, clean, longer) {
+        let status = match (self.exit.or(kept), clean, longer) {
             (Some(0), true, false) => "PASSED",
             (Some(0), true, true) => "NOT VERIFIED SEPARATELY",
             (Some(0), false, _) => "STALE (invalidated by later edits)",
             (Some(_), _, _) => "FAILED",
             (None, _, _) => "UNVERIFIED",
         };
-        let suffix = match (self.exit, clean, longer) {
+        let suffix = match (self.exit.or(kept), clean, longer) {
             (Some(0), false, _) => "; no check covers the final code",
             (Some(0), true, true) => " (exit is the whole command's)",
             _ => "",
@@ -91,9 +113,17 @@ impl Run {
     }
 }
 
-/// How many commands `line` joins with `;`, `&&`, `||`, pipes, `&` or new lines outside quotes, a
-/// leading `cd …` left out; `2>&1` joins none.
+/// How many commands `line` joins, a leading `cd …` left out.
 fn commands(line: &str) -> usize {
+    split(line)
+        .iter()
+        .skip_while(|p| p.starts_with("cd "))
+        .count()
+}
+
+/// The commands `line` joins with `;`, `&&`, `||`, pipes, `&` or new lines outside quotes; `2>&1`
+/// joins none.
+fn split(line: &str) -> Vec<String> {
     let (mut parts, mut part, mut quote, mut prev) = (vec![], String::new(), None, ' ');
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
@@ -109,11 +139,11 @@ fn commands(line: &str) -> usize {
         prev = c;
     }
     parts.push(part);
-    let parts: Vec<_> = (parts.iter())
+    (parts.iter())
         .map(|p| p.trim_matches(|c: char| c.is_whitespace() || "&|;".contains(c)))
         .filter(|p| !p.is_empty())
-        .collect();
-    parts.iter().skip_while(|p| p.starts_with("cd ")).count()
+        .map(String::from)
+        .collect()
 }
 
 /// Commands that test or build, matched at the start of a command in the line [D1188] (proposed).

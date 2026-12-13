@@ -27,7 +27,7 @@ pub use files::{
     uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
-pub use programs::{last_part, programs, runs_check};
+pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
 pub use shell::{relay_call, shell_step, unwrap_shell};
@@ -246,8 +246,8 @@ pub trait Adapter: Sync {
     fn steer_waits_for_ack(&self) -> bool {
         false
     }
-    /// Compactions before rebirth: 0 under default deterministic skeleton renewal (emergency
-    /// mid-turn auto-compaction stays on as a safety net), or 2 in legacy note mode.
+    /// Compactions before rebirth: 0 under skeleton renewal (mid-turn auto-compaction stays on as
+    /// a safety net, renewing only past the line again: `rebirth::step`), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
         if crate::handoff::skeleton::on() { 0 } else { 2 }
     }

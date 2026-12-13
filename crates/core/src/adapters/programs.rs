@@ -47,6 +47,22 @@ pub fn last_part(command: &str) -> Option<String> {
     }
 }
 
+/// The commands a line's `brigadier check`s run, as each keeps them: its words past `check`, joined
+/// (its parts hold no redirection), a shell `-c` script's too.
+pub fn checks(command: &str) -> Vec<String> {
+    (parts(command).iter())
+        .flat_map(|p| {
+            let text = p.text.trim();
+            let w = words(text);
+            match w.len() > 2 && basename(&w[0]) == "brigadier" && w[1] == "check" {
+                true => vec![w[2..].join(" ")],
+                false if script(text).is_some() => checks(&unwrap_shell(text)),
+                false => vec![],
+            }
+        })
+        .collect()
+}
+
 /// Whether a command line runs `brigadier check`, by any path to it, in any of its parts or a shell
 /// `-c` script's.
 pub fn runs_check(command: &str) -> bool {

@@ -310,27 +310,63 @@ fn clone_built(
     Ok(cloned)
 }
 
-/// `target` without its `incremental` caches, a profile's or a cross target's profile's: rebuilt
-/// anyway, as the project's own crates are, and most of its files, so most of the clone's time.
+/// `target` for a host dev build. No `incremental` caches, rebuilt anyway as the project's own
+/// crates are, and most of its files; no `release`, `tmp`, app bundle or other machine's target.
 pub(super) fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> {
     fs::create_dir(to)?;
     let profile = |d: &Path| d.join("incremental").is_dir();
     for entry in fs::read_dir(from)? {
         let entry = entry?;
-        if entry.file_name() == "incremental" {
+        let (name, dir) = (entry.file_name(), entry.file_type()?.is_dir());
+        let name = name.to_string_lossy();
+        let top =
+            depth == 0 && (name == "tmp" || name.ends_with(".app") || dir && other_host(&name));
+        if top || name == "incremental" || name == "release" {
             continue;
         }
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
         // Only the top's children are looked into, never a `deps` of thousands.
-        let holds = entry.file_type()?.is_dir()
+        let holds = dir
             && (profile(&src)
                 || (depth == 0 && fs::read_dir(&src)?.flatten().any(|e| profile(&e.path()))));
         match holds {
             true => clone_target(&src, &dst, depth + 1)?,
-            // `clone_target` already splits `target` and each profile dir; clone each child
-            // (`deps`, `.fingerprint`, `build`, ...) atomically in one syscall.
+            false if dir && depth > 0 => clone_unlinked(&src, &dst)?,
             false => cow::clone_tree(&src, &dst, false)?,
         }
+    }
+    Ok(())
+}
+
+/// A cross target's dir, named by its triple (`x86_64-pc-windows-msvc`), for another machine.
+fn other_host(name: &str) -> bool {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
+    name.matches('-').count() >= 2
+        && !(name.starts_with(std::env::consts::ARCH) && name.contains(os))
+}
+
+/// A profile's dir (`deps`, `.fingerprint`, `build`, ...) in one atomic clone, but where it holds
+/// loose `.o`: those are skipped. macOS debug builds leave them, never read by cargo, their
+/// binaries' debug info pointing at the source's own. A `deps` of 315k took 8.7 s whole, 2.5 s
+/// without; each clone also deletes far faster.
+fn clone_unlinked(from: &Path, to: &Path) -> io::Result<()> {
+    let (mut objects, mut kept) = (false, vec![]);
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        match entry.file_name().as_encoded_bytes().ends_with(b".o") {
+            true => objects = true,
+            false => kept.push(entry),
+        }
+    }
+    if !objects {
+        return cow::clone_tree(from, to, false);
+    }
+    fs::create_dir(to)?;
+    for entry in kept {
+        cow::clone_tree(&entry.path(), &to.join(entry.file_name()), false)?;
     }
     Ok(())
 }
