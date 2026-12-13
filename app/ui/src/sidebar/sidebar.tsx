@@ -24,11 +24,12 @@ import { SessionRowItem, tintOf, TAGS } from "./row";
 import { lay, Slide, snoozedOpen } from "./slide";
 import { ALL, finished, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
-import { draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
+import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
 import { nextProjectTint, useWarmProjects } from "../projects/adding";
+import { CreateSpace } from "./create-space";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one slide under its header: the Inbox, every
@@ -59,8 +60,8 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
 
 
 const NO_ROWS: SessionRow[] = [];
-// The tile colours' tokens by place (TAGS), the window's tint while a swipe goes by.
-const TINTS = TAGS.map((each) => `--color-${each.slice(3)}`);
+// The window's tint while a swipe goes by, worked out on this.
+let tintProbe: HTMLElement | undefined;
 
 export function AppSidebar({
   rows,
@@ -143,6 +144,7 @@ export function AppSidebar({
     ];
   }, [shown, everyProject, seen, draft]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
+  const creating = draft !== null && space === draft.id;
   const current = slides[spaceAt]!;
   // ⌘K and the Library list projects not added yet: looked for as the app starts.
   useWarmProjects();
@@ -151,7 +153,7 @@ export function AppSidebar({
   useEffect(() => {
     if (draft && was.current === draft.id && space !== draft.id) {
       draftSpace.set(null);
-      if (namingSpace.get() === draft.id) namingSpace.set(null);
+      draftPicks.set([]);
     }
     was.current = space;
   }, [space, draft]);
@@ -168,12 +170,19 @@ export function AppSidebar({
     },
     [slides, onSpace],
   );
-  const cssTint = useCallback((index: number) => getComputedStyle(document.documentElement).getPropertyValue(TINTS[index]!), []);
+  // As theme.css's [data-tint] works it out, the tile eased into the ground by the space's intensity: read off a probe.
+  const cssTint = useCallback((index: number, intensity?: number | null) => {
+    const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
+    probe.dataset.tint = String(index);
+    if (intensity == null) delete probe.dataset.intensity;
+    else probe.dataset.intensity = String(intensity);
+    return getComputedStyle(probe).getPropertyValue("--tint");
+  }, []);
   const tintAt = useCallback(
     (index: number) => {
       if (index === slides.length) return cssTint(nextProjectTint(seen.list));
       const own = slides[index]?.space;
-      return own ? cssTint(tintOf(own)) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
+      return own ? cssTint(tintOf(own), own.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
     [slides, seen.list, cssTint],
   );
@@ -352,37 +361,43 @@ export function AppSidebar({
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
-          <Pins active={active} rows={shown} />
-          <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
-            {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
-            <div className="sidebar-slides flex min-w-0 flex-1">
-              <div ref={track} className="flex h-full w-full will-change-transform">
-                {slides.map((each, index) => (
-                  <Slide
-                    key={each.id}
-                    each={each}
-                    laid={laid[index]!}
-                    here={index === spaceAt}
-                    slides={slides}
-                    active={active}
-                    loading={shown === undefined}
-                    projects={projects}
-                    naming={naming === each.id}
-                    onSpace={pickSpace}
-                    row={row}
-                    zone={zone}
-                  />
-                ))}
+          {/* New space's Create page, in the column the space will live in; its list kept under it for the swipe. */}
+          <div className="grid min-h-0 flex-1 grid-rows-1">
+            <div inert={creating} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", creating && "invisible")}>
+              <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
+              <Pins active={active} rows={shown} />
+              <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
+                {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
+                <div className="sidebar-slides flex min-w-0 flex-1">
+                  <div ref={track} className="flex h-full w-full will-change-transform">
+                    {slides.map((each, index) => (
+                      <Slide
+                        key={each.id}
+                        each={each}
+                        laid={laid[index]!}
+                        here={index === spaceAt}
+                        slides={slides}
+                        active={active}
+                        loading={shown === undefined}
+                        projects={projects}
+                        naming={naming === each.id}
+                        onSpace={pickSpace}
+                        row={row}
+                        zone={zone}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div ref={edge} aria-hidden className="sidebar-new-edge" />
+                <div ref={band} aria-hidden className="sidebar-new-band">
+                  <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                    <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                    <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+                  </svg>
+                </div>
               </div>
             </div>
-            <div ref={edge} aria-hidden className="sidebar-new-edge" />
-            <div ref={band} aria-hidden className="sidebar-new-band">
-              <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
-                <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
-                <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
-              </svg>
-            </div>
+            {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
             spaces={slides}

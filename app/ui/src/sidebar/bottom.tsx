@@ -2,7 +2,13 @@ import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Plus } from "../icons";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { newChat } from "../home/start";
+import { ChatCompose, ExternalLink, FolderOpen, Plus, StickyNote } from "../icons";
+import { SquarePlus } from "../icons/note";
+import { openAddProject } from "../projects/store";
+import { newId } from "../session/store";
+import { HOME, openTab } from "../shell/tab-store";
 import { Tray, TrayFilled } from "../icons/sidebar";
 import { Stack } from "../icons/tab";
 import { keysOf } from "../shortcuts";
@@ -12,10 +18,15 @@ import { heldLabel } from "./held";
 import { held, ROW_DRAG } from "./row";
 import { nameOf, type Space, SpaceBadge } from "./space";
 import { useUpdatesWaiting } from "./updates";
+import { NewFolderItem } from "./folders";
+import { spaceHere } from "./here";
+import { LiveFolderItems } from "./live";
+import { newFolder } from "./spaces";
+import type { Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
 
 /*
- * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, the Inbox and every space's icon, and + making a new space.
+ * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, the Inbox and every space's icon, and + with what it makes.
  */
 
 /** The Library: it comes in over the sidebar (RH2Xw); ⇧⌘L does the same. */
@@ -145,9 +156,75 @@ type FootProps = {
   onProject: (project: string, to: string) => void;
 };
 
+/**
+ * The foot's +: what you write first (a chat, a note, a window), then what makes the sidebar (a space, a project, a
+ * folder, a live one). A folder needs a space: not on the Inbox.
+ */
+function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; active: string | null; hidden: boolean; onNewSpace: () => void }) {
+  const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
+  return (
+    <DropdownMenu modal={false}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={<button type="button" aria-label="New" data-hidden={hidden || undefined} tabIndex={hidden ? -1 : undefined} aria-hidden={hidden || undefined} className="sidebar-foot-button sidebar-plus-btn aria-expanded:bg-fill-hover aria-expanded:text-foreground" />}
+            />
+          }
+        >
+          <Plus />
+        </TooltipTrigger>
+        <TooltipContent side="top">New</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent
+        side="top"
+        align="end"
+        alignOffset={-6}
+        className="w-56"
+        finalFocus={() => document.getElementById("space-name") ?? true}
+      >
+        <DropdownMenuItem onClick={newChat}>
+          <ChatCompose />
+          New chat
+          {keys("new-session")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => openTab(active ?? HOME, "note", newId())}>
+          <StickyNote />
+          New note
+          {keys("new-note")}
+        </DropdownMenuItem>
+        {window.brigadier && (
+          <DropdownMenuItem onClick={() => window.brigadier!.openWindow({ space: spaceHere() ?? undefined })}>
+            <ExternalLink />
+            New window
+            {keys("new-window")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onNewSpace}>
+          <SquarePlus />
+          New space
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => openAddProject("", space?.id)}>
+          <FolderOpen />
+          Add project…
+          {keys("open-folder")}
+        </DropdownMenuItem>
+        {space && (
+          <>
+            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+            <LiveFolderItems space={space.id} />
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace: () => void }) {
   // Gone while a new space shows, its icon lit at the end in its place.
   const fresh = props.draft !== null && props.draft === props.current;
+  const space = props.spaces.find((each) => each.id === props.current)?.space;
   return (
     // The Library and + out at the sidebar's edges, the spaces centred between them.
     <div className="-mx-2 flex h-7.5 shrink-0 items-center">
@@ -155,9 +232,7 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
       <span className="min-w-2.5 flex-1" />
       <SpaceIcons {...props} />
       <span className="min-w-2.5 flex-1" />
-      <FootButton tip="New space" data-hidden={fresh || undefined} tabIndex={fresh ? -1 : undefined} aria-hidden={fresh || undefined} className="sidebar-plus-btn" onClick={onNewSpace}>
-        <Plus />
-      </FootButton>
+      <PlusMenu space={space} active={props.active} hidden={fresh} onNewSpace={onNewSpace} />
     </div>
   );
 }

@@ -7,7 +7,8 @@ use crate::write_atomic;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::{fs, io, path::Path};
+use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 const FILE: &str = "spaces.json";
 /// Proposed: a name is at most this many characters, as a project's.
@@ -17,12 +18,16 @@ const NAME_CHARS: usize = 80;
 pub struct Space {
     pub id: String,
     pub name: String,
-    /// As a project's: `emoji:<it>`, or None.
+    /// `emoji:<it>`, `glyph:<name>` (one of the app's icons), `image:<file>` (copied into `dir`),
+    /// or None.
     #[serde(default)]
     pub icon: Option<String>,
     /// A place in the project colours; None: its name's.
     #[serde(default)]
     pub colour: Option<u8>,
+    /// How strongly its colour tints the window, 0 to 100; None: 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intensity: Option<u8>,
     /// Its Chats group (the loose chats) closed, as a project's `folded`.
     #[serde(default)]
     pub folded: bool,
@@ -103,8 +108,19 @@ fn main_space() -> Space {
         name: "Default".into(),
         icon: Some("emoji:🏠".into()),
         colour: None,
+        intensity: None,
         folded: false,
     }
+}
+
+/// A space's own folder, at this exact path: its icon image. Removed with the space [D35].
+pub fn dir(data: &Path, id: &str) -> PathBuf {
+    data.join("spaces").join(id)
+}
+
+/// Its image icon's file, when it has one.
+pub fn image(space: &Space) -> Option<&str> {
+    space.icon.as_deref()?.strip_prefix("image:")
 }
 
 pub fn err<T>(message: impl Into<String>) -> io::Result<T> {
@@ -158,20 +174,26 @@ pub fn check_id(id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// A space's look, as a project's: one emoji, and a colour among the tiles'.
+/// A space's look: one emoji, one of the app's icons by name, or an image copied in; a colour
+/// among the tiles'; an intensity up to 100.
 pub fn check_look(space: &Space) -> io::Result<()> {
-    let emoji = |i: &str| {
-        i.strip_prefix("emoji:")
-            .is_some_and(projects::icon::one_emoji)
+    let ok = |i: &str| match i.split_once(':') {
+        Some(("emoji", e)) => projects::icon::one_emoji(e),
+        Some(("glyph", g)) => !g.is_empty() && g.len() <= 40 && g.chars().all(|c| c.is_ascii_alphanumeric()),
+        Some(("image", f)) => f.starts_with("icon-") && !f.contains(['/', '\\']),
+        _ => false,
     };
-    if space.icon.as_deref().is_some_and(|i| !emoji(i)) {
-        return err("A space's icon is one emoji.");
+    if space.icon.as_deref().is_some_and(|i| !ok(i)) {
+        return err("A space's icon is one emoji, one of the app's icons, or an image.");
     }
     if space
         .colour
         .is_some_and(|c| u32::from(c) >= projects::icon::TAGS)
     {
         return err("That isn't one of the colours.");
+    }
+    if space.intensity.is_some_and(|i| i > 100) {
+        return err("Intensity goes up to 100.");
     }
     Ok(())
 }

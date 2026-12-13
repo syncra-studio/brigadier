@@ -133,11 +133,12 @@ function serveUi(): void {
       const file = path.join(dataDir, "avatars", `${login}.png`);
       return PLAIN.test(login) && existsSync(file) ? net.fetch(pathToFileURL(file).toString()) : new Response(null, { status: 404 });
     }
-    if (url.host === APP_ID && url.pathname.startsWith("/project-icon/")) {
-      // `/project-icon/<id>/<file>`: the image picked in its settings, as Rust copied it into the project's folder.
+    const space = url.pathname.startsWith("/space-icon/");
+    if (url.host === APP_ID && (space || url.pathname.startsWith("/project-icon/"))) {
+      // `/project-icon/<id>/<file>`, `/space-icon/<id>/<file>`: the image picked for it, as Rust copied it into its folder.
       const [, , id = "", picked] = url.pathname.split("/");
-      const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, "projects", id, picked) : null;
-      const file = own ? (existsSync(own) ? own : null) : projectLogo(dataDir, url);
+      const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, space ? "spaces" : "projects", id, picked) : null;
+      const file = own ? (existsSync(own) ? own : null) : space ? null : projectLogo(dataDir, url);
       // A logo found once may since have gone: a 404 too, with the same headers.
       const missing = () => new Response(null, { status: 404 });
       const fetched = file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing();

@@ -4,7 +4,7 @@ import { showToast } from "../components/toast";
 import { useDaemon, type Project, type Row } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { nextProjectTint } from "../projects/adding";
-import { setSpaceHere } from "./here";
+import { setSpaceHere, spaceHere } from "./here";
 import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
 
 /*
@@ -90,21 +90,43 @@ export function useSpaces(): Spaces {
   }, [spaces, folders, projects, pending]);
 }
 
-/** A new space showing before it's kept: named, given a project or a chat, it's added; left untouched, it goes. */
+/** A new space on the Create page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
 export const draftSpace = store<Space | null>(null);
+/** The projects the Create page has picked to move in. */
+export const draftPicks = store<string[]>([]);
+/** A space's intensity while its slider is held: the window shows it before it's sent. */
+export const heldIntensity = store<{ id: string; intensity: number } | null>(null);
 /** The space whose name shows as a field, selected to type over: one just made, or Rename's. */
 export const namingSpace = store<string | null>(null);
 
-/** New space: Untitled, in the next free colour, showing at once with its name selected; kept by its first change. */
-export function newSpace(list: Space[]): Space {
-  const space = { id: newSpaceId(), name: "Untitled", icon: null, colour: nextProjectTint(list) };
+/** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
+let cameFrom: string | null = null;
+export function newSpace(list: Space[], picks: string[] = []): Space {
+  const space = { id: newSpaceId(), name: "", icon: null, colour: nextProjectTint(list) };
+  if (!draftSpace.get()) cameFrom = spaceHere();
   draftSpace.set(space);
-  namingSpace.set(space.id);
+  draftPicks.set(picks);
   setSpaceHere(space.id);
   return space;
 }
 
-export const addSpace = (space: Space) => change(["space", "add", JSON.stringify(space)], { spaces: (list) => (list.some((each) => each.id === space.id) ? list : [...list, space]) }, "Couldn't make the space");
+/** Cancel, Esc: back where New space was asked, nothing made. */
+export function cancelDraft() {
+  const draft = draftSpace.get();
+  if (cameFrom && cameFrom !== draft?.id) setSpaceHere(cameFrom);
+  draftSpace.set(null);
+  draftPicks.set([]);
+}
+
+/** The Create page's Create: the space made, its picked projects moved in with it. */
+export function createSpace(): Promise<boolean> {
+  const draft = draftSpace.get();
+  if (!draft?.name.trim()) return Promise.resolve(false);
+  const picks = draftPicks.get();
+  draftSpace.set(null);
+  draftPicks.set([]);
+  return change(["space", "add", JSON.stringify(draft), ...picks], { spaces: (list) => (list.some((each) => each.id === draft.id) ? list : [...list, draft]), at: Object.fromEntries(picks.map((id) => [id, draft.id])) }, "Couldn't make the space");
+}
 
 export const editSpace = (id: string, part: Partial<Space>) =>
   change(["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
@@ -127,13 +149,14 @@ export const putChat = (row: Placed, space: string) => change(["space", "put", s
 
 export const foldProject = (project: Project, on: boolean) => change(["space", "fold", project.id, on ? "on" : "off"], { folded: { [project.id]: on } }, `Couldn't ${on ? "close" : "open"} ${project.name}`);
 
-/** A draft space kept, as its first real change asks (a name, a project, a chat): one call, however many ask. */
+/** The Create page's space made before Create, as something put in it asks (a project, a chat): one call, however many
+ *  ask; still unnamed, it's Untitled. */
 let keeping: Promise<boolean> | null = null;
 export function keepDraft(): Promise<boolean> {
   const draft = draftSpace.get();
   if (!draft) return keeping ?? Promise.resolve(true);
-  draftSpace.set(null);
-  keeping = addSpace(draft).finally(() => (keeping = null));
+  if (!draft.name.trim()) draftSpace.set({ ...draft, name: "Untitled" });
+  keeping = createSpace().finally(() => (keeping = null));
   return keeping;
 }
 
