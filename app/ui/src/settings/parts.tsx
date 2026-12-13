@@ -44,8 +44,9 @@ export function SettingsPage({
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div className={cx("min-h-0 flex-1", scrollable ? "overflow-y-auto scroll-gutter" : "flex flex-col overflow-hidden")}>
           <div className={cx("mx-auto flex w-full max-w-settings flex-col px-5 pt-page-top", scrollable ? "pb-12" : "min-h-0 flex-1")}>
-            <header className="flex shrink-0 items-start gap-4 py-3">
-              <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            {/* Too narrow for both (the Library's pane), the actions wrap under the title. */}
+            <header className="flex shrink-0 flex-wrap items-start gap-4 py-3">
+              <div className="flex min-w-0 flex-1 basis-48 items-center gap-3.5">
                 {mark}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <h1 ref={heading} tabIndex={-1} className="text-page-title font-medium outline-none">

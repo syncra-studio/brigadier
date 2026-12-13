@@ -100,13 +100,14 @@ export function ScheduledPage({ picked }: { picked: string }) {
 /** No schedules yet: what one is, New schedule, and three to start from, as Notes' starters are drawn. */
 function Empty({ onNew }: { onNew: (seed: Seed) => void }) {
   return (
-    <div className="m-auto flex w-full max-w-lg flex-col items-center gap-5 px-6">
+    <div className="@container m-auto flex w-full max-w-lg flex-col items-center gap-5 px-6">
       <EmptyState variant="centered" icon={Clock} title={W.none} detail={W.noneLine} className="py-0" />
       <Button onClick={() => onNew({})}>
         <Plus />
         {W.new}
       </Button>
-      <div className="grid w-full grid-cols-3 gap-3">
+      {/* Two to a row where the page is narrow (the Library's pane). */}
+      <div className="grid w-full grid-cols-2 gap-3 @min-card-narrow:grid-cols-3">
         {SCHEDULE_STARTERS.map((each, at) => (
           <StarterCard key={each.name} icon={STARTER_ICONS[at]!} name={each.name} line={whenWords(each.when)} onClick={() => onNew({ name: each.name, prompt: each.prompt, when: each.when })} />
         ))}

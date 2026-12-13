@@ -12,14 +12,11 @@ import { Stack, StickyNote } from "../icons/tab";
 import { errorText, run, store } from "../onboarding/api";
 import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
-import { openNote } from "../notes/route";
-import { openScheduled } from "../scheduled/route";
 import { Clock } from "../icons/source";
-import { prPageHash } from "../pull-requests/route";
 import { SearchField } from "../settings/archived-toolbar";
-import { openExtensions } from "../settings/plugins-nav";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
+import { type PagePane, PagePaneView } from "./library-pages";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
 import { ALL, type Space } from "./space";
@@ -31,13 +28,13 @@ import { plural, SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
  * The Library: takes the window's edge with no row above it. Its rail holds Projects, then Pull requests, Scheduled, Notes and
- * Extensions (each its sheet), and Archive last, with the traffic lights inside its top, and at its foot only a left arrow back
- * to the sidebar and the gear.
- * Beside a hairline sits the bare pane on the window's ground, wide for Projects and ~336px for the rest.
+ * Extensions (each the page its sheet shows, in place), and Archive last, with the traffic lights inside its top, and at its
+ * foot only a left arrow back to the sidebar and the gear.
+ * Beside a hairline sits the bare pane on the window's ground, ~336px for Archive and wide for the rest.
  */
 
-type Pane = "projects" | "archive";
-const VALID_PANES: readonly Pane[] = ["projects", "archive"];
+type Pane = "projects" | PagePane | "archive";
+const VALID_PANES: readonly Pane[] = ["projects", "pulls", "scheduled", "notes", "extensions", "archive"];
 const KEY = "library";
 
 function readPane(): Pane {
@@ -83,9 +80,7 @@ export function FootButton({ tip, shortcut, side = "top", className, ...props }:
   );
 }
 
-// Pull requests, Notes, Scheduled and Extensions have no pane: their rows open their sheets.
-const OPENS = { pulls: () => void (window.location.hash = prPageHash()), notes: () => openNote(), scheduled: () => openScheduled(), extensions: () => openExtensions() };
-const PARTS: { pane: Pane | keyof typeof OPENS; label: string; icon: ReactNode }[] = [
+const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
   { pane: "projects", label: "Projects", icon: <Stack /> },
   { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
   { pane: "scheduled", label: "Scheduled", icon: <Clock /> },
@@ -128,7 +123,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
             type="button"
             aria-current={each.pane === pane ? "page" : undefined}
             className="app-no-drag library-tile"
-            onClick={() => (each.pane === "projects" || each.pane === "archive" ? show(each.pane) : (OPENS[each.pane](), close()))}
+            onClick={() => show(each.pane)}
           >
             {each.icon}
             {each.label}
@@ -150,8 +145,10 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
       <section aria-label={label} className="app-drag library-pane flex min-w-0 shrink-0 flex-col overflow-hidden">
         {pane === "projects" ? (
           <ProjectsPane spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
-        ) : (
+        ) : pane === "archive" ? (
           <ArchivePane onClose={close} />
+        ) : (
+          <PagePaneView pane={pane} />
         )}
       </section>
     </div>

@@ -1,3 +1,5 @@
+import { openInPlace } from "../sidebar/in-place";
+
 /*
  * The Notes page: `#notes`, and `#notes/<project>/<note>` with a note open. Every project's notes in the sidebar, a note
  * opened or made in the main area with no tab.
@@ -42,10 +44,14 @@ export function ownNote(actions: OwnNote): () => void {
 }
 export const openOwn = () => own;
 
-/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept. */
+/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept: in the Library's
+ *  pane where it shows, else the sheet. */
 export function openNote(open?: OpenNote): void {
   const segment = open ? (open.project === "" ? NONE_SEGMENT : encodeURIComponent(open.project)) : "";
-  const go = () => void (window.location.hash = open ? `${PREFIX}/${segment}/${encodeURIComponent(open.note)}` : PREFIX);
+  const go = () => {
+    if (notesPageOf(window.location.hash) === null && openInPlace("notes", open ?? null)) return;
+    window.location.hash = open ? `${PREFIX}/${segment}/${encodeURIComponent(open.note)}` : PREFIX;
+  };
   if (leaving) leaving(go);
   else go();
 }
