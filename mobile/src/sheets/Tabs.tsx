@@ -218,7 +218,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
         </View>
       )}
 
-      <Text style={group.heading}>Session</Text>
+      <Text style={group.heading}>Chat</Text>
       <Card>
         <Line icon={icon(Dock)} end={chevron} onPress={() => inSheet({ kind: "terminals", fromTabs: true })} label={TERMINAL_WORDS.name}>
           <Text style={st.lineText}>{TERMINAL_WORDS.name}</Text>

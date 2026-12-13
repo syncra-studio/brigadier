@@ -71,12 +71,12 @@ export const STATUS: Record<Status, { label: string; variant: "success" | "warni
 
 /** What removing one does, before it goes. */
 export function removeLine(item: Item): string {
-  if (item.kind === "server") return "Removes it from Brigadier's library. Sessions already running keep it until they end.";
+  if (item.kind === "server") return "Removes it from Brigadier's library. Chats already running keep it until they end.";
   const folders = item.folders ?? [];
   return [
     item.from
-      ? "It leaves Brigadier's list, the / menu and brigadier skill, and Brigadier stops giving it to new sessions. Agents already running keep it until they end."
-      : "It leaves Brigadier's list, the / menu and brigadier skill, its copy is deleted, and Brigadier stops giving it to new sessions.",
+      ? "It leaves Brigadier's list, the / menu and brigadier skill, and Brigadier stops giving it to new chats. Agents already running keep it until they end."
+      : "It leaves Brigadier's list, the / menu and brigadier skill, its copy is deleted, and Brigadier stops giving it to new chats.",
     folders.length > 0 && `Your own ${folders.length === 1 ? "folder stays" : "folders stay"}: ${folders.join(", ")}. An agent's own CLI may still find the skill there.`,
     "Add it again to bring it back.",
   ]

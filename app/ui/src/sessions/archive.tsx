@@ -68,7 +68,7 @@ export function archiveRows(rows: SessionRow[]) {
   };
   undo = back;
   const id = toastManager.add({
-    title: rows.length > 1 ? `Archived ${rows.length} sessions` : "Archived session",
+    title: rows.length > 1 ? `Archived ${rows.length} chats` : "Archived chat",
     type: "neutral",
     timeout: UNDO_MS,
     data: { actions: [{ label: "Undo", run: back }] },
@@ -138,7 +138,7 @@ export function useArchiveKeys(order: SessionRow[], active: string | null, onHom
 function useArchiveTarget(row: SessionRow) {
   const pick = usePicked();
   const several = pick.length > 1 && pick.some((each) => each.id === row.id);
-  return { rows: several ? pick : [row], label: several ? `Archive (${pick.length})` : "Archive session" };
+  return { rows: several ? pick : [row], label: several ? `Archive (${pick.length})` : "Archive chat" };
 }
 
 export function ArchiveMenuItem({ row }: { row: SessionRow }) {

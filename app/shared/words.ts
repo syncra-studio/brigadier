@@ -95,7 +95,7 @@ export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";
 export const STARTED_STATUS: Record<StartedStatus, string> = { working: "Working", needs: "Needs you", done: "Done", stopped: "Stopped", failed: "Failed" };
 
 /** A worktree's setup, by how it went: while it runs, the whole start, its worktree then its agent; once done, the worktree it left. */
-export const SETUP_TITLES = { running: "Starting the session", done: "Started the session", failed: "Couldn't start the session" };
+export const SETUP_TITLES = { running: "Starting the chat", done: "Started the chat", failed: "Couldn't start the chat" };
 
 /** The old app's setupStepWords; Rust has already folded the states and ordered the steps. */
 export function setupStepWords(step: SetupStep): string {
@@ -127,7 +127,7 @@ export const setupStepError = (step: SetupStep) =>
 export const REWIND_CANT: Record<string, string> = {
   unreadable: "Files stay: this turn's snapshot couldn't be read.",
   not_git: "Files can't go back: this folder isn't a git folder.",
-  no_folder: "Files can't go back: this session's folder is missing.",
+  no_folder: "Files can't go back: this chat's folder is missing.",
   missing: "Files can't go back: no snapshot was taken of this turn.",
 };
 
@@ -136,7 +136,7 @@ const FORK_FILES: Record<"snapshot" | "none" | "gone" | "sourceGone", string> = 
   snapshot: "Files as they were at this message",
   none: "Today's files: this message has no snapshot",
   gone: "Files as they were · their commit is gone, so it starts from today's base",
-  sourceGone: "Today's files: the session it came from is gone",
+  sourceGone: "Today's files: the chat it came from is gone",
 };
 
 // Proposed words: each repo of a folder chat by where its copy's files come from [D3105].
@@ -337,7 +337,7 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
         ? { words: item.live ? `Model for next turn: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
         : { words: `This request went to ${item.to}`, tip: item.from ? `The agent sent this request on from ${item.from}.` : "The agent sent this request on to another model." };
     case "stopped": {
-      const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New session"} stopped it` : "Stopped";
+      const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New chat"} stopped it` : "Stopped";
       return { words: item.ms === null ? who : `${who} after ${duration(item.ms)}` };
     }
     // A worker's Pause, in its own thread: Resume carries it on [D90].
@@ -447,7 +447,7 @@ export const startFailed = (title: string, error: string) => `Couldn’t start t
 
 /** Where a fork came from [D48]: "Forked from", the source by its title or, gone, "another session". */
 export const FORKED_FROM = "Forked from";
-export const forkedSource = (chat: boolean) => `another ${chat ? "chat" : "session"}`;
+export const forkedSource = (chat: boolean) => "another chat";
 export const forkedAfter = (where: "worktree" | null, summary: boolean) => `${where === "worktree" ? " · works in a new worktree" : ""}${summary ? " · started from a summary" : ""}`;
 /** Big files and nested repositories its snapshot doesn't hold [D1068] (proposed). */
 export const tooBigToCopy = (leftOut: readonly string[]) => `Too big to copy: ${leftOut.join(", ")}`;
@@ -460,7 +460,7 @@ export const IMAGE_WORDS = {
   missing: "The image isn't available.",
 };
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil; whether a project is one of its spaces (never "pin": pins are the tiles and pinned sessions). */
-export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention", inSidebar: "In the sidebar", notInSidebar: "Everything else, newest first", addToSidebar: "Add to sidebar", removeFromSidebar: "Remove from sidebar" } as const;
+export const SIDEBAR_WORDS = { untitled: "New chat", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A chat needs your attention", inSidebar: "In the sidebar", notInSidebar: "Everything else, newest first", addToSidebar: "Add to sidebar", removeFromSidebar: "Remove from sidebar" } as const;
 export const newSessionIn = (project: string) => `New session in ${project}`;
 /** A chat's own tab, the title over its thread: untitled, and its "…" [D45]. */
 export const CHAT_TAB_WORDS = { untitled: "Chat", actions: "Chat actions" } as const;

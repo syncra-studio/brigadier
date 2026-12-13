@@ -236,7 +236,7 @@ export function Agent({ name }: { name: string }) {
   const changePath = () =>
     askText(`Run ${agent.label} from another program`, agent.path ?? "", { message: "Its full path on your computer." }).then((path) => {
       if (path === null) return;
-      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your computer runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
+      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your computer runs it with --version to check it is ${agent.label}, then for every ${agent.label} chat.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
     });
   const allModels = agent.models ?? [];
   const models = [...allModels.filter((each) => !each.legacy)].sort((a, b) => Number(Boolean(b.default)) - Number(Boolean(a.default)));

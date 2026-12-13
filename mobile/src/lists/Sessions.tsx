@@ -208,7 +208,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // The bar's ⋯: what the list's foot held, as an iOS menu; the search, iOS's own bar under the large title.
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerSearchBarOptions: { placeholder: "Search sessions", autoCapitalize: "none", hideWhenScrolling: false, onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text) },
+      headerSearchBarOptions: { placeholder: "Search chats", autoCapitalize: "none", hideWhenScrolling: false, onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text) },
     });
   }, [navigation]);
 
@@ -267,7 +267,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       <Menu label={<UIImage assetName="Desk/SettingsSlider" size={13} color={color.faintForeground} modifiers={[resizable(), aspectRatio({ contentMode: "fit" }), frame({ width: 13, height: 13 })]} />} modifiers={[accessibilityLabel("View")]}>
         <UISection title="Organize">
           <Toggle label="By projects" isOn={v.grouping === "projects"} onIsOnChange={() => (haptic.select(), setView({ grouping: "projects" }))} />
-          <Toggle label="By sessions" isOn={v.grouping === "sessions"} onIsOnChange={() => (haptic.select(), setView({ grouping: "sessions" }))} />
+          <Toggle label="By chats" isOn={v.grouping === "sessions"} onIsOnChange={() => (haptic.select(), setView({ grouping: "sessions" }))} />
         </UISection>
         <UISection title="Sort by">
           <Toggle label="Your last message" isOn={v.sort === "sent"} onIsOnChange={() => (haptic.select(), setView({ sort: "sent" }))} />
@@ -287,7 +287,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   );
 
   const sections: Section[] = needle
-    ? found.length ? [{ key: "found", title: "Sessions", open: true, data: found.map((row): Line => ({ kind: "row", row, indent: false, snippet: snippets.get(`${row.mac}:${row.id}`) })) }] : []
+    ? found.length ? [{ key: "found", title: "Chats", open: true, data: found.map((row): Line => ({ kind: "row", row, indent: false, snippet: snippets.get(`${row.mac}:${row.id}`) })) }] : []
     : !ready && !rows.length && !needs.length
       ? []
       : [
@@ -373,7 +373,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         )
       }
       // Nothing to show yet: the loader fills where the rows will come, as the launch screen left it.
-      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : <View style={[{ height: tall * 0.6 }, down && st.trouble]}>{down ? <Trouble title={line(paired!.status[down.pk] ?? "cancelled", down)}>{onConnect ? <DialogButton title="Try again" size="lg" onPress={() => onConnect(down)} /> : null}</Trouble> : <Loader words={CONNECTION_WORDS.connecting} />}</View>}
+      ListEmptyComponent={needle ? <Text style={st.empty}>{`No chats match “${needle}”`}</Text> : <View style={[{ height: tall * 0.6 }, down && st.trouble]}>{down ? <Trouble title={line(paired!.status[down.pk] ?? "cancelled", down)}>{onConnect ? <DialogButton title="Try again" size="lg" onPress={() => onConnect(down)} /> : null}</Trouble> : <Loader words={CONNECTION_WORDS.connecting} />}</View>}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />
@@ -387,7 +387,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), setPicked(null))} hitSlop={8}>
             <Text style={st.barAction}>Done</Text>
           </Pressable>
-          <Text style={st.barText}>{picked.size ? `${plural(picked.size, "session", "sessions")} selected` : "Select sessions"}</Text>
+          <Text style={st.barText}>{picked.size ? `${plural(picked.size, "chat", "chats")} selected` : "Select chats"}</Text>
           <View style={st.barEnd}>
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: !picked.size }} disabled={!picked.size} onPress={() => (haptic.rigid(), deletePicked())} hitSlop={8}>
               <Text style={[st.barAction, { color: color.destructive }, !picked.size && { color: color.faintForeground }]}>Delete</Text>
@@ -402,7 +402,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       // Just archived: Undo a few seconds, as the desktop's toast.
       <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={st.bottomBar}>
         <Glass style={st.bar}>
-          <Text style={[st.barText, { textAlign: "left" }]} numberOfLines={1}>{undo.rows.length === 1 ? `Archived “${undo.rows[0]!.title || SIDEBAR_WORDS.untitled}”` : `Archived ${plural(undo.rows.length, "session", "sessions")}`}</Text>
+          <Text style={[st.barText, { textAlign: "left" }]} numberOfLines={1}>{undo.rows.length === 1 ? `Archived “${undo.rows[0]!.title || SIDEBAR_WORDS.untitled}”` : `Archived ${plural(undo.rows.length, "chat", "chats")}`}</Text>
           <Pressable accessibilityRole="button" onPress={undoArchive} hitSlop={8}>
             <Text style={st.barAction}>Undo</Text>
           </Pressable>

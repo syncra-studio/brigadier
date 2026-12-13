@@ -22,7 +22,7 @@ import { SettingsSection } from "./parts";
 
 /** How a profile started and how many sessions are on it. */
 const profileLine = (sessions: number, importedFrom?: string): string =>
-  `${importedFrom ? `Imported from ${importedFrom}` : "Started empty"} · ${sessions === 0 ? "No sessions" : plural(sessions, "session")}`;
+  `${importedFrom ? `Imported from ${importedFrom}` : "Started empty"} · ${sessions === 0 ? "No chats" : plural(sessions, "chat")}`;
 
 const profileHref = (id: string) => `#settings/browser/profile/${encodeURIComponent(id)}`;
 
@@ -73,8 +73,8 @@ export function ProfilesSection() {
         </DragDropProvider>
       </SettingsCard>
       <SettingsCard>
-        <SettingsRow label="New sessions start on" description="You can switch any session from the browser toolbar">
-          <Select label="New sessions start on" value={fallback.id} onChange={(id) => void makeDefaultProfile(id)} options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
+        <SettingsRow label="New chats start on" description="You can switch any chat from the browser toolbar">
+          <Select label="New chats start on" value={fallback.id} onChange={(id) => void makeDefaultProfile(id)} options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
         </SettingsRow>
       </SettingsCard>
       <ProfileDialog open={creating} onOpenChange={setCreating} />

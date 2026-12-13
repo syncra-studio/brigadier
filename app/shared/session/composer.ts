@@ -17,7 +17,7 @@ export const LEVEL_WORDS: { level: PermissionLevel; label: string; detail: strin
   { level: "full", label: "Full access", detail: "Unrestricted access to the internet and all your files" },
 ];
 /** The levels menu's question, and its line where the folder isn't trusted. */
-export const LEVEL_MENU = { question: "How should the agent’s actions be approved?", untrusted: "This folder isn't trusted, so sessions here ask first. Change it in the project's settings." } as const;
+export const LEVEL_MENU = { question: "How should the agent’s actions be approved?", untrusted: "This folder isn't trusted, so chats here ask first. Change it in the project's settings." } as const;
 /** Full access's confirm and what it reaches, capitalised as its picker row. */
 export const FULL_ACCESS_WORDS = { title: "Turn on Full access?", body: "Agents can use all of these without asking.", confirm: "Turn on Full access", reaches: ["Files", "Commands", "Internet"] } as const;
 
@@ -56,7 +56,7 @@ export const MENU_NOTES = { searching: "Searching…", noResults: "No results", 
 export const commandHeading = (command: { kind: keyof typeof KIND_HEADINGS; library?: boolean; from?: string }) => (command.from ? `From ${command.from} · runs there` : KIND_HEADINGS[commandGroup(command)]);
 
 /** The /new and /overnight commands' words; /new is also typed /clear [D54]. */
-export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new session, and stay here", aliases: ["clear", "reset"] };
+export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new chat, and stay here", aliases: ["clear", "reset"] };
 
 /** Brigadier's own controls in every chat's `/` list: each opens its own, the CLI's text never sent [D54]. */
 export const OWN_COMMANDS = [
@@ -182,7 +182,7 @@ export const switchAsk = (name: string, fork = false, connections?: Connections 
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;
 /** A queued message Rust couldn't send; one to a worker can go to the session instead; a widget's response can only be deleted. */
 export const stuckWords = (error: string, toWorker: boolean, widget = false) =>
-  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the session instead." : "Edit or delete it to go on."}`;
+  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the chat instead." : "Edit or delete it to go on."}`;
 
 /** The queued row Rust couldn't send; a widget's response refused drops the edits it sent. */
 export function useStuck<Q extends { id: string; error?: string }>(items: readonly Q[] | undefined) {

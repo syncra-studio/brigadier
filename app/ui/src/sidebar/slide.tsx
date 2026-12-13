@@ -194,7 +194,7 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
 /** Rows to come, until the first list arrives. */
 function Loading() {
   return (
-    <div role="status" aria-label="Loading sessions" className="flex flex-col gap-1 px-2 pt-2">
+    <div role="status" aria-label="Loading chats" className="flex flex-col gap-1 px-2 pt-2">
       {[0, 1, 2].map((each) => (
         <Skeleton key={each} className="h-6" />
       ))}

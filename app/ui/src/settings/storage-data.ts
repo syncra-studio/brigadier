@@ -133,7 +133,7 @@ async function free(groups: readonly Group[]): Promise<void> {
       patch({ sizes });
     } catch (cause) {
       const why = errorText(cause);
-      failed.push(`“${holder.title || "New session"}”: ${why === "disconnected" ? "Brigadier isn't running" : why}`);
+      failed.push(`“${holder.title || "New chat"}”: ${why === "disconnected" ? "Brigadier isn't running" : why}`);
       if (why === "disconnected") break;
     }
     done += size;

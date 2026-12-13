@@ -16,7 +16,7 @@ export function ToWorkerChip({ worker, sending = false, onClear }: { worker: Wor
           <WorkerGlyph id={worker.id} />
           <span className="truncate">To {worker.name}</span>
         </TooltipTrigger>
-        <TooltipContent side="bottom">Send to this session instead</TooltipContent>
+        <TooltipContent side="bottom">Send to this chat instead</TooltipContent>
       </Tooltip>
     </>
   );

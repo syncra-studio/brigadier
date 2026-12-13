@@ -113,7 +113,7 @@ export function ForkMenu({
     setHeld(choice);
   };
   const anchor = useRef<HTMLSpanElement>(null);
-  const tooltip = chat ? "Fork chat from here" : "Fork session from here";
+  const tooltip = "Fork chat from here";
   // Read and no agent set up: no row that opens empty.
   const another = !agents || agents.some((group) => !group.unavailable && group.models.length > 0);
   const close = (cancelled: boolean) => {

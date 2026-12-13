@@ -214,10 +214,10 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     }
     if (waitsFor()) return;
     // A file or folder named by its Mac path goes signed, to this session only.
-    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError(`A file or folder from your computer goes only to this session from iPhone, with no To: or /new`) : submitWide(parts, tiles);
+    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles);
     if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, other);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
-    if (to) return void (sent.length > 0 && setError("Clear the To: to send what waits to this session"));
+    if (to) return void (sent.length > 0 && setError("Clear the To: to send what waits to this chat"));
     if (inProject && parts.some(isNew)) return submitNew(parts, tiles);
     if (isEmpty({ parts, attachmentIds: tiles }) && sent.length === 0) {
       // Held with nothing typed, it steers the first queued message [D183].
@@ -307,9 +307,9 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
    */
   const submitNew = (parts: Draft["parts"], tiles: readonly string[]) => {
     const rest = parts.filter((part) => !isNew(part));
-    if (tiles.length > 0) return setError("Remove the files to send this as a new session");
+    if (tiles.length > 0) return setError("Remove the files to send this as a new chat");
     // `side` can't take what waits above the field from here [allow.rs], and they'd wait on here too.
-    if (waitingChips.of(id).length > 0) return setError("What waits above the field can't go to a new session from iPhone: send it here first");
+    if (waitingChips.of(id).length > 0) return setError("What waits above the field can't go to a new chat from iPhone: send it here first");
     if (isEmpty({ parts: rest, attachmentIds: [] })) return;
     // One string, signed as it is.
     const message = plainText(rest).trim();

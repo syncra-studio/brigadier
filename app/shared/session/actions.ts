@@ -171,9 +171,9 @@ export const lostText = (lost: Lost) =>
  */
 export function deleteAsk(rows: { title: string }[], running: number) {
   const one = rows.length === 1 ? rows[0]! : null;
-  const many = `${rows.length} sessions`;
+  const many = `${rows.length} chats`;
   const stop = running > 0 ? ` ${one ? "Its" : "Their"} ${plural(running, "running worker stops", "running workers stop")}.` : "";
-  return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete session" : `Delete ${many}` };
+  return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete chat" : `Delete ${many}` };
 }
 /** Why a delete didn't go: what stayed first, else Rust's reason. */
 export const deleteFailureReason = (reply: Frame) =>

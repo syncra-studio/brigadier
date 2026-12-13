@@ -322,7 +322,7 @@ export function DetailsPage({
         )}
         {item?.sign_in === "cli" && <Through item={item} name={name} actions={actions} onOwnApp={entry?.app ? () => onInstall(true) : undefined} />}
         {item && (
-        <SettingsSection title="Projects" description="Where it's on. New sessions pick up changes." setting="Projects">
+        <SettingsSection title="Projects" description="Where it's on. New chats pick up changes." setting="Projects">
           <RadioGroup
             aria-label="Where it's on"
             value={some ? "some" : "all"}

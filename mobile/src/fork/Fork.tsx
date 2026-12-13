@@ -27,8 +27,8 @@ export function Fork({ id, at, onForked, onClose }: { id: string; at?: string; o
       }
       const offer = { ...(reply as unknown as Offer), ...(at ? { at } : {}) };
       const ok = await confirm({
-        title: "Fork this session?",
-        body: offer.worktree ? "Starts a new session in its own worktree from this answer." : "Starts a new chat from this answer.",
+        title: "Fork this chat?",
+        body: offer.worktree ? "Starts a new chat in its own worktree from this answer." : "Starts a new chat from this answer.",
         confirm: "Fork",
       });
       if (!ok) return onClose();
