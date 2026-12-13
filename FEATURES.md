@@ -14,6 +14,7 @@ says where each one runs.
 - [Simulators](#simulators)
 - [Mockups](#mockups)
 - [Overnight](#overnight)
+- [Scheduled](#scheduled)
 - [Pull requests and git](#pull-requests-and-git)
 - [Capabilities](#capabilities)
 - [Terminal, notes and files](#terminal-notes-and-files)
@@ -250,6 +251,18 @@ can change. [Overnight](https://brigadier.sh/docs/overnight)
 - Review the whole night's changes in one click.
 - Keeps working with the lid closed on Mac, Windows or Linux, when you turn that on.
 - It won't run a night in a folder you haven't trusted.
+
+## Scheduled
+
+Save a New chat with a time: once, every hour, every day, on weekdays or on the days you pick. At its
+time it starts an ordinary new session from that chat, on any agent, while Brigadier is open or in the
+menu bar, with the window closed too. It never takes you away from what you're doing.
+
+- Times follow your computer's clock, right across clock changes.
+- A run that's still working when the next is due skips that one and says so.
+- Missed while Brigadier was closed or the computer slept, it runs once when it's back, and says why
+  it's late.
+- Run one now, turn it off and on, or delete it; its chats stay.
 
 ## Pull requests and git
 
