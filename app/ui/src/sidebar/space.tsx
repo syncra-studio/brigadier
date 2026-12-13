@@ -34,9 +34,6 @@ import { attentionOf, needsYou } from "../../../shared/rows";
 
 /** The space showing every project's sessions. */
 export { ALL } from "./here";
-/** The New project page's slide id, mounted one step past the last space. */
-export const NEW_SPACE = "__new__";
-
 /** What Clear archives: nothing running or asked of you, not a favourite. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 

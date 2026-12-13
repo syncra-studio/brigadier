@@ -4,7 +4,6 @@ import { useSidebar } from "../components/sidebar";
 import { untuckLibrary } from "./library";
 import { rubber, spring, type Spring, SPRINGS, SWIPE } from "./motion";
 import { useSideways } from "./sideways";
-import { NEW_SPACE } from "./space";
 
 /*
  * Horizontal space track and Library swipe driven by native macOS NSEvent phases (sideways.ts).
@@ -56,7 +55,6 @@ type NewStep = {
   open: boolean;
   tint: () => string;
   onOpen: () => void;
-  onSettled: () => void;
 };
 
 /**
@@ -109,9 +107,6 @@ export function useSpaceSwipe(
       ? tr.animate([to, to], { duration: 0, fill: "forwards" })
       : tr.animate([frameAt(fromP), to], { ...spring(how), fill: "forwards" });
     trackAnim.current = run;
-    run.finished.then(() => {
-      if (trackAnim.current === run) latest.current.newStep.onSettled();
-    }, () => {});
   };
   const pullBand = (damped: number) => {
     const el = band.current;
@@ -228,10 +223,7 @@ export function useSpaceSwipe(
       wrapper?.setAttribute("data-swiping", "");
       const maxP = Math.max(cur.count - 1, 0);
       let startP = positionOf();
-      if (!cur.newStep.open) {
-        if (startP <= maxP + 0.01) cur.newStep.onSettled();
-        else startP = maxP;
-      }
+      if (!cur.newStep.open && startP > maxP + 0.01) startP = maxP;
       const startPage = cur.pageAt();
       const slideW = vp.clientWidth || 1;
       const libW = libraryWidth(el, true);
@@ -423,7 +415,7 @@ export function useSpaceSwipe(
     const wasDragging = dropGesture();
     const fromSwipeOpen = swipeOpened.current;
     swipeOpened.current = false;
-    const stillExists = prevSpaceId.current === NEW_SPACE || spaceIds.includes(prevSpaceId.current);
+    const stillExists = spaceIds.includes(prevSpaceId.current);
     const how = fromSwipeOpen ? SPRINGS.swipe : stillExists ? SPRINGS.space : null;
     springTrack(wasDragging ? wasDragging.p : positionOf(), at, how);
     if (wasDragging) settleTint(wasDragging, at, SPRINGS.space);

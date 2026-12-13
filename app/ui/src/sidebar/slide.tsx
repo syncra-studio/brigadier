@@ -44,7 +44,7 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
   return { sections: [], favourites, loose, groups, order: [...favourites, ...visible(loose, active), ...groups.flatMap((group) => group.shown)] };
 }
 
-export function Slide({ each, laid, here, slides, active, loading, projects, naming, tuning, onTuned, onSpace, row, zone }: {
+export function Slide({ each, laid, here, slides, active, loading, projects, naming, onSpace, row, zone }: {
   each: Space;
   laid: Lay;
   /** The slide showing, whose lists take drops. */
@@ -55,9 +55,6 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
   /** Every project, for a new space's offer of those in other spaces. */
   projects: Project[];
   naming: boolean;
-  /** The project just added whose colour and name are being set. */
-  tuning: string | null;
-  onTuned: () => void;
   onSpace: (id: string) => void;
   row: (each: SessionRow, badged: boolean, indent?: boolean) => ReactNode;
   zone: DropZone;
@@ -129,7 +126,7 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
                 </ul>
                 <ClearLine rows={each.rows} />
                 <Level entries={loose} parent={null} depth={0} space={space.id} project={null} active={active} row={row} drop={drop} zone="loose" className="min-h-2 shrink-0 pb-2" />
-                <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} tuning={tuning === project.id} onDone={onTuned} />} />
+                <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
                 <ListSpace space={space.id} />
               </>
             )}

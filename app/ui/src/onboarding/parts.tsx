@@ -129,11 +129,14 @@ export function StepFooter({ onBack, count, primary }: {
 }) {
   const { onClick, busy = false } = primary;
   const blocked = primary.disabled === true || busy;
+  const footer = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.isComposing) return;
-      if (event.target instanceof Element && event.target.closest(OWN_ENTER)) return;
+      // A dialog's own Enter, unless it's the dialog this footer is in (the Add project sheet).
+      const own = event.target instanceof Element && event.target.closest(OWN_ENTER);
+      if (own && !own.contains(footer.current)) return;
       event.preventDefault();
       event.stopPropagation();
       const others = event.altKey || event.shiftKey || event.ctrlKey;
@@ -155,7 +158,7 @@ export function StepFooter({ onBack, count, primary }: {
   }, [onBack, busy]);
 
   return (
-    <footer className="shrink-0 border-t border-divider px-6 py-4">
+    <footer ref={footer} className="shrink-0 border-t border-divider px-6 py-4">
       <div className="mx-auto flex w-full max-w-onboarding items-center gap-2">
         {onBack && (
           <Button
