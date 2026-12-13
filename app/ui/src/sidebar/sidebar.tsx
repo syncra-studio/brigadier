@@ -278,8 +278,9 @@ export function AppSidebar({
   seenRef.current = seen;
   const newFolderOf = useCallback((each: SessionRow) => {
     const { ofRow, within, folders } = seenRef.current;
-    const parent = within(each);
-    void newFolder({ space: ofRow(each), project: each.project, parent: folders.some((one) => one.id === parent) ? parent : null, place: placeOf(each) }, [each.id]);
+    // A run in a live folder: the new one beside that folder, the run taken out.
+    const at = folders.find((one) => one.id === within(each));
+    void newFolder({ space: ofRow(each), project: each.project, parent: (at?.live ? at.parent : at?.id) ?? null, place: placeOf(each) }, [each.id]);
   }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;

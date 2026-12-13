@@ -222,6 +222,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 };
                 put(s, &f, &held)?;
                 for run in runs {
+                    // A loose run goes to the folder's space, as later ones do.
+                    if f.project.is_none() {
+                        s.chats.insert(run.clone(), f.space.clone());
+                    }
                     s.within.insert(run, f.id.clone());
                 }
                 s.folders.push(f);

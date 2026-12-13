@@ -140,7 +140,7 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
         ) : (
           <>
             <SpacesHint only={only} name={space.name} />
-            {each.rows.length === 0 && groups.length === 0 ? (
+            {each.rows.length === 0 && groups.length === 0 && pinned.length === 0 ? (
               <EmptyNewSpace space={space.id} projects={projects} />
             ) : (
               <>
