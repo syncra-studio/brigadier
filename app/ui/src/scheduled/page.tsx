@@ -6,19 +6,22 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { NavList, NavRow, NavSection } from "../components/nav";
 import { Skeleton } from "../components/skeleton";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { Bug, DotsHorizontal, ListBullets, Pencil, Play, Plus, PullRequestOpen } from "../icons";
+import { Bug, DotsHorizontal, Folder, ListBullets, Pencil, Play, Plus, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { Trash } from "../icons/thread";
 import { StarterCard } from "../notes/starters";
 import { useModelGroups } from "../session/model";
 import { useMark } from "../session/turn";
 import { leavePlace } from "../sidebar/in-place";
+import { keepRuns } from "../sidebar/live";
+import { spaceToAdd } from "../sidebar/here";
 import { ProjectBadge, SidebarMark } from "../sidebar/row";
+import { deleteFolder, useSpaces } from "../sidebar/spaces";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
 import { LEVEL_WORDS } from "../../../shared/session/composer";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
@@ -127,6 +130,10 @@ function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }
   const model = groups?.find((each) => each.provider === arg("--backend"))?.models.find((each) => each.id === arg("--model"))?.name ?? arg("--model");
   const level = LEVEL_WORDS.find((each) => each.level === arg("--level"))?.label;
   const next = schedule.on && schedule.next ? `next ${atWords(schedule.next)}` : W.paused;
+  // Its runs folder: in its project's space, a loose one's in the space this window adds to.
+  const spaces = useSpaces();
+  const kept = spaces.folders.find((each) => each.live?.kind === "runs" && each.live.schedule === schedule.id);
+  const space = spaces.list.find((each) => each.id === (kept?.space ?? (project ? spaces.ofProject(project) : spaceToAdd()))) ?? spaces.list[0]!;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-reading flex-col gap-5 px-8 pt-6 pb-8">
@@ -147,6 +154,12 @@ function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }
                   <Pencil />
                   {W.editItem}
                 </DropdownMenuItem>
+                <DropdownMenuCheckboxItem checked={Boolean(kept)} onCheckedChange={(on) => void (on ? keepRuns(schedule, space.id, project?.id ?? null) : kept && deleteFolder(kept, []))}>
+                  <Folder />
+                  Keep runs in a folder
+                </DropdownMenuCheckboxItem>
+                <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">{`Its runs gather in a folder in ${space.name}${project ? `, where ${project.name} is` : ""}.`}</p>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
                   <Trash />
                   {W.delete}

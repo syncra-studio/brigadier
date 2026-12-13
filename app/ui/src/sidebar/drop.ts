@@ -94,7 +94,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
         event.stopPropagation();
         const head = (event.target as Element).closest<HTMLElement>("[data-folder-head]");
         const folder = head?.parentElement;
-        if (!pinning && head && folder?.parentElement === event.currentTarget && folder.dataset.folderId !== id) {
+        if (!pinning && head && folder?.parentElement === event.currentTarget && folder.dataset.folderId !== id && folder.dataset.live === undefined) {
           const box = head.getBoundingClientRect();
           const at = (event.clientY - box.top) / box.height;
           if (at > INTO[0] && (at < INTO[1] || head.querySelector("[aria-expanded=true]"))) return show({ zone, before: null, y: 0, into: folder.dataset.folderId! });

@@ -14,6 +14,7 @@ import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
 import { setSpaceHere } from "./here";
+import { LiveFolderItems } from "./live";
 import { ProjectBadge } from "./row";
 import { SectionLabel } from "./space";
 import { deleteSpace, editSpace, keepDraft, newFolder, newSpace, putProject, useSpaces } from "./spaces";
@@ -84,6 +85,7 @@ export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, ch
               New chat
             </DropdownMenuItem>
             <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+            <LiveFolderItems space={space.id} />
             <SpaceMenuItems space={space} only={only} onRename={onRename} />
             <DropdownMenuSeparator />
           </>
