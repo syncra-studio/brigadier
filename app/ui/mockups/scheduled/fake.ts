@@ -33,11 +33,11 @@ export const SCHEDULES: Schedule[] = [
 export type Run = { at: string; mark?: Mark; line: string; took?: string; quiet?: boolean };
 export const RUNS: Run[] = [
   { at: "Today 09:00", mark: "working", line: "Reading 4 new issues", took: "6 min" },
-  { at: "Fri 09:00", mark: "unread", line: "2 new issues, both labelled", took: "3 min" },
-  { at: "Thu 09:00", mark: "needs", line: "Close #412 as a duplicate?", took: "4 min" },
   { at: "Yesterday 09:00", line: "Ran late at 10:42, the computer was asleep", quiet: true },
-  { at: "Wed 09:00", mark: null, line: "No new issues", took: "1 min" },
+  { at: "Wed 09:00", mark: "unread", line: "2 new issues, both labelled", took: "3 min" },
+  { at: "Tue 09:00", mark: "needs", line: "Close issue 412 as a duplicate?", took: "4 min" },
   { at: "Mon 09:00", line: "Skipped, the last run was still working", quiet: true },
+  { at: "Last Fri 09:00", mark: null, line: "No new issues", took: "1 min" },
 ];
 
 export const STARTERS = ["Every morning, sum up what changed since yesterday", "On weekdays, triage new issues and label them", "Every Monday, update dependencies and open a pull request"];
