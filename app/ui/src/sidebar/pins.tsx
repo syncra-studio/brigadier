@@ -26,7 +26,7 @@ import { House, StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
-import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsOf, useTabs } from "../shell/tab-store";
+import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
 import { sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { SPRINGS, spring } from "./motion";
@@ -275,7 +275,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   const pins = usePins().filter((pin) =>
     pin.kind === "session" || (pin.kind === "tab" && pin.owner)
       ? !every.rows || every.rows.some((row) => row.id === (pin.kind === "session" ? pin.session : pin.owner))
-      : pin.kind === "project"
+      : pin.kind === "project" || ((pin.kind === "note" || pin.kind === "tab") && pin.project)
         ? !every.projects || every.projects.some((project) => project.id === pin.project)
         : true,
   );
@@ -339,9 +339,13 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       if (pin.owner) window.location.hash = `#thread/${encodeURIComponent(pin.owner)}`;
       else newSession(pin.project || null);
       const at = pin.owner || HOME;
-      if (tabsOf(at).tabs.some((tab) => tab.id === pin.tab)) selectTab(at, pin.tab);
-      else if (pin.tabKind === "file" && pin.target) openFile(at, pin.target, { preview: false });
-      else openTab(at, pin.tabKind as TabKind, pin.target);
+      // Read first, as a session not yet shown has none here; else one of its kind and target, as a reopened terminal.
+      void tabsRead(at).then(({ tabs }) => {
+        const open = tabs.find((tab) => tab.id === pin.tab) ?? tabs.find((tab) => tab.kind === pin.tabKind && tab.target === pin.target);
+        if (open) selectTab(at, open.id);
+        else if (pin.tabKind === "file" && pin.target) openFile(at, pin.target, { preview: false });
+        else openTab(at, pin.tabKind as TabKind, pin.target);
+      });
     } else if (pin.kind === "project") (newSession(pin.project), showProject(pin.project, false));
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
@@ -404,7 +408,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     const label = activeNoteTitle || UNTITLED_NOTE;
     const icon = activeNoteEmoji ? <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">{activeNoteEmoji}</span> : <StickyNote />;
     offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label, icon));
-  } else if (frontTab && frontTab.kind !== "new") {
+  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note") {
     const label = tabName(frontTab);
     const Icon = TAB_KINDS[frontTab.kind].icon;
     const icon = frontTab.kind === "file" ? <FileIcon name={label} /> : <Icon />;

@@ -11,6 +11,7 @@ import { errorText, run, store } from "../onboarding/api";
 import { openProject } from "../projects/store";
 import { pinProject, setProject, type Project } from "../projects/projects";
 import { openRemoveProject } from "../projects/remove";
+import { PinMenuItem } from "./pin-menu";
 import { archiveRows } from "../sessions/archive";
 import type { SessionRow } from "./words";
 import { fileManager } from "../../../shared/files";
@@ -33,6 +34,7 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         {project.pinned ? <Unpin /> : <Pin />}
         {project.pinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
+      <PinMenuItem place={{ kind: "project", project: project.id, label: project.name }} />
       <DropdownMenuItem onClick={() => asking.set({ project })}>
         <Pencil />
         Rename

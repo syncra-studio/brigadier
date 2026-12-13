@@ -127,3 +127,7 @@ export function toggleNotePin(project: string, note: string, label: string, emoj
 export function dropNotePin(note: string): void {
   for (const pin of shown) if (pin.kind === "note" && pin.note === note) unpin(pin.id);
 }
+
+export function dropDevicePin(device: string): void {
+  for (const pin of shown) if (pin.kind === "device" && pin.device === device) unpin(pin.id);
+}
