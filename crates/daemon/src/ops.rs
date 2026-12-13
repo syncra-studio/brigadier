@@ -20,7 +20,7 @@ use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 64] = [
+const ROUTED: [&str; 66] = [
     // Computer use [D913], Simulators, Voice [D151], Warm [D202], and routed CLI verbs.
     "computer",
     "sim",
@@ -40,6 +40,8 @@ const ROUTED: [&str; 64] = [
     "rename",
     "pin",
     "pins",
+    "space",
+    "folder",
     "schedule",
     "place",
     "join",
@@ -163,15 +165,7 @@ pub(super) fn serve(
                 let partial = req["partial"] == true;
                 let ready = s.ready && (partial || !s.indexing);
                 if ready {
-                    let _ = out.send(snapshot(
-                        &re,
-                        s.n,
-                        &s.rows,
-                        &s.projects,
-                        &s.lid,
-                        s.indexing,
-                        s.usage,
-                    ));
+                    let _ = out.send(snapshot(&re, &s));
                 }
                 let waiting = (!ready).then_some(re);
                 s.subs.insert(

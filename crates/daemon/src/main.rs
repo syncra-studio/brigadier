@@ -99,6 +99,8 @@ struct State {
     indexing: bool,
     rows: BTreeMap<String, Value>,
     projects: BTreeMap<String, Value>,
+    /// The spaces and folders as last sent, and what marks the rows and projects.
+    spaces: brigadier_core::spaces::Saved,
     lid: Value,
     /// When the accounts as kept last changed (`usage::stamp`).
     usage: u64,

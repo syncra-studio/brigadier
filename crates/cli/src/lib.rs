@@ -54,6 +54,7 @@ mod setup;
 mod side;
 pub mod signin;
 pub mod sim;
+mod spaces;
 mod start;
 mod storage;
 mod switching;
@@ -219,7 +220,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
-        | "storage" | "voice" | "sim" | "pins" | "schedule" => &[][..],
+        | "storage" | "voice" | "sim" | "pins" | "schedule" | "space" | "folder" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -320,7 +321,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     core::write_atomic(
                         &dir.join("session.json"),
                         serde_json::to_string_pretty(&spec)?.as_bytes(),
-                    )?
+                    )?;
+                    // Out of a folder that no longer takes it.
+                    let _ = core::spaces::settle(data);
                 }
             }
             Ok(json!({"ok": true, "at": index::touched(&dir)}))
@@ -430,6 +433,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "routing" => routing::run(data, args),
         "plugins" => plugins::run(data, args),
         "pins" => pins::run(data, args),
+        "space" | "folder" => spaces::run(data, args),
         "schedule" => schedules::run(data, args),
         "models" | "set" => models::run(data, args),
         "accounts" | "switching" | "switch" | "rebirth" | "reconnect" => accounts::run(data, args),
