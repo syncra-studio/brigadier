@@ -5,7 +5,7 @@ import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, u
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
-import { backgroundBounds, cancelTabCleanup, messageOf, runFillSecret, sameAddress, scheduleAgentTabCleanup } from "./agent-extras";
+import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, messageOf, runFillSecret, sameAddress, scheduleAgentTabCleanup } from "./agent-extras";
 import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
@@ -39,10 +39,14 @@ export function installBrowserAgent(): void {
       return;
     }
     const before = ending.get(call.driver) ?? Promise.resolve();
-    if (call.op.op === "gone") return unseenOf(call.driver).forEach(closeUnseen);
+    if (call.op.op === "gone") {
+      unseenOf(call.driver).forEach(closeUnseen);
+      return closeGoneAgentTabs(call.driver);
+    }
     // Offscreen thumbnail capture of an HTML mockup: main's, no tab and no hold.
     if (call.op.op === "check") return void window.brigadierShell.checkMockup(String(call.op.url), call.op.viewport === "mobile" ? "mobile" : "desktop").catch((error) => ({ ok: false, blank: true, errors: [messageOf(error)], png: null })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
+    cancelAgentTabCleanup(call.driver);
     const ran = before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call)));
     // Its next calls wait for the page an open goes to, so two opens at once go on in its tab one after the other.
     if (call.op.op === "open") ending.set(call.driver, Promise.race([ran, wait(50_000)]).catch(holdChangeFailed));

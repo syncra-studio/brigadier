@@ -75,8 +75,8 @@ const KEYS: [(&str, &[&str]); 34] = [
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),
-    // Minutes before idle agent-opened browser tabs auto-close ("0" = never).
-    ("agent_tab_cleanup_mins", &["0", "5", "15", "30", "60"]),
+    // Minutes before idle agent-opened browser tabs auto-close ("0" = never); 15 unless set.
+    ("agent_tab_cleanup_mins", &["15", "0", "5", "30", "60"]),
     // Agents may use the apps on this Mac; off until the user turns it on [D911, D912].
     ("computer_use", SWITCH_OFF),
     // An agent cursor shows where computer use acts; on unless turned off [D956].
