@@ -4,7 +4,6 @@
 import { useEffect, useState } from "react";
 
 import {
-  buildOptionMessage,
   type Mockup,
   type MockupOption,
   mockupTarget,
@@ -21,12 +20,13 @@ import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
 import { Grid } from "../icons/tab";
 import { intoQuestion } from "../components/composer/question-kept";
 import { daemonRun } from "../session/composer";
-import { answerWith, openQuestion } from "../session/decisions";
+import { openQuestion } from "../session/decisions";
 import { base64 } from "../session/files";
 import { sendMessage } from "../session/sent";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
 import { clearMockupPins, formatNotesMessage, type MockupPin, updateMockupPins, useMockupPins } from "./notes";
 import { PinLayer } from "./pins";
+import { sendBuild } from "./card";
 import { useMockupById, useSessionMockups } from "./store";
 
 function listed(letters: readonly string[]): string {
@@ -118,10 +118,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     openTab(owner, "mockup", mockupTarget(id, key));
   };
 
-  // A question waiting with answers given takes it as its open question's answer, so they aren't lost.
   const build = (option: MockupOption) => {
-    const text = buildOptionMessage(mockup, option);
-    if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] })) void sendMessage(daemonRun, owner, text);
+    sendBuild(owner, mockup, option);
     selectTab(owner, CHAT);
   };
 

@@ -4,6 +4,7 @@
 
 pub mod instructions;
 pub(crate) mod mockup;
+pub use mockup::caller_paths as mockup_paths;
 mod show;
 pub(crate) mod skills;
 

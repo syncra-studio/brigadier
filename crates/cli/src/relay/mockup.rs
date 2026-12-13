@@ -134,6 +134,41 @@ fn parse_option_spec(raw: &str) -> Result<ParsedOption, String> {
     })
 }
 
+/// The caller's side, before the daemon: an option's relative file found in the caller's folder
+/// goes as its full path; one not there stays as typed, for the session's folder.
+pub fn caller_paths(mut args: Vec<String>) -> Vec<String> {
+    let Ok(here) = std::env::current_dir() else {
+        return args;
+    };
+    if args.first().map(String::as_str) != Some("mockup") {
+        return args;
+    }
+    let values = super::spec("mockup").map_or(&[][..], |s| s.1);
+    // `file` the whole value (`--file`), else the last of "<name>|<why>|<file>".
+    let full = |raw: &str, whole: bool| {
+        let (head, file) = match raw.rsplit_once('|') {
+            Some((h, f)) if !whole => (Some(h), f),
+            _ => (None, raw),
+        };
+        let found = here.join(file.trim());
+        if file.trim().is_empty() || file.contains("://") || !found.is_file() {
+            return raw.to_string();
+        }
+        let found = found.to_string_lossy();
+        head.map_or_else(|| found.to_string(), |h| format!("{h}|{found}"))
+    };
+    for i in 1..args.len() {
+        let before = args[i - 1].as_str();
+        args[i] = match before {
+            "--file" => full(&args[i], true),
+            "--option" => full(&args[i], false),
+            _ if !args[i].starts_with('-') && !values.contains(&before) => full(&args[i], false),
+            _ => continue,
+        };
+    }
+    args
+}
+
 fn resolve_file(cwd: &Path, raw: &str) -> Result<PathBuf, String> {
     let p = Path::new(raw);
     let full = if p.is_absolute() {
@@ -423,6 +458,7 @@ pub(super) fn run(
 /// App & mobile RPC:
 /// - `brigadier mockup <session>` -> list session's mockups
 /// - `brigadier mockup <session> page <mid> <key>` -> return raw HTML of an HTML option (mobile)
+/// - `brigadier mockup <session> send <text> --cid <cid>` -> Build's message, as `send`
 pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let session = args.get(1).map(String::as_str).unwrap_or("");
     core::check_id(session)?;
@@ -445,6 +481,11 @@ pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
             let file = record::files_dir(&dir, mid).join(format!("{key}.html"));
             let html = fs::read_to_string(&file)?;
             Ok(json!({"ok": true, "html": html}))
+        }
+        // Build's message: never the answer to a question waiting on its own card, which stays open.
+        Some("send") => {
+            let send = [&["send".into(), session.into()], &args[3..]].concat();
+            crate::send::message(data, &send, false)
         }
         Some(other) => Err(io::Error::other(format!(
             "Unknown mockup subcommand: {other}"
