@@ -1,0 +1,21 @@
+@import "../../src/theme.css";
+/* The mockup pages' own classes, which theme.css doesn't scan for. */
+@source "./";
+/* The side panel isn't answered by the fake daemon, as in pages/mockup.css. */
+[data-slot="side"] { display: none; }
+
+/* shortcut: theme.css's .theme-light leaves these dark; filled here for this mockup only, no new token. */
+.theme-light {
+  --color-primary-fg: #ffffff;
+  --color-muted: #e8e8e8;
+  --color-summary-edge: rgb(0 0 0 / 9%);
+  --color-surface-under: #f0f0f0;
+  --color-fill-faint: rgb(0 0 0 / 2%);
+  --color-fill-active: rgb(0 0 0 / 10%);
+  --color-composer: #f4f4f4;
+  --color-bubble: #f0f0f0;
+  --color-chat-foreground: #1d1d1d;
+  --color-code-card: #f6f6f6;
+  --color-code-card-edge: rgb(0 0 0 / 9%);
+  --color-rail-glass: rgb(255 255 255 / 70%);
+}
