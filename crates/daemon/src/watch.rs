@@ -205,7 +205,10 @@ pub(super) fn watch(
 fn marked(list: Vec<Mockup>, marks: &[(String, MockupMark)]) -> Value {
     list.into_iter()
         .map(|mockup| {
-            let mark = marks.iter().find(|(id, _)| *id == mockup.id).map(|(_, m)| m);
+            let mark = marks
+                .iter()
+                .find(|(id, _)| *id == mockup.id)
+                .map(|(_, m)| m);
             let mut shown = json!(mockup);
             if let Some(mark) = mark {
                 shown["n"] = mark.n.into();

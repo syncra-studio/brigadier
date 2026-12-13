@@ -38,7 +38,14 @@ impl Thread {
             let title = row["mockup"]["title"].as_str().unwrap_or("").to_string();
             match self.mockups.iter_mut().find(|(m, _)| m == id) {
                 Some((_, mark)) => (mark.n, mark.title) = (n, title),
-                None => self.mockups.push((id.into(), MockupMark { n, title, picked: None })),
+                None => self.mockups.push((
+                    id.into(),
+                    MockupMark {
+                        n,
+                        title,
+                        picked: None,
+                    },
+                )),
             }
             return;
         }
@@ -48,7 +55,12 @@ impl Thread {
         let Some((key, title)) = row["text"].as_str().and_then(build_pick) else {
             return;
         };
-        if let Some((_, mark)) = self.mockups.iter_mut().rev().find(|(_, m)| m.title == title) {
+        if let Some((_, mark)) = self
+            .mockups
+            .iter_mut()
+            .rev()
+            .find(|(_, m)| m.title == title)
+        {
             mark.picked = Some(key);
         }
     }
