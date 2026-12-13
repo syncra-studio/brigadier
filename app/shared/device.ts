@@ -314,6 +314,16 @@ export const DEVICE_WORDS = {
 export const SIMULATOR_WORDS = {
   title: "Simulators",
   description: "iOS Simulators and Android emulators in a session's Device tab, for you and its agents.",
+  gets: "What you get",
+  getsRows: [
+    ["iPhone and iPad simulators", "Boot one and watch it in the session's Device tab"],
+    ["Android emulators", "Add the Android SDK here once it's installed"],
+    ["Agents can drive them", "Tap, type, change conditions and read logs"],
+  ] as const,
+  beforeInstall: "Before you install",
+  installed: "Installed",
+  later: "Later",
+  androidLater: "Optional · about 7 GB, you can add it later",
   outsideHint: "Run iOS Simulators and Android emulators inside Brigadier's Devices panel.",
   installExtension: "Install Simulators",
   installOnMac: "Install Simulators in Extensions on your Mac.",

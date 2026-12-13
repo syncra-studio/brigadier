@@ -25,7 +25,11 @@ const sessionOf = new WeakMap<BrowserWindow, string>();
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
 let quitting = false;
 
+/** A test copy's windows open behind the user's (kit.behind), but not on the user's own ask, made with the app in front. */
+const behindNow = (kit: Kit) => kit.behind && BrowserWindow.getFocusedWindow() === null;
+
 function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBounds, owner: WebContents): void {
+  const behind = behindNow(kit);
   // Centred where it was asked, clamped to that display; Wayland puts it where it likes.
   const area = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y) }).workArea;
   const [width, height] = [Math.min(w, area.width), Math.min(h, area.height)];
@@ -37,7 +41,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     height,
     minWidth: 260,
     minHeight: 420,
-    show: !kit.behind,
+    show: !behind,
     title: kit.title,
     backgroundColor: kit.background,
     titleBarStyle: "hidden",
@@ -75,7 +79,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
   };
   window.on("moved", tell);
   window.on("resized", tell);
-  if (kit.behind) window.once("ready-to-show", () => (window.showInactive(), window.blur()));
+  if (behind) window.once("ready-to-show", () => (window.showInactive(), window.blur()));
   void window.loadURL(pageOf(kit.origin, { device, session }));
 }
 
@@ -126,7 +130,7 @@ export function serveDeviceWindows(kit: Kit): void {
   ipcMain.on("device-window-focus", (_event, device: string) => {
     const window = deviceWindows.get(device);
     if (window?.isMinimized()) window.restore();
-    if (kit.behind) return void window?.showInactive();
+    if (behindNow(kit)) return void window?.showInactive();
     window?.show();
     window?.focus();
   });
