@@ -42,7 +42,7 @@ const BEATS: readonly Beat[] = [
   { stop: 2, target: ".sidebar-plus-btn", side: "right", title: "Give each kind of work a space.", line: "Press +, then New space.", done: () => draftSpace.get() !== null },
   { stop: 2, target: SIDEBAR, side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
   // The Inbox and a space are always there, so there's always one to swipe to.
-  { stop: 2, target: SIDEBAR, side: "right", title: "Now swipe between spaces.", line: "Two fingers across the list, left or right.", done: (from) => spaceHere() !== from },
+  { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's icon below it.", done: (from) => spaceHere() !== from },
   // The whole sidebar lit, so its button takes the click and its list the swipe.
   { stop: 3, target: SIDEBAR, side: "right", title: "Open the Library.", line: `Its button, ${keysOf("library")[0]}, or swipe right past the first space.`, when: () => !libraryOpen(), done: libraryOpen },
   { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
