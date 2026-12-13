@@ -3,7 +3,27 @@
 // every change is pushed to every window in the list frames, before its reply.
 
 /** A space; the list's order is the foot's. There is always one: the first run makes Default, holding everything. */
-export type Space = { id: string; name: string; /** As a project's: `emoji:<it>` or null. */ icon?: string | null; /** A place in the project colours; null: its name's. */ colour?: number | null; /** Its Chats group closed. */ folded?: boolean };
+export type Space = {
+  id: string;
+  name: string;
+  /**
+   * `emoji:<it>`, `glyph:<name>` (one of the app's icons), `image:<file>` (shown from `/space-icon/<id>/<file>`), or
+   * null. To set an image, send `image:<its full path>`: Rust copies it in and drops it with the space.
+   */
+  icon?: string | null;
+  /** A place in the project colours; null: its name's. */
+  colour?: number | null;
+  /** How strongly its colour tints the window, 0 to 100; null: 100. */
+  intensity?: number | null;
+  /** Its Chats group closed. */
+  folded?: boolean;
+};
+
+/**
+ * A space's tint at full intensity is this share of its tile colour over the ground (theme.css `[data-tint]`): the
+ * most at which every tint keeps the text clear.
+ */
+export const TINT_FULL = 0.45;
 
 /**
  * A folder of chats. `project`: the project group it sits in, null in the space's loose list on top. `parent`: the
@@ -39,7 +59,8 @@ export const newFolderId = () => fresh("f");
 
 /**
  * `run [...]`, each answering `{ ok, rev }` after the push:
- *   ["space", "add", <Space json>]            ["space", "edit", id, <partial Space json>]
+ *   ["space", "add", <Space json>, <project id>...]   made, those projects moved in
+ *   ["space", "edit", id, <partial Space json>]
  *   ["space", "order", id...]                 ["space", "delete", id]
  *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
  *   ["space", "fold", <project id>, "on" | "off"]            a project's group, closed or open

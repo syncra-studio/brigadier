@@ -11,7 +11,7 @@ use std::io;
 use std::path::Path;
 
 const USAGE: &str =
-    "usage: space add|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
+    "usage: space add <json> [project…]|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -58,6 +58,29 @@ fn put(s: &mut Saved, f: &Folder, chats: &[(String, Option<String>)]) -> io::Res
     Ok(())
 }
 
+/// An `image:<path>` icon picked: copied into the space's own folder, the icon then names the copy.
+fn take_image(data: &Path, id: &str, icon: &mut Option<String>) -> io::Result<Option<String>> {
+    let path = icon.as_deref().and_then(|i| i.strip_prefix("image:"));
+    let Some(path) = path.map(Path::new).filter(|p| p.is_absolute()) else {
+        return Ok(None);
+    };
+    let name = projects::icon::copy(&spaces::dir(data, id), path)?;
+    *icon = Some(format!("image:{name}"));
+    Ok(Some(name))
+}
+
+/// After the save: the image the space no longer shows goes, the old one once saved, else the new
+/// copy and, when empty, its folder.
+fn tidy_image(data: &Path, id: &str, saved: bool, old: Option<String>, copied: Option<String>) {
+    let gone = if saved { old.filter(|o| copied.as_ref() != Some(o)) } else { copied };
+    if let Some(name) = gone {
+        let _ = std::fs::remove_file(spaces::dir(data, id).join(name));
+    }
+    if !saved {
+        let _ = std::fs::remove_dir(spaces::dir(data, id));
+    }
+}
+
 /// Folders gone, deleted or with their project, take their favorites' pins.
 pub(crate) fn drop_gone_folders(data: &Path) -> io::Result<()> {
     let folders = spaces::read(data)?.folders;
@@ -69,22 +92,42 @@ pub(crate) fn drop_gone_folders(data: &Path) -> io::Result<()> {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let saved = match (args[0].as_str(), arg(args, 1)?) {
+        // The projects named move into it, their chats and folders with them.
         ("space", "add") => {
             let mut space: Space = parse(arg(args, 2)?, "space")?;
             spaces::check_id(&space.id)?;
             space.name = spaces::name(&space.name, "space")?;
-            spaces::check_look(&space)?;
-            spaces::change(data, |s| {
-                if s.has(&space.id) {
-                    return err(format!("space id {} is taken", space.id));
-                }
-                s.spaces.push(space);
-                Ok(())
-            })?
+            let moving = &args[3..];
+            for p in moving {
+                projects::get(data, p)?;
+            }
+            let id = space.id.clone();
+            let copied = take_image(data, &id, &mut space.icon)?;
+            let saved = spaces::check_look(&space).and_then(|()| {
+                spaces::change(data, |s| {
+                    if s.has(&space.id) {
+                        return err(format!("space id {} is taken", space.id));
+                    }
+                    for p in moving {
+                        s.projects.insert(p.clone(), space.id.clone());
+                    }
+                    s.spaces.push(space);
+                    Ok(())
+                })
+            });
+            tidy_image(data, &id, saved.is_ok(), None, copied);
+            saved?
         }
         ("space", "edit") => {
             let (id, edit) = (arg(args, 2)?, parse::<Value>(arg(args, 3)?, "edit")?);
-            spaces::change(data, |s| {
+            spaces::check_id(id)?;
+            let mut icon = field::<Option<String>>(&edit, "icon")?;
+            let copied = match &mut icon {
+                Some(icon) => take_image(data, id, icon)?,
+                None => None,
+            };
+            let mut old = None;
+            let saved = spaces::change(data, |s| {
                 let Some(space) = s.spaces.iter_mut().find(|x| x.id == id) else {
                     return err(format!("no space {id}"));
                 };
@@ -92,19 +135,25 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(name) = field::<String>(&edit, "name")? {
                     next.name = spaces::name(&name, "space")?;
                 }
-                if let Some(icon) = field::<Option<String>>(&edit, "icon")? {
+                if let Some(icon) = icon.clone() {
                     next.icon = icon.filter(|i| !i.is_empty());
                 }
                 if let Some(colour) = field(&edit, "colour")? {
                     next.colour = colour;
                 }
+                if let Some(intensity) = field(&edit, "intensity")? {
+                    next.intensity = intensity;
+                }
                 if let Some(folded) = field(&edit, "folded")? {
                     next.folded = folded;
                 }
                 spaces::check_look(&next)?;
+                old = spaces::image(space).filter(|_| next.icon != space.icon).map(String::from);
                 *space = next;
                 Ok(())
-            })?
+            });
+            tidy_image(data, id, saved.is_ok(), old, copied);
+            saved?
         }
         ("space", "order") => {
             let ids = &args[2..];
@@ -122,7 +171,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // All it holds goes to the space before it, the first one's to the next.
         ("space", "delete") => {
             let id = arg(args, 2)?;
-            spaces::change(data, |s| {
+            spaces::check_id(id)?;
+            let saved = spaces::change(data, |s| {
                 let Some(at) = s.spaces.iter().position(|x| x.id == id) else {
                     return err(format!("no space {id}"));
                 };
@@ -143,7 +193,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 }
                 s.spaces.remove(at);
                 Ok(())
-            })?
+            })?;
+            let _ = brigadier_core::os::remove_tree(&spaces::dir(data, id));
+            saved
         }
         // A project, its chats and folders with it; or a loose chat alone.
         ("space", "put") => {
