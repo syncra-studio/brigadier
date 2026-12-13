@@ -21,10 +21,9 @@ mod shell;
 
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
-pub use files::repeat;
 pub use files::{
-    change, counts, denied, drop_lines, encode, fill_random, question, sha1, stopped, under, uuid,
-    uuid_of,
+    change, counts, denied, drop_lines, encode, fill_random, question, repeat, sha1, stopped,
+    under, uuid, uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
 pub use programs::{checks, last_part, programs, runs_check};
@@ -440,13 +439,7 @@ pub trait Adapter: Sync {
 pub type Seed = (&'static str, &'static str, Option<&'static str>);
 
 pub fn all() -> [&'static dyn Adapter; 5] {
-    [
-        &fake::Fake,
-        &claude::Claude,
-        &codex::Codex,
-        &opencode::OpenCode,
-        &antigravity::Antigravity,
-    ]
+    [&fake::Fake, &claude::Claude, &codex::Codex, &opencode::OpenCode, &antigravity::Antigravity]
 }
 
 /// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
@@ -486,10 +479,7 @@ pub fn own_home(default: &str) -> PathBuf {
 /// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.
 pub fn own_file(home: &str, default: &str, file: &str) -> PathBuf {
     let own = own_home(home);
-    match own == home_path(home) {
-        true => home_path(default),
-        false => own.join(file),
-    }
+    if own == home_path(home) { home_path(default) } else { own.join(file) }
 }
 
 /// Text of a JSON line's field, or empty.

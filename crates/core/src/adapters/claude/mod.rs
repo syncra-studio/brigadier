@@ -452,24 +452,19 @@ impl Adapter for Claude {
     fn rewind(&self, spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         cleanup::rewind(spec, resume, cut)
     }
-
     fn forking(&self) -> Option<&dyn Fork> {
         Some(self)
     }
-
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         cleanup::external(spec, resume)
     }
-
     fn scratch(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         cleanup::scratch_of(spec, resume)
     }
-
     /// Its small model, by its family's name [D1029].
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         ModelInfo::of_family(models, "haiku").map(|m| m.id.clone())
     }
-
     fn glance(&self, models: &[ModelInfo]) -> Option<String> {
         self.cheap(None, models)
     }
