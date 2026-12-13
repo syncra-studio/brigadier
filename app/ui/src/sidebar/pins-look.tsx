@@ -60,5 +60,6 @@ const TAB_FILLED: Partial<Record<TabKind, ComponentType<IconProps>>> = { pr: Pul
 export function tabTile(kind: string, label: string): { icon: ReactNode; tone: string } {
   const known = (kind in TAB_KINDS ? kind : "new") as TabKind;
   const Icon = TAB_FILLED[known] ?? TAB_KINDS[known].icon;
-  return { icon: known === "file" ? <FileIcon name={label} className="text-chat-title!" /> : <Icon aria-hidden />, tone: TAB_TONES[known] };
+  // Some pictures (a file's, the Agents glyph) bring their own colour: the tile's white wins.
+  return { icon: known === "file" ? <FileIcon name={label} className="text-chat-title!" /> : <Icon aria-hidden className="text-chat-title!" />, tone: TAB_TONES[known] };
 }
