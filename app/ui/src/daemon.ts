@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
+import { applySpacesFrame, type Folder, type Space, type SpacesHeld } from "../../shared/spaces";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
@@ -28,6 +29,9 @@ type View = {
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
   /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
   usage?: number;
+  /** The user's spaces and folders, whole whenever one changed (shared/spaces.ts); undefined from a daemon without them. */
+  spaces?: Space[];
+  folders?: Folder[];
 };
 
 export let view: View = { daemon: undefined };
@@ -38,6 +42,7 @@ let listId = 0;
 // The list at N, then each update N+1, N+2… in order [D40]. A gap asks for a fresh list.
 let rows = new Map<string, Row>();
 let projects = new Map<string, Project>(), projectsList: Project[] = [];
+let held: SpacesHeld | undefined;
 let n: number | undefined;
 const listeners = new Set<() => void>();
 /** Every open terminal's handler, each taking only its own stream's frames, by its watch id [D315]. */
@@ -325,6 +330,10 @@ function onFrame(frame: Record<string, any>): void {
 
 function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
+  if (frame.spaces || frame.folders) {
+    held = applySpacesFrame(frame, held ?? { spaces: [], folders: [] });
+    set({ spaces: held.spaces, folders: held.folders });
+  }
   const all = [...rows.values()];
   if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage });
   if (prune) {

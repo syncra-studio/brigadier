@@ -2194,6 +2194,15 @@
     opacity: 1;
   }
 }
+/* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
+@utility sidebar-slides {
+  mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
+}
+/* What's being dragged, its name in a chip by the pointer (sidebar/held.tsx); the pointer's place comes as --held-x/y. */
+@utility sidebar-held {
+  left: calc(var(--held-x) + var(--spacing) * 3);
+  top: calc(var(--held-y) - var(--spacing) * 4.5);
+}
 /* The foot's Library and + (oRRjI, aE7YA): the strip's icon button, its size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;

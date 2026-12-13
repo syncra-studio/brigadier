@@ -14,7 +14,7 @@ import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
-import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
+import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf } from "./scheduled/route";
@@ -28,7 +28,7 @@ import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
 import { ExtensionsSheet } from "./settings/plugins-sheet";
-import { listenToMenu } from "./projects/adding";
+import { landing, listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
 import { FolderDrop } from "./shell/folder-drop";
@@ -57,7 +57,8 @@ import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { tintOf } from "./sidebar/row";
-import { ALL } from "./sidebar/space";
+import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
+import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { Library, useLibrary } from "./sidebar/library";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
@@ -224,38 +225,48 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   const projects = useProjects();
   const [open, setOpen] = useStored("sidebar.open", true);
   const [width, setWidth] = useStored<number | null>("sidebar.width", null);
-  // The sidebar's space: All, or one project, whose colour the window takes (aE7YA).
-  const [stored, setSpace] = useStored<string>("sidebar.space", ALL);
-  // A project taken out of the sidebar is no space: All shows instead.
-  const here = projects?.find((project) => project.id === stored && !project.out_of_sidebar);
-  const space = here ? here.id : ALL;
-  const outside = Boolean(projects?.some((project) => project.id === stored && project.out_of_sidebar));
-  useEffect(() => void (outside && setSpace(ALL)), [outside, setSpace]);
-  // Search, Add project and Open folder show a project: its space, back in the sidebar if it was out.
+  // This window's space (sidebar/here.ts): the Inbox, or one of the user's, whose colour the window takes; a project's
+  // id kept from before spaces is its space, and one gone is the first.
+  const kept = useSpaceHere();
+  const { spaces: listed } = useDaemon();
+  const seen = useSpaces();
+  const draft = draftSpace.use();
+  const old = projects?.find((project) => project.id === kept);
+  const space = kept === ALL ? ALL : draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
+  const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
+  useEffect(() => void (listed && projects && space !== kept && setSpaceHere(space)), [listed, projects, space, kept]);
+  const setSpace = setSpaceHere;
+  // Search, Add project and Open folder show a project: in its space, back in the sidebar if it was out; one just
+  // added or moved here from a door lands in the space showing.
   useEffect(
     () =>
       void setShowProject((id) => {
         const project = projects?.find((each) => each.id === id);
         if (project?.out_of_sidebar) void keepInSidebar(project, true);
-        setSpace(id);
+        if (!project) return;
+        const at = spaceHere();
+        if (landing.get()?.id === id && at && at !== ALL) void keepDraft().then((kept) => kept && putProject(project, at));
+        // From the Inbox, it lands in its own space.
+        else if (at !== ALL || landing.get()?.id === id) setSpace(seen.ofProject(project));
       }),
-    [projects, setSpace],
+    [projects, seen],
   );
-  // Opening a session in another project goes to its space; All stays All.
+  // Opening a chat in another space goes to it; the Inbox stays.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);
   useEffect(() => {
     if (!activeRow || followed.current === activeRow.id) return;
     followed.current = activeRow.id;
-    if (space !== ALL && activeRow.project !== space) setSpace(activeRow.project ?? ALL);
-  }, [activeRow, space, setSpace]);
+    if (space !== ALL && seen.ofRow(activeRow) !== space) setSpace(seen.ofRow(activeRow));
+  }, [activeRow, space, seen]);
   useSeen(activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
   const home = active === null;
-  // Home is the space's: switching spaces on Home shows that project's draft; the Inbox keeps the one open.
-  useEffect(() => void (home && space !== ALL && setHomeDraft({ project: space })), [space]);
+  // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
+  useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const page = home ? "home" : null;
   const { pane } = useLibrary();

@@ -15,7 +15,8 @@ import { PullRequestOpen } from "../icons/source";
 import { Avatar } from "../landing/pr-parts";
 import { Login } from "../projects/settings";
 import { useStored } from "../sidebar/sidebar";
-import { INBOX } from "../sidebar/space";
+import { ALL as INBOX_ID, spaceHere } from "../sidebar/here";
+import { spaceProject } from "../home/start";
 import { ALL, inProject, useScoped, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
 import { blocked } from "../shell/titlebar";
@@ -51,10 +52,10 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   const [typed, setTyped] = useState("");
   const words = useSettled(typed.trim());
   const { daemon, projects } = useDaemon();
-  // Opened from a project's space, that project; from All or the Inbox, the pick kept. Read once, as New chat reads it.
+  // Opened from a space, the project New chat would take there; from the Inbox, the pick kept. Read once, as New chat reads it.
   useEffect(() => {
-    const space = JSON.parse(localStorage.getItem("sidebar.space") ?? `"${ALL}"`) as string;
-    if (space !== ALL && space !== INBOX && space !== pick.project) setPick({ ...pick, project: space });
+    const project = spaceHere() !== INBOX_ID && spaceProject();
+    if (project && project !== pick.project) setPick({ ...pick, project });
   }, []);
   // With no account picked, the project's own, as its Pull requests tab was preset.
   const { scopes, project, account, repos, scoped, as } = useScoped(pick, projects?.find((each) => each.id === pick.project)?.github_account ?? ALL);

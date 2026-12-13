@@ -68,7 +68,7 @@ const TINT_ORDER = [4, 2, 7, 5, 6, 8, 9, 1, 0, 3] as const;
 
 /** The first project colour not in use (0–9, as `TAGS`), Sky when all are. */
 export function nextProjectTint(projects: readonly Pick<Project, "name" | "colour">[]): number {
-  const used = new Set(projects.map((each) => tintOf({ id: "", folder: "", ...each })));
+  const used = new Set(projects.map((each) => tintOf(each)));
   return TINT_ORDER.find((index) => !used.has(index)) ?? 4;
 }
 

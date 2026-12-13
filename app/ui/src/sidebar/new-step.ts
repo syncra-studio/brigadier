@@ -69,7 +69,10 @@ export function useNewProjectStep(projects: readonly Project[], space: string, v
   return { active, activeRef, mounted, epoch, query, nextTint, tint, setDraftTint, tuning, setTuning, open, close, settled };
 }
 
-/** Lands a project added from anywhere; called after useSpaceSwipe, so the strip is on its space before the name flies. */
+/**
+ * Lands a project added from anywhere as a group in the space showing; called after useSpaceSwipe, so the strip is back
+ * on its space before the name flies from the page to the group's header.
+ */
 export function useLanding(
   { active, close, tuning, setTuning }: Pick<ReturnType<typeof useNewProjectStep>, "active" | "close" | "tuning" | "setTuning">,
   space: string,
@@ -78,24 +81,25 @@ export function useLanding(
 ) {
   const landed = landing.use();
   useLayoutEffect(() => {
-    if (!landed || landed.id !== space) return;
+    const group = landed && viewport.current?.querySelector<HTMLElement>(`[data-space-id="${CSS.escape(space)}"] [data-group-id="${CSS.escape(landed.id)}"]`);
+    // Till Rust puts it here, nothing to land on.
+    if (!landed || !group) return;
     // First the page closes and the strip under the header shows; the name flies on the next render.
     if (active || (landed.fresh && tuning !== landed.id)) {
       if (landed.fresh) setTuning(landed.id);
       return close();
     }
     landing.set(null);
-    const slide = viewport.current?.querySelector(`[data-space-id="${CSS.escape(landed.id)}"]`);
-    const header = slide?.querySelector<HTMLElement>("[data-space-header]");
+    const header = group.firstElementChild as HTMLElement;
     const how = spring(SPRINGS.space);
-    if (landed.from && header) {
+    group.scrollIntoView({ block: "nearest" });
+    if (landed.from) {
       // The strip jumps there, as the name is what moves.
       for (const each of track.current?.getAnimations() ?? []) each.finish();
       const to = header.getBoundingClientRect();
       header.animate([{ translate: `${landed.from.left - to.left}px ${landed.from.top - to.top}px` }, { translate: "0" }], how);
-      for (const each of slide!.querySelectorAll("[data-space-list], [data-add-strip]"))
+      for (const each of group.querySelectorAll(":scope > :not(:first-child)"))
         each.animate([{ opacity: 0, translate: "0 10px" }, { opacity: 0, translate: "0 10px", offset: 0.35 }, { opacity: 1, translate: "0" }], how);
-    }
-    document.querySelector(`[data-space-icon="${CSS.escape(landed.id)}"]`)?.animate([{ scale: 0.2, opacity: 0 }, { scale: 1.25, opacity: 1, offset: 0.55 }, { scale: 1 }], how);
-  }, [landed, space, active, tuning, close, setTuning, viewport, track]);
+    } else header.animate([{ scale: 0.96, opacity: 0 }, { scale: 1, opacity: 1 }], how);
+  });
 }
