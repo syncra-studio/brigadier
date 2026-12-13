@@ -18,7 +18,7 @@ const pageOf = (origin: string, { device, session = "" }: { device: string; sess
  * What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way
  * out; `behind` for a test copy, whose windows open behind the user's, as its main window does.
  */
-type Kit = { behind?: boolean; origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void; openMain: (route: string) => void };
+type Kit = { behind?: boolean; origin: string; title: string; background: string; clear: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void; openMain: (route: string) => void };
 const deviceWindows = new Map<string, BrowserWindow>();
 // The main page that keeps them in line with the layout; with none (its renderer died) there's none to close them.
 const keeper = () => oldestMain()?.webContents ?? null;
@@ -51,7 +51,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     titleBarStyle: "hidden",
     // The lights sit in the page's own header (device/window.tsx), on its middle line.
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 }, acceptFirstMouse: true } : {}),
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 39, color: kit.background, symbolColor: kit.foreground } } : {}),
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 39, color: process.platform === "win32" ? kit.clear : kit.background, symbolColor: kit.foreground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${kit.platform}`],
       preload: path.join(__dirname, "preload.js"),

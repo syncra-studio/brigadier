@@ -180,8 +180,9 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     // without it a click on the chat's "…" over a window already showing its tooltip did nothing [D211].
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 16, y: 13 }, acceptFirstMouse: true } : {}),
     // Windows draws its own caption buttons over the tab bar's end, in the theme's colours [new-design]; Linux the same. A pixel
-    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge.
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: themeBackground, symbolColor: themeForeground } } : {}),
+    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge. Windows' have no
+    // ground of their own, so the page's bar shows under them.
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: process.platform === "win32" ? introColours.clear : themeBackground, symbolColor: themeForeground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${platform}`],
       preload: path.join(__dirname, "preload.js"),
@@ -460,7 +461,7 @@ void app.whenReady().then(() => {
   useLocationAddon(panel);
   serveTray();
   serveScreens(panel, introColours.clear);
-  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
+  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveSettingsWindow(settingsKit);
   serveCaptures();
   serveUpdates();
