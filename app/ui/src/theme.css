@@ -3055,6 +3055,8 @@
 /* Home's composer is the page's one bar: a short, narrow one whose one row is as tall as its corners are round. */
 @utility home-composer {
   --container-reading: var(--container-card-one-row);
+  /* Its glass a little lighter than the one glass (the owner's pick): alone on the page's flat ground, that one reads as a dark field. */
+  --color-material: color-mix(in oklab, color-mix(in oklab, var(--color-popover), white 8%) 62%, transparent);
   /* The field's words and its placeholder (in Lexical's own hidden box): a line as tall as the buttons beside it. */
   & [data-slot="composer-field"] :is([contenteditable], [aria-hidden] > div) {
     min-height: 0;
