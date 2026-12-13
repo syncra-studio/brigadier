@@ -19,6 +19,8 @@ const pending: Action[] = [];
 let state: ScheduledState = { schedules: null, error: null, failed: null };
 // The sessions the schedules' runs started, for the sidebar's Clock on their rows.
 let runs = new Set<string>();
+// Rust doesn't say when a run is recorded, and a late or skipped one starts no session: read again just after the soonest.
+let due: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
@@ -33,6 +35,9 @@ function land(reply: Partial<Schedules>): void {
     rev = typeof reply.rev === "number" ? reply.rev : (rev ?? 0);
     if (Array.isArray(reply.schedules)) rust = reply.schedules;
   }
+  clearTimeout(due);
+  const soonest = Math.min(...(rust ?? []).flatMap((each) => (each.on && each.next !== null ? [each.next] : [])));
+  if (soonest < Infinity) due = setTimeout(rereadScheduled, Math.min(Math.max(soonest + 6000 - Date.now(), 6000), 2 ** 31 - 1));
   draw({ error: null });
 }
 
