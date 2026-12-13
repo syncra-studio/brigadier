@@ -24,6 +24,9 @@ import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
+import { MOCKUPS_WORDS } from "../../../shared/mockup";
+import { Grid } from "../icons/tab";
+import { useSessionMockups } from "../mockup/store";
 import { Side, useDevicesExpanded } from "./right-panel";
 import { Pips } from "../device/places";
 
@@ -31,6 +34,7 @@ const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
+const LazyMockupsTab = lazy(() => import("../mockup/list").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
@@ -59,6 +63,7 @@ function Card({ why, children }: { why: string | null; children: ReactNode }) {
 /** The old app's New tab, under the browser's toolbar: what's picked replaces it [D361, D388, D244, D508]. */
 function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; archived: boolean; active: boolean }) {
   const shut = archived ? "This session is archived." : null;
+  const mockups = useSessionMockups(owner).length;
   return (
     <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 py-8 text-label text-foreground">
       <div className="mx-auto flex w-full max-w-192 flex-col gap-4">
@@ -90,6 +95,17 @@ function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; arc
               <span className={LABEL}>Pull requests</span>
             </button>
           </Card>
+          {mockups > 0 && (
+            <Card why={null}>
+              <button type="button" onClick={() => replaceTab(owner, tab.id, "mockups")} className={TOOL}>
+                <span className={TOP}>
+                  <Grid className={ICON} />
+                  <span className="text-xs text-muted-foreground tabular-nums">{mockups}</span>
+                </span>
+                <span className={LABEL}>{MOCKUPS_WORDS.name}</span>
+              </button>
+            </Card>
+          )}
         </div>
         <LocalServers owner={owner} active={active} onOpen={(url) => replaceTab(owner, tab.id, "browser", url)} />
         <NoteList owner={owner} active={active} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
@@ -215,6 +231,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
               ) : tab.kind === "mockup" ? (
                 <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
+              ) : tab.kind === "mockups" ? (
+                <LazyMockupsTab owner={owner} />
               ) : (
                 // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                 <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>

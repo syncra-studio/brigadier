@@ -31,9 +31,9 @@ const CHAT: &str = "chat";
 /// number, or `list` for the session's PRs [D205]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
-/// its address [D2002]; a mockup, by its worker [D2066]; the one Agents tab, `workers` on a worker or
+/// its address [D2002]; a mockup, by its worker [D2066]; the session's Mockups list; the one Agents tab, `workers` on a worker or
 /// none, `subagents` on a subagent [D80].
-const KINDS: [&str; 13] = [
+const KINDS: [&str; 14] = [
     "new",
     "terminal",
     "pr",
@@ -44,6 +44,7 @@ const KINDS: [&str; 13] = [
     "actions",
     "browser",
     "mockup",
+    "mockups",
     "workers",
     "subagents",
     "device",

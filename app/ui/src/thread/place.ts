@@ -6,3 +6,14 @@ export function takePlace(id: string): string | undefined {
   toPlace.delete(id);
   return cid;
 }
+
+/** A row to bring into view, by session: its `n`. Show in chat sets it; the thread goes there and takes it. */
+const toShow = new Map<string, number>();
+const showListeners = new Set<() => void>();
+export function showRow(id: string, n: number): void {
+  toShow.set(id, n);
+  showListeners.forEach((listener) => listener());
+}
+export const shownRow = (id: string | undefined): number | undefined => (id === undefined ? undefined : toShow.get(id));
+export const takeShown = (id: string) => void toShow.delete(id);
+export const onShow = (listener: () => void) => (showListeners.add(listener), () => void showListeners.delete(listener));

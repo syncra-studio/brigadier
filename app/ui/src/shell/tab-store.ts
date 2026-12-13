@@ -6,6 +6,8 @@ import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, PlayCircle, 
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
 import { TERMINAL_WORDS } from "../../../shared/terminal";
+import { MOCKUPS_WORDS } from "../../../shared/mockup";
+import { Grid } from "../icons/tab";
 import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
 
@@ -31,6 +33,7 @@ export const TAB_KINDS = {
   actions: { name: "Actions", icon: PlayCircle },
   browser: { name: "Browser", icon: Globe },
   mockup: { name: "Mockup", icon: ImageSquare },
+  mockups: { name: MOCKUPS_WORDS.name, icon: Grid },
   // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
   workers: { name: "Agents", icon: TeamGlyph },
   subagents: { name: "Agents", icon: TeamGlyph },
@@ -236,7 +239,7 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup"];
+const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup", "mockups"];
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];

@@ -28,6 +28,7 @@ mod team;
 mod turn;
 
 pub use saved::{Rows, Saved};
+pub use team::MockupMark;
 
 /// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].
 pub const FROM_LEAD: &str = "(From your lead) ";
@@ -171,6 +172,9 @@ pub struct Thread {
     /// The thought still being written, by index, until its whole text comes [D6].
     #[serde(default)]
     thinking: Option<usize>,
+    /// Each mockup card's row and title, by mockup id, and the option a Build message picked, oldest first.
+    #[serde(default)]
+    mockups: Vec<(String, team::MockupMark)>,
 }
 
 impl Thread {
@@ -468,6 +472,7 @@ impl Thread {
             o.first = Some(n);
         }
         self.asked(&row, n);
+        self.mockup_mark(&row, n);
         self.mark_row(&mut row);
         self.items.push(row);
         self.changed_items.insert(at);

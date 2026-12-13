@@ -9,7 +9,7 @@ import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { heights, keepHeights, type Heights } from "./left";
-import { takePlace } from "./place";
+import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { launching } from "../components/thread/setup";
@@ -369,6 +369,24 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
   }, [follow, data]);
+
+  // A row asked for from elsewhere (a mockup's Show in chat): there once drawn, its turns loaded first if not held.
+  const shown = useSyncExternalStore(onShow, () => shownRow(id));
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (shown === undefined || id === undefined || !listed) return;
+    const at = data.findIndex((line) => line.type === "item" && line.item.n === shown);
+    if (at >= 0) {
+      takeShown(id);
+      asked.current = null;
+      return void requestAnimationFrame(() => toIndex(at));
+    }
+    const jump = (sourceRef.current as { jump?: (n: number) => Promise<unknown> }).jump;
+    if (asked.current !== shown && jump) {
+      asked.current = shown;
+      void jump(shown);
+    }
+  }, [shown, data, id, listed, toIndex]);
 
   // Words here would flash on every open; the column stays empty for the moment it takes.
   if (!listed && !session) return <Loading />;
