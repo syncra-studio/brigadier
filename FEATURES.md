@@ -16,7 +16,7 @@ says where each one runs.
 - [Overnight](#overnight)
 - [Scheduled](#scheduled)
 - [Pull requests and git](#pull-requests-and-git)
-- [Capabilities](#capabilities)
+- [Extensions](#extensions)
 - [Terminal, notes and files](#terminal-notes-and-files)
 - [The chat](#the-chat)
 - [Your agents, your sign-ins](#your-agents-your-sign-ins)
@@ -34,8 +34,8 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
   or asks you.
 - Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
   `Workers`, `Subagents`) and live view, never in your sidebar. Active workers, subagents, background
-  tasks, watches and reviews sit together in the **Live work** strip above the composer, alongside the
-  session's **Plan** strip in both main and worker tabs. Archive a session and its finished workers go
+  tasks, watches and reviews sit together in the workers strip above the composer; the chat's plan is a card
+  in the side panel. Archive a session and its finished workers go
   with it.
 - Sessions message each other across agents, and search and read past sessions.
 - Each worker's result carries Brigadier's verified record first—how it ended, disk-verified check status
@@ -73,7 +73,7 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Start a session in a new worktree, your checkout (switching its branch directly from the Local
+- Start a chat in a new worktree, your checkout (switching its branch directly from the Local
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
   model sheet; type, paste clipboard images, or dictate on-device with Apple Speech, and follow workers
   live.
@@ -81,11 +81,11 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
   touch and keyboard input), and track running sessions from **Lock Screen** and **Dynamic Island**
   Live Activities with project icons and tag colors.
 - Queue, steer, fork and rewind; answer questions, approvals (with a **Hide** bar above the composer
-  that keeps in-progress answers intact while scrolling) and interactive A2UI widgets; pin sessions at
-  the top of **By projects** view; move a chat to another agent.
+  that keeps in-progress answers intact while scrolling) and interactive A2UI widgets; pin chats to
+  the top **Pinned** section, by projects or by chats; move a chat to another agent.
 - Review the last turn's diff file by file and comment on lines. Review, approve, comment on and merge
   **GitHub, GitLab and Bitbucket** pull/merge requests from the inbox, or open one from a session.
-- Tap the single **Stack** header button to switch between full-screen rotatable live browser tabs (with
+- Tap the **Tabs** header button to switch between full-screen rotatable live browser tabs (with
   collapsible controls, native zoom/fit and Trackpad/Touch modes), Terminal, Background, Plan, Pull
   requests, Sources, Find in chat, full-screen rotatable inline Mockups, and Send feedback; read files
   and PDFs in place.
@@ -126,9 +126,9 @@ weekly windows: a worker takes the first entry with an account that has room and
 next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)
 
-- **Opt-in failover at a limit.** Under **Settings › Providers › Fallback**, chats pause and wait for the
-  reset by default; turn on **Auto-continue at limit** to move automatically to another signed-in account
-  of the **Same agent**, or try other accounts then move to **Any agent** in Routing (asks first).
+- **Choose what happens at a usage limit.** Under **Settings › Usage › At a usage limit** (the same
+  choice as **Settings › Providers › Fallback**), chats wait for the reset by default, or move to your
+  other accounts, or other accounts then the next agent in Routing.
 - Several accounts each for Claude Code, Codex and Google Antigravity, with account source badges
   (**Default CLI**, **Managed**, **Linked folder**) and every 5-hour and weekly window at a glance.
 - A wrong result retries smart: one effort up, then the job's next model, at most two steps before
@@ -214,7 +214,7 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - Developer tools: drop an .app or .apk on a view to install and start it, and grant, revoke or reset an
   app's permissions.
 - Every simulator and emulator on your machine lives in one shared pool with per-session views and clear
-  in-use handoffs; create or delete devices in **Capabilities › Simulators**.
+  in-use handoffs; create or delete devices in **Extensions › Simulators**.
 - Android sets up with one Install button in about 4 minutes: no Android Studio, no JDK.
 - Works with every agent you run in Brigadier. iOS needs an Apple silicon Mac with Xcode; Android runs
   on Mac, Windows and Linux.
@@ -285,13 +285,12 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
   archived session branches tuck cleanly into `refs/brigadier/freed/` out of the default branch picker.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
-## Capabilities
+## Extensions
 
-Add it once, every agent has it. **Capabilities** has its own row in the sidebar and opens on one unified
-list—issues at the top under **Needs you**, one **Add** button, and **Browse and add** at the bottom of
-the composer's `+` and `/` menus—bringing optional first-party **Extensions** (**Voice**, **Computer Use**,
-**Simulators**, and **Phone Connections**) together with your shared library of **Skills** and **MCPs**
-grouped under All projects and per project. [Capabilities](https://brigadier.sh/docs/plugins)
+Add it once, every agent has it. **Extensions** opens as one sheet from **Library › Extensions**, a
+favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators** and **Phone
+Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects and
+per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 
 - First-party **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
   zero leftover files or CLI config edits. If an agent tries Computer Use or Simulators while it's off,
@@ -308,7 +307,7 @@ grouped under All projects and per project. [Capabilities](https://brigadier.sh/
 
 - **Terminal.** Terminal tabs in every session that agents can list, read and open, so a dev server's
   output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
-- **Notes.** Markdown notes per project (or projectless notes) with per-row sidebar menus (Rename, Pin,
+- **Notes.** Markdown notes per project (or projectless notes) in the Library, with per-row menus (Rename, Pin,
   Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.
   @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
   [Notes](https://brigadier.sh/docs/notes)
@@ -340,16 +339,16 @@ grouped under All projects and per project. [Capabilities](https://brigadier.sh/
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
 - **Search, pin, archive & status marks.** ⌘K (Ctrl+K) searches every session's titles and messages,
   archived ones too. Unified status marks on sidebar rows and the Chat tab show a spinner while the
-  session, workers, subagents or mockups are working, a blue dot when something happened or needs
-  attention, and a grey dot when background processes or watches are running. **Settings › Archived**
+  chat, workers, subagents or mockups are working, a blue ring when it needs you, an amber ring when it
+  failed, a blue dot when something new happened, and a grey dot when background processes or watches are running. **Settings › Archived**
   lists only sessions you started (workers and reviews go with their session).
 - **Background sessions.** Start a task in the background with ⌘⌥Enter (Ctrl+Alt+Enter) and stay where
   you are.
 - **Notifications.** A question, an approval, done, an error or a usage limit, with a
   badge for the sessions that need you. [Notifications](https://brigadier.sh/docs/notifications)
-- **Feedback.** **Send feedback** (desktop and iPhone) lets you point at the spot, mark up a screenshot,
-  choose which logs (app, daemon, agent) and screenshot to include, and review everything before filing
-  a GitHub issue under your own account or commenting on a matching one.
+- **Feedback.** **Send feedback** (desktop and iPhone), from ⌘K or **Settings › General › Help**, is one
+  bar: write what happened, mark up the window's screenshot, see what goes with it, and post a GitHub
+  issue under your own account or add to a likely duplicate.
 
 ## Your agents, your sign-ins
 
