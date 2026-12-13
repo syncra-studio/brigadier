@@ -70,15 +70,16 @@ export const findWebPin = (pins: readonly Pin[], url: string): WebPin | undefine
 export const findNotePin = (pins: readonly Pin[], project: string, note: string): NotePin | undefined =>
   pins.find((pin): pin is NotePin => pin.kind === "note" && pin.project === project && pin.note === note);
 
+/** The top tiles' words: favorites, never "pin", which is a space's pinned chats, projects and folders. */
 export const PIN_WORDS = {
-  unpin: "Unpin",
-  pinToSidebar: "Pin to sidebar",
-  unpinFromSidebar: "Unpin from sidebar",
-  addTooltip: "Pin a place to the sidebar",
+  unpin: "Remove from favorites",
+  addToFavorites: "Add to favorites",
+  removeFromFavorites: "Remove from favorites",
+  addTooltip: "Add a place to favorites",
   openNow: "Open now",
   pages: "Pages",
-  nothingToPin: "Open something to pin it",
-  pinCommand: (label: string) => `Pin “${label}” to sidebar`,
-  listLabel: "Pinned places",
-  failed: (error: string) => `Couldn't update pins: ${error}`,
+  nothingToPin: "Open something to add it",
+  pinCommand: (label: string) => `Add “${label}” to favorites`,
+  listLabel: "Favorites",
+  failed: (error: string) => `Couldn't update favorites: ${error}`,
 } as const;

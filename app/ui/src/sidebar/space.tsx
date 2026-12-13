@@ -34,7 +34,7 @@ import { attentionOf, needsYou } from "../../../shared/rows";
 
 /** The space showing every project's sessions. */
 export { ALL } from "./here";
-/** What Clear archives: nothing running or asked of you, not a favourite. */
+/** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
 /** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
@@ -266,7 +266,7 @@ export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space
   return <Tray className={cx("shrink-0", size)} />;
 }
 
-/** The line under the favourites: Clear archives the space's finished sessions, saying how many on hover and asking in its place first (iKtFT). */
+/** The line under the pinned: Clear archives the space's finished sessions, saying how many on hover and asking in its place first (iKtFT). */
 export function ClearLine({ rows }: { rows: SessionRow[] }) {
   const done = rows.filter(finished);
   const [asking, setAsking] = useState(false);

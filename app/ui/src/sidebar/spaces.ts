@@ -150,7 +150,7 @@ export function newFolder(spot: FolderSpot, chats: string[]) {
   return change(["folder", "add", JSON.stringify(made), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder");
 }
 
-export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open">>) =>
+export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) =>
   change(["folder", "edit", id, JSON.stringify(part)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the folder");
 
 export const moveFolder = (id: string, spot: FolderSpot) =>

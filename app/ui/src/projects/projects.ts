@@ -112,12 +112,12 @@ export async function keepInSidebar(project: Project, on: boolean): Promise<void
   }
 }
 
-/** Pins a project to the sidebar's Pinned by projects, or unpins it: shown at once, taken back with Rust's reason [D30, D808]. */
-export async function pinProject(project: Project, on: boolean): Promise<void> {
-  const shown = { ...project, pinned: on ? Date.now() : null };
+/** Pins a project to the top of its space's pinned (`at`, the order a drop gives), or unpins it: shown at once, taken back with Rust's reason [D30, D808]. */
+export async function pinProject(project: Project, on: boolean, at = Date.now()): Promise<void> {
+  const shown = { ...project, pinned: on ? at : null };
   holdProject(project.id, shown);
   try {
-    await run(["projects", "pin", project.id, ...(on ? [] : ["--off"])]);
+    await run(["projects", "pin", project.id, ...(on ? ["--at", String(at)] : ["--off"])]);
   } catch (cause) {
     showToast(`Couldn't ${on ? "pin" : "unpin"} ${project.name}: ${errorText(cause)}`, { tone: "error" });
   } finally {

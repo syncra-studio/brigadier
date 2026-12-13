@@ -7,7 +7,7 @@ import { Tray, TrayFilled } from "../icons/sidebar";
 import { Stack } from "../icons/tab";
 import { keysOf } from "../shortcuts";
 import { FootButton, openLibrary } from "./library";
-import { heldProject, PROJECT_DRAG } from "./groups";
+import { heldProject, PROJECT_DRAG } from "./drop";
 import { heldLabel } from "./held";
 import { held, ROW_DRAG } from "./row";
 import { nameOf, type Space, SpaceBadge } from "./space";

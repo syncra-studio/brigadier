@@ -187,7 +187,7 @@ export function PrToolbar({
           )}
           <div className="flex items-center">
             {writable && (
-              <TooltipIconButton tooltip={sidebarPin ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar} look="toolbar" pressed={!!sidebarPin} onClick={() => place && togglePin(place)}>
+              <TooltipIconButton tooltip={sidebarPin ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} look="toolbar" pressed={!!sidebarPin} onClick={() => place && togglePin(place)}>
                 <Pin />
               </TooltipIconButton>
             )}

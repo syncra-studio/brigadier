@@ -130,11 +130,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let project = projects::set(data, arg(2), change)?;
                     return Ok(json!({"ok": true, "project": project}));
                 }
-                // Not through set: a pin leaves the CLIs' trust entries alone [D808].
+                // Not through set: a pin leaves the CLIs' trust entries alone [D808]. --at: a drop's order, else the top.
                 "pin" => {
-                    let off = args.iter().any(|a| a == "--off");
+                    let at = flag(args, "--at").and_then(|at| at.parse().ok());
                     let change = projects::Change {
-                        pinned: Some((!off).then(log::now_ms)),
+                        pinned: Some((!args.iter().any(|a| a == "--off")).then(|| at.unwrap_or_else(log::now_ms))),
                         ..Default::default()
                     };
                     let project = projects::set(data, arg(2), change)?;

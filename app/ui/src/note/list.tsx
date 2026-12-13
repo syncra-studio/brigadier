@@ -166,7 +166,7 @@ export function NotesColumn({
                     onClick={() => toggleNotePin(project, row.id, title, emoji)}
                   >
                     {findNotePin(pins, project, row.id) ? <Unpin aria-hidden /> : <Pin aria-hidden />}
-                    {findNotePin(pins, project, row.id) ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
+                    {findNotePin(pins, project, row.id) ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem className="note-menu-item" variant="destructive" onClick={() => setDeleting(row)}>

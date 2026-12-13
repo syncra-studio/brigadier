@@ -7,8 +7,8 @@ import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
-import { nest } from "./folders";
-import { Groups, type Laid, layGroup, QuietRow } from "./groups";
+import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
+import { Groups, type Laid, LaidGroup, layGroup, QuietRow } from "./groups";
 import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
 import { EmptyNewSpace, iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint } from "./space-menu";
 import { draftSpace, editSpace, keepDraft, namingSpace, newSpace, type Spaces } from "./spaces";
@@ -16,16 +16,18 @@ import type { SessionRow } from "./words";
 
 /*
  * One slide of the sidebar's track: the Inbox, every chat by what needs you, each badged with its space; or one of the
- * user's spaces, the Groups layout (New chat, favourites over the Clear line, Chats while it has any, each project a
+ * user's spaces, the Groups layout (New chat, the pinned over the Clear line: chats, whole projects and folders; Chats while it has any, each project a
  * group, Add project), or while it holds nothing, what to put in it.
  */
 
-export type Lay = { favourites: SessionRow[]; sections: [string, SessionRow[]][]; groups: Laid[]; order: SessionRow[] };
+/** One of a space's pinned, by its pin's order (`key`, high first). */
+export type Pinned = { id: string; key: number } & ({ row: SessionRow } | { group: Laid } | { folder: FolderEntry });
+export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; groups: Laid[]; order: SessionRow[] };
 
 /** A slide's sorted parts and its keyboard order, top to bottom as drawn. */
 export function lay(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
   const sorted = each.rows.toSorted(byLastSend);
-  const favourites = sorted.filter((row) => row.pinned).toSorted(byPin);
+  const chats = sorted.filter((row) => row.pinned).toSorted(byPin);
   const rest = sorted.filter((row) => !row.pinned);
   if (!each.space) {
     const needs = rest.filter(needsYou);
@@ -36,13 +38,26 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
       ["Working", working],
       ["Quiet", quiet],
     ];
-    return { sections, favourites, groups: [], order: [...favourites, ...needs, ...working, ...quiet] };
+    return { sections, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), groups: [], order: [...chats, ...needs, ...working, ...quiet] };
   }
-  const nested = (project: string | null) => nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project);
+  // A pinned folder leaves its list, however deep, its chats with it.
+  const folders: FolderEntry[] = [];
+  const nested = (project: string | null) => pluck(nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project), folders);
+  const away = () => new Set(folders.flatMap((folder) => folder.rows));
+  const group = (key: string, project: Project | null, entries: Entry[], open: boolean) => {
+    const gone = away();
+    return layGroup(key, project, rest.filter((row) => row.project === (project?.id ?? null) && !gone.has(row)), entries, open, active, more);
+  };
   const loose = nested(null);
-  const chats = loose.length > 0 ? [layGroup(`chats:${each.id}`, null, rest.filter((row) => row.project === null), loose, !each.space?.folded, active, more)] : [];
-  const groups = [...chats, ...(each.projects ?? []).map((project) => layGroup(project.id, project, rest.filter((row) => row.project === project.id), nested(project.id), !seen.folded(project), active, more))];
-  return { sections: [], favourites, groups, order: [...favourites, ...groups.flatMap((group) => group.shown)] };
+  const projects = (each.projects ?? []).map((project) => group(project.id, project, nested(project.id), !seen.folded(project)));
+  const groups = [...(loose.length > 0 ? [group(`chats:${each.id}`, null, loose, !each.space?.folded)] : []), ...projects.filter((laid) => !laid.project!.pinned)];
+  const pinned: Pinned[] = [
+    ...chats.map((row) => ({ id: row.id, key: row.pinned!, row })),
+    ...projects.filter((laid) => laid.project!.pinned).map((laid) => ({ id: laid.key, key: laid.project!.pinned!, group: laid })),
+    ...folders.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder })),
+  ].sort((a, b) => b.key - a.key);
+  const top = pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)));
+  return { sections: [], pinned, groups, order: [...top, ...groups.flatMap((laid) => laid.shown)] };
 }
 
 export function Slide({ each, laid, here, slides, active, loading, projects, naming, onSpace, row, zone }: {
@@ -60,7 +75,7 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
   row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
   zone: DropZone;
 }) {
-  const { favourites, sections, groups } = laid;
+  const { pinned, sections, groups } = laid;
   const space = each.space;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
   const only = slides.length === 2;
@@ -106,9 +121,9 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
           ) : (
             <>
               {/* Pinned chats sit under the header here too, each with its space's badge. */}
-              {favourites.length > 0 && (
-                <ul {...drop("pin", favourites, true)} className="sidebar-drop flex flex-col gap-px">
-                  {favourites.map((item) => row(item, true))}
+              {pinned.length > 0 && (
+                <ul {...drop("pin", [], true, undefined, undefined, pinned)} className="sidebar-drop flex flex-col gap-px">
+                  {pinned.map((item) => "row" in item && row(item.row, true))}
                 </ul>
               )}
               {sections.map(([title, items]) => items.length > 0 && (
@@ -130,8 +145,16 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
             ) : (
               <>
                 <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
-                <ul {...drop("pin", favourites, true, () => true)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", favourites.length === 0 && "min-h-2")}>
-                  {favourites.map((item) => row(item, true))}
+                <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "min-h-2")}>
+                  {pinned.map((item) =>
+                    "row" in item ? (
+                      row(item.row, true)
+                    ) : "group" in item ? (
+                      <LaidGroup key={item.id} laid={item.group} className="not-first:mt-2 not-last:mb-2" space={space.id} active={active} row={row} drop={drop} />
+                    ) : (
+                      <FolderItem key={item.id} entry={item.folder} depth={0} space={space.id} project={item.folder.folder.project} active={active} row={row} drop={drop} zone={`f:${item.id}`} />
+                    ),
+                  )}
                 </ul>
                 <ClearLine rows={each.rows} />
                 <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />

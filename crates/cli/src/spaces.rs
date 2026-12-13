@@ -199,6 +199,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     parent: spot.parent,
                     place: spot.place,
                     open: true,
+                    pinned: None,
                 };
                 put(s, &f, &held)?;
                 s.folders.push(f);
@@ -210,10 +211,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let name = field::<String>(&edit, "name")?;
             let name = name.map(|n| spaces::name(&n, "folder")).transpose()?;
             let open = field::<bool>(&edit, "open")?;
+            let pinned = field::<Option<u64>>(&edit, "pinned")?;
             spaces::change(data, |s| {
                 let f = s.folder_mut(id)?;
                 f.name = name.unwrap_or(f.name.clone());
                 f.open = open.unwrap_or(f.open);
+                f.pinned = pinned.unwrap_or(f.pinned);
                 Ok(())
             })?
         }
