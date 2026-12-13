@@ -5,6 +5,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
+import { useSidebar } from "../components/sidebar";
 import { ArrowRight, ChatCompose, Folder, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
 import { SimpleSmile } from "../icons/note";
 import { newSession } from "../home/start";
@@ -146,6 +147,7 @@ export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects:
 /** A project's Move to another space: the user's other spaces, then a new one holding it. */
 export function MoveToSpaceItems({ project }: { project: Project }) {
   const spaces = useSpaces();
+  const { setLibrary } = useSidebar();
   const here = spaces.ofProject(project);
   return (
     <DropdownMenuSub>
@@ -163,7 +165,12 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
             </DropdownMenuItem>
           ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => newSpace(spaces.list, [project.id])}>
+        <DropdownMenuItem
+          onClick={() => {
+            setLibrary(false);
+            newSpace(spaces.list, [project.id]);
+          }}
+        >
           <Plus />
           New space
         </DropdownMenuItem>

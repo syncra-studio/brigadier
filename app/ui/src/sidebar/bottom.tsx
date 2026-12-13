@@ -162,8 +162,10 @@ type FootProps = {
  */
 function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; active: string | null; hidden: boolean; onNewSpace: () => void }) {
   const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
+  // A picked item keeps the focus it moved; only a dismissed menu hands it back to the +.
+  const picked = useRef(false);
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} onOpenChange={(open, { reason }) => (picked.current = !open && reason === "item-press")}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -181,7 +183,7 @@ function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; ac
         align="end"
         alignOffset={-6}
         className="w-56"
-        finalFocus={() => document.getElementById("space-name") ?? true}
+        finalFocus={() => document.getElementById("space-name") ?? !picked.current}
       >
         <DropdownMenuItem onClick={newChat}>
           <ChatCompose />
