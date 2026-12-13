@@ -345,7 +345,6 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   const args = ["start", id, ...startArgs(project, place, model, text + (link || ""), level, link && parts ? withLink(parts, link) : parts, overnight, account), "--cid", cid, "--home", key, ...(place.review ? [] : ["--carry-tabs"])];
   const entry: Starting = { id, cid, project, model, text, parts, title: place.review ? reviewTitle(place.review) : "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }), ...(place.review && { then: reviewStarted(id, place.review) }) };
   add(entry);
-  void keepSpace(); // a new space is kept by its first chat
   // Kept before the field empties, with the draft it came from and the revision then, so a reload loses nothing.
   const words: Draft = parts ? JSON.parse(parts) : { parts: [text], attachmentIds: [] };
   keep(key, { cid, kind: "start", op: args, draft: words, rev: revOf(key), at: entry.sent } satisfies Going);
@@ -356,7 +355,8 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
-  carryHome(id, () => runStart(entry));
+  // A new space is kept by its first chat, before the chat starts in it.
+  carryHome(id, () => void keepSpace().then(() => runStart(entry)));
   if (!place.review) {
     carryViews(key, id);
     carryPanel(key, id);

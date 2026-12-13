@@ -104,7 +104,7 @@ export function newSpace(list: Space[]): Space {
   return space;
 }
 
-export const addSpace = (space: Space) => change(["space", "add", JSON.stringify(space)], { spaces: (list) => [...list, space] }, "Couldn't make the space");
+export const addSpace = (space: Space) => change(["space", "add", JSON.stringify(space)], { spaces: (list) => (list.some((each) => each.id === space.id) ? list : [...list, space]) }, "Couldn't make the space");
 
 export const editSpace = (id: string, part: Partial<Space>) =>
   change(["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");

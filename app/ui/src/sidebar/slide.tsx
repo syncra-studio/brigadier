@@ -116,17 +116,17 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
           )
         ) : (
           <>
-            <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
             <SpacesHint only={only} name={space.name} />
             {each.rows.length === 0 && groups.length === 0 ? (
               <EmptyNewSpace space={space.id} projects={projects} />
             ) : (
               <>
-                <ul {...drop("pin", favourites, true, () => true)} className={cx("sidebar-drop flex flex-col gap-px", favourites.length === 0 && "min-h-2")}>
+                <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
+                <ul {...drop("pin", favourites, true, () => true)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", favourites.length === 0 && "min-h-2")}>
                   {favourites.map((item) => row(item, true))}
                 </ul>
                 <ClearLine rows={each.rows} />
-                <ul {...drop("loose", loose, false, (item) => !item.project)} className="sidebar-drop flex min-h-2 flex-col gap-px pb-2">
+                <ul {...drop("loose", loose, false, (item) => !item.project)} className="sidebar-drop flex min-h-2 shrink-0 flex-col gap-px pb-2">
                   {loose.map((item) => row(item, false))}
                 </ul>
                 <Groups

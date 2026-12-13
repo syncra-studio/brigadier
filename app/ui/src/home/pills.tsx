@@ -5,7 +5,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadio
 import { SelectTrigger } from "../components/select";
 import { run } from "../onboarding/api";
 import { type WorkIn, WORK_IN_WORDS } from "../../../shared/projects";
-import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } from "../icons";
+import { BranchAlt, Chat, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus } from "../icons";
+import { ProjectBadge } from "../sidebar/row";
 
 /*
  * The draft's utility bar pills [D160, D161, D388], as the old app's: ghost pills in bright text that open upward,
@@ -73,15 +74,15 @@ export function ProjectList({ projects, value, onChange, onAdd, onNone, onPicked
   const needle = query.trim().toLowerCase();
   const path = asPath(query);
   const shown = projects.toSorted((a, b) => a.name.localeCompare(b.name)).filter((each) => each.name.toLowerCase().includes(needle));
-  const none = value && onNone;
-  // The projects, then Add project, then no project.
+  const none = Boolean(onNone);
+  // The projects, then No project, then Add a project.
   const count = shown.length + (none ? 2 : 1);
   const highlighted = Math.min(at, count - 1);
   const pick = (index: number) => {
     onPicked?.();
     if (index < shown.length) onChange(shown[index]!.id);
-    else if (index === shown.length) onAdd(path);
-    else onNone?.();
+    else if (none && index === shown.length) onNone!();
+    else onAdd(path);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -122,12 +123,12 @@ export function ProjectList({ projects, value, onChange, onAdd, onNone, onPicked
         onKeyDown={onKeyDown}
       />
       <div id={list} role="listbox" aria-label="Projects" className="max-h-command-list overflow-y-auto">
-        {shown.map((each, index) => row(index, <MenuRow icon={<Folder />} title={each.name} hint={each.id === value?.id && <Check aria-hidden />} />, each.id === value?.id))}
+        {shown.map((each, index) => row(index, <MenuRow icon={<ProjectBadge id={each.id} name={each.name} icon={each.icon} colour={each.colour} />} title={each.name} hint={each.id === value?.id && <Check aria-hidden />} />, each.id === value?.id))}
       </div>
       {shown.length === 0 && !path && <p className="px-2 py-1.5 text-sm text-muted-foreground">{projects.length === 0 ? "No projects yet" : "No projects match"}</p>}
       <div className="mt-1 border-t border-divider pt-1">
-        {row(shown.length, <MenuRow icon={<Plus />} title={path ? `Add ${path}` : "Add project"} />)}
-        {none && row(shown.length + 1, <MenuRow icon={<X />} title="Don't work in a project" />)}
+        {none && row(shown.length, <MenuRow icon={<Chat />} title="No project" />, !value)}
+        {row(shown.length + (none ? 1 : 0), <MenuRow icon={<Plus />} title={path ? `Add ${path}` : "Add a project…"} />)}
       </div>
     </>
   );
