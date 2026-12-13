@@ -60,7 +60,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const { daemon, rows, projects: savedProjects } = useDaemon();
   const projects = useProjects()?.filter((each) => !each.pending);
   const shared = useHomeDraft();
-  const draft = mine ? mine.draft : review ? { ...shared, review } : shared;
+  // The review only from its own prop: Home stays mounted under a PR's sheet and must not take the review's look [D162].
+  const draft = mine ? mine.draft : { ...shared, review };
   const set = mine?.set ?? setHomeDraft;
   const accounts = useAccounts().agents;
   const starting = useStarting();
