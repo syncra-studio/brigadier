@@ -17,6 +17,9 @@ import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/h
 import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
+import { openScheduled, scheduledPageOf } from "./scheduled/route";
+import { useScheduledFromRust } from "./scheduled/store";
+import { matches } from "./shortcuts";
 import { Chat } from "./icons";
 import { EmptyState } from "./components/empty-state";
 import { Sheet } from "./components/dialog";
@@ -69,6 +72,7 @@ const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default
 const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
+const ScheduledPage = lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
@@ -90,8 +94,8 @@ window.addEventListener("hashchange", () => window.location.hash.startsWith("#se
 function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
-  // Pull Requests and Notes are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
-  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null;
+  // Pull Requests, Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
+  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
   const under = onSheet ? appPlace() : hash;
   const open = under.startsWith("#thread/") ? decodeURIComponent(under.slice("#thread/".length)) : null;
   // Its last page, held while it fades out.
@@ -101,6 +105,18 @@ function App() {
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
   useDeviceWindows();
+  // The schedules, for their page and the sidebar's Clock on the chats their runs started.
+  useScheduledFromRust();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matches(event, "scheduled")) return;
+      event.preventDefault();
+      if (scheduledPageOf(window.location.hash) === null) openScheduled();
+      else window.location.hash = appPlace();
+    };
+    addEventListener("keydown", onKeyDown);
+    return () => removeEventListener("keydown", onKeyDown);
+  }, []);
   // ⌘N and File › New Chat: Home's composer from anywhere, in the space showing [D184].
   useEffect(() => window.brigadier?.onMenu((command) => {
     if (command === "new-session") { closeSearch(); requestAnimationFrame(newChat); }
@@ -153,12 +169,13 @@ function App() {
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
   const prs = prPageOf(sheetHash.current);
   const notes = notesPageOf(sheetHash.current);
+  const scheduled = scheduledPageOf(sheetHash.current);
   // The PR picked with its review chat floating over it [D237].
   const chat = prs ? chats[prs] : undefined;
   // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
   const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
   const sheet = (
-    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : "Notes"} page>
+    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : "Notes"} page>
       <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
           {prs !== null ? (
@@ -172,8 +189,10 @@ function App() {
                 </Suspense>
               )}
             </PrCards>
+          ) : notes !== null ? (
+            <NotesPage open={notes || null} />
           ) : (
-            notes !== null && <NotesPage open={notes || null} />
+            scheduled !== null && <ScheduledPage picked={scheduled} />
           )}
         </Suspense>
       </div>
@@ -268,7 +287,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
           page={page}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null} />
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>

@@ -1,0 +1,107 @@
+import { useEffect, useSyncExternalStore } from "react";
+
+import type { Schedule, Schedules, When } from "../../../shared/schedules";
+import { ask, useDaemon } from "../daemon";
+import { failure } from "../session/composer";
+
+/*
+ * The schedules as Rust keeps them (crates/cli/src/schedules.rs), read with `schedule list`: each add, edit, pause, run
+ * and delete shows at once and reconciles by the answer's `rev`, as sidebar/pin-store.ts does. A new one shows under an
+ * id of its own until Rust's answer names it.
+ */
+
+type Action = { args: string[]; change: (now: Schedule[]) => Schedule[]; out?: boolean; then?: (reply: Record<string, any>, before: Schedule[]) => void };
+export type ScheduledState = { schedules: Schedule[] | null; error: string | null; failed: string | null };
+
+let rev: number | null = null;
+let rust: Schedule[] | null = null;
+const pending: Action[] = [];
+let state: ScheduledState = { schedules: null, error: null, failed: null };
+// The sessions the schedules' runs started, for the sidebar's Clock on their rows.
+let runs = new Set<string>();
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+
+function draw(change: Partial<ScheduledState> = {}): void {
+  state = { ...state, ...change, schedules: rust && pending.reduce((now, action) => action.change(now), rust) };
+  runs = new Set((state.schedules ?? []).flatMap((each) => each.runs.flatMap((run) => (run.session ? [run.session] : []))));
+  for (const listener of listeners) listener();
+}
+
+function land(reply: Partial<Schedules>): void {
+  if (rev === null || (typeof reply.rev === "number" && reply.rev >= rev)) {
+    rev = typeof reply.rev === "number" ? reply.rev : (rev ?? 0);
+    if (Array.isArray(reply.schedules)) rust = reply.schedules;
+  }
+  draw({ error: null });
+}
+
+function read(): void {
+  ask({ op: "run", args: ["schedule", "list"] }, (reply) => {
+    if (reply.ok) land(reply);
+    else if (reply.error !== "disconnected" && rust === null) draw({ error: failure(reply) });
+  });
+}
+
+function pump(): void {
+  const action = pending[0];
+  if (!action || action.out) return;
+  action.out = true;
+  const before = rust ?? [];
+  ask({ op: "run", args: ["schedule", ...action.args] }, (reply) => {
+    if (pending[0] !== action) return;
+    if (reply.error === "disconnected") return void (action.out = false);
+    pending.shift();
+    if (reply.ok) land(reply);
+    else (draw({ failed: failure(reply) }), read());
+    action.then?.(reply, before);
+    pump();
+  });
+}
+
+function act(action: Action): void {
+  pending.push(action);
+  draw({ failed: null });
+  pump();
+}
+
+export const useScheduled = (): ScheduledState => useSyncExternalStore(subscribe, () => state);
+export const scheduledNow = () => state.schedules;
+export const dismissFailed = () => draw({ failed: null });
+export const rereadScheduled = () => pending.length === 0 && read();
+
+/** Reads the schedules once Rust is there, again on focus and as sessions come and go: a run starts one. */
+export function useScheduledFromRust(): void {
+  const { daemon, rows } = useDaemon();
+  const count = rows?.length;
+  useEffect(() => {
+    if (!daemon) return;
+    read();
+    pump();
+    window.addEventListener("focus", rereadScheduled);
+    return () => window.removeEventListener("focus", rereadScheduled);
+  }, [daemon]);
+  useEffect(() => void (daemon && rereadScheduled()), [count]);
+}
+
+/** A schedule's run started this session. */
+export const useScheduledRun = (session: string): boolean => useSyncExternalStore(subscribe, () => runs.has(session));
+
+const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedule[]) => now.map((each) => (each.id === id ? change(each) : each));
+
+export type Given = { name: string; when: When; start: string[] };
+
+/** Adds one, shown at once; `done` has Rust's, or null with why it couldn't. */
+export function addSchedule(given: Given, done?: (made: Schedule | null, error?: string) => void): void {
+  const id = `new-${crypto.randomUUID()}`;
+  act({
+    args: ["add", JSON.stringify(given)],
+    change: (now) => [...now, { id, on: true, next: null, runs: [], ...given, name: given.name || (given.start[given.start.indexOf("--text") + 1] ?? "") }],
+    then: (reply, before) => done?.(reply.ok ? ((reply.schedules as Schedule[]).find((each) => !before.some((was) => was.id === each.id)) ?? null) : null, reply.ok ? undefined : failure(reply)),
+  });
+}
+
+export const editSchedule = (id: string, given: Given) => act({ args: ["edit", id, JSON.stringify(given)], change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })) });
+export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? each.next : null })) });
+export const runSchedule = (id: string) => act({ args: ["run", id], change: (now) => now });
+export const deleteSchedule = (id: string) => act({ args: ["delete", id], change: (now) => now.filter((each) => each.id !== id) });

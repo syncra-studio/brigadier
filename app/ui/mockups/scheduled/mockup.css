@@ -1,14 +1,5 @@
 @import "../../src/theme.css";
 /* The mockup pages' own classes, which theme.css doesn't scan for. */
 @source "./";
-/* The Library's own rail gives way to the drawn one, with Scheduled in it; its pane stays. */
-[data-mock-library] > div .library-rail { display: none; }
-/* Scheduled's pinned tile: a web pin drawn over, on a group colour the tiles already use, its Clock in place of the globe. */
-/* In the utilities layer, as the tile's own important grey is. */
-@layer utilities {
-  [data-pin-slot="page:scheduled"] button.sidebar-tile { background-color: var(--color-group-teal) !important; }
-}
-[data-pin-slot="page:scheduled"] button > :not(.contents) { display: none; }
-[data-pin-slot="page:scheduled"] button .contents > svg { width: var(--spacing-icon-lg); height: var(--spacing-icon-lg); }
 /* The side panel isn't answered by the fake daemon, as in pages/mockup.css. */
 [data-slot="side"] { display: none; }

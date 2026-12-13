@@ -14,6 +14,8 @@ import { nextProjectTint, useCandidates } from "../projects/adding";
 import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { openNote } from "../notes/route";
+import { openScheduled } from "../scheduled/route";
+import { Clock } from "../icons/source";
 import { prPageHash } from "../pull-requests/route";
 import { SearchField } from "../settings/archived-toolbar";
 import { openExtensions } from "../settings/plugins-nav";
@@ -82,12 +84,13 @@ export function FootButton({ tip, shortcut, side = "top", className, ...props }:
   );
 }
 
-// Pull requests, Notes and Extensions have no pane: their rows open their sheets.
-const OPENS = { pulls: () => void (window.location.hash = prPageHash()), notes: () => openNote(), extensions: () => openExtensions() };
+// Pull requests, Notes, Scheduled and Extensions have no pane: their rows open their sheets.
+const OPENS = { pulls: () => void (window.location.hash = prPageHash()), notes: () => openNote(), scheduled: () => openScheduled(), extensions: () => openExtensions() };
 const PARTS: { pane: Pane | keyof typeof OPENS; label: string; icon: ReactNode }[] = [
   { pane: "projects", label: "Projects", icon: <Stack /> },
   { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
   { pane: "notes", label: "Notes", icon: <StickyNote /> },
+  { pane: "scheduled", label: "Scheduled", icon: <Clock /> },
   { pane: "extensions", label: "Extensions", icon: <Plugin /> },
   { pane: "archive", label: "Archive", icon: <Archive /> },
 ];

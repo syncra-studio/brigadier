@@ -27,6 +27,8 @@ import { OVERNIGHT } from "../sessions/overnight";
 import { OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
+import type { When } from "../../../shared/schedules";
+import { ScheduleChip } from "../scheduled/chip";
 
 /** Inside ⌘K's bar (New session): the composer alone, `end` after its field. */
 export const InBar = createContext<{ end: ReactNode } | null>(null);
@@ -90,6 +92,10 @@ type HomeProps = {
   onSend: (text: string, parts?: string) => void;
   /** Changed to put the cursor back in the field (⌘N on Home). */
   focus?: number;
+  /** Home's Schedule beside the moon: the draft as a schedule, `done` once it's made, which empties the field. */
+  onSchedule?: (text: string, parts: string | undefined, when: When, done: () => void) => void;
+  /** A draft of its own in a form (New schedule): the composer alone, no Send; the form's button calls this. */
+  submit?: { current: (() => void) | null };
 };
 
 /**
@@ -147,16 +153,17 @@ export function HomeView(props: HomeProps) {
           return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
         }),
   );
-  const send = (parts: Draft["parts"]) => {
+  const send = (parts: Draft["parts"], when?: When) => {
     const tiles = files.tiles();
     if (isEmpty({ parts, attachmentIds: tiles })) return;
     // Said in a toast: text under the composer would move it [D388].
     const waits = blocked ?? files.hold(parts);
     if (waits) return void showToast(waits);
     setRefused(null);
-    props.onSend(plainText(parts).trim(), payload(parts, tiles));
-    files.sent();
+    if (!when) return void (props.onSend(plainText(parts).trim(), payload(parts, tiles)), files.sent());
+    props.onSchedule?.(plainText(parts).trim(), payload(parts, tiles), when, () => (field.current?.set([]), setEmpty(true), files.sent()));
   };
+  useEffect(() => void (props.submit && (props.submit.current = () => send(field.current?.parts() ?? []))));
   // In the bar, a frame on: the dialog puts focus back on itself as the search field leaves.
   useEffect(() => void (bar ? requestAnimationFrame(() => field.current?.focus()) : field.current?.focus()), [props.focus]);
   // The bar's composer types into the draft Home may show behind it: Home takes it as the bar closes, as setting a field focuses it.
@@ -189,6 +196,7 @@ export function HomeView(props: HomeProps) {
   // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
   const slim = !props.review;
   const night = props.level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
+  const chip = props.onSchedule && <ScheduleChip enabled={!empty} onSchedule={(when) => send(field.current?.parts() ?? [], when)} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
       <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
@@ -275,7 +283,7 @@ export function HomeView(props: HomeProps) {
       tiles={files.tilesRow}
       plus={extras.plus}
       level={slim ? undefined : <>{props.level}{night}</>}
-      status={slim ? night : undefined}
+      status={slim ? <>{night}{chip}</> : undefined}
       model={slim ? undefined : modelPill}
       line={slim && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
@@ -285,8 +293,8 @@ export function HomeView(props: HomeProps) {
           {modelPill}
         </div>
       )}
-      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
-      send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
+      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={!props.submit && (blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
+      send={!props.submit && <SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
       {/* In the bar, its row: the field, then the hint and esc. */}
       <div className={bar ? "flex items-center gap-3" : "contents"}>
@@ -312,7 +320,7 @@ export function HomeView(props: HomeProps) {
     </SharedComposer>
   );
   // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
-  if (props.review || bar) return composer;
+  if (props.review || bar || props.submit) return composer;
   return (
     <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a quarter of the room above them, the rest below. */}

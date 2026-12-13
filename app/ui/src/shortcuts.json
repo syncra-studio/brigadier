@@ -23,6 +23,7 @@
   { "id": "library", "keys": ["CmdOrCtrl+Shift+L"], "name": "Library", "line": "Show the Library: projects, notes, keep awake, usage and archive" },
 
   { "id": "new-tab", "keys": ["CmdOrCtrl+T"], "name": "New tab", "line": "Open a new tab in the session; on Pull requests and Notes, start a new chat" },
+  { "id": "scheduled", "keys": ["CmdOrCtrl+Shift+U"], "name": "Scheduled", "line": "Show your schedules" },
   { "id": "new-note", "keys": ["CmdOrCtrl+Shift+M"], "name": "New note", "line": "Write a new note in the project" },
   { "id": "close", "keys": ["CmdOrCtrl+W"], "name": "Close tab", "line": "Close the tab in front; from Chat, leave the session; on Pull requests and Notes, go back to where you were" },
   { "id": "close-others", "keys": ["CmdOrCtrl+Alt+W"], "name": "Close other tabs", "line": "Close every tab but Chat and the one in front" },

@@ -18,14 +18,15 @@ import { carries } from "../../../shared/rows";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { daemonRun } from "../session/composer";
-import type { Draft } from "../components/composer/draft";
+import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
 import { choiceOf, latestOf, type ModelRow, startModel } from "../../../shared/session/model";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
-import { discard, draftKey, pickHomeProject, retry, setHomeDraft, start, useHomeDraft, useHomeProject, useStarting } from "./start";
+import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
+import { scheduleDraft } from "../scheduled/chip";
 import { useRepo } from "./branch";
 import { barOpen, HomeView, InBar } from "./view";
 import { dropWarm, warmFor } from "./warm";
@@ -35,6 +36,17 @@ import { useReviewProject } from "../pull-requests/review";
 /** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
 type LevelGroup = ModelGroup & { levels: PermissionLevel[]; level: PermissionLevel | null; held: boolean };
 
+/** A draft of its own (New schedule's): its state and words kept by its form, its start handed back as arguments, nothing of Home's touched. */
+export type OwnDraft = {
+  draft: DraftState;
+  set: (change: Partial<DraftState>) => void;
+  key: string;
+  words?: Draft;
+  onWords: (words: Draft) => void;
+  onStart: (args: string[]) => void;
+  submit: { current: (() => void) | null };
+};
+
 /** What a row tells of the model its session last ran on (1q's fold). */
 type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | "picked">;
 
@@ -42,14 +54,15 @@ type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | 
  * Home's draft on Rust's data [D161], a project's or Chats'. The model: the one picked here, else the project's last session's, else the first an agent offers there,
  * one on this computer first; only a model the list still has counts [D129].
  */
-export function HomeDraft({ review }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string }) {
+export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string; own?: OwnDraft }) {
   const { daemon, rows, projects: savedProjects } = useDaemon();
   const projects = useProjects()?.filter((each) => !each.pending);
   const shared = useHomeDraft();
-  const draft = review ? { ...shared, review } : shared;
+  const draft = mine ? mine.draft : review ? { ...shared, review } : shared;
+  const set = mine?.set ?? setHomeDraft;
   const accounts = useAccounts().agents;
   const starting = useStarting();
-  const key = draftKey(draft);
+  const key = mine?.key ?? draftKey(draft);
   const ran: Ran[] = [
     ...((rows ?? []) as Ran[]),
     ...[...starting.values()]
@@ -59,7 +72,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
   // A PR's review chat is in the project of its repository when there's one, else in none, the agent reading it through gh [D162 D198].
   const home = useHomeProject();
   const reviewIn = useReviewProject(draft.review);
-  const project = draft.review ? (projects?.find((each) => each.id === reviewIn) ?? null) : home;
+  const project = mine || draft.review ? (projects?.find((each) => each.id === (mine ? draft.project : reviewIn)) ?? null) : home;
 
   const [listed, setListed] = useState<{ key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] } | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -74,7 +87,8 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
   // The project's saved place, Existing worktree's gone from it once read: New worktree.
   const saved = savedWorkIn(project, repo.info?.worktrees);
   const waiting = !once && id !== undefined && draft.existing === id;
-  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
+  const placed = draft.place?.project === id ? draft.place : undefined;
+  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : placed ? placed.workIn : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, nowOn(agent)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
@@ -83,13 +97,14 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
   // A pick the repository no longer has falls back; until it's read, the pick stands.
   const base = known(spot?.base, repo.info && [...repo.info.branches, ...(repo.info.upstreams ?? [])], (each) => each === spot?.base);
   // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
-  const [carry, setCarry] = useState(false);
+  const [carry, setCarry] = useState(placed?.carry ?? false);
   const carryShown = workIn === "worktree" && !draft.review && carries(repo.info, base);
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
-  const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
+  const worktree = placed ? (placed.worktree ?? null) : once?.worktree ?? (waiting ? null : saved.worktree);
   /** A place picked here is the project's own from now on, shown at once [D30]. */
   const saveWorkIn = (next: WorkIn, path?: string) => {
     if (!project) return;
+    if (mine) return set({ place: { project: project.id, workIn: next, worktree: path } });
     const pick = workInPick(project, repo.info?.worktrees, next, path);
     setHomeDraft({ once: undefined, existing: pick ? undefined : project.id });
     if (!pick) return;
@@ -130,7 +145,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
     }, failed);
   };
   // Leaving Home ends the chat opened while typing there [D202].
-  useEffect(() => dropWarm, []);
+  useEffect(() => (mine ? undefined : dropWarm), []);
   useEffect(() => {
     if (daemon) load();
     return () => { asked.current++; };
@@ -177,7 +192,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
   const inBar = useContext(InBar);
   const behind = barOpen.use() && !inBar;
   useEffect(() => {
-    if (!behind && !same(model, draft.model)) setHomeDraft({ model });
+    if (!mine && !behind && !same(model, draft.model)) setHomeDraft({ model });
   }, [behind, model, draft.model]);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);
@@ -218,7 +233,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
           if (value === undefined) delete picks[each];
           else picks[each] = value;
           // Held as a pick, so the model shown stays while the new login's models load and the picker stays open.
-          setHomeDraft({ accounts: picks, ...(candidate || !model ? {} : { model, pickedModel: model }) });
+          set({ accounts: picks, ...(candidate || !model ? {} : { model, pickedModel: model }) });
         },
       } : undefined,
     };
@@ -232,6 +247,7 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
   const levels = agent ? levelsOf(agent.levels, agent.provider, model?.model, groups) : [];
   const other = agent?.level && !levels.includes(agent.level) ? levels[0] : undefined;
   const pick = !agent || agent.held ? undefined : levels.includes(draft.level!) ? draft.level : other;
+  const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry };
 
   return (
     <>
@@ -243,15 +259,15 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
         projects={draft.review && reviewIn === undefined ? undefined : projects}
         project={project}
         // What's in the other draft is Rust's to say.
-        onProject={(id) => (daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
-        onNoProject={() => (daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
+        onProject={(id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
+        onNoProject={() => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
         onAddProject={openAddProject}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined}
         onWorkIn={(next) => saveWorkIn(next)}
         repo={repo}
         base={base}
-        onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch }, once: undefined })}
+        onBase={(branch) => id && set({ spot: { project: id, base: branch }, once: undefined })}
         carry={carry}
         onCarry={carryShown ? setCarry : undefined}
         worktree={worktree}
@@ -260,28 +276,35 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
-        onModel={(choice) => (dropWarm(), setHomeDraft({ pickedModel: choice, model: choice }))}
+        onModel={(choice) => (mine || dropWarm(), set({ pickedModel: choice, model: choice }))}
         usageFor={usageFor}
         pickerProvider={provider}
         accountBlocked={accountBlocked}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
-        level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => setHomeDraft({ level })} />}
+        level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} />}
         overnight={draft.overnight === true}
-        onOvernight={(overnight) => setHomeDraft({ overnight })}
+        onOvernight={mine ? undefined : (overnight) => setHomeDraft({ overnight })}
         modelError={listError}
         offline={!daemon}
         leaving={project?.leaving}
         draft={key}
-        initial={draftOf(key)}
-        onDraft={(text) => {
+        initial={mine ? mine.words : draftOf(key)}
+        onDraft={mine ? mine.onWords : (text) => {
           keepDraft(daemonRun, key, text);
           // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
           if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, chosen);
         }}
-        loadDraft={() => loadDraft(daemonRun, key)}
+        loadDraft={mine ? undefined : () => loadDraft(daemonRun, key)}
         focus={draft.focus}
-        onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
+        onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
+        // Home's own draft as a schedule: it empties as a send does, and nothing starts now.
+        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, when, done) => model && !accountBlocked && scheduleDraft({ name: "", when, start: startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
+          keepDraft(daemonRun, key, EMPTY_DRAFT);
+          setHomeDraft({ overnight: undefined });
+          done();
+        })}
+        submit={mine?.submit}
       />
       <SetUpAgentDialog
         name={setUp}
