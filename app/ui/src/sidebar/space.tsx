@@ -22,6 +22,7 @@ import { archiveRows } from "../sessions/archive";
 import { keysOf } from "../shortcuts";
 import { RowMenuItems } from "./menu";
 import { ProjectBadge } from "./row";
+import { SpaceMark } from "./space-mark";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
 import type { Space as UserSpace } from "../../../shared/spaces";
@@ -261,8 +262,9 @@ export const INBOX = "Inbox";
 
 /** A space's 16 badge: its own or its project's, or the Inbox's bare tray. */
 export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
-  const own = space.space ?? space.project;
-  if (own) return <ProjectBadge id={space.project?.id} name={own.name} icon={own.icon} colour={own.colour} size={size} />;
+  if (space.space) return <SpaceMark space={space.space} size={size} />;
+  const own = space.project;
+  if (own) return <ProjectBadge id={own.id} name={own.name} icon={own.icon} colour={own.colour} size={size} />;
   return <Tray className={cx("shrink-0", size)} />;
 }
 

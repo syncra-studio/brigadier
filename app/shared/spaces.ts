@@ -13,17 +13,11 @@ export type Space = {
   icon?: string | null;
   /** A place in the project colours; null: its name's. */
   colour?: number | null;
-  /** How strongly its colour tints the window, 0 to 100; null: 100. */
+  /** How strongly its colour tints the window, 0 to 100 (theme.css's [data-tint]); null: 100. */
   intensity?: number | null;
   /** Its Chats group closed. */
   folded?: boolean;
 };
-
-/**
- * A space's tint at full intensity is this share of its tile colour over the ground (theme.css `[data-tint]`): the
- * most at which every tint keeps the text clear.
- */
-export const TINT_FULL = 0.45;
 
 /**
  * A folder of chats. `project`: the project group it sits in, null in the space's loose list on top. `parent`: the

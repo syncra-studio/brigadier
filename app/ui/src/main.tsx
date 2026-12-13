@@ -60,7 +60,7 @@ import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { tintOf } from "./sidebar/row";
 import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
-import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
+import { draftSpace, heldIntensity, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { INBOX } from "./sidebar/space";
 import { Library, useLibrary } from "./sidebar/library";
 import { Thread, type ThreadHandle } from "./thread/thread";
@@ -237,6 +237,8 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   const old = projects?.find((project) => project.id === kept);
   const space = kept === ALL ? ALL : draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
   const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  const held = heldIntensity.use();
+  const intensity = held && held.id === here?.id ? held.intensity : here?.intensity;
   // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
   useEffect(() => void (listed && projects && space !== kept && setSpaceHere(space)), [listed, projects, space, kept]);
   const setSpace = setSpaceHere;
@@ -281,7 +283,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-library={pane === "projects" ? "projects" : pane === "archive" ? "pane" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-intensity={here ? (intensity ?? undefined) : undefined} data-library={pane === "projects" ? "projects" : pane === "archive" ? "pane" : "page"}>
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}

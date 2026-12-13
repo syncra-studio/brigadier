@@ -9,15 +9,16 @@ import { ArrowRight, ChatCompose, Folder, FolderPlus, Pencil, Plus, Trash, X } f
 import { SimpleSmile } from "../icons/note";
 import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
-import { IconPicker } from "../projects/icon-picker";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
 import { setSpaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { ProjectBadge } from "./row";
+import { SpaceMark } from "./space-mark";
 import { SectionLabel } from "./space";
-import { deleteSpace, editSpace, keepDraft, newFolder, newSpace, putProject, useSpaces } from "./spaces";
+import { deleteSpace, editSpace, heldIntensity, keepDraft, newFolder, newSpace, putProject, useSpaces } from "./spaces";
+import { LookPopover } from "./space-look";
 import type { Space } from "../../../shared/spaces";
 
 /*
@@ -29,8 +30,6 @@ import type { Space } from "../../../shared/spaces";
 export const iconing = store<string | null>(null);
 /** The space whose Delete asks. */
 const deleting = store<string | null>(null);
-
-const SpaceBadge = ({ space }: { space: Space }) => <ProjectBadge name={space.name} icon={space.icon} colour={space.colour} />;
 
 /** A space's "…": add a project, its name, its icon and colour, then Delete unless it's the only one. */
 export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: boolean; onRename: () => void }) {
@@ -99,22 +98,21 @@ export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, ch
   );
 }
 
-/** The icon picker over the space's badge, open, as its menu asked. */
+/** The look popover from the space's badge, open, as its menu's Change icon and colour asked. */
 export function SpaceIconAsk({ space }: { space: Space }) {
   return (
-    <div className="absolute inset-y-0 start-0 flex items-center">
-      <IconPicker
-        defaultOpen
-        images={false}
-        id=""
-        name={space.name}
-        icon={space.icon}
-        colour={space.colour}
-        resetLabel="Use initials"
-        onChange={(icon) => void editSpace(space.id, icon.startsWith("tag:") ? { colour: Number(icon.slice(4)) } : { icon: icon || null })}
-        onOpenChange={(open) => !open && iconing.set(null)}
-      />
-    </div>
+    <LookPopover
+      open
+      side="bottom"
+      trigger={<span aria-hidden className="absolute inset-y-0 start-0 w-7" />}
+      space={space}
+      onLook={(part) => {
+        heldIntensity.set(null);
+        void editSpace(space.id, part);
+      }}
+      onHold={(intensity) => heldIntensity.set({ id: space.id, intensity })}
+      onOpenChange={(open) => !open && (heldIntensity.set(null), iconing.set(null))}
+    />
   );
 }
 
@@ -160,17 +158,12 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
           .filter((each) => each.id !== here)
           .map((each) => (
             <DropdownMenuItem key={each.id} onClick={() => void putProject(project, each.id)}>
-              <SpaceBadge space={each} />
+              <SpaceMark space={each} />
               {each.name}
             </DropdownMenuItem>
           ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onClick={() => {
-            const made = newSpace(spaces.list);
-            void keepDraft().then((kept) => kept && putProject(project, made.id));
-          }}
-        >
+        <DropdownMenuItem onClick={() => newSpace(spaces.list, [project.id])}>
           <Plus />
           New space
         </DropdownMenuItem>
