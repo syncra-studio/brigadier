@@ -51,8 +51,8 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
 Reviewed by a rival company. Agents can sound sure and be wrong, so Brigadier checks.
 **Adversarial review is on by default**: a
 worker's risky changes go to a reviewer on **another company's model than the author's**, told to break
-them with a command and its output, or an input and the wrong result. In testing it caught 24 of 24
-planted bugs. [Adversarial review](https://brigadier.sh/docs/routing#adversarial-review) ·
+them with a command and its output, or an input and the wrong result.
+[Adversarial review](https://brigadier.sh/docs/routing#adversarial-review) ·
 [Review](https://brigadier.sh/docs/review)
 
 - Risky means build or dependency files, removed tests, large changes, many tries, or a change a quick

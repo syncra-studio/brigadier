@@ -43,7 +43,7 @@ Vendor apps lock you into one provider. Thin wrappers just put tabs around a ter
 Run **Claude Code, Codex, OpenCode, and Google Antigravity** side by side in one workspace. One session leads the job, spawns parallel **workers** on whichever agent fits best (each in its own copy-on-write git worktree so nothing collides), and merges verified branches back with plain git. Switch a chat to another agent or account mid-way without losing context.
 
 ### 2. Rival-company adversarial review, on by default
-Never rely on an agent grading its own homework. Risky worker changes (build/dependency edits, removed tests, large diffs, auth/security/billing changes) and plans are automatically sent to a model from **another company** (Anthropic, OpenAI, or Google) tasked with breaking them using real commands and exact line quotes. **Caught 24 of 24 planted bugs in testing**—one review, one fix pass, never an infinite loop.
+Never rely on an agent grading its own homework. Risky worker changes (build/dependency edits, removed tests, large diffs, auth/security/billing changes) and plans are automatically sent to a model from **another company** (Anthropic, OpenAI, or Google) tasked with breaking them using real commands and exact line quotes. One review, one fix pass, never an infinite loop.
 
 ### 3. Sessions that never hit a wall—or die with the app
 Every session lives in its own detached background process: quit, update, or crash Brigadier and your agents keep shipping. When context fills up, Brigadier renews **silently** between turns from a deterministic hand-off built straight from your session log—preserving your rules, corrections, card answers, recent work, and live workboard with **zero LLM summary drift** and **never cutting a running turn**.
