@@ -39,11 +39,12 @@ export function KeptPanes<P extends string>({ panes, pane, children }: { panes: 
     const timer = setTimeout(() => (libraryShown ? setAll(true) : (setHeld(false), setAll(false))), landed);
     return () => clearTimeout(timer);
   }, [libraryShown]);
-  // The pane showing takes the keys: its first field, as Projects' search does, else itself, so Esc reaches the Library.
+  // The pane showing takes the keys, so Esc reaches the Library; a page's search is left unringed until clicked or tabbed
+  // to, as everywhere else. Projects' search keeps the focus it takes.
   const shown = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = shown.current;
-    if (library && el) (el.querySelector<HTMLElement>("input:not([type=hidden], [aria-hidden=true], [tabindex='-1'])") ?? el).focus({ preventScroll: true });
+    if (library && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
   }, [library, pane]);
   if (!libraryShown && !held) return null;
   return panes.filter((each) => each === pane || all).map((each) => (

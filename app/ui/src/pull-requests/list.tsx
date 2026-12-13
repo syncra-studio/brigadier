@@ -10,10 +10,11 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Skeleton } from "../components/skeleton";
 import { useDaemon } from "../daemon";
-import { Check, DotsHorizontal, Filter, MagnifyingGlassSearch, Spinner, X, XCircleFilled } from "../icons";
+import { Check, DotsHorizontal, Filter, Spinner, X } from "../icons";
 import { PullRequestOpen } from "../icons/source";
 import { Avatar } from "../landing/pr-parts";
 import { Login } from "../projects/settings";
+import { SearchField } from "../settings/archived-toolbar";
 import { useStored } from "../sidebar/sidebar";
 import { ALL as INBOX_ID, spaceHere } from "../sidebar/here";
 import { spaceProject } from "../home/start";
@@ -167,30 +168,18 @@ export function PrCards({ current, children }: { current: string; children?: Rea
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <label className="flex h-7.5 shrink-0 min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
-          <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
-          <input
-            aria-label="Search pull requests"
-            placeholder="Search pull requests"
+        <div className="flex shrink-0">
+          <SearchField
+            label="Search pull requests"
             value={typed}
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 cursor-text bg-transparent text-sm outline-none placeholder:text-faint-foreground"
-            onChange={(event) => {
-              // A pasted link opens its PR at once.
-              const ref = pastedRef(event.target.value);
+            // A pasted link opens its PR at once.
+            onChange={(value) => {
+              const ref = pastedRef(value);
               if (ref) openPrPage(ref);
-              else setTyped(event.target.value);
+              else setTyped(value);
             }}
-            onKeyDown={(event) => event.key === "Escape" && typed && (event.stopPropagation(), setTyped(""))}
           />
-          {typed && (
-            <button type="button" aria-label="Clear search" className="flex shrink-0 cursor-pointer items-center rounded-capsule text-faint-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => setTyped("")}>
-              <XCircleFilled className="size-icon-sm" />
-            </button>
-          )}
-        </label>
+        </div>
         <div className="scroll-edge-fade edge-fade-sidebar flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">{body}</div>
       </nav>
       {current ? children : (

@@ -306,7 +306,9 @@ export function AddCatalog({
   const line = "Every agent gets what you add, in all your projects or only some.";
   const body = (
     <>
-      <SearchField label="Search services and skills" value={query} onChange={setQuery} />
+      <div className="flex w-80 max-w-full shrink-0">
+        <SearchField label="Search services and skills" value={query} onChange={setQuery} />
+      </div>
       {query.trim() ? (
         <div className="flex min-h-72 flex-col">
           <SearchResults value={value} mods={mods} asked={query.trim()} browse={browse} onEntry={onEntry} onOpen={onOpen} onAdd={onAdd} onOpenMod={onOpenMod} onInstallMod={onInstallMod} />

@@ -2432,7 +2432,7 @@
   }
 }
 /* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
-   edge sliding to it. */
+   edge sliding to it. Its ground one even colour from top to foot, as the thread's card (space-tint on it). */
 @utility library-pane {
   width: var(--library-pane-width);
   border-inline-start: 1px solid var(--color-border);
