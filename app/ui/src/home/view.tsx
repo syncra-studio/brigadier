@@ -160,7 +160,8 @@ export function HomeView(props: HomeProps) {
     const waits = blocked ?? files.hold(parts);
     if (waits) return void showToast(waits);
     setRefused(null);
-    if (!when) return void (props.onSend(plainText(parts).trim(), payload(parts, tiles)), files.sent());
+    // Emptied as it goes: the commander's bar stays up a moment, and its tiles leaving would save its words back.
+    if (!when) return void (props.onSend(plainText(parts).trim(), payload(parts, tiles)), props.submit || (field.current?.set([]), setEmpty(true)), files.sent());
     props.onSchedule?.(plainText(parts).trim(), payload(parts, tiles), when, () => (field.current?.set([]), setEmpty(true), files.sent()));
   };
   useEffect(() => void (props.submit && (props.submit.current = () => send(field.current?.parts() ?? []))));
