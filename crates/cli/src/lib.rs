@@ -44,6 +44,7 @@ pub mod relay;
 mod rename;
 pub mod rewind;
 mod routing;
+pub mod schedules;
 mod send;
 use send::send;
 mod sessions;
@@ -218,7 +219,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
-        | "storage" | "voice" | "sim" | "pins" => &[][..],
+        | "storage" | "voice" | "sim" | "pins" | "schedule" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -429,6 +430,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "routing" => routing::run(data, args),
         "plugins" => plugins::run(data, args),
         "pins" => pins::run(data, args),
+        "schedule" => schedules::run(data, args),
         "models" | "set" => models::run(data, args),
         "accounts" | "switching" | "switch" | "rebirth" | "reconnect" => accounts::run(data, args),
         "reset" => accounts::run(data, args),

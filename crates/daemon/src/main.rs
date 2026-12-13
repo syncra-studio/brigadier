@@ -370,6 +370,7 @@ fn main() -> io::Result<()> {
         brigadier::peers::pass(&data, &index.rows);
         brigadier::signin::pass(&data);
         brigadier::overnight::pass(&data, &index.rows);
+        brigadier::schedules::pass(&data);
         // A failed pass keeps its folded rows.
         let on = awake::wanted(&data, &index.rows);
         // The phone's Keep this Mac awake holds too, apart from the setting (remote design §4.6).
