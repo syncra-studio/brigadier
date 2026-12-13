@@ -166,13 +166,12 @@ fn left_running(
         .flatten()
         .map(|p| p.pid)
         .collect();
-    let helpers = (fold.child.as_ref())
-        .and_then(|c| crate::adapters::get(&c.backend))
-        .map_or(&[][..], |a| a.helpers());
+    let adapter = (fold.child.as_ref()).and_then(|c| crate::adapters::get(&c.backend));
+    let helpers = adapter.map_or(&[][..], |a| a.helpers());
     let own = |p: &procs::Proc| {
         let argv = procs::args(p.pid).map(|a| a.0).unwrap_or_default();
         let name = argv.first().map(|a| procs::program_name(a));
-        name.is_some_and(|n| helpers.contains(&n))
+        name.is_some_and(|n| helpers.contains(&n)) || adapter.is_some_and(|a| a.owns(&argv))
     };
     let server = child.map(|c| server(all, c)).unwrap_or_default();
     // The CLI itself, which starts its MCP servers on its own pipes to them.

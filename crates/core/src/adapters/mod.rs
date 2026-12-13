@@ -233,6 +233,10 @@ pub trait Adapter: Sync {
     fn helpers(&self) -> &[&str] {
         &[]
     }
+    /// True when this command line is one of its CLI's own helpers that a name alone can't tell apart.
+    fn owns(&self, _argv: &[String]) -> bool {
+        false
+    }
     /// True when a written input isn't applied until the agent's own reply names its command id
     /// (`Event::Reply`, from `spec.cid`); false when writing it is delivery [D222].
     fn acks(&self) -> bool {
