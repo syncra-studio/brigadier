@@ -2402,13 +2402,18 @@
     }
   }
 }
-/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, or wide for Projects). */
+/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, wide for Projects, and for a page
+   with a list and its detail up to 90% of the window with the rail). */
 [data-library="pane"] {
   --library-pane-width: 21rem;
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 [data-library="projects"] {
   --library-pane-width: min(calc(var(--spacing) * 175), max(21rem, calc(100vw - 11rem)));
+  --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
+}
+[data-library="page"] {
+  --library-pane-width: max(21rem, calc(90vw - var(--spacing) * 28.5));
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 /* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
@@ -2466,6 +2471,21 @@
   }
   &:focus-visible {
     @apply focus-ring;
+  }
+}
+/* A page in the Library's pane (library-pages.tsx): its list bare on the Library's ground, what it opens on the
+   detail's fill, as Projects' list and the chosen project. */
+@utility library-sheet {
+  & .page-card {
+    background-color: transparent;
+  }
+  & main.page-card,
+  & [data-slot="settings-card"] {
+    background-color: var(--color-fill-subtle);
+  }
+  & [data-slot="scroll-fade"],
+  & [data-slot="settings-page"] > .app-drag {
+    display: none;
   }
 }
 /* The chosen project's sessions beside the Library's Projects list. */
