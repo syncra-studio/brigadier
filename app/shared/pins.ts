@@ -1,7 +1,7 @@
 // Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
 // session's tabs, projects, Settings and Extensions pages, devices and pull requests.
 
-export type AppPagePinId = "home" | "pulls" | "notes" | "scheduled" | "extensions" | "usage";
+export type AppPagePinId = "pulls" | "notes" | "scheduled" | "extensions" | "usage";
 
 export type PagePin = { id: string; kind: "page"; page: AppPagePinId };
 export type WebPin = { id: string; kind: "web"; url: string; label: string; icon?: string | null };
@@ -20,7 +20,6 @@ export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"
 
 /** App pages that can be pinned to the sidebar, in menu order, with their routes and short tile labels. */
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
-  { page: "home", label: "Home", hash: "" },
   { page: "pulls", label: "Pull requests", hash: "#pull-requests" },
   { page: "scheduled", label: "Scheduled", hash: "#scheduled" },
   { page: "notes", label: "Notes", hash: "#notes" },
@@ -31,9 +30,8 @@ export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: stri
 /** Stable id for an app page's pin. */
 export const pagePinId = (page: AppPagePinId): string => `page:${page}`;
 
-/** Default pins before the user changes them: Home, Pull requests and Scheduled. */
+/** Default pins before the user changes them: Pull requests and Scheduled. */
 export const DEFAULT_PINS: readonly Pin[] = [
-  { id: pagePinId("home"), kind: "page", page: "home" },
   { id: pagePinId("pulls"), kind: "page", page: "pulls" },
   { id: pagePinId("scheduled"), kind: "page", page: "scheduled" },
 ];

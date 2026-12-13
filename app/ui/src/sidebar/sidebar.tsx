@@ -21,7 +21,7 @@ import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem, tintOf, TAGS } from "./row";
 import { lay, Slide } from "./slide";
-import { ALL, finished, type Page, type Space, TopPill } from "./space";
+import { ALL, finished, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, spring, SPRINGS } from "./motion";
@@ -67,7 +67,6 @@ export function AppSidebar({
   active,
   space,
   onSpace,
-  page,
   offline,
   onOpen,
   onNewSession,
@@ -83,8 +82,6 @@ export function AppSidebar({
   /** The space showing: ALL (the Inbox) or one of the user's. */
   space: string;
   onSpace: (space: string) => void;
-  /** The page a tile opens, showing: its tile lit and no row. */
-  page: Page | null;
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
@@ -296,7 +293,7 @@ export function AppSidebar({
       indent={indent}
       onNewFolder={current.space && !each.pinned && !each.archived ? newFolderOf : undefined}
       project={each.project === null ? undefined : projectOf.get(each.project)}
-      active={page === null && each.id === active}
+      active={each.id === active}
       badged={badged}
       badge={badged && !current.space ? spaceOf(each) : undefined}
       offline={offline}

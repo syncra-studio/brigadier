@@ -11,7 +11,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-const PAGES: [&str; 6] = ["home", "pulls", "notes", "extensions", "usage", "scheduled"];
+const PAGES: [&str; 5] = ["pulls", "notes", "extensions", "usage", "scheduled"];
 const URL_MAX: usize = 8192;
 const ICON_MAX: usize = 16 * 1024;
 const ICON_PREFIX: &str = "data:image/png;base64,iVBORw0KGgo";
@@ -169,10 +169,6 @@ fn defaults() -> Saved {
     Saved {
         rev: 0,
         pins: vec![
-            Pin::Page {
-                id: "page:home".into(),
-                page: "home".into(),
-            },
             Pin::Page {
                 id: "page:pulls".into(),
                 page: "pulls".into(),

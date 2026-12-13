@@ -272,7 +272,6 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
-  const page = home ? "home" : null;
   const { pane } = useLibrary();
   return (
     <div
@@ -299,7 +298,6 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
             else newChat();
           }}
           rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
-          page={page}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null} />

@@ -37,9 +37,6 @@ export { ALL } from "./here";
 /** What Clear archives: nothing running or asked of you, not a favourite. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
-/** The pages a tile opens; the one showing is lit and no session row is (qdM80). */
-export type Page = "home" | "pulls" | "notes" | "extensions";
-
 /** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
  *  Search, and the session's own menu, its row's; else Search (oRRjI, iKtFT). A session in several repos shows their
  *  branch, or how many, and how many repos; a click opens its summary, whose Changes lists each repo's. */

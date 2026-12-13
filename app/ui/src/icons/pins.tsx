@@ -1,14 +1,6 @@
 // The sidebar pins' filled pictures. BarChartFilled and GlobeFilled are from @openai/apps-sdk-ui 0.2.2 (MIT, see
-// THIRD_PARTY_NOTICES.md); it has no filled house, pull request, plugin or note, so those four are drawn here.
+// THIRD_PARTY_NOTICES.md); it has no filled pull request, plugin or note, so those three are drawn here.
 import type { IconProps } from ".";
-
-export function HouseFilled(props: IconProps) {
-  return (
-    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
-      <path d="M3.5 11.3 12 3.8l8.5 7.5v8.2A1.5 1.5 0 0 1 19 21h-4.2v-5.8H9.2V21H5a1.5 1.5 0 0 1-1.5-1.5z" />
-    </svg>
-  );
-}
 
 export function PullRequestFilled(props: IconProps) {
   return (
