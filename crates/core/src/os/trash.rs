@@ -274,6 +274,8 @@ fn clear_readonly_one(path: &Path) {
         {
             let mut p = m.permissions();
             if p.readonly() {
+                // Windows only: clears the read-only attribute, no Unix mode bits.
+                #[allow(clippy::permissions_set_readonly_false)]
                 p.set_readonly(false);
                 let _ = fs::set_permissions(path, p);
             }

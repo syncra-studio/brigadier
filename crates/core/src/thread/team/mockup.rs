@@ -56,7 +56,7 @@ impl Thread {
 
     /// The user's words, sent or answering a question, mark the newest set a Build line names picked.
     pub(in crate::thread) fn mockup_pick(&mut self, text: &str) {
-        let Some((key, title)) = text.lines().filter_map(build_pick).last() else {
+        let Some((key, title)) = text.lines().filter_map(build_pick).next_back() else {
             return;
         };
         if let Some((_, mark)) = self
