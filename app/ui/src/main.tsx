@@ -29,6 +29,7 @@ import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
 import { ExtensionsSheet } from "./settings/plugins-sheet";
+import { AddProjectSheet } from "./projects/sheet";
 import { landing, listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
@@ -470,6 +471,7 @@ createRoot(document.getElementById("root")!).render(
         <Splash />
         <GlobalSearch />
         <ExtensionsSheet />
+        <AddProjectSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />
         <PrDialogHost />

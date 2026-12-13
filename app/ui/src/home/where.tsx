@@ -6,7 +6,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Switch } from "../components/switch";
 import { ChevronDown, Folder } from "../icons";
 import { store } from "../onboarding/api";
-import { previewing } from "../projects/adding";
 import { ALL, useSpaceHere } from "../sidebar/here";
 import { ProjectBadge } from "../sidebar/row";
 import { useSpaces } from "../sidebar/spaces";
@@ -84,12 +83,10 @@ export function WherePicker(props: {
     document.addEventListener("focusin", keep);
     return () => document.removeEventListener("focusin", keep);
   }, [open]);
-  // The project the page after the last space points at, before it's added.
-  const peek = previewing.use();
   const { value: project, repo } = props;
   const inRepo = project && project.kind !== "folder";
   const branch = inRepo ? branchLabel(props) : undefined;
-  const name = peek ?? project?.name ?? "Choose project";
+  const name = project?.name ?? "Choose project";
   return (
     <Popover
       open={open}

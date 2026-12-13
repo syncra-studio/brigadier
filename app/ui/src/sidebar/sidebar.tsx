@@ -2,7 +2,6 @@ import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffec
 
 import { cx } from "../components/cx";
 import { SidebarPanel } from "../components/sidebar";
-import { NextSpace } from "../projects/next-space";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
@@ -17,18 +16,18 @@ import { expanded } from "./groups";
 import { HeldChip } from "./held";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
-import { useLanding, useNewProjectStep } from "./new-step";
+import { useLanding } from "./landing";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem, tintOf, TAGS } from "./row";
 import { lay, Slide } from "./slide";
-import { ALL, finished, NEW_SPACE, type Page, type Space, TopPill } from "./space";
+import { ALL, finished, type Page, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
-import { nextProjectTint } from "../projects/adding";
+import { nextProjectTint, useWarmProjects } from "../projects/adding";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one slide under its header: the Inbox, every
@@ -147,7 +146,8 @@ export function AppSidebar({
   }, [shown, everyProject, seen, draft]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const current = slides[spaceAt]!;
-  const newPage = useNewProjectStep(projects, space, viewport, track);
+  // ⌘K and the Library list projects not added yet: looked for as the app starts.
+  useWarmProjects();
   // Left untouched, a new space goes as soon as another shows.
   const was = useRef(space);
   useEffect(() => {
@@ -158,9 +158,6 @@ export function AppSidebar({
     was.current = space;
   }, [space, draft]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
-  const slideIds = useMemo(() => (newPage.active ? [...spaceIds, NEW_SPACE] : spaceIds), [spaceIds, newPage.active]);
-  const activeSlideId = newPage.active ? NEW_SPACE : current.id;
-  const at = newPage.active ? slides.length : spaceAt;
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen)), [slides, active, more, seen]);
   const { order } = laid[spaceAt]!;
@@ -168,40 +165,33 @@ export function AppSidebar({
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
   const goSlide = useCallback(
     (index: number) => {
-      if (index === slides.length) return newPage.open();
-      newPage.close();
       if (slides[index]) onSpace(slides[index].id);
     },
-    [slides, onSpace, newPage.open, newPage.close],
+    [slides, onSpace],
   );
   const cssTint = useCallback((index: number) => getComputedStyle(document.documentElement).getPropertyValue(TINTS[index]!), []);
   const tintAt = useCallback(
     (index: number) => {
-      if (index === slides.length) return cssTint(newPage.tint);
+      if (index === slides.length) return cssTint(nextProjectTint(seen.list));
       const own = slides[index]?.space;
       return own ? cssTint(tintOf(own)) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
-    [slides, newPage.tint, cssTint],
+    [slides, seen.list, cssTint],
   );
   const makeSpace = useCallback(() => newSpace(seen.list), [seen.list]);
-  // Past the last space a swipe makes a new one; while one is new, or New project shows, it's the last slide.
+  // Past the last space a swipe makes a new one; while one is new, it's the last slide.
   const newStep = useMemo(
-    () => ({ open: newPage.active || Boolean(draft), tint: () => cssTint(nextProjectTint(seen.list)), onOpen: makeSpace, onSettled: newPage.settled }),
-    [newPage.active, draft, cssTint, seen.list, makeSpace, newPage.settled],
+    () => ({ open: Boolean(draft), tint: () => cssTint(nextProjectTint(seen.list)), onOpen: makeSpace }),
+    [draft, cssTint, seen.list, makeSpace],
   );
-  const { cancel: cancelSwipe } = useSpaceSwipe(column, viewport, track, band, edge, activeSlideId, at, slideIds, goSlide, tintAt, newStep);
-  useLanding(newPage, space, viewport, track);
+  const { cancel: cancelSwipe } = useSpaceSwipe(column, viewport, track, band, edge, current.id, spaceAt, spaceIds, goSlide, tintAt, newStep);
+  useLanding(space, viewport, track);
   const pickSpace = useCallback(
     (id: string) => {
-      if (newPage.activeRef.current) {
-        newPage.close();
-        if (id !== current.id) onSpace(id);
-        return;
-      }
       if (id === current.id) cancelSwipe(spaceAt);
       else onSpace(id);
     },
-    [current.id, spaceAt, cancelSwipe, onSpace, newPage.activeRef, newPage.close],
+    [current.id, spaceAt, cancelSwipe, onSpace],
   );
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
@@ -266,7 +256,7 @@ export function AppSidebar({
         "previous-session": () => step(-1),
         "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
-        clear: !newPage.activeRef.current && cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
+        clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
       }).find(([id, run]) => run && matches(event, id))?.[1];
@@ -349,24 +339,17 @@ export function AppSidebar({
                     key={each.id}
                     each={each}
                     laid={laid[index]!}
-                    here={!newPage.active && index === spaceAt}
+                    here={index === spaceAt}
                     slides={slides}
                     active={active}
                     loading={shown === undefined}
                     projects={projects}
                     naming={naming === each.id}
-                    tuning={newPage.tuning}
-                    onTuned={() => newPage.setTuning(null)}
                     onSpace={pickSpace}
                     row={row}
                     zone={zone}
                   />
                 ))}
-                {newPage.mounted && (
-                  <div key={NEW_SPACE} data-space-id={NEW_SPACE} data-space-active={newPage.active || undefined} inert={!newPage.active} className="flex h-full w-full shrink-0 flex-col px-2.5">
-                    <NextSpace key={newPage.epoch} initial={newPage.query} next={newPage.nextTint} active={newPage.active} offline={offline} onPreview={(tint) => tint !== null && newPage.setDraftTint(tint)} onCancel={newPage.close} />
-                  </div>
-                )}
               </div>
             </div>
             <div ref={edge} aria-hidden className="sidebar-new-edge" />

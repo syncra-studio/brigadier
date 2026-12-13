@@ -120,7 +120,7 @@ export function deleteSpace(id: string, list: Space[]) {
   void change(["space", "delete", id], { spaces: (all) => all.filter((each) => each.id !== id), moved: { [id]: to } }, "Couldn't delete the space");
 }
 
-export const putProject = (project: Project, space: string) => change(["space", "put", space, "project", project.id], { at: { [project.id]: space } }, `Couldn't move ${project.name}`);
+export const putProject = (project: Pick<Project, "id" | "name">, space: string) => change(["space", "put", space, "project", project.id], { at: { [project.id]: space } }, `Couldn't move ${project.name}`);
 
 /** A loose chat; one in a project goes with its project. */
 export const putChat = (row: Placed, space: string) => change(["space", "put", space, "chat", row.id], { at: { [row.id]: space } }, "Couldn't move the chat");
