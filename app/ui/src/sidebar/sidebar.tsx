@@ -11,7 +11,8 @@ import { useCommandHeld } from "../shell/tab-keys";
 import { blocked } from "../shell/titlebar";
 import { askRename, pin, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
-import { useDropZones } from "./drop";
+import { placeOf, useDropZones } from "./drop";
+import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
 import { LabelAsk } from "./labels";
@@ -23,8 +24,8 @@ import { SessionRowItem, tintOf, TAGS } from "./row";
 import { lay, Slide } from "./slide";
 import { ALL, finished, NEW_SPACE, type Page, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
-import { draftSpace, keepDraft, namingSpace, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
-import { press, spring, SPRINGS } from "./motion";
+import { draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
+import { nextMove, press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
 import { nextProjectTint } from "../projects/adding";
@@ -161,7 +162,7 @@ export function AppSidebar({
   const activeSlideId = newPage.active ? NEW_SPACE : current.id;
   const at = newPage.active ? slides.length : spaceAt;
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen.folded)), [slides, active, more, seen]);
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen)), [slides, active, more, seen]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -211,12 +212,16 @@ export function AppSidebar({
     if (!el) return;
     const was = spots.current?.id === current.id && spots.current.tops.size > 0 ? spots.current.tops : null;
     const tops = new Map<string, number>();
-    const motion = spring(SPRINGS.row);
-    for (const row of el.querySelectorAll<HTMLElement>("[data-row-id]")) {
+    // A folder opening or closing moves them its own way, once.
+    const motion = nextMove.how ?? spring(SPRINGS.row);
+    nextMove.how = undefined;
+    // Each row, and each folder's and group's own row.
+    for (const row of el.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
+      const id = row.dataset.rowId ?? row.dataset.flip!;
       let top = 0;
       for (let node: HTMLElement | null = row; node && node !== el; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
-      tops.set(row.dataset.rowId!, top);
-      const before = was?.get(row.dataset.rowId!);
+      tops.set(id, top);
+      const before = was?.get(id);
       if (!was || before === top) continue;
       if (before === undefined) row.animate([{ opacity: 0 }, { opacity: 1 }], motion);
       else row.animate([{ translate: `0 ${before - top}px` }, { translate: "0" }], motion);
@@ -280,15 +285,26 @@ export function AppSidebar({
     return () => askRename.removeEventListener("ask", open);
   }, []);
 
+  useNewChatInFolder(active);
+  // New Folder from a chat's menu: where the chat is, holding it.
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  const newFolderOf = useCallback((each: SessionRow) => {
+    const { ofRow, within, folders } = seenRef.current;
+    const parent = within(each);
+    void newFolder({ space: ofRow(each), project: each.project, parent: folders.some((one) => one.id === parent) ? parent : null, place: placeOf(each) }, [each.id]);
+  }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
   const spaceOf = (each: SessionRow) => slides.find((slide) => slide.id === seen.ofRow(each))?.space;
-  const row = (each: SessionRow, badged: boolean) => (
+  const row = (each: SessionRow, badged: boolean, indent = false) => (
     <SessionRowItem
       key={each.id}
       row={each}
+      indent={indent}
+      onNewFolder={current.space && !each.pinned && !each.archived ? newFolderOf : undefined}
       project={each.project === null ? undefined : projectOf.get(each.project)}
       active={page === null && each.id === active}
       badged={badged}

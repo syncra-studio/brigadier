@@ -24,6 +24,7 @@ import { ask, useFolderChat } from "../daemon";
 import { showToast } from "../components/toast";
 import { keysOf } from "../shortcuts";
 import { pin } from "./actions";
+import { NewFolderItem } from "./folders";
 import { PinMenuItem } from "./pin-menu";
 import { LabelMenu } from "./labels";
 import { useBranchPreview } from "./rename-branch";
@@ -31,7 +32,7 @@ import type { Project, SessionRow } from "./words";
 import { fileManager } from "../../../shared/files";
 
 /** A row's actions, in its ⋯ menu and its right-click menu alike, as the old app worded and grouped them [D185]; with `project`, its settings too, where no row of the project's own has them. */
-export function RowMenuItems({ row, project, canPin = true, onRename, onFork }: { row: SessionRow; project?: Project; canPin?: boolean; onRename: () => void; onFork?: () => void }) {
+export function RowMenuItems({ row, project, canPin = true, onRename, onFork, onNewFolder }: { row: SessionRow; project?: Project; canPin?: boolean; onRename: () => void; onFork?: () => void; onNewFolder?: () => void }) {
   const pinned = Boolean(row.pinned);
   const folder = useFolderChat(row.id);
   const copies: [string, string | null | undefined][] = [
@@ -40,6 +41,12 @@ export function RowMenuItems({ row, project, canPin = true, onRename, onFork }: 
   ];
   return (
     <>
+      {onNewFolder && (
+        <>
+          <NewFolderItem onClick={onNewFolder} />
+          {!window.brigadier && <DropdownMenuSeparator />}
+        </>
+      )}
       {window.brigadier && !row.archived && (
         <>
           <DropdownMenuItem onClick={() => openInNewWindow(row.id)}>
