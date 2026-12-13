@@ -423,6 +423,7 @@ pub(super) fn run(
 /// App & mobile RPC:
 /// - `brigadier mockup <session>` -> list session's mockups
 /// - `brigadier mockup <session> page <mid> <key>` -> return raw HTML of an HTML option (mobile)
+/// - `brigadier mockup <session> send <text> --cid <cid>` -> Build's message, as `send`
 pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let session = args.get(1).map(String::as_str).unwrap_or("");
     core::check_id(session)?;
@@ -445,6 +446,11 @@ pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
             let file = record::files_dir(&dir, mid).join(format!("{key}.html"));
             let html = fs::read_to_string(&file)?;
             Ok(json!({"ok": true, "html": html}))
+        }
+        // Build's message: never the answer to a question waiting on its own card, which stays open.
+        Some("send") => {
+            let send = [&["send".into(), session.into()], &args[3..]].concat();
+            crate::send::message(data, &send, false)
         }
         Some(other) => Err(io::Error::other(format!(
             "Unknown mockup subcommand: {other}"
