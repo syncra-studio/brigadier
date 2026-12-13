@@ -1,6 +1,8 @@
 // The app's settings as Rust keeps them (`settings`), and Settings › General's and Configuration's words both apps say:
 // the desktop's (settings/) and the phone's (mobile/src/settings) [D71, D2004, D103].
 
+import { hhmm } from "./words";
+
 /** The app's settings as Rust keeps them, each with Rust's default [D71, D2004]. */
 export type Settings = {
   default_level: "ask" | "auto" | "full";
@@ -96,6 +98,9 @@ export function keptAwakeTip(mode: Settings["awake"] | undefined, working: numbe
   return null;
 }
 
+/** The sleep a low battery brought with the lid closed, till seen: the old Keep awake menu's line. */
+export const sleptLine = ({ at, percent }: { at: number; percent: number }) => `Slept at ${hhmm(at)}, battery at ${percent}%, lid closed`;
+
 /** macOS's own alert sounds, in /System/Library/Sounds, Funk the default: a notice plays one by its name. */
 export const NOTICE_SOUNDS = ["Funk", "Basso", "Blow", "Bottle", "Frog", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;
 
@@ -118,11 +123,6 @@ export const CONFIGURATION_WORDS = {
     label: "Project rules",
     description: "This project’s CLAUDE.md and AGENTS.md files, and the files they link.",
     section: "What agents start with",
-  },
-  commit_rules: {
-    label: "Commit and pull request rules",
-    description: "Give agents the commit and pull request styles set under Git. Off, agents follow your rules files and the repository’s history.",
-    section: "Messages",
   },
   memory: {
     label: "Agents’ own memory",

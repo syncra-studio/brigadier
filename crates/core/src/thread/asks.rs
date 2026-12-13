@@ -294,6 +294,11 @@ impl Thread {
             self.revising = Some(at);
             self.pending_changed = true;
         }
+        let by_user = !matches!(c["by"].as_str(), Some("parent" | "review" | "relayed"));
+        if self.items[at]["kind"] == "question" && by_user {
+            let answer = self.items[at]["answer"].as_str().unwrap_or("").to_string();
+            self.mockup_pick(&answer);
+        }
         let row = &mut self.items[at];
         // Who answered, when not the user: a plan the review sent back says so [D394].
         if matches!(c["by"].as_str(), Some("parent" | "review" | "relayed")) {

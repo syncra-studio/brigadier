@@ -1,10 +1,9 @@
-import { type ComponentProps, type ComponentType, createElement, type DragEvent, type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type DragEvent, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { shownAddress } from "../browser/address";
 import { originOf, useBrowserPages } from "../browser/pages";
-import { NavBadge } from "../components/nav";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { bootOnShow } from "../device/live";
 import { toPanel, useDeviceName, useViews } from "../device/views";
@@ -20,24 +19,26 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
-import { BarChart, Clock, Folder as FolderIcon, Globe, type IconProps, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
-import { BarChartFilled, ClockFilled, GlobeFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
+import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
+import { GlobeFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
-import { sheet } from "../settings/plugins-nav";
+import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { expanded } from "./groups";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
 import { usePinDrag } from "./pin-drag";
+import { PAGE_TILES, pageIcon, SETTINGS_TONES, tabTile } from "./pins-look";
 import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
 import { editFolder, editSpace, foldProject, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 export * from "./pin-store";
+export { PageChip } from "./pins-look";
 
 // The sidebar's pinned places, the same in every project, as tiles; the list is pin-store.ts's, kept by Rust.
 
@@ -60,26 +61,6 @@ const REVIEW = ["is:open user-review-requested:@me"];
 const ADD_SLOT = "add";
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
-
-const PAGE_ICONS: Record<AppPagePinId, ComponentType<IconProps>> = { pulls: PullRequestOpen, notes: StickyNote, scheduled: Clock, extensions: Plugin, usage: BarChart };
-const pageIcon = (page: AppPagePinId): ReactNode => createElement(PAGE_ICONS[page]);
-
-// A tile's colour (a theme group's, over its plain fill) and its filled white picture, 20 across.
-const PAGE_TILES: Record<AppPagePinId, { icon: ComponentType<IconProps>; tone: string }> = {
-  pulls: { icon: PullRequestFilled, tone: "bg-group-green!" },
-  notes: { icon: StickyNoteFilled, tone: "bg-group-yellow!" },
-  scheduled: { icon: ClockFilled, tone: "bg-group-teal!" },
-  extensions: { icon: PluginFilled, tone: "bg-group-purple!" },
-  usage: { icon: BarChartFilled, tone: "bg-group-orange!" },
-};
-
-// A Settings page's tone made to win over the tile's own fill, each written out: Tailwind makes only the classes it sees.
-const SETTINGS_TONES: Record<string, string> = Object.fromEntries(
-  ["bg-group-blue!", "bg-group-brown!", "bg-group-cyan!", "bg-group-green!", "bg-group-grey!", "bg-group-indigo!", "bg-group-pink!", "bg-group-purple!", "bg-group-red!", "bg-group-teal!"].map((each) => [each.slice(0, -1), each]),
-);
-
-/** An app page's chip: its tile's picture on its tile's colour, as ⌘K shows it. */
-export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_TILES[page].icon} tone={PAGE_TILES[page].tone} />;
 
 /** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */
 export function openAppPage(page: AppPagePinId): void {
@@ -155,10 +136,11 @@ function PinTile({
     const project = projects?.find((each) => each.id === row?.project);
     fullLabel = row?.title || pin.label;
     icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden />;
+    // A chat in no project is Home's.
+    if (!project) tone = "bg-group-blue!";
   } else if (pin.kind === "tab") {
     fullLabel = pin.label;
-    const Icon = TAB_KINDS[pin.tabKind as TabKind]?.icon ?? Globe;
-    icon = pin.tabKind === "file" ? <FileIcon name={pin.label} /> : <Icon aria-hidden />;
+    ({ icon, tone } = tabTile(pin.tabKind, pin.label));
   } else if (pin.kind === "project") {
     const project = projects?.find((each) => each.id === pin.project);
     fullLabel = project?.name || pin.label;
@@ -169,18 +151,18 @@ function PinTile({
     icon = folder?.live ? <LiveIcon live={folder.live} open={false} /> : <FolderIcon aria-hidden />;
   } else if (pin.kind === "settings") {
     fullLabel = pin.label;
-    if (pin.route.startsWith("plugins/")) icon = <Plugin aria-hidden />;
-    else {
-      const { icon: Icon, tone: pageTone } = settingsPage(pin.route);
-      icon = <Icon aria-hidden />;
-      tone = SETTINGS_TONES[pageTone];
-    }
+    // An extension's page wears the extension's own picture and colour, as its row in the sheet does.
+    const { icon: Icon, tone: pageTone } = pin.route.startsWith("plugins/") ? modStyle(decodeURIComponent(pin.route.slice("plugins/".length)).replace(/^mod:/, "")) : settingsPage(pin.route);
+    icon = <Icon aria-hidden />;
+    tone = SETTINGS_TONES[pageTone];
   } else if (pin.kind === "device") {
     fullLabel = liveDevice || pin.label;
     icon = <Phone aria-hidden />;
+    tone = "bg-group-indigo!";
   } else if (pin.kind === "pr") {
     fullLabel = pin.label;
-    icon = <PullRequestOpen aria-hidden />;
+    icon = <PullRequestFilled aria-hidden />;
+    tone = "bg-group-green!";
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
@@ -269,6 +251,8 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     if (pin.kind === "note") return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
     if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
     if (pin.kind === "tab") return frontTab !== undefined && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
+    // A project's Home, as Home is Chats'.
+    if (pin.kind === "project") return hash === "" && !frontTab && homeProject === pin.project;
     if (pin.kind === "settings") return extensionRoute === pin.route;
     if (pin.kind === "pr") return frontPr?.toLowerCase() === pin.ref.toLowerCase();
     return false;

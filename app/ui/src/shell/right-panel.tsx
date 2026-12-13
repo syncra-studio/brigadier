@@ -208,7 +208,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   if (!over && floated) setFloated(false);
   const float = over && floated;
   // On the space's tint, as the thread beside it.
-  const card = float ? "glass" : "bg-background space-tint";
+  const card = float ? "glass" : "space-tint";
   return (
     <aside
       id="right-panel-content"

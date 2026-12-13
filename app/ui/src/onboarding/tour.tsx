@@ -15,15 +15,15 @@ type Step = { target: string; side: Side; title: string; line: string };
 
 /** The app as it is today, in the order a first-time user meets it; a step whose part isn't on screen shows centred. */
 const STEPS: readonly Step[] = [
-  { target: 'nav[aria-label="Strip"]', side: "right", title: "The strip", line: "Always at the window's edge: the logo goes Home, then New chat, Notes and Pull Requests. While the sidebar is hidden, your projects and Chats sit under them." },
-  { target: '[data-slot="sidebar-panel"]', side: "right", title: "Projects and sessions", line: "New chat starts one; a project opens and closes its sessions under it, and its … opens the project's settings. View at the top lists them by project or by session, and Search beside it finds any." },
+  { target: ".sidebar-pill", side: "right", title: "Search or start", line: "Click it or press ⌘K to find any session, project or command, or to start a session. In a session it shows the branch instead, and a click opens the branch's menu." },
+  { target: ".sidebar-tiles", side: "right", title: "Pins", line: "The places you keep one click away: pages, sessions, tabs, projects, notes, web pages, devices and pull requests. + pins what's open now; drag a tile to move it." },
+  { target: "[data-space-active]", side: "right", title: "Inbox and projects", line: "The Inbox lists every session: what needs you, what's working, then the rest. Each project has its own space, its favourites on top. Switch with the icons at the foot, ⌃1–9 or two fingers across the list." },
+  { target: '.sidebar-foot-button[aria-label^="Library"]', side: "top", title: "The Library", line: "Projects, pull requests, notes, extensions and archived sessions, with updates when one is ready and Settings at its foot. ⇧⌘L opens it too." },
   { target: '[data-slot="composer"]', side: "top", title: "Start a session", line: "Type a task and send it; the pickers set the project, its worktree and branch, what the agent may do unasked and the model, and ⌘N starts one from anywhere." },
-  { target: ".strip-squares > *, [data-project-id], [data-row-id]", side: "right", title: "Working or needs you", line: "By a session, a spinner means an agent is working, and a dot that there's news or it needs your answer; a closed project shows the dot for its sessions." },
-  { target: ".titlebar-nav", side: "bottom", title: "Back, Forward and the sidebar", line: "Back and Forward retrace where you've been; the next button, or ⌘B, folds the sidebar to a strip of icons and back, and while it's folded Search sits after it." },
-  { target: '[data-slot="session-tabs"]', side: "bottom", title: "Tabs", line: "The open session's title sits up here with its … menu. + opens a web page, a terminal or a note as a tab, and a file, Workers and Subagents open as tabs too; the chat is then the first one." },
-  { target: "[data-summary-toggle]", side: "bottom", title: "Summary", line: "Shows or hides the session's card: its changes, plan, pull requests, workers, subagents, background processes and sources." },
-  { target: '[aria-controls="right-panel-content"]', side: "bottom", title: "The side", line: "The side shows the summary, the files or a device; a file you pick opens as a tab." },
-  { target: '[data-slot="sidebar-foot"]', side: "right", title: "Settings", line: "Usage and Keep awake are in the Library, ⇧⌘L, with Settings at its foot. Settings and ⌘K can start this tour again." },
+  { target: ".titlebar-nav", side: "bottom", title: "The sidebar, Back and Forward", line: "The first button, or ⌘B, hides the sidebar and brings it back; while it's hidden, Search sits here too. Back and Forward retrace where you've been." },
+  { target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "bottom", title: "Tabs", line: "The chat is the first tab. + or ⌘T opens a new one: a web page, a terminal, a note or pull requests. A file you open lands here too." },
+  { target: "[data-summary-toggle]", side: "bottom", title: "The side", line: "These open the side: the device where Simulators is installed, the Summary of the session's changes, pull requests and workers, and its Files. ⌥⌘B shows or hides it." },
+  { target: '[data-slot="session-tabs"] [aria-label="Settings"]', side: "bottom", title: "Settings", line: "The gear opens Settings in its own window, as ⌘, does. Settings › General and ⌘K can start this tour again." },
 ];
 
 const at = store<number | null>(null);

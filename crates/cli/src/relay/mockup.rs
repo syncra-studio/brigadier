@@ -220,29 +220,11 @@ pub(super) fn run(
 
     if arg == Some("list") {
         let all = record::all(&owner_dir);
-        let text = if all.is_empty() {
-            "No mockups in this session.".to_string()
-        } else {
-            all.iter()
-                .map(|m| {
-                    let opts: Vec<String> = m
-                        .items
-                        .iter()
-                        .map(|o| {
-                            format!(
-                                "  {} · {} ({})",
-                                o.key,
-                                o.name,
-                                o.path.as_deref().unwrap_or(&o.url)
-                            )
-                        })
-                        .collect();
-                    format!("{} · {}\n{}", m.id, m.title, opts.join("\n"))
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        };
-        return json!({"ok": true, "mockups": all, "text": text});
+        // What was picked comes from the thread's marks, as the app's Mockups tab has it.
+        let thread = crate::a2ui::read(&owner_dir).unwrap_or_default();
+        let text = record::listing(&all, thread.mockup_marks());
+        let mockups = record::marked(all, thread.mockup_marks());
+        return json!({"ok": true, "mockups": mockups, "text": text});
     }
 
     let Ok(spec) = core::load(data, me) else {

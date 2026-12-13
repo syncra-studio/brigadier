@@ -18,7 +18,7 @@ import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
 import { lostRewinds } from "../rewind/Rewind";
-import { parseMockupTarget } from "../../../app/shared/mockup";
+import { MOCKUPS_WORDS, parseMockupTarget } from "../../../app/shared/mockup";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { finding } from "../thread/Find";
 import { chevron, Card, group, icon } from "./group";
@@ -28,11 +28,11 @@ import { phoneSize } from "./Terminal";
 
 const ICONS: Record<string, ComponentType<IconProps>> = {
   browser: Globe, terminal: Dock, file: Document, attachment: FileDocument, pr: PullRequestOpen, review: Compare, background: Clock,
-  note: StickyNote, actions: PlayCircle, mockup: ImageSquare, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
+  note: StickyNote, actions: PlayCircle, mockup: ImageSquare, mockups: ImageSquare, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
 };
 const NAMES: Record<string, string> = {
   browser: "Browser", terminal: TERMINAL_WORDS.name, file: "File", attachment: "Attachment", pr: "Pull request",
-  review: "Review", background: "Background", note: "Note", actions: "Actions", mockup: "Mockup",
+  review: "Review", background: "Background", note: "Note", actions: "Actions", mockup: "Mockup", mockups: MOCKUPS_WORDS.name,
   device: "Simulator", workers: "Workers", subagents: "Subagents",
 };
 const base = (path: string) => path.split("/").filter(Boolean).pop() ?? path;

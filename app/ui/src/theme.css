@@ -1390,6 +1390,10 @@
   --hole-colour: attr(data-hole-colour type(<color>), transparent);
   background: var(--hole-bands) !important;
 }
+/* A tinted card's, the tint as it is now, not as it was when the screen was cut: a space swipe moves it. */
+.space-tint[data-screen-hole] {
+  --hole-colour: var(--tint-ground);
+}
 [data-screen-under] {
   --hole-colour: #000;
   mask: var(--hole-bands);
@@ -1919,16 +1923,29 @@
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {
   --tint: var(--color-ground-graphite);
+  position: relative;
+  isolation: isolate;
   background-color: var(--color-ground);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--tint) 54%, black) 0%,
-    color-mix(in srgb, var(--tint) 22%, var(--color-ground)) 35%,
-    color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
-  );
   transition: --tint var(--duration-ground) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+  }
+  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--tint) 54%, black) 0%,
+      color-mix(in srgb, var(--tint) 22%, var(--color-ground)) 35%,
+      color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
+    );
+  }
+  &[data-screen-hole]::before {
+    mask: var(--hole-bands);
   }
 }
 /* A space's tint, its tile colour eased into the ground by its intensity (data-intensity, 0–100, the space's own).
@@ -2596,67 +2613,6 @@
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
 }
-/* shortcut: the old swipe chip, now only history-arrows mockup C's; delete with that mockup.
-   A swipe's chip, a blue tab out of the window's edge, flat on it: longer as the fingers travel (data-travel, 1 armed),
-   held while they rest, its white arrow showing on the way and nudging ahead once armed; it fades on going, slides
-   back in short [D3110]. */
-@utility swipe-chip {
-  --swipe-travel: attr(data-travel type(<number>), 0);
-  position: fixed;
-  z-index: 50;
-  top: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(var(--spacing) * 3 + var(--swipe-travel) * var(--spacing) * 9);
-  height: calc(var(--spacing) * 16);
-  background: var(--color-ring);
-  color: #fff;
-  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
-  pointer-events: none;
-  translate: 0 -50%;
-  transition:
-    width var(--duration-popup-fast) var(--ease-out),
-    opacity var(--duration-session-tab) var(--ease-out);
-  & svg {
-    width: var(--spacing-icon-lg);
-    height: var(--spacing-icon-lg);
-    flex-shrink: 0;
-    opacity: calc((var(--swipe-travel) - 0.3) * 1.5);
-    transition: translate var(--duration-popup-fast) var(--ease-out);
-  }
-  &[data-side="back"] {
-    left: 0;
-    border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
-  }
-  &[data-side="forward"] {
-    right: 0;
-    border-radius: var(--radius-capsule) 0 0 var(--radius-capsule);
-  }
-  &[data-armed][data-side="back"] svg {
-    translate: calc(var(--spacing) * -0.75) 0;
-  }
-  &[data-armed][data-side="forward"] svg {
-    translate: calc(var(--spacing) * 0.75) 0;
-  }
-  &[data-gone="went"] {
-    opacity: 0;
-  }
-  &[data-gone="short"] {
-    --swipe-travel: 0;
-    transition: width var(--duration-session-tab) var(--ease-out);
-  }
-  /* Still: no easing, and it goes at once. */
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-    & svg {
-      transition: none;
-    }
-    &[data-gone] {
-      display: none;
-    }
-  }
-}
 /* Swiping Back and Forward's half disc, Chromium's as Arc ships it (history_overlay_controller.mm) [D3110]: a black disc
    140 across at the chat's edge, halfway down, in by up to half its width as --swipe goes 0 to 1, its black 25% to 65%
    with it; armed, 75% and 10 taller. Clipped at the chat's edge; no shadow, no easing while the fingers lead; let go,
@@ -3058,7 +3014,8 @@
    the jump button) fills with the same, so none shows as a band. */
 @utility space-tint {
   --tint-ground: color-mix(in srgb, var(--tint) 8%, var(--color-background));
-  background-image: linear-gradient(var(--tint-ground), var(--tint-ground));
+  /* Its colour, not an image: a device screen's hole keeps an element's colour round it (device/native.ts). */
+  background-color: var(--tint-ground);
 }
 /* The ground under it, tinted where it is (space-tint). */
 @utility ground-fill {
@@ -3868,33 +3825,3 @@
   padding-bottom: calc(var(--spacing) * 30);
 }
 
-/* shortcut: a light theme drawn only for the swipe mockups (mockups/swipe-a), from the app's own token names; no
-   screen uses it, grow it into a real light theme when the app gets one. */
-.theme-light {
-  --color-background: #ffffff;
-  --color-ground: #ffffff;
-  --color-card: #f4f4f4;
-  --color-popover: #ffffff;
-  --color-popover-edge: rgb(0 0 0 / 10%);
-  --color-foreground: #1d1d1d;
-  --color-chat-title: #000000;
-  --color-border: rgb(0 0 0 / 9%);
-  --color-divider: rgb(0 0 0 / 9%);
-  --color-fill: rgb(0 0 0 / 5%);
-  --color-fill-hover: rgb(0 0 0 / 8%);
-  --color-fill-subtle: rgb(0 0 0 / 3.5%);
-  --color-control: rgb(0 0 0 / 4%);
-  --color-input: rgb(0 0 0 / 16%);
-  --color-ring: #0a7cff;
-  --color-primary: #0d0d0d;
-  --color-selection: rgb(0 0 0 / 6%);
-  --color-strip-foreground: color-mix(in srgb, var(--color-foreground) 70%, transparent);
-  --color-toolbar-foreground: color-mix(in srgb, var(--color-foreground) 70%, transparent);
-  /* Mixed from the foreground at :root, so mixed again here. */
-  --color-muted-foreground: color-mix(in srgb, var(--color-foreground) 65%, transparent);
-  --color-quiet-foreground: color-mix(in srgb, var(--color-foreground) 50%, transparent);
-  --color-faint-foreground: color-mix(in srgb, var(--color-foreground) 42%, transparent);
-  color-scheme: light;
-  color: var(--color-foreground);
-  background: var(--color-background);
-}

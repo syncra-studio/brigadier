@@ -10,7 +10,6 @@ export type Heard = { ok: true; text: string } | { ok: false; error: string; mis
 export const VOICE = {
   status: ["voice", "status"],
   get: ["voice", "get"],
-  remove: ["voice", "remove"],
   transcribe: (clip: string) => ["voice", "transcribe", clip],
 } as const;
 

@@ -10,8 +10,8 @@ import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { MB, transfer } from "../sidebar/updates";
-import { GENERAL_WORDS, KEEP_AWAKE } from "../../../shared/settings";
-import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
+import { GENERAL_WORDS, KEEP_AWAKE, sleptLine } from "../../../shared/settings";
+import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { SettingsPage, SettingsSection } from "./parts";
 import { toApp } from "./shell";
@@ -274,6 +274,17 @@ function PowerSection({ settings }: { settings: Settings }) {
   const save = useSave();
   const lidSave = useSave();
   const lid = useLid();
+  const slept = useDaemon().lid?.slept;
+  // Seen once the page is left or its window closes, as the old Keep awake menu marked it on close.
+  useEffect(() => {
+    if (!slept) return;
+    const seen = () => seenSlept(slept.at);
+    addEventListener("pagehide", seen);
+    return () => {
+      removeEventListener("pagehide", seen);
+      seen();
+    };
+  }, [slept?.at]);
   return (
     <SettingsSection title="Power">
       <SettingsCard>
@@ -290,6 +301,7 @@ function PowerSection({ settings }: { settings: Settings }) {
             />
           </SettingsRow>
         )}
+        {slept && <SettingsRow label={sleptLine(slept)} />}
       </SettingsCard>
     </SettingsSection>
   );

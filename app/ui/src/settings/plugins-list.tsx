@@ -315,7 +315,7 @@ export function AddCatalog({
         </div>
       ) : (
         <>
-          {categories.length > 0 && <Segmented label="Category" value={category} options={categories.map((each) => ({ value: each, label: each }))} onChange={setCategory} />}
+          {categories.length > 0 && <Segmented label="Category" value={category} options={categories.map((each) => ({ value: each, label: each }))} onChange={setCategory} className="hide-scrollbar scroll-edge-fade-x overflow-x-auto" />}
           <div className="-mx-2 flex min-h-72 flex-col gap-1">
             {entries.map((each) => (
               <Pick

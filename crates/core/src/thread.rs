@@ -18,6 +18,7 @@ mod drafts;
 mod find;
 mod live;
 mod page;
+mod pairs;
 mod peer;
 mod pick;
 mod rows;
@@ -28,6 +29,7 @@ mod team;
 mod turn;
 
 pub use saved::{Rows, Saved};
+pub use team::MockupMark;
 
 /// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].
 pub const FROM_LEAD: &str = "(From your lead) ";
@@ -171,6 +173,9 @@ pub struct Thread {
     /// The thought still being written, by index, until its whole text comes [D6].
     #[serde(default)]
     thinking: Option<usize>,
+    /// Each mockup card's row and title, by mockup id, and the option a Build message picked, oldest first.
+    #[serde(default)]
+    mockups: Vec<(String, team::MockupMark)>,
 }
 
 impl Thread {
@@ -232,6 +237,9 @@ impl Thread {
             }
         }
         if answering {
+            if item["origin"] == "user" {
+                self.mockup_pick(item["text"].as_str().unwrap_or(""));
+            }
             if let Some(at) = self.open.as_mut().and_then(|o| o.asked.take()) {
                 self.items[at]["answer"] = item["text"].clone();
                 self.items[at]["files"] = json!([item["parts"]["files"]]);
@@ -468,6 +476,7 @@ impl Thread {
             o.first = Some(n);
         }
         self.asked(&row, n);
+        self.mockup_mark(&row, n);
         self.mark_row(&mut row);
         self.items.push(row);
         self.changed_items.insert(at);
@@ -477,23 +486,5 @@ impl Thread {
     /// Only unfinished script or CLI startup needs the host's live state.
     pub fn setup_running(&self, setup: &Value) -> bool {
         self.startup.running(setup)
-    }
-}
-
-/// A map with pair keys, as JSON can hold it: a list of `[key, value]`.
-mod pairs {
-    use serde::{Deserialize, Deserializer, Serializer};
-    use std::collections::HashMap;
-
-    type Keys = HashMap<(String, String), usize>;
-
-    pub fn serialize<S: Serializer>(keys: &Keys, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(keys.iter())
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Keys, D::Error> {
-        Ok(Vec::<((String, String), usize)>::deserialize(d)?
-            .into_iter()
-            .collect())
     }
 }

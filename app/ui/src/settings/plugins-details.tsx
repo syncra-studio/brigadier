@@ -21,17 +21,20 @@ export type Device = { code: string; page: string };
 const KIND_LABEL = { server: "MCP server", skill: "Skill" } as const;
 
 /** Information's two columns: what, then its value. */
-export function Information({ rows }: { rows: [string, ReactNode][] }) {
+export function Information({ rows, title = "Information", card = false }: { rows: [string, ReactNode][]; title?: string; card?: boolean }) {
+  const list = (
+    <div className="flex flex-col gap-2.5 text-label">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-center">
+          <span className="w-40 shrink-0 text-quiet-foreground">{label}</span>
+          <span className="min-w-0 flex-1">{value}</span>
+        </div>
+      ))}
+    </div>
+  );
   return (
-    <SettingsSection title="Information" setting="Information">
-      <div className="flex flex-col gap-2.5 text-label">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-center">
-            <span className="w-40 shrink-0 text-quiet-foreground">{label}</span>
-            <span className="min-w-0 flex-1">{value}</span>
-          </div>
-        ))}
-      </div>
+    <SettingsSection title={title} setting="Information">
+      {card ? <SettingsCard className="px-4 py-3.5">{list}</SettingsCard> : list}
     </SettingsSection>
   );
 }

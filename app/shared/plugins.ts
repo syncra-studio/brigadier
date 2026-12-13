@@ -58,10 +58,8 @@ export const PLUGINS_LINE = "What your agents can use, in every project or only 
 
 /** The page's groups, for Settings search; the page and its sidebar draw these words. */
 export const PLUGINS_ROWS = {
-  service: { label: "Services", description: "A service's MCP server and the skills that came with it" },
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
   server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
-  extension: { label: "Extensions", description: "Brigadier extensions: Voice, Computer use, Simulators, Phone Connections and your own" },
 } as const;
 
 export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {

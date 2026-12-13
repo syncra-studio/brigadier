@@ -58,7 +58,8 @@ const meet = (a: Rect, b: Rect): Rect => {
 const rectOf = (box: DOMRect): Rect => ({ x: box.left, y: box.top, w: box.width, h: box.height });
 const clear = (colour: string) => /^rgba\(.*,\s*0\)$/.test(colour) || colour === "transparent";
 const solid = (colour: string) => !/^rgba\(/.test(colour) && colour !== "transparent";
-const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? ["0", "0", "0"]).slice(0, 3).map(Number);
+// Channels in 0..255; a colour mix computes to sRGB ones in 0..1.
+const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? ["0", "0", "0"]).slice(0, 3).map((n) => (/^color\(srgb/.test(colour) ? Math.round(Number(n) * 255) : Number(n)));
 
 type Cut = Record<string, string>;
 const marks = new Map<Element, Map<string, Cut>>();
@@ -85,7 +86,9 @@ function paintSharedMask(element: Element, cuts: Cut[], colour: string | null) {
     const beneath = cuts.filter((cut) => "data-screen-under" in cut);
     const background = backgrounds.length ? `background: ${cutImage(element, backgrounds, colour ?? undefined)} !important` : "";
     const mask = beneath.length ? `mask: ${cutImage(element, beneath)} padding-box` : "";
-    sharedMasks.set(element, `[data-screen-multiple="${id}"] { ${background}; ${mask}; }`);
+    // A layer drawn as its ground (frame-ground's ::before) is cut as its background is.
+    const layer = backgrounds.length ? `[data-screen-multiple="${id}"]::before { mask: ${cutImage(element, backgrounds)}; }` : "";
+    sharedMasks.set(element, `[data-screen-multiple="${id}"] { ${background}; ${mask}; } ${layer}`);
   } else if (sharedMasks.delete(element)) {
     element.removeAttribute("data-screen-multiple");
   } else return false;

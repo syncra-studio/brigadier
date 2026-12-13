@@ -19,6 +19,7 @@ export function SettingsPage({
   mark,
   actions,
   scrollable = true,
+  hero = false,
   children,
 }: {
   title: ReactNode;
@@ -26,6 +27,8 @@ export function SettingsPage({
   mark?: ReactNode;
   actions?: ReactNode;
   scrollable?: boolean;
+  /** Its header as a card of its own, as an extension's page has it. */
+  hero?: boolean;
   children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -45,7 +48,7 @@ export function SettingsPage({
         <div className={cx("min-h-0 flex-1", scrollable ? "overflow-y-auto scroll-gutter" : "flex flex-col overflow-hidden")}>
           <div className={cx("mx-auto flex w-full max-w-settings flex-col px-5 pt-page-top", scrollable ? "pb-12" : "min-h-0 flex-1")}>
             {/* Too narrow for both (the Library's pane), the actions wrap under the title. */}
-            <header className="flex shrink-0 flex-wrap items-start gap-4 py-3">
+            <header className={cx("flex shrink-0 flex-wrap gap-4", hero ? "items-center rounded-settings border border-divider bg-card p-5" : "items-start py-3")}>
               <div className="flex min-w-0 flex-1 basis-48 items-center gap-3.5">
                 {mark}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">

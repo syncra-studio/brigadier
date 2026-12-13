@@ -6,6 +6,7 @@ import { errorText } from "../onboarding/api";
 import { ASK } from "../pull-requests/review";
 import { liveReviewChat } from "../pull-requests/route";
 import { HOME, isRef } from "../shell/tab-store";
+import { dropPrPin } from "../sidebar/pin-store";
 import { askInChat } from "./ask-in-chat";
 import { useHost } from "./host";
 import type { Sends } from "./pr-parts";
@@ -66,8 +67,9 @@ const LivePrTabInner = memo(function LivePrTabInner({ owner, target, online }: {
         land(reply.pr);
         setError(undefined);
       } else if (reply.error !== "disconnected") {
-        // A read that fails keeps the last one on screen with why [D1009].
+        // A read that fails keeps the last one on screen with why [D1009]; one its host says isn't there (host/view.rs) leaves the sidebar.
         setError(String(reply.error));
+        if (String(reply.error).startsWith("No such pull request")) dropPrPin(target);
       }
     });
   }, [host, target, land]);
