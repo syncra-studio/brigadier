@@ -16,7 +16,7 @@ import { Branch, Chat, ChatCompose, MagnifyingGlassSearch, Plus } from "../../sr
 import { SettingsSlider } from "../../src/icons/sidebar";
 import { keysOf } from "../../src/shortcuts";
 import { byLastSend } from "../../src/sidebar/drop";
-import { type Entry, Level, ListSpace, nest, Rolled } from "../../src/sidebar/folders";
+import { type Entry, Level, nest, Rolled } from "../../src/sidebar/folders";
 import { Chevron, Group, type Laid, layGroup, QuietRow } from "../../src/sidebar/groups";
 import { HIDE_ON_HOVER, SessionRowItem } from "../../src/sidebar/row";
 import { ClearLine } from "../../src/sidebar/space";
@@ -225,7 +225,7 @@ export function SpaceList({ space, projects, active, layout, chatsOpen = true, n
         {layout === "last" && chats}
         <QuietRow onClick={noop}>Add project</QuietRow>
       </div>
-      <ListSpace space={space} />
+      <div aria-hidden className="min-h-8 flex-1" />
     </>
   );
 }
