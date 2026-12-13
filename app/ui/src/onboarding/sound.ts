@@ -4,11 +4,15 @@
  * policy doesn't let it fetch its own files.
  */
 
+import { INTRO_T } from "./intro-canvas";
+
 const GAIN = 1;
 /** Lookahead before playback starts, so the audio graph settles before beat 0. */
 const START_LEAD_S = 0.05;
 /** How long it fades out over when the welcome closes before it has finished. */
 const FADE_S = 0.6;
+/** How long it fades out over by itself, from the moment the Continue button has landed. */
+const OUTRO_S = 3;
 
 let loading: Promise<{ context: AudioContext; buffer: AudioBuffer }> | null = null;
 
@@ -61,7 +65,12 @@ export async function playWelcomeSound(): Promise<PlayedWelcomeSound> {
     loading = null;
     void context.close().catch(() => {});
   });
+  // The welcome is all there once Continue lands, so the track bows out then instead of playing on to its end.
+  const outroAt = startAt + INTRO_T.go[1];
+  gain.gain.setValueAtTime(GAIN, outroAt);
+  gain.gain.linearRampToValueAtTime(0, outroAt + OUTRO_S);
   source.start(startAt);
+  source.stop(outroAt + OUTRO_S);
   return {
     clock: () =>
       handoff
@@ -71,9 +80,9 @@ export async function playWelcomeSound(): Promise<PlayedWelcomeSound> {
       if (stopped) return;
       stopped = true;
       const now = context.currentTime;
-      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.cancelAndHoldAtTime(now);
       gain.gain.linearRampToValueAtTime(0, now + FADE_S);
-      source.stop(now + FADE_S);
+      source.stop(Math.min(now + FADE_S, outroAt + OUTRO_S));
     },
   };
 }
