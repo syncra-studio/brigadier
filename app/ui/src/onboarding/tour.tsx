@@ -43,8 +43,9 @@ const BEATS: readonly Beat[] = [
   { stop: 2, target: SIDEBAR, side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
   // The Inbox and a space are always there, so there's always one to swipe to.
   { stop: 2, target: SIDEBAR, side: "right", title: "Now swipe between spaces.", line: "Two fingers across the list, left or right.", done: (from) => spaceHere() !== from },
-  { stop: 3, target: '.sidebar-foot-button[aria-label^="Library"]', side: "right", title: "Open the Library.", line: `Press it, or ${keysOf("library")[0]}.`, when: () => !libraryOpen(), done: libraryOpen },
-  { stop: 3, target: ".library-rail", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
+  // The whole sidebar lit, so its button takes the click and its list the swipe.
+  { stop: 3, target: SIDEBAR, side: "right", title: "Open the Library.", line: `Its button, ${keysOf("library")[0]}, or swipe right past the first space.`, when: () => !libraryOpen(), done: libraryOpen },
+  { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
   { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals, web pages and pull requests, as tabs." },
 ];
 const LIBRARY = 7;
@@ -98,7 +99,7 @@ export function TourHost({ home }: { home: boolean }) {
   const profile = useProfile().value;
   const sidebar = useSidebar();
   const beat = typeof now === "number" ? BEATS[now]! : null;
-  const target = useTarget(beat && !beat.aside ? beat.target : undefined);
+  const { box: target, ready } = useTarget(beat && !beat.aside ? beat.target : undefined);
   const [mark, setMark] = useState<MarkAt>(() => ({ x: innerWidth / 2, y: innerHeight / 2, size: 112 }));
   const [moment, setMoment] = useState<"dark" | "lit" | "wake" | undefined>();
   const [ending, setEnding] = useState<MarkAt | null>(null);
@@ -120,12 +121,14 @@ export function TourHost({ home }: { home: boolean }) {
     setLibrary(false);
   }, [now === null]);
 
+  // Leaving the Library's stop, it slides out once its light is out, so no ring sits on a moving page.
+  const leaveLibrary = () => setTimeout(() => sidebarRef.current.setLibrary(false), 220);
   const next = () => {
     const index = at.get();
     if (index === "film") return at.set(from(0));
     if (typeof index !== "number") return close();
     const to = from(index + 1);
-    if (index === LIBRARY && to !== LIBRARY) sidebarRef.current.setLibrary(false);
+    if (index === LIBRARY && to !== LIBRARY) leaveLibrary();
     at.set(to);
   };
   // Skip from the Library's stop leaves the app as it was: the tour opened the Library there.
@@ -136,7 +139,7 @@ export function TourHost({ home }: { home: boolean }) {
   const back = () => {
     const index = at.get();
     if (typeof index !== "number" || BEATS[index]!.stop === 0) return;
-    if (index === LIBRARY) sidebarRef.current.setLibrary(false);
+    if (index === LIBRARY) leaveLibrary();
     at.set(from(BEATS.findIndex((each) => each.stop === BEATS[index]!.stop - 1)));
   };
 
@@ -181,9 +184,10 @@ export function TourHost({ home }: { home: boolean }) {
     return () => clearInterval(watch);
   }, [now]);
   const placed = place(target, beat?.side ?? "right");
+  // The mark and the line come with the light, once the part rests; till then the mark waits where it was.
   useLayoutEffect(() => {
-    if (beat && !beat.aside) setMark(placed.mark);
-  }, [now, target?.left, target?.top, target?.width, target?.height]);
+    if (beat && !beat.aside && ready) setMark(placed.mark);
+  }, [now, ready, target?.left, target?.top, target?.width, target?.height]);
 
   // A step the user does lets the app's shortcuts through; one only shown holds them, as the film and ending do.
   const asking = Boolean(beat?.done);
@@ -222,13 +226,13 @@ export function TourHost({ home }: { home: boolean }) {
   return (
     <Stage
       film={now === "film" ? (moment ?? "dark") : undefined}
-      spot={target}
+      spot={ready ? placed.spot : null}
       veil={beat !== null}
       asking={asking}
       aside={Boolean(beat?.aside)}
       tint={beat ? STOPS[beat.stop]!.tint : undefined}
       mark={mark}
-      say={beat ? placed.say : null}
+      say={beat && ready ? placed.say : null}
       title={beat?.title}
       line={beat?.line}
       sayKey={String(now)}

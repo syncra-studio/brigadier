@@ -3414,9 +3414,7 @@
   backdrop-filter: blur(8px) saturate(0.8);
   clip-path: path(evenodd, attr(data-hole));
   opacity: 0;
-  transition:
-    opacity 0.7s var(--intro-ease),
-    clip-path 0.8s var(--intro-ease);
+  transition: opacity 0.7s var(--intro-ease);
   .tour[data-veil] & {
     opacity: 1;
     pointer-events: auto;
@@ -3437,18 +3435,22 @@
     0 0 0 1px rgb(0 0 0 / 30%),
     0 0 44px 2px color-mix(in srgb, var(--tint-hue, transparent) 33%, transparent),
     inset 0 0 22px color-mix(in srgb, var(--tint-hue, transparent) 9%, transparent);
+  /* Never slides between parts: it goes out where it is and comes up on the next, a touch larger settling in. */
   opacity: 0;
+  scale: 1.02;
   transition:
-    opacity 0.6s,
-    left 0.8s var(--intro-ease),
-    top 0.8s var(--intro-ease),
-    width 0.8s var(--intro-ease),
-    height 0.8s var(--intro-ease),
-    border-radius 0.8s var(--intro-ease),
+    opacity 0.2s,
+    scale 0.2s,
     border-color 0.6s,
     box-shadow 0.6s;
   .tour[data-veil] &[data-on] {
     opacity: 1;
+    scale: 1;
+    transition:
+      opacity 0.6s var(--intro-ease),
+      scale 0.7s var(--intro-ease),
+      border-color 0.6s,
+      box-shadow 0.6s;
   }
 }
 .tour-mark {

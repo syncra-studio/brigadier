@@ -2,7 +2,7 @@
 // colour, the intro's mark beside it, a big line in the intro headline's motion and the progress dashes. All of it is
 // placed by data attributes (theme.css's First-run tour) and moves by its transitions; the veil is cut round the part,
 // so a click there reaches the app.
-import { Fragment, useLayoutEffect, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { IntroMark } from "./mark";
@@ -57,37 +57,58 @@ function clipped(found: Element, box: DOMRect): boolean {
   return false;
 }
 
-/** The step's part, measured again after it settles (the Library sliding in) and as it or the window resizes. */
-export function useTarget(selector: string | undefined): Box | null {
-  const [box, setBox] = useState<Box | null>(null);
+/** The step's part once it rests (`ready`): looked for each frame till it holds still (the Library done sliding, the
+ * sidebar back), then followed exactly as it or the window resizes. Not shown by then, `box` is null. */
+export function useTarget(selector: string | undefined): { box: Box | null; ready: boolean } {
+  const [state, setState] = useState<{ box: Box | null; ready: boolean }>({ box: null, ready: false });
   useLayoutEffect(() => {
-    if (!selector) return setBox(null);
-    const observer = new ResizeObserver(() => void measure());
-    // Till it settles, a part not yet shown (the sidebar fading back as the Library shuts) keeps the last box.
-    const measure = (settled = true) => {
+    setState({ box: null, ready: false });
+    if (!selector) return;
+    const begun = performance.now();
+    const measure = () => {
       const element = shown(selector);
-      if (element) observer.observe(element);
-      if (element || settled) setBox(element && boxOf(element));
-      return element;
+      return { element, box: element && boxOf(element) };
     };
+    const follow = () => setState({ box: measure().box, ready: true });
+    const observer = new ResizeObserver(follow);
     let frame = 0;
-    const look = () => void (!measure(false) && (frame = requestAnimationFrame(look)));
-    look();
-    const onResize = () => void measure();
-    const settled = setTimeout(() => (cancelAnimationFrame(frame), measure()), 500);
-    addEventListener("resize", onResize);
+    let last = "";
+    let still = 0;
+    const look = () => {
+      const { element, box } = measure();
+      // Its children too: the Library's rail and pane slide inside a box that stands still.
+      const key = element ? [element, ...element.children].flatMap((each) => { const at = each.getBoundingClientRect(); return [at.left, at.top, at.width, at.height]; }).map((each) => Math.round(each * 2)).join() : "";
+      still = key === last ? still + 1 : 0;
+      last = key;
+      const waited = performance.now() - begun;
+      // The old light out first; never waiting past a moment and a half for a part that doesn't come.
+      if ((element && still >= 6 && waited >= 350) || waited >= 1500) {
+        if (element) observer.observe(element);
+        addEventListener("resize", follow);
+        setState({ box, ready: true });
+      } else frame = requestAnimationFrame(look);
+    };
+    frame = requestAnimationFrame(look);
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(settled);
       observer.disconnect();
-      removeEventListener("resize", onResize);
+      removeEventListener("resize", follow);
     };
   }, [selector]);
-  return box;
+  return state;
 }
 
 /** The ring's box: the part with room round it. */
-const ringOf = (box: Box | null): Box => (box ? { left: box.left - 4, top: box.top - 4, width: box.width + 8, height: box.height + 8, radius: box.radius + 4 } : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0, radius: 0 });
+/** The ring 4px round its part, kept a pixel inside the window for a part that touches its edge (the Library). */
+function ringOf(box: Box | null): Box {
+  if (!box) return { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0, radius: 0 };
+  const left = Math.max(box.left - 4, 1);
+  const top = Math.max(box.top - 4, 1);
+  return { left, top, width: Math.min(box.left + box.width + 4, innerWidth - 1) - left, height: Math.min(box.top + box.height + 4, innerHeight - 1) - top, radius: box.radius + 4 };
+}
+
+/** A ring's box closed to its middle: the hole gone, in place. */
+const shutOf = (box: Box): Box => ({ left: box.left + box.width / 2, top: box.top + box.height / 2, width: 0, height: 0, radius: 0 });
 
 /** The window with a rounded hole at `r`, even-odd, so the veil dims and blurs everything else. */
 function hole({ left: x, top: y, width: w, height: h, radius }: Box): string {
@@ -100,8 +121,8 @@ function hole({ left: x, top: y, width: w, height: h, radius }: Box): string {
 export type Side = "right" | "below";
 export type Say = { left: number; top?: number; bottom?: number; centre?: boolean };
 
-export function place(box: Box | null, side: Side): { mark: MarkAt; say: Say } {
-  if (!box) return { mark: { x: innerWidth / 2, y: innerHeight / 2 - 70, size: 40 }, say: { left: innerWidth / 2, top: innerHeight / 2 - 30, centre: true } };
+export function place(box: Box | null, side: Side): { spot: Box | null; mark: MarkAt; say: Say } {
+  if (!box) return { spot: null, mark: { x: innerWidth / 2, y: innerHeight / 2 - 70, size: 40 }, say: { left: innerWidth / 2, top: innerHeight / 2 - 30, centre: true } };
   const low = (y: number) => y > innerHeight * 0.6;
   // The line wraps in its max-width (theme.css) where a wide part leaves less room.
   const room = (left: number) => Math.min(left, innerWidth - 360);
@@ -111,15 +132,21 @@ export function place(box: Box | null, side: Side): { mark: MarkAt; say: Say } {
     if (low(y)) {
       const x = box.left + box.width / 2;
       const above = box.top - 44;
-      return { mark: { x, y: above, size: 40 }, say: { left: room(x + 36), bottom: Math.max(innerHeight - above - 24, 110) } };
+      return { spot: box, mark: { x, y: above, size: 40 }, say: { left: room(x + 36), bottom: Math.max(innerHeight - above - 24, 110) } };
     }
     const x = box.left + box.width + 32;
-    return { mark: { x, y, size: 40 }, say: { left: room(x + 32), top: y - 24 } };
+    // No room beside a tall part (the Library on a narrow window): light all but its foot, the line under it.
+    if (x + 372 > innerWidth && box.height > innerHeight / 2) {
+      const spot = { ...box, height: Math.max(innerHeight - 210 - box.top, 0) };
+      const under = spot.top + spot.height + 40;
+      return { spot, mark: { x: box.left + 24, y: under, size: 40 }, say: { left: box.left + 56, top: under - 24 } };
+    }
+    return { spot: box, mark: { x, y, size: 40 }, say: { left: room(x + 32), top: y - 24 } };
   }
   const x = box.left + 20;
   const up = low(box.top + box.height);
   const y = up ? box.top - 40 : box.top + box.height + 40;
-  return { mark: { x, y, size: 40 }, say: up ? { left: room(x + 32), bottom: innerHeight - y - 24 } : { left: room(x + 32), top: y - 24 } };
+  return { spot: box, mark: { x, y, size: 40 }, say: up ? { left: room(x + 32), bottom: innerHeight - y - 24 } : { left: room(x + 32), top: y - 24 } };
 }
 
 /** A line's words, each blurring in after the one before, as the intro's headline does. */
@@ -156,11 +183,26 @@ export type StageProps = {
 };
 
 export function Stage({ film, spot, veil, asking, aside, tint, mark, say, title, line, sayKey, stop, stops, onNext, onSkip }: StageProps) {
-  const ring = ringOf(spot);
+  // The light never travels: the last part's goes out where it is (its hole closing to its middle), the next comes up
+  // on its own part; a part that resizes is followed exactly.
+  const [held, setHeld] = useState(spot);
+  if (spot && spot !== held) setHeld(spot);
+  const ring = ringOf(spot ?? held);
+  const veilRef = useRef<HTMLDivElement>(null);
+  const was = useRef(spot);
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = spot;
+    if (reduced() || Boolean(from) === Boolean(spot)) return;
+    const open = hole(ringOf(spot ?? from));
+    const shut = hole(shutOf(ringOf(spot ?? from)));
+    const frames = [`path(evenodd, "${open}")`, `path(evenodd, "${shut}")`];
+    veilRef.current?.animate({ clipPath: spot ? frames.reverse() : frames }, { duration: spot ? 700 : 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }, [spot]);
   return createPortal(
     <div role="dialog" aria-modal="false" aria-label="Tour" data-slot="tour" data-film={film} data-veil={(veil && !aside) || undefined} data-aside={aside || undefined} className="tour app-no-drag">
       {film && <div className="tour-ground" onClick={onNext} />}
-      <div className="tour-veil" data-hole={hole(ring)} onClick={onNext} />
+      <div ref={veilRef} className="tour-veil" data-hole={hole(spot ? ring : shutOf(ring))} onClick={onNext} />
       {/* Shown, not asked: the whole window takes the click, the lit part too. */}
       {veil && !asking && !film && <div className="tour-catch" onClick={onNext} />}
       <div aria-hidden className="tour-ring" data-on={(veil && spot !== null) || undefined} data-tint={tint} data-left={ring.left} data-top={ring.top} data-width={ring.width} data-height={ring.height} data-r={ring.radius} />
