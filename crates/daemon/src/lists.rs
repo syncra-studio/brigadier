@@ -20,8 +20,8 @@ pub(crate) fn publish(
     indexing: Option<bool>,
 ) {
     switch::hold(data, &mut rows);
-    let read = spaces::read(data);
     let mut s = state.lock().unwrap();
+    let read = spaces::read(data);
     // Every row and project says its space; a damaged file keeps the last records read.
     let saved = read.unwrap_or_else(|e| {
         eprintln!("brigadierd: spaces: {e}");

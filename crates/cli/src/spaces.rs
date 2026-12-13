@@ -180,6 +180,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             spaces::check_id(&new.id)?;
             let name = spaces::name(&new.name, "folder")?;
             let held = chats(data, &args[3..])?;
+            if let Some(p) = &new.spot.project {
+                projects::get(data, p)?;
+            }
             spaces::change(data, |s| {
                 if s.folder(&new.id).is_some() {
                     return err(format!("folder id {} is taken", new.id));
@@ -213,6 +216,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         ("folder", "move") => {
             let (id, spot) = (arg(args, 2)?, parse::<Spot>(arg(args, 3)?, "spot")?);
+            if let Some(p) = &spot.project {
+                projects::get(data, p)?;
+            }
             let (list, mut roots) = (projects::list(data)?, Roots::default());
             spaces::change(data, |s| {
                 let spot = s.spot(spot)?;
@@ -235,7 +241,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let mut moved = below.clone();
                 moved.push(id.to_string());
                 let members: Vec<String> = (s.within.iter())
-                    .filter(|(_, f)| from != spot.space && moved.contains(f))
+                    .filter(|(_, f)| {
+                        from != spot.space && spot.project.is_none() && moved.contains(f)
+                    })
                     .map(|(chat, _)| chat.clone())
                     .collect();
                 for chat in members {
