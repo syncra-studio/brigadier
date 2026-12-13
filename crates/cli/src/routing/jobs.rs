@@ -25,7 +25,7 @@ const SEEDED: [(&str, &str); 5] = [
     ),
     (
         "Quick actions",
-        "Fast, small steps: computer use, a lookup, a one-line edit.",
+        "Fast, small steps: computer use, driving simulators, a lookup, a one-line edit.",
     ),
     (REVIEW, "Adversarial reviews: try to break code or a plan."),
 ];

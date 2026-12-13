@@ -124,7 +124,7 @@ export const DEVICE_WORDS = {
   noLogs: "No logs yet",
   finding: "Finding devices…",
   none: "No simulators or emulators",
-  noneLine: "Set them up in Settings › Simulators.",
+  noneLine: "Set them up in Extensions › Simulators.",
   gone: "This device is gone",
   goneLine: "It was deleted outside Brigadier.",
   agent: "An agent",

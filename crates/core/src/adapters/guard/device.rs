@@ -62,34 +62,50 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         "simctl" => simctl(&mut words),
         "idb" => idb(&mut words),
         "adb" => adb(&mut words),
-        "scrcpy"
-            if !words.any(|w| {
-                matches!(
-                    w.as_str(),
-                    "-d" | "--select-usb"
-                        | "--otg"
-                        | "-h"
-                        | "--help"
-                        | "-v"
-                        | "--version"
-                        | "--list-apps"
-                        | "--list-cameras"
-                        | "--list-camera-sizes"
-                        | "--list-displays"
-                        | "--list-encoders"
-                )
-            }) =>
-        {
-            Some(refusal("scrcpy", &["show", "tap", "type", "key", "swipe"]))
-        }
+        "scrcpy" => scrcpy(&mut words),
         _ => None,
     }
 }
 
+/// A serial that isn't an emulator's (`R5CR12345`, `192.168.1.5:5555`) is a phone, not Brigadier's.
+fn phone(serial: Option<String>) -> bool {
+    serial.is_some_and(|s| !s.starts_with("emulator-"))
+}
+
+fn scrcpy(words: &mut impl Iterator<Item = String>) -> Option<String> {
+    while let Some(w) = words.next() {
+        let serial = match w.as_str() {
+            "-s" | "--serial" => words.next(),
+            w => w.strip_prefix("--serial=").map(String::from),
+        };
+        if phone(serial)
+            || matches!(
+                w.as_str(),
+                "-d" | "--select-usb"
+                    | "-e"
+                    | "--select-tcpip"
+                    | "--otg"
+                    | "-h"
+                    | "--help"
+                    | "-v"
+                    | "--version"
+                    | "--list-apps"
+                    | "--list-cameras"
+                    | "--list-camera-sizes"
+                    | "--list-displays"
+                    | "--list-encoders"
+            )
+        {
+            return None;
+        }
+    }
+    Some(refusal("scrcpy", &["show", "tap", "type", "key", "swipe"]))
+}
+
 fn simctl(words: &mut impl Iterator<Item = String>) -> Option<String> {
     let command = verb(words, &["--set", "--profiles"])?;
-    let _device = words.next()?;
-    let action = words.next()?;
+    let _device = verb(words, &[])?;
+    let action = verb(words, &[])?;
     match (command.as_str(), action.as_str()) {
         ("io", "screenshot") => Some(refusal("simctl io screenshot", &["screenshot"])),
         // Each of these is also a query when called without a value.
@@ -132,7 +148,9 @@ fn adb(words: &mut impl Iterator<Item = String>) -> Option<String> {
         let word = words.next()?;
         match word.as_str() {
             "-d" => return None, // A USB device, outside Brigadier's emulator support.
-            "-s" | "-t" | "-H" | "-P" | "-L" => {
+            "-s" if phone(words.next()) => return None,
+            "-s" => {}
+            "-t" | "-H" | "-P" | "-L" => {
                 words.next();
             }
             w if w.starts_with('-') => {}

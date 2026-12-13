@@ -91,7 +91,9 @@ fn main() {
             process::exit(2);
         }
         // A device's screen, driven or read past `brigadier sim`.
-        if let Some(why) = brigadier_core::adapters::guard::device::drives(&command) {
+        if let Some(why) =
+            brigadier_core::adapters::guard::device::drives(&command).filter(|_| sims_on())
+        {
             eprintln!("{why}");
             process::exit(2);
         }
@@ -211,6 +213,14 @@ fn complain(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
+/// Whether Simulators is on for this session's data: off, raw simctl and adb stay the agent's.
+fn sims_on() -> bool {
+    let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+    let data = (session.as_deref().and_then(|d| d.parent()?.parent()))
+        .map_or_else(brigadier_core::data_dir, Path::to_path_buf);
+    brigadier::mods::simulators_on(&data)
+}
+
 /// Simulator commands that take a file resolve it from this shell's folder.
 fn sim_paths(mut args: Vec<String>) -> Vec<String> {
     if args.first().map(String::as_str) != Some("sim") {
@@ -231,7 +241,7 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
         {
             return args;
         }
-        Some("install" | "screenshot") => 1,
+        Some("install" | "add-media") => 1,
         Some("launch")
             if words.get(1).is_some_and(|&i| {
                 let arg = &args[i];
@@ -460,6 +470,7 @@ fn shell(command: &str) -> ! {
     if let Some(why) = (!hook)
         .then(|| brigadier_core::adapters::guard::device::drives(command))
         .flatten()
+        .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
     {
         eprintln!("{why}");
