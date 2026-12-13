@@ -102,6 +102,7 @@ pub(crate) fn removal(
         match core::trust::restore(data, id).and_then(|()| projects::remove(data, id)) {
             Ok(()) => {
                 let _ = crate::pins::drop_project(data, id);
+                let _ = core::spaces::drop_project(data, id);
                 // Remove project home drafts and prune any dead Brigadier worktree metadata.
                 let _ = fs::remove_file(data.join(format!("home-draft-{id}")));
                 let _ = fs::remove_file(data.join(format!("home-tabs-{id}.json")));
