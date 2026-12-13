@@ -319,7 +319,8 @@ pub(super) fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> 
         let entry = entry?;
         let (name, dir) = (entry.file_name(), entry.file_type()?.is_dir());
         let name = name.to_string_lossy();
-        let top = depth == 0 && (name == "tmp" || name.ends_with(".app") || dir && foreign(&name));
+        let top =
+            depth == 0 && (name == "tmp" || name.ends_with(".app") || dir && other_host(&name));
         if top || name == "incremental" || name == "release" {
             continue;
         }
@@ -338,7 +339,7 @@ pub(super) fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> 
 }
 
 /// A cross target's dir, named by its triple (`x86_64-pc-windows-msvc`), for another machine.
-fn foreign(name: &str) -> bool {
+fn other_host(name: &str) -> bool {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
         os => os,
