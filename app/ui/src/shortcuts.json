@@ -21,9 +21,9 @@
   { "id": "next-session", "keys": ["CmdOrCtrl+Alt+Down"], "name": "Next chat", "line": "Open the chat below the open one in the sidebar" },
   { "id": "previous-session", "keys": ["CmdOrCtrl+Alt+Up"], "name": "Previous chat", "line": "Open the chat above the open one in the sidebar" },
   { "id": "show-session", "keys": ["CmdOrCtrl+1–9"], "name": "Show chat", "line": "1 to 9 open the first nine chats in the sidebar" },
-  { "id": "show-space", "keys": ["Ctrl+1–9"], "other": ["Alt+1–9"], "name": "Show space", "line": "1 shows the Inbox, 2 to 9 your projects in the sidebar's order" },
-  { "id": "clear", "keys": ["CmdOrCtrl+Shift+K"], "name": "Clear", "line": "Archive the project's finished chats" },
-  { "id": "library", "keys": ["CmdOrCtrl+Shift+L"], "name": "Library", "line": "Show the Library: projects, notes, keep awake, usage and archive" },
+  { "id": "show-space", "keys": ["Ctrl+1–9"], "other": ["Alt+1–9"], "name": "Show space", "line": "1 shows the Inbox, 2 to 9 your spaces" },
+  { "id": "clear", "keys": ["CmdOrCtrl+Shift+K"], "name": "Clear", "line": "Archive the space's finished chats" },
+  { "id": "library", "keys": ["CmdOrCtrl+Shift+L"], "name": "Library", "line": "Show the Library: projects, pull requests, scheduled, notes, extensions and archive" },
 
   { "id": "new-tab", "keys": ["CmdOrCtrl+T"], "name": "New tab", "line": "Open a new tab in the chat; on Pull requests and Notes, start a new chat" },
   { "id": "scheduled", "keys": ["CmdOrCtrl+Shift+U"], "name": "Scheduled", "line": "Show your schedules" },
