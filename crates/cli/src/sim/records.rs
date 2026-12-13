@@ -166,6 +166,16 @@ pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
     })
 }
 
+/// Each session's used file (by its file name) with the devices it names.
+pub(super) fn all_used(data: &Path) -> Vec<(String, Vec<String>)> {
+    locked(data, || {
+        (sessions(data, "used").into_iter())
+            .map(|id| (lines(&dir(data).join("used").join(&id)), id))
+            .map(|(devices, id)| (id, devices))
+            .collect()
+    })
+}
+
 /// Whether any session's record names `device`.
 pub(super) fn in_use(data: &Path, device: &str) -> bool {
     locked(data, || {

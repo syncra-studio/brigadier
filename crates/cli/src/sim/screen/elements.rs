@@ -14,6 +14,10 @@ pub(super) struct Elements {
     pub(super) scrollable: bool,
 }
 
+/// The helper's words when the simulator names no front app (elements.swift).
+const NO_FRONT: &str = "No app is in front";
+const NO_FRONT_HELP: &str = "No app is in front on the simulator, or its accessibility didn't answer. On the Home screen, start one with `brigadier sim launch <bundle id>` or `brigadier sim open <url>`. If an app is open, snapshot again; if this keeps happening, shut the device down and boot it again.";
+
 /// The front app's visible elements, without changing any agent's refs.
 pub(super) fn elements(
     data: &Path,
@@ -23,15 +27,33 @@ pub(super) fn elements(
     by: Option<Instant>,
 ) -> Result<Elements, String> {
     let udid = d.udid.as_str();
-    let r = match &d.serial {
-        Some(s) if d.android() => layout::read(data, s, by)?,
-        _ => helper::call_until(
+    let ax = || {
+        helper::call_until(
             data,
             here,
             json!({"op": "elements", "udid": udid}),
             Duration::from_secs(30),
             &|| by.is_some_and(|by| Instant::now() >= by || !here()),
-        )?
+        )
+    };
+    let r = match &d.serial {
+        Some(s) if d.android() => layout::read(data, s, by)?,
+        _ => match ax() {
+            // No front app twice in a row while one shows: the helper's accessibility link went
+            // stale (a CoreSimulator restart, an earlier daemon's helper); a fresh helper reads it.
+            Err(e) if e.starts_with(NO_FRONT) && by.is_none() => {
+                std::thread::sleep(Duration::from_secs(1));
+                match ax() {
+                    Err(e) if e.starts_with(NO_FRONT) && helper::restart_ios() => ax(),
+                    got => got,
+                }
+            }
+            got => got,
+        }
+        .map_err(|e| match e.starts_with(NO_FRONT) {
+            true => NO_FRONT_HELP.to_string(),
+            false => e,
+        })?
         .ok_or("Screen probe expired.")?,
     };
     let size = (

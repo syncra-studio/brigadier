@@ -6,7 +6,8 @@ use crate::sim::simctl::{self, Device};
 use serde_json::{Value, json};
 use std::thread;
 
-/// `{toggle: bool}` for each the device has, and an emulator's `battery: {level, charging}`;
+/// `{toggle: bool}` for each the device has, `appearance: light|dark`, and an emulator's
+/// `battery: {level, charging}`;
 /// a read that fails is left out, so its row's tick stays clear.
 pub(super) fn state(d: &Device) -> Value {
     let mut out = json!({});
@@ -24,6 +25,15 @@ pub(super) fn state(d: &Device) -> Value {
                     sh(&["cmd", "connectivity", "airplane-mode"]).map(|v| v.trim() == "enabled")
                 });
                 let battery = t.spawn(|| sh(&["dumpsys", "battery"]).and_then(|v| battery(&v)));
+                let night = t.spawn(|| {
+                    let v = sh(&["cmd", "uimode", "night"])?;
+                    let m = v.trim().strip_prefix("Night mode: ")?;
+                    Some(match m {
+                        "yes" => "dark",
+                        "no" => "light",
+                        _ => return None,
+                    })
+                });
                 for (k, h) in [("data", data), ("wifi", wifi), ("airplane", air)] {
                     if let Ok(Some(on)) = h.join() {
                         out[k] = on.into();
@@ -31,6 +41,9 @@ pub(super) fn state(d: &Device) -> Value {
                 }
                 if let Ok(Some(b)) = battery.join() {
                     out["battery"] = b;
+                }
+                if let Ok(Some(a)) = night.join() {
+                    out["appearance"] = a.into();
                 }
             });
         }
@@ -45,6 +58,9 @@ pub(super) fn state(d: &Device) -> Value {
                 });
                 let contrast =
                     t.spawn(|| run(&["ui", u, "increase_contrast"]).map(|v| v == "enabled"));
+                let look = t.spawn(|| {
+                    run(&["ui", u, "appearance"]).filter(|v| v == "light" || v == "dark")
+                });
                 // Never set reads as off, as Settings shows it; any other failure leaves the row out.
                 let motion = t.spawn(|| {
                     match simctl::run(&["spawn", u, "defaults", "read", key[0], key[1]], 10) {
@@ -65,6 +81,9 @@ pub(super) fn state(d: &Device) -> Value {
                     if let Ok(Some(on)) = h.join() {
                         out[k] = on.into();
                     }
+                }
+                if let Ok(Some(a)) = look.join() {
+                    out["appearance"] = a.into();
                 }
             });
         }

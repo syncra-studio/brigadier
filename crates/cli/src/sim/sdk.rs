@@ -291,9 +291,13 @@ pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
     }))
 }
 
-/// Add emulator… (D58): a Pixel 10 like Install's on `image`, named "Pixel 10",
+/// Add emulator… (D58): a Pixel 10 like Install's on `image`, named `named` or "Pixel 10",
 /// numbered only when an AVD already has that name; its AVD id and name.
-pub(super) fn add_phone(data: &Path, image: &str) -> Result<(String, String), String> {
+pub(super) fn add_phone(
+    data: &Path,
+    image: &str,
+    named: Option<&str>,
+) -> Result<(String, String), String> {
     let home = android::avd_home().ok_or("No folder for emulators.")?;
     let choices = phone_choices(data)?;
     if !choices["runtimes"]
@@ -304,14 +308,22 @@ pub(super) fn add_phone(data: &Path, image: &str) -> Result<(String, String), St
     }
     let abi = image.rsplit('/').next().unwrap_or("arm64-v8a");
     let taken: Vec<String> = android::devices().into_iter().map(|d| d.name).collect();
-    let name = super::create::free_name("Pixel 10", &taken);
+    let name = super::create::free_name(named.unwrap_or("Pixel 10"), &taken);
+    // An AVD's id takes only letters, digits, '.', '_' and '-'.
+    let base: String = (named.unwrap_or("Brigadier Pixel 10").chars())
+        .map(|c| match c.is_ascii_alphanumeric() || ".-".contains(c) {
+            true => c,
+            false => '_',
+        })
+        .collect();
+    let base = match base.trim_matches('_') {
+        "" => "Brigadier_Pixel_10",
+        b => b,
+    };
     let id = (1..)
-        .map(|n| {
-            if n == 1 {
-                "Brigadier_Pixel_10".to_string()
-            } else {
-                format!("Brigadier_Pixel_10_{n}")
-            }
+        .map(|n| match n {
+            1 => base.to_string(),
+            n => format!("{base}_{n}"),
         })
         .find(|id| {
             !home.join(format!("{id}.ini")).exists() && !home.join(format!("{id}.avd")).exists()

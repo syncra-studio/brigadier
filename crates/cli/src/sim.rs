@@ -110,9 +110,11 @@ pub fn agent(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
-    let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
+    let help = args.get(1).is_none_or(|v| v == "help")
+        || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
-        return serde_json::json!({"ok": true, "text": HELP});
+        let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
+        return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
@@ -125,6 +127,45 @@ pub fn agent(
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
     let args = asked::without_asked(args);
     verbs::run(data, me, &args[1..], rows, here, line.as_deref())
+}
+
+/// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole
+/// help for none.
+fn usage(verb: Option<&str>) -> String {
+    let Some(verb) = verb.filter(|v| !v.starts_with('-')) else {
+        return HELP.into();
+    };
+    let first = |l: &str| l.split_whitespace().next() == Some(verb);
+    // `brigadier sim <verb>`, or one of several on a line: `… · twist <degrees>`.
+    let names = |l: &str| {
+        let mut parts = l.trim_start().split("   ·   ");
+        parts.next().and_then(|p| p.strip_prefix("brigadier sim ")).is_some_and(first)
+            || parts.any(first)
+    };
+    let (mut out, mut inside) = (vec![], false);
+    for line in HELP.lines() {
+        // A line indented past the verbs' goes on with the one before (set's values).
+        let goes_on = inside && line.starts_with("      ");
+        inside = names(line) || goes_on;
+        if inside {
+            let indent = if goes_on { "  " } else { "" };
+            out.push(format!("{indent}{}", line.trim_start()));
+        }
+    }
+    if out.is_empty() {
+        return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
+    }
+    let drives = ["tap", "type", "key", "swipe", "pinch", "twist", "wait", "run"].contains(&verb);
+    for note in HELP.lines().filter(|l| !l.starts_with(' ')) {
+        let opens = note.split_whitespace().take(2).any(|w| w.eq_ignore_ascii_case(verb));
+        if opens || drives && note.starts_with("Refs last") {
+            out.push(String::new());
+            out.push(note.into());
+        }
+    }
+    out.push(String::new());
+    out.push("Every verb takes --device. `brigadier sim --help` has them all.".into());
+    out.join("\n")
 }
 
 /// A launchable build's extension, shared with the CLI's path resolution.
@@ -182,14 +223,46 @@ pub(super) fn settle(data: &Path, devices: Vec<String>) {
 fn let_go_stale(data: &Path) -> Vec<String> {
     let mut devices = vec![];
     for id in records::sessions(data, "used") {
-        let dir = brigadier_core::session_dir(data, &id);
-        let dead = !dir.join("session.json").exists()
-            || matches!(brigadier_core::session::lifecycle(&dir), (Some(_), Value::Null));
-        if !id.starts_with("@home") && dead {
+        if stale(data, &id) {
             devices.extend(records::let_go(data, &id));
         }
     }
     devices
+}
+
+/// Whether a `used` record's session is gone or archived; a Home draft's never is.
+fn stale(data: &Path, id: &str) -> bool {
+    let dir = brigadier_core::session_dir(data, id);
+    !id.starts_with("@home")
+        && (!dir.join("session.json").exists()
+            || matches!(brigadier_core::session::lifecycle(&dir), (Some(_), Value::Null)))
+}
+
+/// How many running devices removing `sessions` would shut down: those Brigadier booted that they
+/// use and no other live session does (`projects remove --check`).
+pub fn stopping(data: &Path, sessions: &[String]) -> usize {
+    use std::collections::HashSet;
+    let ours: Vec<String> = sessions.iter().map(|s| s.replace(':', "_")).collect();
+    let (mut mine, mut kept) = (HashSet::new(), HashSet::new());
+    for (id, devices) in records::all_used(data) {
+        if ours.contains(&id) {
+            mine.extend(devices);
+        } else if !stale(data, &id) {
+            kept.extend(devices);
+        }
+    }
+    let mine: Vec<String> = (records::all_booted(data).into_iter())
+        .filter(|d| mine.contains(d) && !kept.contains(d))
+        .collect();
+    if mine.is_empty() {
+        return 0;
+    }
+    match verbs::devices() {
+        Ok(all) => (all.iter())
+            .filter(|d| (d.booted || d.booting) && mine.contains(&d.udid))
+            .count(),
+        Err(_) => mine.len(),
+    }
 }
 
 /// The daemon's start: what a crash, an offline delete or an older build left is put right. The

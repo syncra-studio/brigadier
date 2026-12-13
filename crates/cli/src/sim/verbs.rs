@@ -15,6 +15,7 @@ mod place;
 mod stop;
 use known::known;
 pub(super) use known::{devices, forget};
+pub(super) use place::who;
 use list::list;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -194,15 +195,15 @@ fn verb(
             false => holder::take(data, me, &chat, &d.udid).err(),
         };
         if let Some(other) = held {
-            let title = place::title(&rows_now, &other);
+            let who = place::who(data, &rows_now, me, &chat, &other);
             if w.verb == "shutdown" {
                 return Err(format!(
-                    "Not sent: {} is in use by the session \"{title}\"; that session can shut it down.",
+                    "Not sent: {} is in use by {who}; that session can shut it down.",
                     d.name
                 ));
             }
             return Err(format!(
-                "Not sent: {} is in use by the session \"{title}\". Boot or pick another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
+                "Not sent: {} is in use by {who}. Boot or pick another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
                 d.name
             ));
         }
@@ -236,7 +237,7 @@ fn verb(
         }
         owed(data);
         forget();
-        let next = place::after_boot(lead, me, &d.udid, &rows_now);
+        let next = place::after_boot(data, lead, me, &d.udid, &rows_now);
         return Ok(format!(
             "Done: {} is booted and settled ({} s). {next}",
             label(&d),

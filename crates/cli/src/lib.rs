@@ -463,7 +463,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .collect();
             Ok(json!({"ok": true, "ours": {"texts": texts, "tools": tools}, "theirs": theirs}))
         }
-        _ => Err(io::Error::other(USAGE)),
+        "help" | "--help" | "-h" => Ok(json!({"ok": true, "text": USAGE})),
+        "" => Err(io::Error::other(USAGE)),
+        _ => Err(io::Error::other(format!(
+            "`brigadier {cmd}` isn't a command. `brigadier help` lists them."
+        ))),
     }
 }
 

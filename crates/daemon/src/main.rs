@@ -35,7 +35,8 @@
 //!
 //! The app starts one at every launch: it leaves at once if this build or a newer one runs, and
 //! replaces an older one (`replace_older`). A packaged app starts it with `--install` (`install`), as
-//! a launchd job of its own, so quitting the app leaves it and every session running [D60, D606].
+//! a launchd job of its own, so an update's restart leaves it and every session running [D60, D606];
+//! a real Quit stops it last (`brigadier quit`).
 //! While it runs it keeps the Mac awake as `brigadier awake` says: off, while a session works, or
 //! always (`awake`) [D30, D36], and with the lid closed too when set (`lid`) [D333].
 //!
