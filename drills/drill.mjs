@@ -5044,7 +5044,8 @@ async function l2Drill() {
     const asLead = (n, brief) => spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w ${brief}`],
       { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/o5`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
     const dir = make(`${ROOT}/order-files`)
-    const lead = fs.realpathSync(`${DATA}/sessions/o5/worktree`)
+    const wtPath = (id) => { const j = `${DATA}/sessions/${id}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${DATA}/sessions/${id}/worktree` }
+    const lead = fs.realpathSync(wtPath('o5'))
     // 40 commits and a manifest change (which a review always covers), merged into the lead's branch.
     fs.writeFileSync(`${dir}/long.sh`, `printf '{"name":"order"}\\n' > package.json && git add . && git commit -qm manifest && for i in $(seq 40); do echo $i > f$i.txt && git add . && git commit -qm "step $i"; done && git -C '${lead}' merge -q --no-edit "$(git branch --show-current)"\n`)
     fs.writeFileSync(`${dir}/one.sh`, `echo one > one.txt && git add . && git commit -qm one\n`)
@@ -5149,7 +5150,8 @@ async function l2Drill() {
       cli(['models', '--session', id, '--fresh'], {}, 180000)
       await turn(id, `${id}0x say:1`)
       const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
-      leads[id] = { grant, wt: fs.realpathSync(`${DATA}/sessions/${id}/worktree`) }
+      const wtPath = (sid) => { const j = `${DATA}/sessions/${sid}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${DATA}/sessions/${sid}/worktree` }
+      leads[id] = { grant, wt: fs.realpathSync(wtPath(id)) }
     }
     const dir = make(`${ROOT}/reuse-files`)
     const merge = (lead) => `git -C '${leads[lead].wt}' merge -q --no-edit "$(git branch --show-current)"`
@@ -5167,7 +5169,7 @@ async function l2Drill() {
     const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
     const args = (n, run) => ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:check+"sh+${dir}/${run.replaceAll(' ', '+')}" say:1`]
     const resultOf = (lead, w) => items(lead).find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
-    const wt = (w) => `${DATA}/sessions/${w}/worktree`
+    const wt = (w) => { const j = `${DATA}/sessions/${w}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${DATA}/sessions/${w}/worktree` }
     const ino = (w) => { try { return fs.statSync(wt(w)).ino } catch { return null } }
     const firstStep = (n) => l2Ledger().find((x) => x.kind === 'recv' && x.b === `${n}w`)?.ts
     // Every worker's worktree folder by inode as it started, and the finished ones' as they were left.
