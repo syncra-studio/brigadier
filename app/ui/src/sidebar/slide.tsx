@@ -169,11 +169,12 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
               <>
                 <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
                 <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "min-h-2")}>
-                  {pinned.map((item) =>
+                  {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
+                  {pinned.map((item, at) =>
                     "row" in item ? (
                       row(item.row, true)
                     ) : "group" in item ? (
-                      <LaidGroup key={item.id} laid={item.group} className="not-first:mt-2 not-last:mb-2" space={space.id} active={active} row={row} drop={drop} />
+                      <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} space={space.id} active={active} row={row} drop={drop} />
                     ) : (
                       <FolderItem key={item.id} entry={item.folder} depth={0} space={space.id} project={item.folder.folder.project} active={active} row={row} drop={drop} zone={`f:${item.id}`} />
                     ),
