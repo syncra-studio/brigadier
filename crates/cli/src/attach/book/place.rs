@@ -72,7 +72,7 @@ impl Place {
     }
 
     /// Held by the command for `cid` until it has settled it: free, that command is gone. Its file
-    /// stays: a retry already waiting on it, and replay, must see the same one.
+    /// goes once its message is settled; one waiting on it makes it again (`hold`).
     pub(super) fn cid_lock(&self, cid: &str) -> PathBuf {
         self.beside(&format!("-{cid}.lock"))
     }
@@ -158,23 +158,45 @@ fn same(path: &Path, lock: &File) -> bool {
     core::os::file_id(path).is_some_and(|at| core::os::open_id(lock) == Some(at))
 }
 
-/// Message `cid`'s lock, held till it's dropped. Home's then goes with its file once the message
-/// is settled, so the data folder keeps none; a session's folder takes its own [C65].
+/// Message `cid`'s lock, held till it's dropped. It then goes with its file once the message is
+/// settled, so neither the data folder nor a session's keeps one per message sent [C65].
 pub(super) struct CidLock {
     path: PathBuf,
-    book: Option<(PathBuf, String)>,
+    book: PathBuf,
+    cid: String,
     _file: File,
 }
 
 impl Drop for CidLock {
     fn drop(&mut self) {
-        let Some((file, cid)) = &self.book else {
-            return;
-        };
-        let b = read(file);
-        let on_its_way = b.inflight.iter().chain(&b.adding).any(|g| &g.cid == cid);
-        if !on_its_way && !b.given.iter().any(|g| &g.cid == cid && !g.done) {
+        if settled(&read(&self.book), &self.cid) {
             let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Neither on its way nor given back with its files still to come.
+fn settled(b: &Book, cid: &str) -> bool {
+    let on_its_way = b.inflight.iter().chain(&b.adding).any(|g| g.cid == cid);
+    !on_its_way && !b.given.iter().any(|g| g.cid == cid && !g.done)
+}
+
+/// A session book's message locks an older build left behind once their messages settled: free and
+/// settled, each goes; one a command makes again meanwhile is its own (`hold`).
+fn sweep_locks(place: &Place) {
+    let book = place.file();
+    let (Some(dir), Some(name)) = (book.parent(), book.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}-", name.to_string_lossy());
+    let b = read(&book);
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let file = e.file_name().to_string_lossy().into_owned();
+        let Some(cid) = (file.strip_prefix(&prefix)).and_then(|f| f.strip_suffix(".lock")) else {
+            continue;
+        };
+        if settled(&b, cid) && !brigadier_frames::lock_held(&e.path()) {
+            let _ = fs::remove_file(e.path());
         }
     }
 }
@@ -187,10 +209,10 @@ pub(super) fn hold_cid(place: &Place, cid: &str) -> io::Result<CidLock> {
 }
 
 fn cid_lock(place: &Place, cid: &str, path: PathBuf, file: File) -> CidLock {
-    let book = place.home().map(|_| (place.file(), cid.to_string()));
     CidLock {
         path,
-        book,
+        book: place.file(),
+        cid: cid.into(),
         _file: file,
     }
 }
@@ -356,6 +378,7 @@ fn reason(reply: &Value) -> String {
 /// draft's, as delete takes other locks. One whose session couldn't go waits for Discard.
 pub(super) fn resume(place: &Place) -> io::Result<()> {
     if place.home().is_none() {
+        sweep_locks(place);
         return Ok(());
     }
     let cut = change(place, |book| {

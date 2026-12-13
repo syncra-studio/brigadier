@@ -95,6 +95,10 @@ impl Fold {
                 parts: i["parts"].clone(),
                 ts: i["ts"].as_u64().unwrap_or(0),
                 mid: true,
+                // Quiet as it was when written: a worker's ask its parent answers stays unseen [D119].
+                quiet: s("origin").starts_with("result:asks:")
+                    || matches!(i["origin"].as_str(), Some("summary" | "compact"))
+                    || i["switch"]["quiet"] == true,
                 ..Default::default()
             })
         });
