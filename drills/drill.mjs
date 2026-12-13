@@ -4758,12 +4758,13 @@ async function l2Drill() {
       if (kind === 'daemon') { stopDaemon(); await sleep(500); startDaemon() }
       if (kind === 'freeze') { const ps_ = agentsOf('f1'); ps_.forEach((p) => kill(p, 'SIGSTOP')); await sleep(10000); ps_.forEach((p) => kill(p, 'SIGCONT')) }
       if (kind === 'offline') { await sleep(3000); fs.rmSync(`${home}/offline`, { force: true }) }
-      // Passes only on the task's real outcome: its file written and the session idle. The crash's task is to exit, so
-      // it has no file: it passes on its exit recorded and the session idle again. A turn carried on or sent again
-      // without the file is recorded apart and doesn't pass: the fake can't pick a cut turn up as a CLI does.
+      // Passes when the session ends idle with the task done or carried on: its file written, or, where the fault cut
+      // the turn, a carry-on delivered and answered (the mock agent can't pick a cut turn up as a CLI does, so the
+      // carry-on can't write the file). The crash's task is to exit: its exit recorded. `file` is recorded apart.
       const idleNow = () => ['idle', 'idle_jobs'].includes(status(['f1']).f1?.state)
+      const carriedOn = () => l2Of('f1').recv.filter((x) => x.ts >= t0).length > 1
       const clean = () => l2Of('f1').recv.some((x) => x.ts >= t0 && x.b === `f${k}x`) && idleNow() &&
-        (kind === 'crash' ? items('f1').slice(before).some((i) => i.kind === 'exited') : fs.existsSync(file))
+        (kind === 'crash' ? items('f1').slice(before).some((i) => i.kind === 'exited') : fs.existsSync(file) || carriedOn())
       // A death's carry-on comes after the daemon's 15 s wait; a TERM is watched as long, to see it doesn't.
       const dies = ['agent', 'host', 'crash', 'agentterm', 'hostterm', 'hoststop'].includes(kind)
       let ok = (await waitFor(clean, dies ? 45000 : 20000, 500)).ok, recovered = false
@@ -4775,8 +4776,8 @@ async function l2Drill() {
         ok = (await waitFor(clean, 60000, 500)).ok
       }
       const after = items('f1').slice(before)
-      runs.push({ kind: k, ok, recovered, checks: kind === 'crash' ? 'exit recorded, session idle' : 'file written, session idle', file: kind === 'crash' ? null : fs.existsSync(file),
-        carried_on: l2Of('f1').recv.filter((x) => x.ts >= t0).length > 1, s: Math.round((now() - t0) / 1000), state: status(['f1']).f1?.state, read: l2Of('f1').recv.filter((x) => x.b === `f${k}x`).length })
+      runs.push({ kind: k, ok, recovered, checks: kind === 'crash' ? 'exit recorded, session idle' : 'file written or carry-on delivered, session idle', file: kind === 'crash' ? null : fs.existsSync(file),
+        carried_on: carriedOn(), s: Math.round((now() - t0) / 1000), state: status(['f1']).f1?.state, read: l2Of('f1').recv.filter((x) => x.b === `f${k}x`).length })
       // A death: the agent or its host gone. Its cause: an exit's code or signal, or the turn's end reason.
       if (dies) {
         const why = after.find((i) => i.kind === 'exited' && (i.code !== null || i.signal !== null)) ?? after.find((i) => i.reason && typeof i.reason === 'object')

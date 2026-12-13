@@ -79,7 +79,7 @@ if m:
         say(f"{L}: messages lost or doubled {rate(m['messages'])} (lost {m['messages']['lost']}, doubled {m['messages']['doubled']})")
         say(f"{L}: delivery p95 {num(m['delivery_p95_s']['value'])} s over {m['delivery_p95_s']['n']} deliveries, {m['delivery_p95_s']['over_3s']} over 3 s")
         f = m['faults']
-        say(f"{L}: faults injected {f['injected']}: ended by themselves {f['ended_automatically']}, ended after Recover {f['ended_after_recover']}, not ended {f['not_ended']}")
+        say(f"{L}: faults injected {f['injected']}: ended by themselves {f['ended_automatically']}, ended after Recover {f['ended_after_recover']}, not ended {f['not_ended']}; files written {f['file_written']}, carried on without the file {f['carried_on_without_file']}")
         say(f"{L}: fault pass rule: {f['pass_rule']}")
         say(f"{L}: {f['limit_wait_note']}; retry loops {f['retry_loops']}")
         say(f"{L}: deaths with a cause {rate(m['deaths_with_cause'])}; routing followed {rate(m['routing'])}")

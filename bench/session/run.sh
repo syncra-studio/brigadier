@@ -25,7 +25,9 @@ cell() { # <kind> <arm> <agent> <model> <seed>
   local t=$SECONDS
   env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" AT="$BENCH_AT" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
     DRILL_ROOT="$SCR/$name/root" BIN="$bin" node "$TREE/drills/drill.mjs" "$1" "$2" "$5" "$3" > "$RAW/$name.jsonl" 2> "$RAW/$name.err"
-  echo "$name: exit $? in $((SECONDS - t)) s"
+  local c=$?
+  echo "$name: exit $c in $((SECONDS - t)) s"
+  ((c == 0)) || touch "$SCR/failed"
 }
 
 for m in ${BENCH_MODELS//,/ }; do
@@ -43,3 +45,5 @@ for m in ${BENCH_MODELS//,/ }; do
 done
 wait
 python3 "$(dirname "$0")/metrics.py" "$RAW" > "$OUT/metrics.json"
+# A cell that failed fails the layer, after its metrics are written.
+[[ ! -e $SCR/failed ]]

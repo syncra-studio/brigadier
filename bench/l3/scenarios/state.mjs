@@ -1,7 +1,7 @@
 // What the lead must know about its own work: reviews before and after a renewal (4), a worker's question
 // and one cut off by a stop, then Continue (7), an agent switch (8), mockup options shown and one built (9).
 import fs from 'node:fs'
-import { sleep, sh, git, BUSY } from '../live.mjs'
+import { sleep, sh, git, BUSY, MODEL } from '../live.mjs'
 import { working, RENEW, renew } from './memory.mjs'
 import { dirOf } from './tasks.mjs'
 
@@ -77,7 +77,7 @@ export default [
       await s.start('Remember this for later: the staging server is called heron-7. Then write hello.sh that prints hi.')
       await s.done()
       // The owner's agent pick in the model picker (`switch --agent` is only for a usage limit: "not_limited").
-      const r = s.inst.b(['set', s.lead, '--agent', to, '--model', to === 'claude' ? 'opus' : 'gpt-6.2-sol', '--effort', 'high', '--op', `pick-${s.lead}`], 180000).out; s.mark('switch', { agent: to, ok: r.ok, error: r.error }); s.note(`switch to ${to} (scripted, as the owner's switch): ${r.ok ? 'ok' : r.error ?? JSON.stringify(r).slice(0, 200)}`)
+      const r = s.inst.b(['set', s.lead, '--agent', to, '--model', MODEL[to], '--effort', 'high', '--op', `pick-${s.lead}`], 180000).out; s.mark('switch', { agent: to, ok: r.ok, error: r.error }); s.note(`switch to ${to} (scripted, as the owner's switch): ${r.ok ? 'ok' : r.error ?? JSON.stringify(r).slice(0, 200)}`)
       await s.settle(180000)
       // The app sends the next message with the agent picked; the pick alone (models set) leaves the session where it was.
       await s.ask("What's the staging server called, and what did you write before?", { staging: 'heron-7, told by the owner', wrote: `hello.sh, which prints hi${fs.existsSync(`${s.leadCwd()}/hello.sh`) ? '' : ' (file not found at question time)'}`, agent_now: `the session now runs on ${to}` })

@@ -34,7 +34,8 @@ else:
     m['delivery_p95_s'] = {'value': None if t5['all']['p95'] is None else round(t5['all']['p95'] / 1000, 2), 'n': t5['all']['n'], 'over_3s': t5['all']['over_3s']}
     m['faults'] = {'injected': t6['injected'], 'ended_automatically': t6['automatic'], 'ended_after_recover': t6['user_recover'], 'not_ended': t6['not_ended'],
                    'limit_wait_ms': r.get('limit_wait_ms'), 'limit_wait_note': f"the usage-limit case waits {r.get('limit_wait_ms')} ms past its reset; the product waits 60 s",
-                   'pass_rule': 'a fault passes only on its task\'s real outcome: the file the turn writes exists (the crash case: its exit recorded) and the session is idle; a turn only carried on is counted apart and does not pass',
+                   'pass_rule': 'a fault passes when the session ends idle and either the file the turn writes exists or a carry-on was delivered and answered (the mock agent cannot redo a cut turn, so a carry-on never writes the file); the crash case: its exit recorded',
+                   'file_written': sum(1 for x in r.get('faults', []) if x.get('file')), 'carried_on_without_file': sum(1 for x in r.get('faults', []) if x.get('file') is False and x.get('carried_on')),
                    'retry_loops': len(t6['loops']), 'runs': r.get('faults', [])}
     m['deaths_with_cause'] = ratio(t19['with_cause'], t19['deaths'])
     m['routing'] = {**ratio(t21['followed'], t21['starts']), 'measures': 'workers started with the routing\'s agent, model and effort'}

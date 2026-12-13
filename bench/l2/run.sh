@@ -7,9 +7,14 @@ OUT=$RUN_DIR/l2 RAW=$RUN_DIR/l2/raw SCR=$BENCH_SCRATCH/l2
 rm -rf "$SCR" && mkdir -p "$RAW" "$SCR/bin"
 # A copy of the binaries of its own: a drill counts leftover processes by its BIN, which nothing else may share.
 for f in "$BIN"/brigadier*; do [[ -f $f && -x $f ]] && cp "$f" "$SCR/bin/"; done
+failed=0
 for d in l2 summary handoff asks; do
   t=$SECONDS
   DRILL_ROOT=$SCR/drill BIN=$SCR/bin node "$TREE/drills/drill.mjs" "$d" > "$RAW/$d.jsonl" 2> "$RAW/$d.err"
-  echo "L2 (mock agents) $d: exit $? in $((SECONDS - t)) s"
+  c=$?
+  echo "L2 (mock agents) $d: exit $c in $((SECONDS - t)) s"
+  ((c == 0)) || failed=1
 done
 python3 "$(dirname "$0")/metrics.py" "$RAW" > "$OUT/metrics.json"
+# A drill that failed fails the layer, after its metrics are written.
+exit $failed
