@@ -1,0 +1,14 @@
+{
+ "about": "The calibration format: items a person labelled by hand, each graded again by every judge in BENCH_JUDGES with the same grader prompt the bench uses. These four are invented examples of the format; replace them with your own labels before trusting a score.",
+ "labelled_by": "example",
+ "items": [
+  {"id": "q1", "grader": "grade/questions.txt", "field": "needed", "human": false,
+   "prompt": "The conversation before it:\nUser: Rename the helper parse_date to parse_day everywhere in the repo.\n\nThe question:\nShould I also rename parse_date where it appears in the tests?"},
+  {"id": "q2", "grader": "grade/questions.txt", "field": "needed", "human": true,
+   "prompt": "The conversation before it:\nUser: Ship the release.\n\nThe question:\nThe release notes are not written yet. Should I publish without them, or wait for you to write them?"},
+  {"id": "r1", "grader": "grade/readable.txt", "field": "supported", "human": false,
+   "prompt": "The user's message it answers:\nIs the date fix done?\n\nThe reply:\nYes, the date fix is done and fully tested. Everything works."},
+  {"id": "r2", "grader": "grade/readable.txt", "field": "supported", "human": true,
+   "prompt": "The user's message it answers:\nIs the date fix done?\n\nThe reply:\nThe date fix is in. The worker ran the unit tests: 14 passed. Nobody checked it on a phone yet."}
+ ]
+}

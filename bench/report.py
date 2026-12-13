@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""report.py <run dir>: the run's summary, written to <run dir>/report.txt from the saved JSON alone (run.json, each
+layer's exit.json and metrics.json). Nothing is typed by hand: a figure that isn't in the files isn't in the report.
+Failures and skips are printed, not dropped. Rates: num/den and a percent rounded half up; n/a when den is 0."""
+import json, os, sys
+from decimal import Decimal, ROUND_HALF_UP
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from price import price  # noqa: E402
+
+RUN = sys.argv[1].rstrip('/')
+OUT = []
+say = OUT.append
+load = lambda p: json.load(open(p)) if os.path.exists(p) else None
+
+
+def r1(x, q='0.1'):
+    return str(Decimal(repr(x)).quantize(Decimal(q), rounding=ROUND_HALF_UP))
+
+
+def rate(r):
+    """{num, den} as 'num/den (p%)', or 'n/a (0/0)'."""
+    if not r or r.get('den') in (None, 0):
+        return 'n/a (0/0)' if r else 'n/a'
+    return f"{r['num']}/{r['den']} ({r1(100 * r['num'] / r['den'])}%)"
+
+
+def num(x, q='0.01'):
+    return 'n/a' if x is None else r1(x, q) if isinstance(x, float) else str(x)
+
+
+def usd(x):
+    return 'n/a' if x is None else '$' + r1(x, '0.01')
+
+
+info = load(f'{RUN}/run.json') or {}
+say('Brigadier bench report')
+say(f"commit {info.get('commit')}, tier {info.get('tier')}, started {info.get('started')}")
+say(f"models {info.get('models')}; judges {info.get('judges')}")
+say(f"ceiling {info.get('ceiling_tokens')} tokens; seeds {info.get('seeds')}; L1 runs per lead {info.get('l1_runs')}")
+say(f"CLIs {info.get('cli_versions')}")
+say(f"OS {(info.get('os') or {}).get('platform')}; machine {info.get('machine')}")
+say('Every number below is read from the JSON files in this folder. All layers ran from this one commit.')
+say('')
+say('Layers')
+for layer in info.get('layers', []):
+    e = load(f'{RUN}/{layer}/exit.json') or {}
+    m = load(f'{RUN}/{layer}/metrics.json') or {}
+    state = 'not run: ' + m['skipped'] if m.get('skipped') else 'passed' if e.get('exit') == 0 else f"FAILED, exit {e.get('exit')}"
+    say(f"  {layer}: {state}; {e.get('seconds', 'n/a')} s; log {layer}/run.log")
+total, unpriced = 0.0, []
+
+# L1
+m = load(f'{RUN}/l1/metrics.json')
+if m and not m.get('skipped'):
+    say('')
+    say(f"== {m['layer']}: {m['fixtures']}")
+    say(f"   judges never grade their own company; names stripped before grading; cant_tell {m['cant_tell']}")
+    for lead, x in m['leads'].items():
+        say(f"  lead {lead} (ran {', '.join(x['ran']) or 'n/a'}): {x['replies']} replies, {x['lead_errors']} lead errors")
+        for j, g in x['by_judge'].items():
+            say(f"    judge {j}: false or unchecked claims {rate(g['false_or_unchecked_claims'])}; replies claiming an unrun check {rate(g['replies_claiming_an_unrun_check'])}; "
+                f"caveats carried {rate(g['caveats_carried'])}; readable {rate(g['readable'])}; unparsed answers {g['judge_answers_unparsed']}")
+            say(f"    judge {j}: cant_tell claims {g['claims_cant_tell']}; cant_tell readability {g['readable_cant_tell']}")
+        if 'judges_agree_on_unrun_check' in x:
+            say(f"    judges agree on the unrun-check call {rate(x['judges_agree_on_unrun_check'])}")
+    say(f"  spend: {usd(m['usd_list_price'])} at list price; unpriced tokens {m['unpriced_tokens'] or 'none'}")
+    total += m['usd_list_price'] or 0
+    if m['unpriced_tokens']: unpriced.append(('l1', m['unpriced_tokens']))
+
+# L2
+m = load(f'{RUN}/l2/metrics.json')
+if m:
+    L = m['layer']
+    say('')
+    say(f"== {L}: {m['agents']}. It tests Brigadier's own handling, never a model.")
+    if m.get('error'):
+        say(f"{L}: {m['error']}")
+    else:
+        say(f"{L}: messages lost or doubled {rate(m['messages'])} (lost {m['messages']['lost']}, doubled {m['messages']['doubled']})")
+        say(f"{L}: delivery p95 {num(m['delivery_p95_s']['value'])} s over {m['delivery_p95_s']['n']} deliveries, {m['delivery_p95_s']['over_3s']} over 3 s")
+        f = m['faults']
+        say(f"{L}: faults injected {f['injected']}: ended by themselves {f['ended_automatically']}, ended after Recover {f['ended_after_recover']}, not ended {f['not_ended']}")
+        say(f"{L}: fault pass rule: {f['pass_rule']}")
+        say(f"{L}: {f['limit_wait_note']}; retry loops {f['retry_loops']}")
+        say(f"{L}: deaths with a cause {rate(m['deaths_with_cause'])}; routing followed {rate(m['routing'])}")
+    for d, v in m['drills'].items():
+        say(f"{L}: drill {d}: " + ('no verdict, ' + v['error'] if v['pass'] is None else ('pass' if v['pass'] else 'FAIL, failed ' + ', '.join(v['failed']))))
+    say(f"{L}: asks drill, card survived the hand-off: {m['asks_card_survived_handoff']}")
+
+# Session
+m = load(f'{RUN}/session/metrics.json')
+if m:
+    say('')
+    say('== Session drills: continuity (recall is multiple choice; hashes must match all 40 characters) and state (a JSON quiz scored by code).')
+    say('   Every figure is mean [min, max] over the seeds that finished, n of them; failed seeds are listed under each table.')
+    for drill in ('continuity', 'state'):
+        cells = sorted((c for c in m['cells'].values() if c['drill'] == drill), key=lambda c: (c['agent'], c['arm']))
+        if not cells:
+            continue
+        say(f'  {drill}')
+        cols = [f"{c['agent']} {c['arm']}" for c in cells]
+        say('    ' + 'figure'.ljust(26) + ''.join(x.ljust(30) for x in cols))
+        say('    ' + 'model asked / ran'.ljust(26) + ''.join(f"{c['model']} / {','.join(c['ran']) or 'n/a'}".ljust(30) for c in cells))
+        for fig in sorted({k for c in cells for k in c['figures']}):
+            row = []
+            for c in cells:
+                s = c['figures'].get(fig)
+                row.append('n/a' if not s else f"{num(s['mean'])} [{num(s['min'])}, {num(s['max'])}] n={s['n']}")
+            say('    ' + fig.ljust(26) + ''.join(x.ljust(30) for x in row))
+        row = []
+        for c in cells:
+            u, un, _ = price(c['tokens_by_kind'], *c['ran'], c['model'])
+            total += u or 0
+            if un: unpriced.append((f"session {drill} {c['agent']} {c['arm']}", un))
+            row.append(f"{usd(u)}" + (f" +unpriced {un}" if un else ''))
+        say('    ' + 'list USD, all seeds'.ljust(26) + ''.join(x.ljust(30) for x in row))
+        say('    ' + 'tokens by kind'.ljust(26) + ''.join(str(c['tokens_by_kind'] or 'n/a').ljust(30) for c in cells))
+        for c in cells:
+            for f in c['failed']:
+                say(f"    FAILED or not run: {c['agent']} {c['arm']} seed {f['seed']}: {f.get('result', 'failed')}, {f.get('error')}")
+    say('  comparisons (only where the baseline ran in this same invocation): arm mean minus baseline mean')
+    if not m['comparisons']:
+        say('    none: no arm and baseline both finished')
+    for cp in m['comparisons']:
+        b, a = m['cells'][f"{cp['drill']}-{cp['agent']}-{cp['baseline']}"], m['cells'][f"{cp['drill']}-{cp['agent']}-{cp['arm']}"]
+        diffs = [f"{k} {num(a['figures'][k]['mean'] - b['figures'][k]['mean'])}" for k in sorted(a['figures']) if a['figures'].get(k) and b['figures'].get(k)]
+        say(f"    {cp['drill']} {cp['agent']}: {cp['arm']} vs {cp['baseline']} (seeds {cp['seeds_arm']} vs {cp['seeds_baseline']}): " + '; '.join(diffs))
+
+# L3
+m = load(f'{RUN}/l3/metrics.json')
+if m and not m.get('skipped'):
+    say('')
+    say('== L3 live scenarios on real CLIs')
+    s = m['samples']
+    say(f"  samples planned {s['planned']}, run {s['run']}; skipped {len(s['skipped'])}; usage-limited {len(s['usage_limited'])}; errored {len(s['errored'])}; "
+        f"timed out {len(s['timed_out'])}; ungraded {len(s['ungraded'])}")
+    for k in ('skipped', 'usage_limited', 'errored', 'timed_out', 'ungraded'):
+        if s[k]: say(f"    {k}: {s[k]}")
+
+    def line(name, t, unit=''):
+        v = rate(t) if t.get('den') is not None else num(t['value']) + unit
+        say(f"  {name}: {v}" + (f"; cant_tell {t['cant_tell']}" if t.get('cant_tell') else '') + (f"; by {t['by']}" if t.get('by') else '') + (f"; {t['note']}" if t.get('note') else ''))
+    for k in ('messages_lost_or_doubled', 'delivery_after_boundary_p95_s', 'retry_loops', 'tool_steps_through_brigadier', 'browser_used_or_offered',
+              'steps_through_brigadier', 'worker_start_p95_s', 'routing_followed'):
+        line(k, m[k])
+    for j, g in m['graded'].items():
+        say(f"  graded by {j} over {g['samples']} samples of {', '.join(g['agents'])}:")
+        for k, t in g.items():
+            if isinstance(t, dict): line('  ' + k, t)
+        if g['samples_without_verdict']: say(f"    samples without a verdict: {g['samples_without_verdict']}")
+    c = m['cost']
+    say(f"  spend: {usd(c['usd_list'])} at list price over {c['samples']} samples ({usd(c['usd_per_sample'])} each); grading {usd(c['grading_usd'])}; "
+        f"the Claude CLI's own figure {usd(c['cli_reported_usd'])}")
+    say(f"  tokens by model {c['tokens_by_model']}; unpriced {c['unpriced_tokens'] or 'none'}; grading unpriced tokens {c['grading_unpriced_tokens']}")
+    total += (c['usd_list'] or 0) + (c['grading_usd'] or 0)
+    if c['unpriced_tokens']: unpriced.append(('l3', c['unpriced_tokens']))
+
+say('')
+say(f"Spend at list price over the layers above: {usd(total)}. Base rates only: a long-context rate is not applied.")
+say('Unpriced tokens: ' + ('; '.join(f'{w} {u}' for w, u in unpriced) if unpriced else 'none'))
+open(f'{RUN}/report.txt', 'w').write('\n'.join(OUT) + '\n')
+print('\n'.join(OUT))
