@@ -43,7 +43,8 @@ pub(super) fn device(
         let known: Vec<&str> = all.iter().map(|x| x.name.as_str()).collect();
         return found.cloned().ok_or(match known.is_empty() {
             true => format!(
-                "No simulator {d}, and none on this machine: brigadier sim create ios|android."
+                "No simulator {d}, and none on this machine: brigadier sim create {}.",
+                if simctl::NO_IOS { "android" } else { "ios|android" }
             ),
             false => format!("No simulator {d}. There are: {}.", known.join(", ")),
         });
@@ -95,9 +96,14 @@ pub(super) fn device(
             match kind {
                 "android" => "Android emulator",
                 "ios" => "iPhone simulator",
+                _ if simctl::NO_IOS => "Android emulator",
                 _ => "simulator or emulator",
             },
-            if kind == "android" { "android" } else { "ios" }
+            if kind == "android" || simctl::NO_IOS {
+                "android"
+            } else {
+                "ios"
+            }
         ));
     }
     match (mine, free.as_slice()) {

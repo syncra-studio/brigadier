@@ -229,7 +229,8 @@ fn stop_daemon(data: &Path) {
     };
     drop(stream);
     let (lock, start) = (data.join("daemon.lock"), procs::info(pid).map_or(0, |p| p.start_us));
-    for kill in [false, true] {
+    let steps: &[bool] = if cfg!(windows) { &[true] } else { &[false, true] };
+    for &kill in steps {
         match kill {
             true => procs::kill_checked(pid, start),
             false => procs::term_checked(pid, start),

@@ -30,8 +30,8 @@ impl Device {
     }
 }
 
-/// Xcode 27 is arm64 only, and an Intel Mac build's helper couldn't load its frameworks anyway.
-pub(super) const NO_IOS: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
+/// Xcode 27 is Apple Silicon macOS only; Windows, Linux and Intel Macs only run Android emulators.
+pub(super) const NO_IOS: bool = !cfg!(all(target_os = "macos", target_arch = "aarch64"));
 pub(super) const INTEL: &str = "iOS Simulators need an Apple Silicon Mac with Xcode 27.2.";
 
 /// `simctl <args>`'s output, or its words on a failure.
