@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ArrowLeft, Spinner } from "../icons";
+import { ArrowLeft, ArrowRotateCw, Spinner } from "../icons";
 
 /*
  * What the setup's steps share, as the old app drew them [D48]: the strip of step marks along the
@@ -114,6 +114,16 @@ export function ContinueButton({ ready, busy = false, intro = false, onClick, fo
       {busy && <Spinner className="animate-spin" />}
       {label}
       <kbd className={intro ? INTRO_KEY : PRIMARY_KEY}>↩</kbd>
+    </Button>
+  );
+}
+
+/** Replay, under the intro's Continue: quiet, in the room Continue leaves beneath it. */
+export function ReplayButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant={null} size={null} onClick={onClick} className={cx(BACK_BUTTON, "absolute inset-x-0 bottom-4.5 mx-auto w-fit")}>
+      <ArrowRotateCw className="size-3.25" />
+      Replay
     </Button>
   );
 }

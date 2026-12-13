@@ -2,10 +2,10 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 
 import { ErrorLine } from "../components/error-line";
 import { tokenMs } from "../components/tooltip";
-import { intro } from "./api";
+import { intro, replayIntro } from "./api";
 import { easeInOut, INTRO_T } from "./intro-canvas";
 import { IntroMark } from "./mark";
-import { ContinueButton, useFocusOnMount } from "./parts";
+import { ContinueButton, ReplayButton, useFocusOnMount } from "./parts";
 import { playWelcomeSound, preloadWelcomeSound } from "./sound";
 
 /** How long the intro waits for its sound to load before it starts without it. */
@@ -440,11 +440,13 @@ export function Welcome({
         {step === "intro" ? (
           <div
             ref={goRef}
-            className="welcome-continue app-no-drag"
+            className="welcome-continue app-no-drag relative"
             // Out of reach until it has come in, without the disabled look.
             inert={!ready}
           >
             <ContinueButton ready={ready} intro onClick={leave} />
+            {/* The intro once more, as the first time: a new window plays it (main.ts). Nothing to replay where it never played. */}
+            {!reducedMotion() && !canvasUnavailable && <ReplayButton onClick={() => logged(replayIntro())} />}
           </div>
         ) : (
           <div className="welcome-continue app-no-drag">
