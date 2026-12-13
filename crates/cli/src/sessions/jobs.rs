@@ -186,7 +186,7 @@ pub(crate) fn quit(data: &Path) -> Value {
         }
     }
     for pass in 0..2 {
-        if pass == 1 {
+        if pass == 1 && !ids.is_empty() {
             std::thread::sleep(Duration::from_millis(fold::SETTLE_MS + 250));
         }
         for id in &ids {
