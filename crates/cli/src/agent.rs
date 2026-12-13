@@ -8,6 +8,7 @@ mod keep;
 pub(crate) mod new;
 pub(crate) mod read;
 mod sessions;
+mod spaces;
 pub(crate) mod wait;
 use crate::{models, peers, workers};
 use brigadier_core::{self as core, agent::COMMANDS};
@@ -30,8 +31,8 @@ use core::agent::HELP;
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
     Some(match cmd {
         "sessions" => (
-            "brigadier sessions [--limit N] [--json]\n\nFirst your own state in one line: agent, model, effort, account, level, context used, compactions, cards waiting on the user, subagents running. Then how many workers you started and how many run, then the sessions: yours, marked (you), then each of your workers with where it stands (one in review is not delivered to you yet), its outcome (Failed, Merged into main, Finished · not merged…), the model it ran on and why, and its review, then the rest, each newest first: id, title, agent and model, state, last change. 20 by default, at most 100.",
-            &["--limit"],
+            "brigadier sessions [--limit N] [--space <space>] [--json]\n\nFirst your own state in one line: agent, model, effort, account, level, context used, compactions, cards waiting on the user, subagents running, your space and folder. Then how many workers you started and how many run, then the sessions: yours, marked (you), then each of your workers with where it stands (one in review is not delivered to you yet), its outcome (Failed, Merged into main, Finished · not merged…), the model it ran on and why, and its review, then the rest, each newest first: id, title, agent and model, state, last change. 20 by default, at most 100. With more than one space, each says its space; --space lists only that space's, by id or name (`brigadier spaces` lists them).",
+            &["--limit", "--space"],
             &[],
         ),
         "read" => (
@@ -67,7 +68,7 @@ the question as yours, --user as the user's, once they gave it to you after your
         ),
         "new" => (
             include_str!("agent/new.txt"),
-            &["--title", "--model", "--agent", "--effort"],
+            &["--title", "--model", "--agent", "--effort", "--space"],
             &["--fork", "--branch"],
         ),
         "stop" => (
@@ -81,6 +82,7 @@ the question as yours, --user as the user's, once they gave it to you after your
             &[],
         ),
         "keep" => (keep::HELP, &["--replace", "--drop"], &[]),
+        "spaces" => (spaces::HELP, &[], &[]),
         "preview" => (crate::preview::HELP, &[], &[]),
         "check" => (crate::check::HELP, &[], &[]),
         "help" => (
@@ -192,6 +194,7 @@ pub fn run(
         }
         Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
+        Some("spaces") => return spaces::run(data, me, args, &rows()),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
@@ -316,7 +319,7 @@ pub fn run(
     let reply = match call.cmd {
         "sessions" => call
             .number("--limit", 20, LIMIT_MOST)
-            .map(|n| sessions::sessions(data, me, n, &rows())),
+            .map(|n| sessions::sessions(data, me, n, &rows(), call.value("--space"))),
         "read" => {
             let row = rows().into_iter().find(|r| r["id"] == id);
             read::run(data, me, id, at, &call, &row.unwrap_or_default())
