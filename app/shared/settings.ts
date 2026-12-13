@@ -119,11 +119,6 @@ export const CONFIGURATION_WORDS = {
     description: "This project’s CLAUDE.md and AGENTS.md files, and the files they link.",
     section: "What agents start with",
   },
-  commit_rules: {
-    label: "Commit and pull request rules",
-    description: "Give agents the commit and pull request styles set under Git. Off, agents follow your rules files and the repository’s history.",
-    section: "Messages",
-  },
   memory: {
     label: "Agents’ own memory",
     description: "Each agent keeps its own notes between sessions. Workers never do. OpenCode has none.",

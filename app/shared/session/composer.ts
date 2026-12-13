@@ -95,7 +95,6 @@ export const COMPOSER_WORDS = {
   add: "Add files and more",
   send: "Send message",
   queue: "Queue",
-  steer: "Steer",
   stop: "Stop",
   resume: "Resume",
   run: "Run",

@@ -31,7 +31,6 @@ export const PR_WORDS = {
   createDraft: "Create draft PR",
   attach: "Attach pull request",
   attachHint: "Paste a pull request link, owner/name#n or #n.",
-  detach: "Detach from this chat",
   newBranch: "New branch",
   commit: "Commit and push local changes",
   titleField: "Title",
