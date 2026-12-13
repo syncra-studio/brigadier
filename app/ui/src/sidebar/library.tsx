@@ -158,16 +158,6 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
   );
 }
 
-/** A small icon button with its tip above. */
-function CardButton({ tip, className, ...props }: ComponentProps<"button"> & { tip: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<button type="button" aria-label={tip} className={cx("flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-icon-sm", className)} {...props} />} />
-      <TooltipContent side="top">{tip}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 const placeOf = (row: SessionRow) => row.placed ?? row.sent;
 const byPinThenSend = (a: SessionRow, b: SessionRow) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || placeOf(b) - placeOf(a);
 /** When a project was last used: its latest session, else when it was added. */
@@ -251,7 +241,7 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
           {keys.length === 0 ? (
             <div className="flex flex-col items-start gap-1 px-2 py-2">
               <p className="text-xs text-faint-foreground">{typed ? `No project matches “${query.trim()}”` : "No projects yet."}</p>
-              <button type="button" className="cursor-pointer rounded-control text-xs text-link hover:underline focus-visible:focus-ring" onClick={() => openAddProject(query.trim())}>
+              <button type="button" className="cursor-pointer rounded-control text-xs text-link hover:underline focus-visible:focus-ring" onClick={() => openAddProject()}>
                 Add project
               </button>
             </div>
@@ -297,6 +287,16 @@ function ProjectsPane({ spaces, space, active, offline, onOpen, onRename, onSpac
       </div>
       {chosen && <ProjectDetail item={chosen} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onClose={onClose} onLand={() => open(chosen)} />}
     </div>
+  );
+}
+
+/** A small icon button with its tip above. */
+function CardButton({ tip, className, ...props }: ComponentProps<"button"> & { tip: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<button type="button" aria-label={tip} className={cx("flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-icon-sm", className)} {...props} />} />
+      <TooltipContent side="top">{tip}</TooltipContent>
+    </Tooltip>
   );
 }
 
