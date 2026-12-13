@@ -1,0 +1,8 @@
+@import "../../src/theme.css";
+/* The mockup pages' own classes, which theme.css doesn't scan for. */
+@source "./";
+/* The side panel isn't answered by the fake daemon, as in pages/mockup.css. */
+[data-slot="side"] { display: none; }
+/* B's drag: the held icon pinned over the one it would join, by CSS anchors, so nothing is measured. */
+.drop-anchor { anchor-name: --drop; }
+.drop-held { position-anchor: --drop; left: calc(anchor(center) - var(--spacing) * 1.5); top: calc(anchor(center) - var(--spacing) * 3.5); }
