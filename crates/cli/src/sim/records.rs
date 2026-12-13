@@ -18,45 +18,130 @@ fn dir(data: &Path) -> PathBuf {
     data.join("sim-records")
 }
 
-fn add(file: &Path, line: &str) {
+/// Runs `f` under this process's lock and the folder's file lock, so `brigadier quit`, a
+/// standalone delete and the daemon never write over each other's records.
+fn locked<T>(data: &Path, f: impl FnOnce() -> T) -> T {
     let _one = lock(&WRITE);
-    let had = fs::read_to_string(file).unwrap_or_default();
-    if had.lines().any(|l| l == line) {
+    let _file = brigadier_core::projects::lock(&dir(data), ".lock");
+    f()
+}
+
+fn lines(file: &Path) -> Vec<String> {
+    let text = fs::read_to_string(file).unwrap_or_default();
+    text.lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Writes `lines` whole, or removes the file once none are left. Call under `locked`.
+fn put(file: &Path, lines: &[String]) {
+    if lines.is_empty() {
+        let _ = fs::remove_file(file);
         return;
     }
     let _ = fs::create_dir_all(file.parent().unwrap_or(file));
-    let _ = fs::write(file, format!("{had}{line}\n"));
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let _ = brigadier_core::write_atomic(file, text.as_bytes());
 }
 
-/// This feature booted `device` (a UDID or AVD name).
+/// Keeps only the lines `keep` passes. Call under `locked`.
+fn strip(file: &Path, keep: &dyn Fn(&str) -> bool) {
+    let had = lines(file);
+    let left: Vec<String> = had.iter().filter(|l| keep(l)).cloned().collect();
+    if left.len() != had.len() {
+        put(file, &left);
+    }
+}
+
+/// Every record file in `sub` (`used`, `apps`), dot-files too.
+fn files(data: &Path, sub: &str) -> Vec<PathBuf> {
+    (fs::read_dir(dir(data).join(sub)).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+/// The sessions with a record in `sub`, without `.owed`.
+pub(super) fn sessions(data: &Path, sub: &str) -> Vec<String> {
+    (files(data, sub).iter())
+        .filter_map(|p| p.file_name()?.to_str().map(String::from))
+        .filter(|n| !n.starts_with('.'))
+        .collect()
+}
+
+fn add(data: &Path, file: &Path, line: &str) {
+    locked(data, || {
+        let mut had = lines(file);
+        if !had.iter().any(|l| l == line) {
+            had.push(line.into());
+            put(file, &had);
+        }
+    });
+}
+
+/// This feature booted or adopted `device` (a UDID or AVD name).
 pub(super) fn booted(data: &Path, device: &str) {
-    add(&dir(data).join("booted"), device);
+    add(data, &dir(data).join("booted"), device);
+}
+
+/// A device Brigadier boots or a session attaches is tracked, and shut down once no live session
+/// uses it or on quit; an untouched external one is left alone.
+pub(super) fn adopt(data: &Path, session: &str, device: &str) {
+    booted(data, device);
+    if !session.is_empty() {
+        used(data, session, device);
+    }
 }
 
 /// Every device this feature booted, which Remove and the app's quit stop.
 pub(super) fn all_booted(data: &Path) -> Vec<String> {
-    let all = fs::read_to_string(dir(data).join("booted")).unwrap_or_default();
-    all.lines().map(String::from).collect()
+    lines(&dir(data).join("booted"))
 }
 
-/// `device` was shut down through Brigadier: one booted again by someone else isn't ours.
+/// `device` is shut down: one booted again by someone else isn't ours, and no session's old use of
+/// it keeps a later one up.
 pub(super) fn unbooted(data: &Path, device: &str) {
-    let _one = lock(&WRITE);
-    let file = dir(data).join("booted");
-    let all = fs::read_to_string(&file).unwrap_or_default();
-    let left: String = (all.lines())
-        .filter(|l| *l != device)
-        .map(|l| format!("{l}\n"))
-        .collect();
-    let _ = match left.is_empty() {
-        true => fs::remove_file(&file),
-        false => fs::write(&file, left),
-    };
+    locked(data, || {
+        strip(&dir(data).join("booted"), &|l| l != device);
+        for f in files(data, "used") {
+            strip(&f, &|l| l != device);
+        }
+    });
+}
+
+/// `device` was deleted or erased: every record of it goes, owed uninstalls too.
+pub(super) fn drop_device(data: &Path, device: &str) {
+    let on = format!("{device}\t");
+    locked(data, || {
+        strip(&dir(data).join("booted"), &|l| l != device);
+        for f in files(data, "used") {
+            strip(&f, &|l| l != device);
+        }
+        for f in files(data, "apps") {
+            strip(&f, &|l| !l.starts_with(&on));
+        }
+    });
 }
 
 /// Session `me` used `device`, so it stays up while `me` is live (D88).
 pub(super) fn used(data: &Path, me: &str, device: &str) {
-    add(&dir(data).join("used").join(me), device);
+    add(data, &dir(data).join("used").join(me), device);
+}
+
+/// A Home draft's devices go with the session it started.
+pub(super) fn transfer_used(data: &Path, from: &str, to: &str) {
+    let used = dir(data).join("used");
+    locked(data, || {
+        let moved = lines(&used.join(from));
+        if moved.is_empty() {
+            return;
+        }
+        let mut had = lines(&used.join(to));
+        had.extend(moved.into_iter().filter(|d| !had.contains(d)).collect::<Vec<_>>());
+        put(&used.join(to), &had);
+        let _ = fs::remove_file(used.join(from));
+    });
 }
 
 /// Whether session `me` used a device.
@@ -67,28 +152,20 @@ pub(super) fn uses(data: &Path, me: &str) -> bool {
 /// Session `me` was archived or is gone: the devices this feature booted that it used, to shut
 /// down unless another session uses them (`in_use`).
 pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
-    let used = dir(data).join("used");
-    let _one = lock(&WRITE);
-    let Ok(mine) = fs::read_to_string(used.join(me)) else {
-        return vec![];
-    };
-    let _ = fs::remove_file(used.join(me));
-    let booted = fs::read_to_string(dir(data).join("booted")).unwrap_or_default();
-    (mine.lines())
-        .filter(|d| booted.lines().any(|b| b == *d))
-        .map(String::from)
-        .collect()
+    let file = dir(data).join("used").join(me);
+    locked(data, || {
+        let mine = lines(&file);
+        let _ = fs::remove_file(&file);
+        let booted = lines(&dir(data).join("booted"));
+        mine.into_iter().filter(|d| booted.contains(d)).collect()
+    })
 }
 
 /// Whether any session's record names `device`.
 pub(super) fn in_use(data: &Path, device: &str) -> bool {
-    let _one = lock(&WRITE);
-    (fs::read_dir(dir(data).join("used"))
-        .into_iter()
-        .flatten()
-        .flatten())
-    .filter_map(|e| fs::read_to_string(e.path()).ok())
-    .any(|t| t.lines().any(|l| l == device))
+    locked(data, || {
+        (files(data, "used").iter()).any(|f| lines(f).iter().any(|l| l == device))
+    })
 }
 
 /// Install an app and keep the verified install with its session for cleanup.
@@ -162,7 +239,7 @@ pub(super) fn installed_launch_ready(
 fn installed(data: &Path, me: &str, device: &str, app: &str, new: bool) {
     let line = format!("{device}\t{app}");
     if new || others(data, me, &line) {
-        add(&dir(data).join("apps").join(me), &line);
+        add(data, &dir(data).join("apps").join(me), &line);
     }
 }
 
@@ -207,68 +284,58 @@ pub(super) fn owes(data: &Path) -> bool {
 /// Session `me` is gone: its apps are owed an uninstall.
 pub(super) fn gone(data: &Path, me: &str) {
     let apps = dir(data).join("apps");
-    let _one = lock(&WRITE);
-    let Ok(text) = fs::read_to_string(apps.join(me)) else {
-        return;
-    };
-    // An app another session also holds stays for that one.
-    let mine: String = (text.lines())
-        .filter(|l| !others(data, me, l))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    let owed = apps.join(".owed");
-    let had = fs::read_to_string(&owed).unwrap_or_default();
-    if mine.is_empty() || fs::write(&owed, had + &mine).is_ok() {
+    locked(data, || {
+        let Ok(text) = fs::read_to_string(apps.join(me)) else {
+            return;
+        };
+        let owed = apps.join(".owed");
+        let mut had = lines(&owed);
+        // An app another session also holds stays for that one.
+        for l in text.lines().filter(|l| !l.is_empty() && !others(data, me, l)) {
+            if !had.iter().any(|h| h == l) {
+                had.push(l.into());
+            }
+        }
+        put(&owed, &had);
         let _ = fs::remove_file(apps.join(me));
-    }
+    });
+}
+
+/// `app` was uninstalled from `device` on purpose: no session owes it any more.
+pub(super) fn remove_installed(data: &Path, device: &str, app: &str) {
+    let line = format!("{device}\t{app}");
+    locked(data, || {
+        for f in files(data, "apps") {
+            strip(&f, &|l| l != line);
+        }
+    });
 }
 
 /// Each owed uninstall `remove(device, app)` does (true) is struck off; the rest stay owed.
 pub(super) fn settle_owed(data: &Path, remove: &dyn Fn(&str, &str) -> bool) {
     let owed = dir(data).join("apps").join(".owed");
     // The uninstalls run unlocked: a deletion meanwhile adds to the file and mustn't wait on adb.
-    let Ok(text) = ({
-        let _one = lock(&WRITE);
-        fs::read_to_string(&owed)
-    }) else {
-        return;
-    };
-    let done: Vec<&str> = (text.lines())
+    let text = locked(data, || lines(&owed));
+    let done: Vec<&String> = (text.iter())
         .filter(|l| l.split_once('\t').is_some_and(|(d, a)| remove(d, a)))
         .collect();
-    let _one = lock(&WRITE);
-    let now = fs::read_to_string(&owed).unwrap_or_default();
-    let left: String = (now.lines())
-        .filter(|l| !done.contains(l))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    let _ = match left.is_empty() {
-        true => fs::remove_file(&owed),
-        false => fs::write(&owed, left),
-    };
+    if done.is_empty() {
+        return;
+    }
+    locked(data, || strip(&owed, &|l| !done.iter().any(|d| *d == l)));
 }
 
 /// Add emulator made the AVD `name`: Brigadier's, deleted by Remove (D58).
 pub(super) fn avd_added(data: &Path, name: &str) {
-    add(&dir(data).join("avds"), name);
+    add(data, &dir(data).join("avds"), name);
 }
 
 /// Every AVD Add emulator made and Remove hasn't deleted yet.
 pub(super) fn avds_added(data: &Path) -> Vec<String> {
-    let all = fs::read_to_string(dir(data).join("avds")).unwrap_or_default();
-    all.lines()
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect()
+    lines(&dir(data).join("avds"))
 }
 
 /// Remove deleted the AVD `name`.
 pub(super) fn avd_removed(data: &Path, name: &str) {
-    let _one = lock(&WRITE);
-    let file = dir(data).join("avds");
-    let left: String = (fs::read_to_string(&file).unwrap_or_default().lines())
-        .filter(|l| *l != name)
-        .map(|l| format!("{l}\n"))
-        .collect();
-    let _ = fs::write(file, left);
+    locked(data, || strip(&dir(data).join("avds"), &|l| l != name));
 }

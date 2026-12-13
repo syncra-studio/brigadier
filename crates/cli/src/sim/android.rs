@@ -47,7 +47,7 @@ pub(super) fn avd_home() -> Option<PathBuf> {
 pub(super) fn adb_exe() -> Result<PathBuf, String> {
     sdk()
         .map(|s| s.join("platform-tools").join(exe("adb")))
-        .ok_or("No Android SDK: install it in Settings › Simulators.".into())
+        .ok_or("No Android SDK: install it in Extensions › Simulators.".into())
 }
 
 /// `adb <args>`'s output, or its words on a failure.
@@ -88,14 +88,19 @@ pub(super) fn shell(serial: &str, args: &[&str], secs: u64) -> Result<String, St
 
 /// The running emulators: serial and AVD name.
 pub(super) fn running() -> Vec<(String, String)> {
-    let Ok(list) = adb(&["devices"], 15) else {
-        return vec![];
-    };
-    (list.lines())
-        .filter_map(|l| l.strip_suffix("\tdevice"))
-        .filter(|s| s.starts_with("emulator-"))
-        .filter_map(|s| Some((s.to_string(), avd_name(s)?)))
-        .collect()
+    running_checked().unwrap_or_default()
+}
+
+/// The running emulators, or None when adb couldn't say.
+fn running_checked() -> Option<Vec<(String, String)>> {
+    let list = adb(&["devices"], 15).ok()?;
+    Some(
+        (list.lines())
+            .filter_map(|l| l.strip_suffix("\tdevice"))
+            .filter(|s| s.starts_with("emulator-"))
+            .filter_map(|s| Some((s.to_string(), avd_name(s)?)))
+            .collect(),
+    )
 }
 
 /// The console requires a credential from the emulator's launch HOME. The guest knows its AVD too.
@@ -129,13 +134,20 @@ pub(super) fn avd_dir(home: &Path, name: &str, avd: &str) -> PathBuf {
 
 /// The AVDs, each with its serial while it runs.
 pub(super) fn devices() -> Vec<Device> {
+    devices_checked().0
+}
+
+/// The AVDs, and whether both their folder and adb's running list were read.
+pub(super) fn devices_checked() -> (Vec<Device>, bool) {
     let Some(home) = avd_home() else {
-        return vec![];
+        return (vec![], false);
     };
     let Ok(dir) = fs::read_dir(&home) else {
-        return vec![];
+        return (vec![], false);
     };
-    let up = running();
+    let up = running_checked();
+    let ok = up.is_some();
+    let up = up.unwrap_or_default();
     let mut all: Vec<Device> = (dir.filter_map(Result::ok))
         .filter_map(|e| {
             let p = e.path();
@@ -160,12 +172,13 @@ pub(super) fn devices() -> Vec<Device> {
                 udid: name,
                 os: format!("Android {}", level.unwrap_or("?".into())),
                 booted: serial.is_some(),
+                booting: false,
                 serial,
             })
         })
         .collect();
     all.sort_by(|a, b| a.name.cmp(&b.name));
-    all
+    (all, ok)
 }
 
 /// The SDK's newest build-tools' aapt2, which reads an APK's package without installing it.
@@ -239,8 +252,10 @@ pub(super) fn install(serial: &str, apk: &str) -> Result<(String, bool), String>
     }
 }
 
+/// Whether `package` is off the device now, uninstalled here or already gone.
 pub(super) fn uninstall(serial: &str, package: &str) -> bool {
     adb(&["-s", serial, "uninstall", package], 60).is_ok_and(|o| o.contains("Success"))
+        || has(serial, package) == Ok(false)
 }
 
 /// Starts `package` fresh at its launcher activity; its pid.

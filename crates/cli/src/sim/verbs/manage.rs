@@ -1,0 +1,259 @@
+//! Managing devices and their apps: `create`, `delete`, `erase`, `apps`, `uninstall`, `terminate`,
+//! `wait`, `status-bar`, `clipboard` and `add-media`, through the same calls the app's menus use.
+
+use super::{Words, batch, place, refused};
+use crate::sim::simctl::{self, Device};
+use crate::sim::{android, asks, create, emulator, holder, live, lock, records, screen};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::Path;
+
+/// The verbs `run` answers on a device that's up.
+pub(super) const VERBS: [&str; 7] = [
+    "apps",
+    "uninstall",
+    "terminate",
+    "wait",
+    "status-bar",
+    "clipboard",
+    "add-media",
+];
+
+fn answer(v: Value) -> Result<Value, String> {
+    match v["ok"] == true {
+        true => Ok(v),
+        false => Err(v["error"].as_str().unwrap_or("It failed.").to_string()),
+    }
+}
+
+/// `create ios|android [--model "<name>"] [--os "<version>"] [--choices]`.
+pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
+    let Some(platform @ ("ios" | "android")) = w.rest.first().copied() else {
+        return Err("Not sent: brigadier sim create ios|android [--model \"<name>\"] [--os \"<version>\"] [--choices].".into());
+    };
+    let choices = answer(create::create(
+        data,
+        &json!({"platform": platform, "choices": true}),
+    ))?;
+    let runtimes = choices["runtimes"].as_array().cloned().unwrap_or_default();
+    let kinds = |r: &Value| r["kinds"].as_array().cloned().unwrap_or_default();
+    let named = |v: &Value| v["name"].as_str().unwrap_or("").to_string();
+    if w.get("--choices").is_some() {
+        let lines: Vec<String> = (runtimes.iter())
+            .map(|r| {
+                let models: Vec<String> = kinds(r).iter().map(named).collect();
+                format!("{}: {}", named(r), models.join(", "))
+            })
+            .collect();
+        return Ok(format!(
+            "Each OS with its models. Make one: brigadier sim create {platform} --os \"<OS>\" --model \"<model>\".\n{}",
+            lines.join("\n")
+        ));
+    }
+    let is = |v: &Value, want: &str| {
+        let name = named(v);
+        v["id"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(want))
+            || name.eq_ignore_ascii_case(want)
+            || name.rsplit(' ').next().is_some_and(|n| n.eq_ignore_ascii_case(want))
+    };
+    let (os, model) = (w.get("--os"), w.get("--model"));
+    let more = format!("brigadier sim create {platform} --choices lists them");
+    let runtime = match (os, model) {
+        (Some(o), _) => runtimes.iter().find(|r| is(r, o)),
+        (None, Some(m)) => runtimes.iter().find(|r| kinds(r).iter().any(|k| is(k, m))),
+        (None, None) => (runtimes.iter().find(|r| r["id"] == choices["runtime"])).or(runtimes.first()),
+    }
+    .ok_or(format!("Not sent: no such OS or model here; {more}."))?;
+    let picked = choices["kind"].as_str().unwrap_or("");
+    let usual = |k: &&Value| ["iPhone", "Pixel"].iter().any(|p| named(k).starts_with(p));
+    let all = kinds(runtime);
+    let kind = match model {
+        Some(m) => all.iter().find(|k| is(k, m)),
+        None => (all.iter().find(|k| k["id"] == picked))
+            .or_else(|| all.iter().find(usual))
+            .or(all.first()),
+    }
+    .ok_or(format!("Not sent: {} has no model {}; {more}.", named(runtime), model.unwrap_or("")))?;
+    let made = answer(create::create(
+        data,
+        &json!({"platform": platform, "runtime": runtime["id"], "kind": kind["id"]}),
+    ))?;
+    let id = made["device"].as_str().unwrap_or("");
+    Ok(format!(
+        "Done: created {} ({}, {id}); brigadier sim boot --device {id} next.",
+        named(&made),
+        named(runtime)
+    ))
+}
+
+/// `delete` and `erase`: refused while another session has the device, asked first at Ask.
+pub(super) fn remove(
+    data: &Path,
+    me: &str,
+    chat: &str,
+    d: &Device,
+    w: &Words,
+    rows: &[Value],
+    here: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let lease = holder::active_lease(data, &d.udid).filter(|c| c != chat);
+    if let Some(other) = lease.or(holder::holder(&d.udid).filter(|h| h != me)) {
+        return Err(format!(
+            "Not sent: {} is in use by the session \"{}\"; it can be {}d once that session lets it go.",
+            d.name,
+            place::title(rows, &other),
+            w.verb
+        ));
+    }
+    asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
+    if !here() {
+        return Err("Stopped.".into());
+    }
+    if w.verb == "delete" {
+        answer(create::delete(data, &json!({"device": d.udid})))?;
+        return Ok(format!("Done: deleted {} ({}).", d.name, d.udid));
+    }
+    let busy = holder::one_at_a_time(&d.udid);
+    let _one = lock(&busy);
+    match &d.serial {
+        Some(serial) if d.android() => {
+            emulator::shutdown(serial)?;
+            wipe(&d.udid)?;
+        }
+        _ if d.android() => wipe(&d.udid)?,
+        _ => {
+            if d.booted || d.booting {
+                simctl::shutdown(&d.udid)?;
+            }
+            simctl::run(&["erase", &d.udid], 120)?;
+        }
+    }
+    records::drop_device(data, &d.udid);
+    holder::clear_device(&d.udid);
+    screen::forget(me, Some(&d.udid));
+    super::forget();
+    Ok(format!(
+        "Done: erased {}; it's shut down: brigadier sim boot --device \"{}\" next.",
+        d.name, d.name
+    ))
+}
+
+/// An AVD's user data goes, as the emulator's Wipe Data: its next boot starts from the system image.
+fn wipe(avd: &str) -> Result<(), String> {
+    let home = android::avd_home().ok_or("No folder for emulators.")?;
+    let ini = fs::read_to_string(home.join(format!("{avd}.ini")))
+        .map_err(|e| format!("Not sent: {avd}'s AVD couldn't be read: {e}"))?;
+    let at = android::avd_dir(&home, avd, &ini);
+    let gone = |r: std::io::Result<()>| match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let files = ["userdata-qemu.img", "cache.img", "encryptionkey.img"];
+    (files.iter())
+        .flat_map(|f| [f.to_string(), format!("{f}.qcow2")])
+        .try_for_each(|f| gone(fs::remove_file(at.join(f))))
+        .and(gone(fs::remove_dir_all(at.join("snapshots"))))
+        .map_err(|e| format!("Couldn't erase {avd}: {e}"))
+}
+
+/// One of `VERBS` on a booted, held device.
+pub(super) fn run(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+) -> Result<String, String> {
+    if !d.android() {
+        simctl::settle(&d.udid)?;
+    }
+    let arg = |what: &str| {
+        (w.rest.first().copied()).ok_or(format!("Not sent: give {what}: brigadier sim --help."))
+    };
+    let u = d.udid.as_str();
+    let control = |v: Value| {
+        let mut req = v;
+        req["device"] = u.into();
+        answer(crate::sim::control::control(data, &req))
+    };
+    match w.verb {
+        "wait" => batch::wait(data, here, me, d, w, live::taken(u)),
+        "apps" => apps(d),
+        "uninstall" => {
+            let app = arg("the bundle id or package")?;
+            if !super::stop::uninstall(d, app) {
+                return Err(format!(
+                    "Not sent: {app} couldn't be uninstalled from {}; brigadier sim apps lists what's there.",
+                    d.name
+                ));
+            }
+            records::remove_installed(data, u, app);
+            Ok(format!("Done: uninstalled {app} from {}.", d.name))
+        }
+        "terminate" => {
+            let app = arg("the bundle id or package")?;
+            let done = match &d.serial {
+                Some(s) => android::shell(s, &["am", "force-stop", app], 30).map(drop),
+                None => simctl::run(&["terminate", u, app], 30).map(drop),
+            };
+            match done {
+                Err(e) if e.contains("found nothing to terminate") => {
+                    Ok(format!("Done: {app} wasn't running."))
+                }
+                Err(e) => Err(e),
+                Ok(()) => Ok(format!("Done: {app} is stopped on {}.", d.name)),
+            }
+        }
+        "status-bar" => {
+            let how = arg("live, 941 or full")?;
+            if !["live", "941", "full"].contains(&how) {
+                return Err("Not sent: status-bar is live, 941 or full.".into());
+            }
+            control(json!({"control": "statusBar", "value": how}))?;
+            Ok(format!("Done: the status bar is {how}."))
+        }
+        "clipboard" => match w.rest.as_slice() {
+            [] | ["get"] => {
+                let v = control(json!({"control": "clipboard"}))?;
+                Ok(format!("The clipboard holds: {}", v["text"].as_str().unwrap_or("")))
+            }
+            ["set", text] => {
+                control(json!({"control": "setClipboard", "text": text}))?;
+                Ok("Done: the clipboard is set.".into())
+            }
+            _ => Err("Not sent: clipboard [get] or clipboard set \"<text>\".".into()),
+        },
+        "add-media" => {
+            let path = arg("a photo, video or file's absolute path")?;
+            if !Path::new(path).is_absolute() || !Path::new(path).is_file() {
+                return Err(format!("Not sent: {path} isn't a file at an absolute path."));
+            }
+            control(json!({"control": "addMedia", "path": path}))?;
+            Ok(format!("Done: added {path} to {}.", d.name))
+        }
+        v => Err(format!("No verb `{v}`.")),
+    }
+}
+
+/// The apps the user installed: bundle id and name on iOS, package on Android.
+fn apps(d: &Device) -> Result<String, String> {
+    let lines: Vec<String> = match &d.serial {
+        Some(s) => (android::shell(s, &["pm", "list", "packages", "-3"], 30)?.lines())
+            .filter_map(|l| l.trim().strip_prefix("package:").map(String::from))
+            .collect(),
+        None => (simctl::apps(&d.udid)?.as_object().into_iter().flatten())
+            .filter(|(_, a)| a["ApplicationType"] == "User")
+            .map(|(id, a)| {
+                let name = a["CFBundleDisplayName"].as_str().or(a["CFBundleName"].as_str());
+                format!("{id} · {}", name.unwrap_or(""))
+            })
+            .collect(),
+    };
+    Ok(match lines.is_empty() {
+        true => format!(
+            "No apps installed on {}; brigadier sim install <path> adds one.",
+            d.name
+        ),
+        false => lines.join("\n"),
+    })
+}

@@ -18,6 +18,8 @@ pub(super) struct Device {
     /// "iOS 27.2", "Android 36".
     pub os: String,
     pub booted: bool,
+    /// Still booting: up enough to need a shutdown, not yet to drive.
+    pub booting: bool,
     /// An Android emulator's adb serial while it runs; iOS has none.
     pub serial: Option<String>,
 }
@@ -72,6 +74,7 @@ pub(super) fn devices() -> Result<Vec<Device>, String> {
                 name: d["name"].as_str().unwrap_or("").into(),
                 os: os.clone(),
                 booted: d["state"] == "Booted",
+                booting: d["state"] == "Booting",
                 serial: None,
             });
         }
@@ -195,12 +198,25 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
     }
 }
 
+/// Shuts `udid` down; one still booting or shutting down (CoreSimulator's 405) is asked again
+/// for up to 15 s, and one already down or gone is done.
 pub(super) fn shutdown(udid: &str) -> Result<(), String> {
     super::live::shutting_down(udid);
     lock(&SETTLED).get_or_insert_default().remove(udid);
-    match run(&["shutdown", udid], 60) {
-        Err(e) if !e.contains("current state: Shutdown") => Err(e),
-        _ => Ok(()),
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        match run(&["shutdown", udid], 60) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.contains("current state: Shutdown") || e.contains("Invalid device") => {
+                return Ok(());
+            }
+            Err(e) if Instant::now() < until
+                && ["405", "Booting", "Shutting Down"].iter().any(|w| e.contains(w)) =>
+            {
+                thread::sleep(Duration::from_secs(1));
+            }
+            Err(e) => return Err(e),
+        }
     }
 }
 
@@ -267,17 +283,7 @@ pub(super) fn approve_url(udid: &str, url: &str, app: Option<&str>) -> Result<()
     if matches!(scheme.as_str(), "http" | "https") {
         return Ok(());
     }
-    let apps = run(&["listapps", udid], 30)?;
-    let mut command = Command::new("/usr/bin/plutil");
-    command.args(["-convert", "json", "-o", "-", "-"]);
-    let out = setup::run_fed(
-        &mut command,
-        15,
-        &std::sync::atomic::AtomicBool::new(false),
-        Some(&apps),
-    )?;
-    let apps: Value = serde_json::from_slice(&out.stdout)
-        .map_err(|_| "Not sent: the simulator's app list couldn't be read for URL approval.")?;
+    let apps = apps(udid)?;
     let mut handlers = vec![];
     for bundle in apps
         .as_object()
@@ -309,6 +315,21 @@ pub(super) fn approve_url(udid: &str, url: &str, app: Option<&str>) -> Result<()
         return Err("Not sent: the simulator's URL scheme approval didn't read back.".into());
     }
     Ok(())
+}
+
+/// The installed apps by bundle id, each with its Info keys (`ApplicationType`, `CFBundleName`…).
+pub(super) fn apps(udid: &str) -> Result<Value, String> {
+    let apps = run(&["listapps", udid], 30)?;
+    let mut command = Command::new("/usr/bin/plutil");
+    command.args(["-convert", "json", "-o", "-", "-"]);
+    let out = setup::run_fed(
+        &mut command,
+        15,
+        &std::sync::atomic::AtomicBool::new(false),
+        Some(&apps),
+    )?;
+    serde_json::from_slice(&out.stdout)
+        .map_err(|_| "Not sent: the simulator's app list couldn't be read.".into())
 }
 
 fn scheme(url: &str) -> Result<String, String> {

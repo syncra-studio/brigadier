@@ -5,10 +5,12 @@
 
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
-use super::{act, android, asks, droid, emulator, helper, holder, lock, records};
+use super::{act, asks, droid, emulator, helper, holder, lock, records};
 use crate::agent::refuse;
 mod known;
 mod list;
+mod manage;
+mod pick;
 mod place;
 mod stop;
 use known::known;
@@ -17,18 +19,20 @@ use list::list;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
-pub(super) use stop::stop;
+pub(super) use stop::{owed, stop};
 
 #[path = "run.rs"]
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 12] = [
+const VALUED: [&str; 14] = [
     "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query", "--edge",
-    "--at", "--in", "--corner",
+    "--at", "--in", "--corner", "--model", "--os",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission";
+const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission uninstall terminate status-bar clipboard add-media delete erase";
+/// What a lead runs on a device without taking a turn's hold: its workers drive right after.
+const LEAD_ACTS: [&str; 6] = ["boot", "shutdown", "install", "uninstall", "launch", "terminate"];
 
 fn acts(verb: &str) -> bool {
     ACTS.split(' ').any(|a| a == verb)
@@ -62,7 +66,7 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
             // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
             v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
             "--json" => w.json = true,
-            f @ ("--interactive" | "--ids") => w.flag.push((f, "")),
+            f @ ("--interactive" | "--ids" | "--choices") => w.flag.push((f, "")),
             // After `--`, all is the app's own arguments.
             "--" => w.rest.extend(&mut it),
             f if VALUED.contains(&f) => {
@@ -116,78 +120,6 @@ pub(super) fn run(
     }
 }
 
-/// The device a verb is for: `--device`'s name or UDID, else the one `me`/`chat` holds or leases,
-/// else a booted free device (on `boot`, reusing a booted free device before booting a shut-down one).
-fn device(data: &Path, me: &str, chat: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
-    if simctl::NO_IOS && w.verb == "boot" && w.rest.first() == Some(&"ios") {
-        return Err(simctl::INTEL.into());
-    }
-    if let Some(d) = w.get("--device") {
-        let found = (all.iter())
-            .find(|x| x.udid.eq_ignore_ascii_case(d))
-            .or_else(|| {
-                let named = all.iter().filter(|x| x.name.eq_ignore_ascii_case(d));
-                named.clone().find(|x| x.booted).or(named.clone().next())
-            });
-        return found
-            .cloned()
-            .ok_or(format!("No simulator {d}: brigadier sim list."));
-    }
-    let is_mine = |x: &&Device| {
-        holder::holder(&x.udid).as_deref() == Some(me)
-            || holder::active_lease(data, &x.udid).as_deref() == Some(chat)
-    };
-    let is_free = |x: &&Device| {
-        holder::holder(&x.udid).is_none_or(|h| h == me)
-            && holder::active_lease(data, &x.udid).is_none_or(|c| c == chat)
-    };
-    // `boot android` or `boot ios`; else an iPhone, else an emulator.
-    let kind = w.rest.first().copied().unwrap_or("");
-    let fits = |x: &&Device| match kind {
-        "android" => x.android(),
-        "ios" => !x.android() && x.name.starts_with("iPhone"),
-        _ => x.android() || x.name.starts_with("iPhone"),
-    };
-    let mine_all: Vec<&Device> = all
-        .iter()
-        .filter(|x| is_mine(x) && (w.verb != "boot" || kind.is_empty() || fits(x)))
-        .collect();
-    let mine = mine_all
-        .iter()
-        .copied()
-        .find(|x| x.booted)
-        .or_else(|| mine_all.first().copied());
-    let mut free: Vec<&Device> = all.iter().filter(|x| x.booted && is_free(x)).collect();
-    // Seeing one (show, hide, a screenshot, logs) needs no lease, so another's will do; shutdown refuses naming it.
-    if free.is_empty() && (!acts(w.verb) || w.verb == "shutdown") {
-        free = all.iter().filter(|x| x.booted).collect();
-    }
-    if let (None, "boot") = (mine, w.verb) {
-        let up = free.iter().copied().find(fits);
-        let down = all.iter().filter(fits).find(|x| !x.booted && is_free(x));
-        return up.or(down).cloned().ok_or(format!(
-            "No free {} to boot: name one with --device (brigadier sim list), or add one in Extensions › Simulators.",
-            match kind {
-                "android" => "Android emulator",
-                "ios" => "iPhone simulator",
-                _ => "simulator or emulator",
-            }
-        ));
-    }
-    match (mine, free.as_slice()) {
-        (Some(d), _) => Ok(d.clone()),
-        (None, [d]) => Ok((*d).clone()),
-        (None, []) => Err("No free device is booted: brigadier sim boot.".into()),
-        (None, _) => Err(format!(
-            "More than one device is booted: name one with --device ({}).",
-            free.iter()
-                .map(|d| format!("\"{}\"", d.name))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    }
-}
-
 fn label(d: &Device) -> String {
     format!("{} ({}, {})", d.name, d.os, d.udid)
 }
@@ -209,7 +141,11 @@ fn verb(
     // changes it.
     let named =
         |x: &Device, n: &str| x.udid.eq_ignore_ascii_case(n) || x.name.eq_ignore_ascii_case(n);
-    let mut all = match ["list", "boot", "shutdown"].contains(&w.verb) {
+    if w.verb == "create" {
+        return manage::create(data, w);
+    }
+    let fresh = ["list", "boot", "shutdown", "delete", "erase"];
+    let mut all = match fresh.contains(&w.verb) {
         true => devices()?,
         false => known()?,
     };
@@ -227,26 +163,31 @@ fn verb(
     if w.verb == "list" {
         return Ok(list(data, me, &chat, &all, &rows_now));
     }
-    let sees = ["snapshot", "screenshot", "logs", "show", "hide"];
+    let sees = ["snapshot", "screenshot", "logs", "show", "hide", "apps", "wait"];
     if !acts(w.verb) && !sees.contains(&w.verb) {
         return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
-    let d = device(data, me, &chat, w, &all)?;
+    let d = pick::device(data, me, &chat, w, &all)?;
+    if ["delete", "erase"].contains(&w.verb) {
+        return manage::remove(data, me, &chat, &d, w, &rows_now, here);
+    }
     let busy = holder::one_at_a_time(&d.udid);
     let _one = acts(w.verb).then(|| lock(&busy));
     if ["show", "hide"].contains(&w.verb) {
         return place::run(data, &chat, &d, w);
     }
     if acts(w.verb) {
-        // A lead's boot/shutdown holds no turn lock so its worker can drive right away, while
-        // respecting other sessions' leases and establishing its chat's lease on boot.
-        let held = match lead && ["boot", "shutdown"].contains(&w.verb) {
+        // A lead's lifecycle and app verbs hold no turn lock so its worker can drive right away,
+        // while respecting other sessions' leases and taking its chat's lease where it starts something.
+        let held = match lead && LEAD_ACTS.contains(&w.verb) {
             true => {
                 let other_lease = holder::active_lease(data, &d.udid).filter(|c| c != &chat);
                 let other_drive = holder::holder(&d.udid).filter(|h| h != me);
                 match (w.verb, other_lease.or(other_drive)) {
                     (_, Some(other)) => Some(other),
-                    ("boot", None) => holder::take_lease(data, &chat, &d.udid).err(),
+                    ("boot" | "install" | "launch", None) => {
+                        holder::take_lease(data, &chat, &d.udid).err()
+                    }
                     _ => None,
                 }
             }
@@ -271,7 +212,8 @@ fn verb(
     if !here() {
         return Err("Stopped.".into());
     }
-    records::used(data, me, &d.udid);
+    // The chat's, so its archive or delete stops what its workers used.
+    records::used(data, &chat, &d.udid);
     // A snapshot starts the reader; logs and screenshots don't.
     if w.verb == "snapshot" {
         holder::read(me, &d.udid);
@@ -283,9 +225,8 @@ fn verb(
             .into_iter()
             .find(|each| each.udid == d.udid)
             .ok_or("The device is no longer available.")?;
-        if !d.booted {
-            records::booted(data, &d.udid);
-        }
+        // Booted here or adopted already up: tracked till no live session uses it.
+        records::booted(data, &d.udid);
         let _booting = super::create::Booting::start(&d.udid);
         place::on_boot(data, &chat, &d.udid);
         match d.android() {
@@ -307,6 +248,9 @@ fn verb(
             "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
             d.name, d.name
         ));
+    }
+    if acts(w.verb) && w.verb != "shutdown" {
+        records::booted(data, &d.udid);
     }
     if d.android() {
         droid::verify(&d)?;
@@ -343,6 +287,9 @@ fn on_device(
     }
     if w.verb == "permission" {
         return super::tools::permission(d, &w.rest);
+    }
+    if manage::VERBS.contains(&w.verb) {
+        return manage::run(data, here, me, d, w);
     }
     if d.android() {
         return droid::verb(data, here, me, d, w);
@@ -476,24 +423,4 @@ fn refused(v: &Value) -> String {
         .or(v["error"].as_str())
         .unwrap_or("Not sent.")
         .into()
-}
-
-/// Takes `app` off `device` if it's up; whether it's gone.
-fn uninstall(d: &Device, app: &str) -> bool {
-    match (&d.serial, d.booted) {
-        (Some(s), true) => android::uninstall(s, app),
-        (None, true) => simctl::run(&["uninstall", &d.udid, app], 60).is_ok(),
-        _ => false,
-    }
-}
-
-/// The apps deleted sessions left, off every device that's up.
-pub(super) fn owed(data: &Path) {
-    if !records::owes(data) {
-        return;
-    }
-    let all = devices().unwrap_or_default();
-    records::settle_owed(data, &|device, app| {
-        (all.iter()).any(|d| d.udid == device && uninstall(d, app))
-    });
 }
