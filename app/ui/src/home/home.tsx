@@ -44,6 +44,8 @@ export type OwnDraft = {
   words?: Draft;
   onWords: (words: Draft) => void;
   onStart: (args: string[]) => void;
+  /** Why its send is held, as the composer holds Home's. */
+  held?: string;
   submit: { current: (() => void) | null };
 };
 
@@ -279,7 +281,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         onModel={(choice) => (mine || dropWarm(), set({ pickedModel: choice, model: choice }))}
         usageFor={usageFor}
         pickerProvider={provider}
-        accountBlocked={accountBlocked}
+        accountBlocked={mine?.held ?? accountBlocked}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
         level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} />}
