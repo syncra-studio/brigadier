@@ -15,6 +15,7 @@
 .pulled-edge { opacity: 1; }
 .pulled-band { opacity: 1; transform: translate(calc(var(--spacing) * -5.875), -50%); }
 .pulled-arc { stroke-dashoffset: 0; }
-/* Two windows on one canvas: each a whole 1440x900 frame of this page, shown at 0.48. */
-.window-slot { width: calc(var(--spacing) * 172.8); height: calc(var(--spacing) * 108); }
-.window-frame { width: calc(var(--spacing) * 360); height: calc(var(--spacing) * 225); scale: 0.48; transform-origin: 0 0; }
+/* Two windows on one canvas: each a whole 1440x900 frame of this page at 0.7, overlapping as windows do. */
+.window-slot { position: absolute; inset-inline-start: calc(var(--spacing) * 6); top: calc(var(--spacing) * 6); width: calc(var(--spacing) * 252); height: calc(var(--spacing) * 157.5); }
+.window-slot + .window-slot { inset-inline-start: auto; top: auto; inset-inline-end: calc(var(--spacing) * 6); bottom: calc(var(--spacing) * 10); }
+.window-frame { width: calc(var(--spacing) * 360); height: calc(var(--spacing) * 225); scale: 0.7; transform-origin: 0 0; }
