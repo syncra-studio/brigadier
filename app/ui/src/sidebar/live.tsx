@@ -63,11 +63,14 @@ function PullRow({ pull, depth }: { pull: PrRow; depth: number }) {
 
 /** The space's open pull requests whose review waits on you or your team, in its projects' repositories; null till read. */
 function usePulls(space: string, on: boolean): PrRow[] | null {
-  const { projects } = useDaemon();
+  const { daemon, projects } = useDaemon();
   const { ofProject } = useSpaces();
   const [scopes, setScopes] = useState<Scopes | null>(null);
-  useEffect(() => void (on && fetchScopes().then(setScopes)), [on]);
   const here = new Set(projects?.filter((each) => ofProject(each) === space).map((each) => each.id));
+  // Read again on reconnect and as projects come; one the last read missed asks past the cache.
+  const fresh = !!scopes && [...here].some((id) => !scopes.projects.some((each) => each.id === id));
+  const ids = [...here].join(" ");
+  useEffect(() => void (on && daemon && fetchScopes(fresh).then((next) => next && setScopes(next))), [on, daemon, ids]);
   const repos = scopes?.projects.filter((each) => here.has(each.id)).flatMap((each) => each.repos) ?? [];
   const queries = on && repos.length ? [["is:open review-requested:@me", ...repos.map((repo) => `repo:${repo}`)].join(" ")] : [];
   const { read } = useSections(queries);

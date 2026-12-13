@@ -97,9 +97,9 @@ export const SCOPES_TTL_MS = 60_000;
 export let scopesCache: { value: Scopes; at: number } | null = null;
 let scopesPending: Promise<Scopes | null> | null = null;
 
-/** Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached a minute. */
-export function fetchScopes(): Promise<Scopes | null> {
-  if (scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) return Promise.resolve(scopesCache.value);
+/** Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached a minute unless `fresh`. */
+export function fetchScopes(fresh = false): Promise<Scopes | null> {
+  if (!fresh && scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) return Promise.resolve(scopesCache.value);
   if (!scopesPending) {
     scopesPending = new Promise<Scopes | null>((resolve) => {
       ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) => {

@@ -147,7 +147,9 @@ export function newFolder(spot: FolderSpot, chats: string[], made?: { name: stri
   const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true, ...made };
   if (!made) namingFolder.set(folder.id);
   const { open: _, ...asked } = folder;
-  return change(["folder", "add", JSON.stringify(asked), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder");
+  // On a new space not kept yet, kept first: the folder is its first change.
+  const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
+  return kept.then((ok) => ok && change(["folder", "add", JSON.stringify(asked), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder"));
 }
 
 export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) =>
