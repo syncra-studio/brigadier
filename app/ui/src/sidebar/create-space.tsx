@@ -46,7 +46,10 @@ export function CreateSpace({ draft, projects, seen }: { draft: Space; projects:
   const named = draft.name.trim() !== "";
   const offered = projects.filter((each) => !each.out_of_sidebar);
   const nameOf = (id: string) => seen.list.find((each) => each.id === id)?.name ?? "";
-  const toggle = (id: string) => draftPicks.set(picks.includes(id) ? picks.filter((each) => each !== id) : [...picks, id]);
+  const toggle = (id: string) => {
+    const now = draftPicks.get();
+    draftPicks.set(now.includes(id) ? now.filter((each) => each !== id) : [...now, id]);
+  };
   const pickedProjects = offered.filter((each) => picks.includes(each.id));
   return (
     <div
@@ -75,6 +78,7 @@ export function CreateSpace({ draft, projects, seen }: { draft: Space; projects:
         </div>
       </div>
       <Input
+        id="space-name"
         autoFocus
         aria-label="Space name"
         placeholder="Space name"

@@ -176,7 +176,13 @@ function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; ac
         </TooltipTrigger>
         <TooltipContent side="top">New</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent side="top" align="end" alignOffset={-6} className="w-56">
+      <DropdownMenuContent
+        side="top"
+        align="end"
+        alignOffset={-6}
+        className="w-56"
+        finalFocus={() => document.getElementById("space-name") ?? true}
+      >
         <DropdownMenuItem onClick={newChat}>
           <ChatCompose />
           New chat
