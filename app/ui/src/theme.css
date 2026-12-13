@@ -2535,67 +2535,6 @@
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
 }
-/* shortcut: the old swipe chip, now only history-arrows mockup C's; delete with that mockup.
-   A swipe's chip, a blue tab out of the window's edge, flat on it: longer as the fingers travel (data-travel, 1 armed),
-   held while they rest, its white arrow showing on the way and nudging ahead once armed; it fades on going, slides
-   back in short [D3110]. */
-@utility swipe-chip {
-  --swipe-travel: attr(data-travel type(<number>), 0);
-  position: fixed;
-  z-index: 50;
-  top: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(var(--spacing) * 3 + var(--swipe-travel) * var(--spacing) * 9);
-  height: calc(var(--spacing) * 16);
-  background: var(--color-ring);
-  color: #fff;
-  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
-  pointer-events: none;
-  translate: 0 -50%;
-  transition:
-    width var(--duration-popup-fast) var(--ease-out),
-    opacity var(--duration-session-tab) var(--ease-out);
-  & svg {
-    width: var(--spacing-icon-lg);
-    height: var(--spacing-icon-lg);
-    flex-shrink: 0;
-    opacity: calc((var(--swipe-travel) - 0.3) * 1.5);
-    transition: translate var(--duration-popup-fast) var(--ease-out);
-  }
-  &[data-side="back"] {
-    left: 0;
-    border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
-  }
-  &[data-side="forward"] {
-    right: 0;
-    border-radius: var(--radius-capsule) 0 0 var(--radius-capsule);
-  }
-  &[data-armed][data-side="back"] svg {
-    translate: calc(var(--spacing) * -0.75) 0;
-  }
-  &[data-armed][data-side="forward"] svg {
-    translate: calc(var(--spacing) * 0.75) 0;
-  }
-  &[data-gone="went"] {
-    opacity: 0;
-  }
-  &[data-gone="short"] {
-    --swipe-travel: 0;
-    transition: width var(--duration-session-tab) var(--ease-out);
-  }
-  /* Still: no easing, and it goes at once. */
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-    & svg {
-      transition: none;
-    }
-    &[data-gone] {
-      display: none;
-    }
-  }
-}
 /* Swiping Back and Forward's half disc, Chromium's as Arc ships it (history_overlay_controller.mm) [D3110]: a black disc
    140 across at the chat's edge, halfway down, in by up to half its width as --swipe goes 0 to 1, its black 25% to 65%
    with it; armed, 75% and 10 taller. Clipped at the chat's edge; no shadow, no easing while the fingers lead; let go,
@@ -3803,37 +3742,6 @@
 /* What a page under it keeps clear at its foot. */
 @utility pb-dock {
   padding-bottom: calc(var(--spacing) * 30);
-}
-
-/* shortcut: a light theme drawn only for the swipe mockups (mockups/swipe-a), from the app's own token names; no
-   screen uses it, grow it into a real light theme when the app gets one. */
-.theme-light {
-  --color-background: #ffffff;
-  --color-ground: #ffffff;
-  --color-card: #f4f4f4;
-  --color-popover: #ffffff;
-  --color-popover-edge: rgb(0 0 0 / 10%);
-  --color-foreground: #1d1d1d;
-  --color-chat-title: #000000;
-  --color-border: rgb(0 0 0 / 9%);
-  --color-divider: rgb(0 0 0 / 9%);
-  --color-fill: rgb(0 0 0 / 5%);
-  --color-fill-hover: rgb(0 0 0 / 8%);
-  --color-fill-subtle: rgb(0 0 0 / 3.5%);
-  --color-control: rgb(0 0 0 / 4%);
-  --color-input: rgb(0 0 0 / 16%);
-  --color-ring: #0a7cff;
-  --color-primary: #0d0d0d;
-  --color-selection: rgb(0 0 0 / 6%);
-  --color-strip-foreground: color-mix(in srgb, var(--color-foreground) 70%, transparent);
-  --color-toolbar-foreground: color-mix(in srgb, var(--color-foreground) 70%, transparent);
-  /* Mixed from the foreground at :root, so mixed again here. */
-  --color-muted-foreground: color-mix(in srgb, var(--color-foreground) 65%, transparent);
-  --color-quiet-foreground: color-mix(in srgb, var(--color-foreground) 50%, transparent);
-  --color-faint-foreground: color-mix(in srgb, var(--color-foreground) 42%, transparent);
-  color-scheme: light;
-  color: var(--color-foreground);
-  background: var(--color-background);
 }
 
 /* Screenshot desk, scoped to the feedback dialog. */

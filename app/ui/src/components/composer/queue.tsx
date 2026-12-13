@@ -17,7 +17,6 @@ import { RailItem } from "./rail";
 
 import { preview, pushOf, type QueuedMessage } from "../../../../shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../../shared/session/composer";
-export type { QueuedMessage };
 
 
 /** The list with one item moved to `to`. */

@@ -19,7 +19,7 @@ export const COLUMN = "mx-auto box-content max-w-reading px-4";
  * the thread's text edges [D208], its bottom as far up the page's panel as the panel is in the frame
  * [D55 D823]. What sits above the card (the rail, a decision) stacks in it too.
  */
-export function Composer({ className, ...props }: ComponentProps<"div">) {
+function Composer({ className, ...props }: ComponentProps<"div">) {
   // A block in a full-width box inside the thread's scrollbar gutters, as the thread's rows are, so its box-content column
   // fills the same width theirs does.
   // Raised over the thread's bottom fade and jump button: the reading column's translate (summary-column) makes the
@@ -52,11 +52,11 @@ function ComposerCard({ className, ...props }: ComponentProps<"div">) {
 }
 
 /** The card's bottom row: tools on the left (`ComposerTools`), then a picker and Send. */
-export function ComposerFooter({ className, ...props }: ComponentProps<"div">) {
+function ComposerFooter({ className, ...props }: ComponentProps<"div">) {
   return <div data-slot="composer-footer" className={cx("relative flex items-center gap-1", className)} {...props} />;
 }
 
-export function ComposerTools({ className, ...props }: ComponentProps<"div">) {
+function ComposerTools({ className, ...props }: ComponentProps<"div">) {
   return <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-0.5", className)} {...props} />;
 }
 

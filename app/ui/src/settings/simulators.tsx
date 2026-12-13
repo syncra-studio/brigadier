@@ -142,7 +142,7 @@ export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}
  * Settings › Simulators: the download with its size and Remove, and per platform what's missing with one Install each
  * and its progress. Nothing installs without that click; Android's shows Google's licence first.
  */
-export function SimulatorsView({
+function SimulatorsView({
   embedded = false,
   helper,
   size,
