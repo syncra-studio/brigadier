@@ -4,18 +4,18 @@
 /* The side panel isn't answered by the fake daemon, as in pages/mockup.css. */
 [data-slot="side"] { display: none; }
 
-/* shortcut: theme.css's .theme-light leaves these dark; filled here for this mockup only, no new token. */
+/* shortcut: theme.css's .theme-light leaves these dark; pointed at its light tokens here, for this mockup only. */
 .theme-light {
-  --color-primary-fg: #ffffff;
-  --color-muted: #e8e8e8;
-  --color-summary-edge: rgb(0 0 0 / 9%);
-  --color-surface-under: #f0f0f0;
-  --color-fill-faint: rgb(0 0 0 / 2%);
-  --color-fill-active: rgb(0 0 0 / 10%);
-  --color-composer: #f4f4f4;
-  --color-bubble: #f0f0f0;
-  --color-chat-foreground: #1d1d1d;
-  --color-code-card: #f6f6f6;
-  --color-code-card-edge: rgb(0 0 0 / 9%);
-  --color-rail-glass: rgb(255 255 255 / 70%);
+  --color-primary-fg: var(--color-background);
+  --color-muted: var(--color-card);
+  --color-summary-edge: var(--color-border);
+  --color-surface-under: var(--color-card);
+  --color-fill-faint: var(--color-fill-subtle);
+  --color-fill-active: var(--color-fill-hover);
+  --color-composer: var(--color-card);
+  --color-bubble: var(--color-card);
+  --color-chat-foreground: var(--color-foreground);
+  --color-code-card: var(--color-card);
+  --color-code-card-edge: var(--color-border);
+  --color-rail-glass: var(--color-material);
 }

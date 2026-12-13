@@ -26,11 +26,14 @@ const SENT: { name: string; sum: string; text?: string }[] = [
   { name: "Agent log", sum: "This chat's last 12 lines" },
 ];
 
+/** The window the views are drawn at (1440x900), in the four-point units the classes below use. */
+const [W, H] = [1440, 900];
+
 /**
  * The window as the screenshot took it, before the bar covered it: the shell's own page, copied once it's drawn and
- * scaled to `width`. `marks` draws over it in the window's own points.
+ * scaled down. `frame` is the scaled size and `scale` the factor, as classes; `marks` draws over it.
  */
-export function Shot({ width, marks }: { width: number; marks?: boolean }) {
+export function Shot({ frame, scale, marks }: { frame: string; scale: string; marks?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -42,20 +45,18 @@ export function Shot({ width, marks }: { width: number; marks?: boolean }) {
     }, 900);
     return () => clearTimeout(timer);
   }, []);
-  const [w, h] = [innerWidth, innerHeight];
-  const k = width / w;
   return (
-    <div className="relative overflow-hidden rounded-surface bg-background" style={{ width, height: h * k }}>
-      <div ref={box} style={{ width: w, height: h, transform: `scale(${k})`, transformOrigin: "0 0" }} />
-      {marks && <Marks w={w} h={h} k={k} />}
+    <div className={cx("relative shrink-0 overflow-hidden rounded-surface bg-background", frame)}>
+      <div ref={box} className={cx("h-225 w-360 origin-top-left", scale)} />
+      {marks && <Marks />}
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-surface ring-1 ring-border ring-inset" />
     </div>
   );
 }
 
 /** The marks markup.tsx paints, in its colours: a picked part dashed, an arrow, a note, a hidden patch. */
-function Marks({ w, h, k }: { w: number; h: number; k: number }) {
-  const at = (x: number, y: number) => ({ left: x * w * k, top: y * h * k });
+function Marks() {
+  const [w, h] = [W, H];
   return (
     <>
       <svg className="absolute inset-0 size-full text-link" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden>
@@ -63,7 +64,7 @@ function Marks({ w, h, k }: { w: number; h: number; k: number }) {
         <path d={`M${w * 0.84} ${h * 0.27} L${w * 0.745} ${h * 0.37} M${w * 0.745} ${h * 0.37} l2 -22 M${w * 0.745} ${h * 0.37} l22 -2`} fill="none" stroke="currentColor" strokeWidth={3.5} strokeLinecap="round" />
         <rect x={w * 0.015} y={h * 0.86} width={w * 0.15} height={h * 0.08} className="fill-background" />
       </svg>
-      <span className="absolute rounded-sm bg-mockup-pin px-2 py-1 text-xs font-semibold text-primary" style={at(0.79, 0.215)}>
+      <span className="absolute top-1/5 left-3/4 rounded-sm bg-mockup-pin px-2 py-1 text-xs font-semibold text-primary">
         December is missing
       </span>
     </>
@@ -89,7 +90,7 @@ function Chip({ face, title, detail, open, onOpen, label }: { face: ReactNode; t
 function Chips({ view, list }: { view: View; list?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <Chip label="the screenshot" face={<Shot width={64} />} title="Screenshot" detail={view === "markup" ? "Marking up" : "Click to mark it up"} />
+      <Chip label="the screenshot" face={<Shot frame="h-11 w-18" scale="scale-5" />} title="Screenshot" detail={view === "markup" ? "Marking up" : "Click to mark it up"} />
       <Chip
         label="diagnostics"
         open={list}
@@ -176,7 +177,7 @@ function Duplicate() {
     <div className="mx-3 mb-3 flex items-center gap-3 rounded-surface bg-fill-faint py-2 ps-3.5 pe-2">
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-sm">
-          Looks like <span className="text-link">#123</span>
+          Looks like <span className="text-link">#64</span>
         </span>
         <span className="truncate text-xs text-muted-foreground">Monthly invoice export skips December · open · 3 reports</span>
       </span>
@@ -241,7 +242,7 @@ const TOOLS = [
 ] as const;
 
 /** The screenshot opened from its chip: the bar grows to the sheet's width, the tools on top, the note kept below. */
-function Markup({ width = 984, done = true }: { width?: number; done?: boolean }) {
+function Markup({ sheet = false }: { sheet?: boolean }) {
   const [tool, setTool] = useState<(typeof TOOLS)[number]["value"]>("point");
   return (
     <div className="flex flex-col">
@@ -252,14 +253,14 @@ function Markup({ width = 984, done = true }: { width?: number; done?: boolean }
           Undo
         </Button>
         <span className="ms-2 truncate text-xs text-muted-foreground">Click a part of the window, or drag around it.</span>
-        {done && (
+        {!sheet && (
           <Button size="sm" variant="outline" className="ms-auto">
             Done
           </Button>
         )}
       </div>
       <div className="px-3">
-        <Shot width={width} marks />
+        {sheet ? <Shot frame="h-99 w-158" scale="scale-44" marks /> : <Shot frame="h-153 w-245" scale="scale-68" marks />}
       </div>
     </div>
   );
@@ -282,7 +283,7 @@ export function FeedbackBar({ view }: { view: View }) {
         {sent ? (
           <div className="flex h-15 items-center gap-3 px-5">
             <CheckCircle className="size-icon-lg shrink-0 text-success" />
-            <span className="text-lg">Sent · #482</span>
+            <span className="text-lg">Sent · #97</span>
             <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">Invoice export by month drops December</span>
             <Button size="sm" variant="outline">
               Open
@@ -324,7 +325,7 @@ export function FeedbackBar({ view }: { view: View }) {
             ) : view === "no-gh" ? (
               <Foot>{PUBLIC}</Foot>
             ) : (
-              <Foot end={send(view === "duplicate" ? "Add to #123" : "Send", view === "empty")}>{PUBLIC}</Foot>
+              <Foot end={send(view === "duplicate" ? "Add to #64" : "Send", view === "empty")}>{PUBLIC}</Foot>
             )}
           </>
         )}
@@ -342,7 +343,7 @@ export function FeedbackSheet() {
         <DialogDescription className="sr-only">Mark the screenshot, say what happened; it posts a public issue on GitHub.</DialogDescription>
         <div className="flex min-h-0 flex-1 gap-5 p-5">
           <div className="flex min-w-0 flex-col gap-3">
-            <Markup width={640} done={false} />
+            <Markup sheet />
           </div>
           <div className="flex w-72 shrink-0 flex-col gap-3 pt-3">
             <h2 className="text-lg font-medium">Send feedback</h2>
