@@ -21,5 +21,3 @@
 .window-frame { width: calc(var(--spacing) * 360); height: calc(var(--spacing) * 225); scale: 0.7; transform-origin: 0 0; }
 /* A live folder's icon: the corner its small mark sits in cut out of the folder, so the mark reads on any ground. */
 .live-cut { mask-image: radial-gradient(circle at right calc(var(--spacing) * 0.75) bottom calc(var(--spacing) * 0.75), transparent calc(var(--spacing) * 1.625), black calc(var(--spacing) * 1.75)); }
-/* The Scheduled page's row with its "…" put in: its next-run words make room, as a live row's do while its menu is open. */
-.menu-held button > span:last-child { visibility: hidden; }

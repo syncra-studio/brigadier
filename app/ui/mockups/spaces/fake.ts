@@ -1,6 +1,8 @@
 // Mockup only: the Spaces drawings' made-up projects, spaces, folders and chats, and a fake daemon (scheduled/fake.ts's,
 // copied) that also answers the New project page's nearby folders. Not the app.
 import type { Project } from "../../../shared/rows";
+import type { Schedule } from "../../../shared/schedules";
+import { firstRun } from "../../../shared/scheduled";
 import type { SessionRow } from "../../src/sidebar/words";
 
 const project = (id: string, name: string, added: number, more: Partial<Project> = {}): Project => ({ id, name, folder: `/Users/sam/code/${id}`, trusted: true, setup: "", include: [], added, ...more });
@@ -70,6 +72,28 @@ export const RUNS: SessionRow[] = [
 ];
 /** Work's schedules, for the Live folder menu. */
 export const SCHEDULES = ["Morning triage", "Update dependencies"];
+// The same two as Rust keeps them, for the Scheduled page: Morning triage's runs are RUNS, Friday's started late.
+const nine = (daysAgo: number) => new Date(new Date().setHours(9, 0, 0, 0) - daysAgo * 24 * hour).getTime();
+const start = (project: string, text: string) => ["--project", project, "--backend", "claude-code", "--model", "default", "--text", text];
+const KEPT: Schedule[] = [
+  {
+    id: "sch-triage",
+    name: "Morning triage",
+    on: true,
+    when: { kind: "weekdays", time: "09:00" },
+    next: firstRun({ kind: "weekdays", time: "09:00" }),
+    start: start("brigadier", "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top."),
+    runs: [
+      { due: nine(0), ran: nine(0), session: "t1" },
+      { due: nine(1), ran: nine(1) + 102 * min, note: "asleep" },
+      { due: nine(3), ran: nine(3), session: "t2" },
+      { due: nine(4), ran: nine(4), session: "t3" },
+      { due: nine(5), ran: nine(5), session: "t4" },
+      { due: nine(6), ran: nine(6), session: "t5" },
+    ],
+  },
+  { id: "sch-deps", name: "Update dependencies", on: true, when: { kind: "weekly", days: [1], time: "08:00" }, next: firstRun({ kind: "weekly", days: [1], time: "08:00" }), start: start("website", "Update dependencies, run the build, and open a pull request if it passes."), runs: [] },
+];
 /** Pull requests waiting on you in Work's projects: drawn, not the real PrRow. */
 export type Pull = { number: number; title: string; state: "open" | "draft"; fresh?: boolean };
 export const PULLS: Pull[] = [
@@ -101,10 +125,12 @@ function answer(args: string[]): object | null {
   if (verb === "tabs") return { rev: 1, active: "chat", tabs: [] };
   if (verb === "panel") return { rev: 1, wrev: 1, width: null, owners: {} };
   if (verb === "draft") return {};
+  if (verb === "schedule" && sub === "list") return { schedules: KEPT, rev: 1 };
   return null;
 }
 
-export function fakeDaemon() {
+/** `runs`: Morning triage's run chats are in the daemon's rows too, for the Scheduled page. */
+export function fakeDaemon({ runs = false } = {}) {
   const { port1, port2 } = new MessageChannel();
   const say = (frame: object) => {
     const json = new TextEncoder().encode(JSON.stringify(frame));
@@ -115,7 +141,7 @@ export function fakeDaemon() {
   };
   port2.onmessage = ({ data }: MessageEvent<Uint8Array>) => {
     const { id, op, args = [] } = JSON.parse(new TextDecoder().decode(data.subarray(4)));
-    if (op === "subscribe") return say({ re: id, ok: true, n: 0, rows: ROWS, projects: PROJECTS });
+    if (op === "subscribe") return say({ re: id, ok: true, n: 0, rows: runs ? [...ROWS, ...RUNS] : ROWS, projects: PROJECTS });
     const reply = op === "run" ? answer(args) : null;
     if (!reply) console.info("mockup: not answered", op, args.join(" "));
     say(reply ? { re: id, ok: true, ...reply } : { re: id, ok: false, error: "Not in this mockup" });

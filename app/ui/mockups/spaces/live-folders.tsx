@@ -1,13 +1,12 @@
 // Mockup only: live folders, which fill themselves: a schedule's runs and a space's pull requests waiting on you, drawn
 // with the kit, the real row and the Pull requests page's state marks; their menus, the sidebar's right-click with Live
-// folder, and the Scheduled page's row menu with Keep runs in a folder. Not the app.
+// folder, and the Scheduled page's menu with Keep runs in a folder. Not the app.
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../../src/components/menu";
 import { NavRow } from "../../src/components/nav";
-import { RowAction, RowActionsSlot } from "../../src/components/row-action";
-import { ChatCompose, DotsHorizontal, ExternalLink, Folder, FolderPlus, PauseCircle, Pencil, PlayCircle, Trash, X } from "../../src/icons";
+import { ChatCompose, ExternalLink, Folder, FolderPlus, PauseCircle, Pencil, PlayCircle, Trash } from "../../src/icons";
 import { Clock, PullRequestOpen } from "../../src/icons/source";
 import { StateIcon } from "../../src/landing/pr-parts";
 import { SidebarMark } from "../../src/sidebar/row";
@@ -139,56 +138,42 @@ export function SpaceRightClick() {
   );
 }
 
-/** The Scheduled page's Morning triage row with its "…" open, Keep runs in a folder in it: put into the drawn page's row. */
-export function ScheduleRowMenu() {
-  const [row, setRow] = useState<HTMLElement | null>(null);
+/** The Scheduled page's Morning triage with its "…" open, Keep runs in a folder added to its Edit and Delete: drawn over the real button. */
+export function ScheduleMenu() {
+  const [at, setAt] = useState<HTMLElement | null>(null);
   useEffect(() => {
     let frame = 0;
     const look = () => {
-      const at = document.querySelector<HTMLElement>('nav[aria-label="Scheduled"] li');
-      if (!at) return void (frame = requestAnimationFrame(look));
-      at.classList.add("menu-held");
-      setRow(at);
+      const more = document.querySelector<HTMLElement>('[role="dialog"] main button[aria-label="More"], [role="dialog"] button[aria-label="More"]');
+      if (!more?.parentElement) return void (frame = requestAnimationFrame(look));
+      setAt(more.parentElement);
     };
     look();
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    row &&
+    at &&
     createPortal(
-      <RowActionsSlot thread className="end-1 opacity-100!">
-        <DropdownMenu modal={false} open>
-          <DropdownMenuTrigger render={<RowAction thread aria-label="Morning triage actions" />}>
-            <DotsHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem>
-              <PlayCircle />
-              Run now
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <PauseCircle />
-              Pause
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <Pencil />
-              Edit
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem checked={false}>
-              <Folder />
-              Keep runs in a folder
-            </DropdownMenuCheckboxItem>
-            <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">Its runs gather in a folder in Work, where brigadier is.</p>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive">
-              <X />
-              Delete schedule
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </RowActionsSlot>,
-      row,
+      <DropdownMenu modal={false} open>
+        <DropdownMenuTrigger render={<span aria-hidden className="-ms-3 size-0 self-end" />} />
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem>
+            <Pencil />
+            Edit
+          </DropdownMenuItem>
+          <DropdownMenuCheckboxItem checked={false}>
+            <Folder />
+            Keep runs in a folder
+          </DropdownMenuCheckboxItem>
+          <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">Its runs gather in a folder in Work, where brigadier is.</p>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive">
+            <Trash />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+      at,
     )
   );
 }
