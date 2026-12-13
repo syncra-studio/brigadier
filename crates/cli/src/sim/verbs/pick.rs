@@ -25,7 +25,15 @@ pub(super) fn device(
     if simctl::NO_IOS && w.verb == "boot" && w.rest.first() == Some(&"ios") {
         return Err(simctl::INTEL.into());
     }
-    if let Some(d) = w.get("--device") {
+    let named = (w.get("--device")).or_else(|| {
+        ["delete", "erase"]
+            .contains(&w.verb)
+            .then(|| w.rest.first().copied())?
+    });
+    if w.verb == "delete" && named.is_none() {
+        return Err("Not sent: name the device: brigadier sim delete --device <name|udid>.".into());
+    }
+    if let Some(d) = named {
         let found = (all.iter())
             .find(|x| x.udid.eq_ignore_ascii_case(d))
             .or_else(|| {
@@ -34,7 +42,9 @@ pub(super) fn device(
             });
         let known: Vec<&str> = all.iter().map(|x| x.name.as_str()).collect();
         return found.cloned().ok_or(match known.is_empty() {
-            true => format!("No simulator {d}, and none on this machine: brigadier sim create ios|android."),
+            true => format!(
+                "No simulator {d}, and none on this machine: brigadier sim create ios|android."
+            ),
             false => format!("No simulator {d}. There are: {}.", known.join(", ")),
         });
     }
@@ -46,7 +56,9 @@ pub(super) fn device(
     };
     // `boot android` or `boot ios`; else an iPhone (an iPad where there's none), else an emulator.
     let kind = w.rest.first().copied().unwrap_or("");
-    let phones = all.iter().any(|x| !x.android() && x.name.starts_with("iPhone"));
+    let phones = all
+        .iter()
+        .any(|x| !x.android() && x.name.starts_with("iPhone"));
     let apple = |x: &Device| {
         !x.android() && (x.name.starts_with("iPhone") || (!phones && x.name.starts_with("iPad")))
     };

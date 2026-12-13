@@ -215,7 +215,7 @@ fn verb(
     // The chat's, so its archive or delete stops what its workers used.
     records::used(data, &chat, &d.udid);
     // A snapshot starts the reader; logs and screenshots don't.
-    if w.verb == "snapshot" {
+    if matches!(w.verb, "snapshot" | "wait") {
         holder::read(me, &d.udid);
     }
     if w.verb == "boot" {

@@ -125,34 +125,39 @@ pub(super) fn drop_device(data: &Path, device: &str) {
 }
 
 /// Session `me` used `device`, so it stays up while `me` is live (D88).
+/// Session `me`'s used file; Home's `@home:<project>` without the colon Windows refuses.
+fn used_file(data: &Path, me: &str) -> PathBuf {
+    dir(data).join("used").join(me.replace(':', "_"))
+}
+
 pub(super) fn used(data: &Path, me: &str, device: &str) {
-    add(data, &dir(data).join("used").join(me), device);
+    add(data, &used_file(data, me), device);
 }
 
 /// A Home draft's devices go with the session it started.
 pub(super) fn transfer_used(data: &Path, from: &str, to: &str) {
-    let used = dir(data).join("used");
+    let (from, to) = (used_file(data, from), used_file(data, to));
     locked(data, || {
-        let moved = lines(&used.join(from));
+        let moved = lines(&from);
         if moved.is_empty() {
             return;
         }
-        let mut had = lines(&used.join(to));
+        let mut had = lines(&to);
         had.extend(moved.into_iter().filter(|d| !had.contains(d)).collect::<Vec<_>>());
-        put(&used.join(to), &had);
-        let _ = fs::remove_file(used.join(from));
+        put(&to, &had);
+        let _ = fs::remove_file(&from);
     });
 }
 
 /// Whether session `me` used a device.
 pub(super) fn uses(data: &Path, me: &str) -> bool {
-    dir(data).join("used").join(me).is_file()
+    used_file(data, me).is_file()
 }
 
 /// Session `me` was archived or is gone: the devices this feature booted that it used, to shut
 /// down unless another session uses them (`in_use`).
 pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
-    let file = dir(data).join("used").join(me);
+    let file = used_file(data, me);
     locked(data, || {
         let mine = lines(&file);
         let _ = fs::remove_file(&file);
