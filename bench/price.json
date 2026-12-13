@@ -1,0 +1,11 @@
+{
+ "_note": "List prices in US dollars per million tokens, from each provider's public price page. A model the run used that is not here, or a kind of token with no price (null), is printed as unpriced with its token count: never left out. Keys match the model id the CLI reports, or the id or alias the run asked for.",
+ "_checked": "2026-12-14",
+ "claude-haiku-5-5": {"input": 0.10, "cache_read": 0.01, "cache_write": 0.125, "output": 0.50, "long_context_over_tokens": 100000, "long_input": 0.50, "long_output": 2.50},
+ "claude-sonnet-5-5": {"input": 2.00, "cache_read": 0.10, "cache_write": 2.50, "output": 10.00},
+ "claude-opus-5-5": {"input": 4.00, "cache_read": 0.20, "cache_write": 5.00, "output": 20.00},
+ "claude-fable-5-2": {"input": 8.00, "cache_read": 0.20, "cache_write": 10.00, "output": 40.00},
+ "gpt-6.2-sol": {"input": 2.00, "cache_read": 0.10, "cache_write": 0, "output": 10.00, "long_context_over_tokens": 272000, "long_input": 4.00, "long_cached_input": 0.20, "long_output": 15.00},
+ "gpt-6-luna": {"input": 0.10, "cache_read": 0.01, "cache_write": 0.125, "output": 0.50, "long_context_over_tokens": 272000, "long_input": 0.20, "long_cached_input": 0.02, "long_output": 0.75},
+ "aliases": {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
+}
