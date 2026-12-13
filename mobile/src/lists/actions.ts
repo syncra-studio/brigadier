@@ -132,7 +132,7 @@ export async function askRemove(project: Project, mac: string) {
   const check = await m.run(["projects", "remove", project.id, "--check"]);
   if (!onMac(mac)) return;
   if (!check.ok) return Alert.alert(`Couldn't look at what “${project.name}” has`, failure(check));
-  const titleOf = (id: string) => computers.get()[mac]?.rows.find((each) => each.id === id)?.title || "New session";
+  const titleOf = (id: string) => computers.get()[mac]?.rows.find((each) => each.id === id)?.title || "New chat";
   const working: string[] = check.working ?? [];
   // The desktop's dialog with Remove greyed, the working sessions as rows [D166].
   const one = working.length === 1;

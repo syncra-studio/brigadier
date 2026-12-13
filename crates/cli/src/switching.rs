@@ -163,7 +163,7 @@ fn attempt(
     let mut ms = json!({"waited": log::now_ms().saturating_sub(f.finished), "read": lap()});
     let Some(why) = fold::switchable(&f) else {
         return Ok(
-            json!({"ok": false, "error": "not_limited", "message": "This session isn't at a limit."}),
+            json!({"ok": false, "error": "not_limited", "message": "This chat isn't at a limit."}),
         );
     };
     let b = if f.backend.is_empty() {
@@ -413,7 +413,7 @@ fn fenced(
     let again = owner::call(data, id, json!({"op": "ping"}))?;
     if again["len"] != ping["len"] {
         return Ok(Err(
-            json!({"ok": false, "error": "changed", "message": "The session changed while switching. Try again."}),
+            json!({"ok": false, "error": "changed", "message": "The chat changed while switching. Try again."}),
         ));
     }
     Ok(Ok((fence, again)))

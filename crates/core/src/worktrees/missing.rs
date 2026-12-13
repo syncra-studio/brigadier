@@ -10,7 +10,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
     crate::check_id(id)?;
     let spec = load(data, id)?;
     let holder = share::holder(data, &spec)
-        .ok_or_else(|| io::Error::other("This session has no worktree to restore."))?;
+        .ok_or_else(|| io::Error::other("This chat has no worktree to restore."))?;
     let _one = worktrees::lock(&holder.dir)?;
     let _fence = crate::rewind::checkout_lock_for(data, Path::new(&spec.cwd), true)?;
     if let Some(why) = crate::session::closed(&spec.dir) {
@@ -18,7 +18,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
     }
     for user in share::in_folder(data, Path::new(&spec.cwd), None) {
         if busy(&user) {
-            return err("A session using this folder is busy. Restore it once it is idle.".into());
+            return err("A chat using this folder is busy. Restore it once it is idle.".into());
         }
     }
     let owned =
@@ -28,7 +28,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
         .as_deref()
         .ok_or_else(|| io::Error::other("Its worktree path is unknown."))?;
     match fs::symlink_metadata(path) {
-        Ok(_) => return err("This session's folder is already there. Read it again.".into()),
+        Ok(_) => return err("This chat's folder is already there. Read it again.".into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }

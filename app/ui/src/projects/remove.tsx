@@ -131,7 +131,7 @@ function RemoveFlow({ project, first, onClose }: { project: Project; first: Look
   const [attempt, setAttempt] = useState(0);
   const { rows } = useDaemon();
   const sessionStates = JSON.stringify(rows?.filter((row) => row.project === project.id).map((row) => [row.id, row.state, row.mark, row.archived, row.lifecycle]));
-  const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New session";
+  const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New chat";
 
   useEffect(() => {
     let current = true;

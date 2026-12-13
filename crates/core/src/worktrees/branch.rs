@@ -29,10 +29,10 @@ pub(super) fn settled(mut owned: Owned) -> Owned {
 /// before the turn fence and git locks.
 pub fn rename_held(dir: &Path, new: &str) -> io::Result<()> {
     let Some(mut owned) = read(dir)? else {
-        return err("This session has no branch of its own.".into());
+        return err("This chat has no branch of its own.".into());
     };
     let Some(old) = owned.branch.clone() else {
-        return err("This session has no branch of its own.".into());
+        return err("This chat has no branch of its own.".into());
     };
     let repo = PathBuf::from(&owned.repo);
     let path = repo.as_path();

@@ -271,7 +271,7 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     crate::attach::note::settle(data);
     if crate::attach::note::holds(&spec.dir) {
         return Err(io::Error::other(
-            "a note of this session waits for its chat to stop before it moves to the project; try again then",
+            "a note of this chat waits for it to stop before it moves to the project; try again then",
         ));
     }
     // Marked first: its row goes at once, and a crash during the stop goes on at the next start.

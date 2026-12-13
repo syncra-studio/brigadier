@@ -31,7 +31,7 @@ type Reply = { groups: Group[]; projects: { value: string; label: string }[]; na
 
 /** How long typing settles before Rust is asked again. */
 const TYPING_MS = 150;
-const titleOf = (row: { title: string }) => row.title || "New session";
+const titleOf = (row: { title: string }) => row.title || "New chat";
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const countOf = (group: Group) => {
   const noun = group.key === "chats" ? "chat" : "session";

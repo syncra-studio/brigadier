@@ -213,7 +213,7 @@ pub fn file(
     from: Option<&str>,
 ) -> io::Result<Value> {
     let Some(store) = Store::of(spec) else {
-        return err("This session has no snapshots.");
+        return err("This chat has no snapshots.");
     };
     tree(&store, trees.0)?;
     tree(&store, trees.1)?;

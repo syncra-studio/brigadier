@@ -437,13 +437,13 @@ export const startedStatus = (row: Pick<Row, "mark" | "state" | "archived">): St
   (row.archived ? null : STARTED_MARKS[row.mark ?? ""]) ?? (row.state === "stopped" ? "stopped" : "done");
 
 /** A started session's line [D204, D206]: on its way, then started, from its base where it has one. */
-export const startedWords = (starting: boolean, base?: string | null) => (starting ? "Starting a new session" : base ? `Started a new session from ${base}` : "Started a new session");
+export const startedWords = (starting: boolean, base?: string | null) => (starting ? "Starting a new chat" : base ? `Started a new chat from ${base}` : "Started a new chat");
 
 /** Why it couldn't start, and what it left behind. */
 export const startError = (item: { error?: string | null; left?: string[] | null }) => `${item.error ?? "Refused"}${item.left?.length ? ` · left behind: ${item.left.join(", ")}` : ""}`;
 
 /** "Couldn’t start the session · Add a retry · Refused". */
-export const startFailed = (title: string, error: string) => `Couldn’t start the session · ${title ? `${title} · ` : ""}${error}`;
+export const startFailed = (title: string, error: string) => `Couldn’t start the chat · ${title ? `${title} · ` : ""}${error}`;
 
 /** Where a fork came from [D48]: "Forked from", the source by its title or, gone, "another session". */
 export const FORKED_FROM = "Forked from";
@@ -461,7 +461,7 @@ export const IMAGE_WORDS = {
 };
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil; whether a project is one of its spaces (never "pin": pins are the tiles and pinned sessions). */
 export const SIDEBAR_WORDS = { untitled: "New chat", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A chat needs your attention", inSidebar: "In the sidebar", notInSidebar: "Everything else, newest first", addToSidebar: "Add to sidebar", removeFromSidebar: "Remove from sidebar" } as const;
-export const newSessionIn = (project: string) => `New session in ${project}`;
+export const newSessionIn = (project: string) => `New chat in ${project}`;
 /** A chat's own tab, the title over its thread: untitled, and its "…" [D45]. */
 export const CHAT_TAB_WORDS = { untitled: "Chat", actions: "Chat actions" } as const;
 

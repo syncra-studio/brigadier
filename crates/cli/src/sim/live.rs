@@ -135,7 +135,7 @@ pub fn lease(data: &Path, session: &str, device: &str) -> Value {
     match holder::take_lease(data, session, device) {
         Ok(()) => json!({"ok": true, "lease": holder::lease_of(device)}),
         Err(driver) => {
-            json!({"ok": false, "driver": driver, "error": "An agent in another session is actively using this device right now."})
+            json!({"ok": false, "driver": driver, "error": "An agent in another chat is actively using this device right now."})
         }
     }
 }

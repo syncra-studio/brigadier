@@ -313,7 +313,7 @@ fn validate(pin: Pin) -> io::Result<Pin> {
         }
         mut pin => {
             let fallback = match &pin {
-                Pin::Session { session, .. } => core::check_id(session).map(|()| "Session")?,
+                Pin::Session { session, .. } => core::check_id(session).map(|()| "Chat")?,
                 Pin::Tab {
                     owner,
                     project,

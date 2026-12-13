@@ -121,7 +121,7 @@ pub(super) fn ending(notice: &str) -> serde_json::Value {
 /// Google's own sentence first where agy wraps it, else the notice without its warning sign.
 fn words(notice: &str) -> String {
     if notice.contains("unknown model key MODEL_PLACEHOLDER_") {
-        return "Antigravity lost its model configuration and reset this session. Send your message again to continue.".into();
+        return "Antigravity lost its model configuration and reset this chat. Send your message again to continue.".into();
     }
     if verification(notice) {
         return "Google needs you to verify this account. Sign in to Antigravity again.".into();

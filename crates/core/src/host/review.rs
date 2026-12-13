@@ -26,7 +26,7 @@ impl Pr {
         }
         let page = kept_view(&self.dir, other, number);
         if page.is_null() {
-            return err(format!("#{number} isn't one of this session's PRs."));
+            return err(format!("#{number} isn't one of this chat's PRs."));
         }
         let (repo, gh) = self.gh_repo(other)?;
         let (rest, marks) = std::thread::scope(|s| {
