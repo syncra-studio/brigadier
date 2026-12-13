@@ -60,7 +60,11 @@ pub(in crate::workers) fn own(dir: &str, start: &str) -> Option<Vec<String>> {
 /// Where its reflog doesn't reach `start`, its own line's: a merge brings others' in off it.
 fn mine(dir: &str, start: Option<&str>, range: &str) -> Vec<String> {
     let own = start.and_then(|s| own(dir, s));
-    let args = ["log", "--first-parent", "--no-merges", "--format=%H", range];
+    let first = ["--first-parent"].into_iter().filter(|_| own.is_none());
+    let args: Vec<&str> = (["log", "--no-merges", "--format=%H"].into_iter())
+        .chain(first)
+        .chain([range])
+        .collect();
     let all = git(dir, &args).unwrap_or_default();
     all.lines()
         .filter(|c| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c)))
@@ -189,10 +193,10 @@ pub(in crate::workers) fn write_as(
             (false, 0) => "HEAD".into(),
             _ => fork(&cwd, base),
         };
-        // Merged, with others' work merged into it on the way: since it began holds theirs too, so
-        // its own commits' changes, summed.
-        let merges = git(&cwd, &["rev-list", "--merges", &format!("{own}..HEAD")]);
-        let summed = merged && merges.is_some_and(|m| !m.is_empty());
+        // Merged, with others' work merged or rebased into it on the way: since it began holds
+        // theirs too, so its own commits' changes, summed.
+        let all = git(&cwd, &["rev-list", "--count", &format!("{own}..HEAD")]);
+        let summed = merged && all.and_then(|n| n.trim().parse().ok()) != Some(made);
         let range = format!("{own}...HEAD");
         let (num, stat) = match summed {
             true => summed_stat(&cwd, &list),
