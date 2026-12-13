@@ -15,7 +15,7 @@ import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/st
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { addAndLand, type Candidate, labelOf, nextProjectTint, useCandidates } from "../projects/adding";
+import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
 import { showProject } from "../projects/store";
 import { prCommands, runPrCommand } from "../panel/create-pr";
@@ -431,7 +431,7 @@ export function GlobalSearch() {
       onCommand={(id) =>
         runPrCommand(id) || runPinCommand(id) || (id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
       }
-      onAdd={(candidate) => void addAndLand(candidate, nextProjectTint(projects ?? []))}
+      onAdd={(candidate) => void addAndLand(candidate)}
     />
   );
 }

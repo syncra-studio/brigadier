@@ -44,7 +44,7 @@ export function IconPicker({
   icon?: string | null;
   /** Its colour (0–9) picked; none: its name's. */
   colour?: number | null;
-  /** Hide the colour grid when colours sit outside the popover (New project page). */
+  /** Hide the colour grid: a project has none to pick, a space has. */
   hideColours?: boolean;
   /** Local object URL for an image picked before the project exists in Rust. */
   previewUrl?: string | null;
