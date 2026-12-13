@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -27,7 +27,7 @@ import { LEVEL_WORDS } from "../../../shared/session/composer";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 import { atWords, flagValue, runTime, runWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, soonWords, whenWords } from "../../../shared/scheduled";
 import { ScheduleForm, type Seed } from "./form";
-import { openScheduled } from "./route";
+import { formAsked, openScheduled } from "./route";
 import { deleteSchedule, dismissFailed, rereadScheduled, runSchedule, setScheduleOn, useScheduled } from "./store";
 
 const STARTER_ICONS = [ListBullets, Bug, PullRequestOpen];
@@ -42,6 +42,12 @@ export function ScheduledPage({ picked }: { picked: string }) {
   const { daemon } = useDaemon();
   const { schedules, error, failed } = useScheduled();
   const [form, setForm] = useState<Seed | null>(null);
+  const asked = formAsked.use();
+  useEffect(() => {
+    if (!asked) return;
+    formAsked.set(false);
+    setForm({});
+  }, [asked]);
   const shown = schedules?.find((each) => each.id === picked) ?? schedules?.[0];
   return (
     <>

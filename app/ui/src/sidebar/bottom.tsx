@@ -6,6 +6,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { newChat } from "../home/start";
 import { ChatCompose, ExternalLink, FolderOpen, Plus, StickyNote } from "../icons";
 import { SquarePlus } from "../icons/note";
+import { Clock } from "../icons/source";
+import { newSchedule } from "../scheduled/route";
 import { openAddProject } from "../projects/store";
 import { newId } from "../session/store";
 import { HOME, openTab } from "../shell/tab-store";
@@ -194,6 +196,10 @@ function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; ac
           <StickyNote />
           New note
           {keys("new-note")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={newSchedule}>
+          <Clock />
+          New schedule…
         </DropdownMenuItem>
         {window.brigadier && (
           <DropdownMenuItem onClick={() => window.brigadier!.openWindow({ space: spaceHere() ?? undefined })}>

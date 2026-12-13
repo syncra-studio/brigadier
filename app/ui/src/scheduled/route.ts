@@ -1,5 +1,6 @@
 /* The Scheduled page: `#scheduled`, and `#scheduled/<id>` with a schedule picked. */
 
+import { store } from "../onboarding/api";
 import { openInPlace } from "../sidebar/in-place";
 
 const PREFIX = "#scheduled";
@@ -19,4 +20,11 @@ export function scheduledPageOf(hash: string): string | null {
 export function openScheduled(id?: string): void {
   if (scheduledPageOf(window.location.hash) === null && openInPlace("scheduled", id ?? "")) return;
   window.location.hash = id ? `${PREFIX}/${encodeURIComponent(id)}` : PREFIX;
+}
+
+/** New schedule from outside the page (the sidebar's +): the page opens, then opens its form. */
+export const formAsked = store(false);
+export function newSchedule(): void {
+  formAsked.set(true);
+  openScheduled();
 }
