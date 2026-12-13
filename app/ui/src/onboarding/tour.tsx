@@ -27,8 +27,8 @@ type Beat = {
   aside?: boolean;
 };
 
-/** Another layer is up: the palette, a dialog, a menu or a list the user is working in. */
-const layerUp = () => document.querySelector("[data-slot=dialog-content], [role=menu], [role=listbox]") !== null;
+/** Another layer is up: the palette, a dialog, a menu or a list the user is working in (a note keeps an empty one, no menu). */
+const layerUp = () => document.querySelector("[data-slot=dialog-content], [role=menu], [role=listbox]:not(:empty)") !== null;
 const libraryOpen = () => document.querySelector("[data-slot=sidebar-wrapper][data-library-open]") !== null;
 const SIDEBAR = '[data-sidebar="sidebar"]';
 
@@ -44,7 +44,7 @@ const BEATS: readonly Beat[] = [
   // The Inbox and a space are always there, so there's always one to swipe to.
   { stop: 2, target: SIDEBAR, side: "right", title: "Now swipe between spaces.", line: "Two fingers across the list, left or right.", done: (from) => spaceHere() !== from },
   { stop: 3, target: '.sidebar-foot-button[aria-label^="Library"]', side: "right", title: "Open the Library.", line: `Press it, or ${keysOf("library")[0]}.`, when: () => !libraryOpen(), done: libraryOpen },
-  { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
+  { stop: 3, target: ".library-rail", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
   { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals, web pages and pull requests, as tabs." },
 ];
 const LIBRARY = 7;
@@ -111,6 +111,14 @@ export function TourHost({ home }: { home: boolean }) {
     seen();
     at.set(reduced() ? from(0) : "film");
   }, [home, profile?.onboarded, profile?.tour_seen]);
+
+  // Each start, the sidebar shown and the Library shut, so every stop's part is there to press.
+  useEffect(() => {
+    if (now === null) return;
+    const { open, setOpen, setLibrary } = sidebarRef.current;
+    if (!open) setOpen(true);
+    setLibrary(false);
+  }, [now === null]);
 
   const next = () => {
     const index = at.get();
@@ -184,8 +192,9 @@ export function TourHost({ home }: { home: boolean }) {
     holdShortcuts(!asking);
     // Capture, ahead of the app's own keys; a layer the user is working in (the palette, a menu, a field) keeps its keys.
     const onKeyDown = (event: KeyboardEvent) => {
-      const field = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable=true], [data-slot=tour] button");
-      if (layerUp() || (asking && field) || ((event.key === "Enter" || event.key === " ") && field)) return;
+      // The tour's own buttons keep only Enter and Space; the app's fields keep keys only on a step the user does.
+      const on = (selector: string) => event.target instanceof Element && event.target.closest(selector) !== null;
+      if (layerUp() || (asking && on("input, textarea, [contenteditable=true]")) || ((event.key === "Enter" || event.key === " ") && on("[data-slot=tour] button"))) return;
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
       if (event.key === "Escape") skip();
       else if (!plain || event.repeat) return;

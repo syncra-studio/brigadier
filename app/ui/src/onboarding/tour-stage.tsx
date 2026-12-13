@@ -62,21 +62,25 @@ export function useTarget(selector: string | undefined): Box | null {
   const [box, setBox] = useState<Box | null>(null);
   useLayoutEffect(() => {
     if (!selector) return setBox(null);
-    const observer = new ResizeObserver(() => measure());
-    const measure = () => {
+    const observer = new ResizeObserver(() => void measure());
+    // Till it settles, a part not yet shown (the sidebar fading back as the Library shuts) keeps the last box.
+    const measure = (settled = true) => {
       const element = shown(selector);
       if (element) observer.observe(element);
-      setBox(element && boxOf(element));
+      if (element || settled) setBox(element && boxOf(element));
+      return element;
     };
-    measure();
-    const frame = requestAnimationFrame(measure);
-    const settled = setTimeout(measure, 500);
-    addEventListener("resize", measure);
+    let frame = 0;
+    const look = () => void (!measure(false) && (frame = requestAnimationFrame(look)));
+    look();
+    const onResize = () => void measure();
+    const settled = setTimeout(() => (cancelAnimationFrame(frame), measure()), 500);
+    addEventListener("resize", onResize);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(settled);
       observer.disconnect();
-      removeEventListener("resize", measure);
+      removeEventListener("resize", onResize);
     };
   }, [selector]);
   return box;
