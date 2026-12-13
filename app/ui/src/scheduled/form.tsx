@@ -123,6 +123,7 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
               words: words.current,
               onWords: (next) => ((words.current = next), setError(carriesFiles(next) ? W.files : null)),
               onStart,
+              held: words.current && carriesFiles(words.current) ? W.files : undefined,
               submit,
             }}
           />
