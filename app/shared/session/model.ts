@@ -187,14 +187,28 @@ export const latestOf = <T extends Pick<Row, "project" | "sent">>(rows: readonly
 };
 
 /**
+ * `choice` by the id its agent lists it under now: as it is, else the model listed by the name it had (`names`, by
+ * "agent/id"), as two logins of one agent can list one model under two ids. The same object where nothing changes.
+ */
+export function listedAs<T extends ModelChoice | null | undefined>(choice: T, groups: readonly ModelGroup[] | null | undefined, names?: ReadonlyMap<string, string>): T {
+  const models = choice ? groups?.find((group) => group.provider === choice.provider)?.models : undefined;
+  if (!choice || !models || models.some((each) => each.id === choice.model)) return choice;
+  const name = names?.get(`${choice.provider}/${choice.model}`);
+  const same = name ? models.find((each) => each.name === name) : undefined;
+  return same ? { ...choice, model: same.id } : choice;
+}
+
+/**
  * A new chat's model: the one picked, else `last`'s (never its Fast), else the first an agent offers, one on this
  * computer first. Only a fresh list can disprove a pick; cache may offer the first one, never replace it [D129].
+ * `names` finds a pick or `last`'s model under the id another login lists it by.
  */
-export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean): ModelChoice | null {
+export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>): ModelChoice | null {
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
     Boolean(choice && groups?.some((group) => !group.unavailable && group.provider === choice.provider && group.models.some((each) => each.id === choice.model)));
   const lastUsed = last ? choiceOf(last as ModelRow) : null;
-  const lastChoice = lastUsed ? { provider: lastUsed.provider, model: lastUsed.model, effort: lastUsed.effort } : null;
+  const lastChoice = listedAs(lastUsed ? { provider: lastUsed.provider, model: lastUsed.model, effort: lastUsed.effort } : null, groups, names);
+  picked = listedAs(picked, groups, names);
   // Older models last, so none is a new chat's first while a newer one is listed.
   const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each }))).sort((a, b) => Number(a.each.legacy ?? false) - Number(b.each.legacy ?? false));
   const first = offered?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? offered?.[0];

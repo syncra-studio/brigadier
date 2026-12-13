@@ -255,11 +255,13 @@ pub(crate) fn told(data: &Path, id: &str, why: Option<&str>, key: &str) -> std::
     crate::owner::call(data, id, json!({"op": "note", "data": note})).map(drop)
 }
 
-/// What Home's agent check and test prompt run as: the account new sessions start on [D2082],
-/// using kept account state with no redundant pre-check CLI spawn.
+/// What Home's agent check and test prompt run as: the account new chats start on now, its Use
+/// pick or login placed as routing places it, as the picker names it (`accounts list`'s `now`)
+/// [D182, D2082], using kept account state with no redundant pre-check CLI spawn.
 pub(crate) fn check_as_cached(data: &Path, a: &dyn Adapter, cwd: &Path) -> (String, Spec) {
     let v = load(data);
-    let id = base(data, &v, a.name());
+    let base = base(data, &v, a.name());
+    let id = crate::routing::starts_on(data, a, "", &base, "", false, &|_| true);
     let cwd_str = cwd.display().to_string();
     if !id.is_empty() && super::link::unavailable(data, a.name(), &id).is_none() {
         return (id.clone(), on_account(a, data, &id, &cwd_str));
@@ -271,4 +273,28 @@ pub(crate) fn check_as_cached(data: &Path, a: &dyn Adapter, cwd: &Path) -> (Stri
             ..Default::default()
         },
     )
+}
+
+/// The check kept for `a` on `account` in `cwd`; unpicked, the one of the account new chats start
+/// on now: one made before routing moved them is another account's list, kept only while that
+/// account has none of its own [D182].
+pub(crate) fn kept(
+    data: &Path,
+    a: &dyn Adapter,
+    account: Option<&str>,
+    cwd: &Path,
+) -> Option<Value> {
+    let kept = |id: Option<&str>| brigadier_core::checked::kept_on(data, a.name(), id, cwd);
+    let last = kept(account);
+    let now = match account {
+        Some(_) => return last,
+        None => check_as_cached(data, a, cwd).0,
+    };
+    match last
+        .as_ref()
+        .is_some_and(|c| c["account"].as_str().is_some_and(|x| x != now))
+    {
+        true => kept(Some(&now)).or(last),
+        false => last,
+    }
 }

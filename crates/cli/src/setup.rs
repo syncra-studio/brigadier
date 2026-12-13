@@ -256,7 +256,7 @@ fn saved(data: &Path, a: &dyn Adapter, cwd: &Path, account: Option<&str>) -> Val
     let mut out = account
         .and_then(|id| accounts::for_account(data, a, id, cwd).err())
         .map_or_else(
-            || core::checked::kept_on(data, a.name(), account, cwd).unwrap_or_else(|| json!({})),
+            || accounts::start::kept(data, a, account, cwd).unwrap_or_else(|| json!({})),
             |err| json!({"signed_in": false, "error": err.to_string()}),
         );
     out.as_object_mut()
