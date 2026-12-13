@@ -173,9 +173,9 @@ export function HomeDraft({ review }: { /** A PR's review chat, its own whatever
     : selected;
   // Sync resolved model for Note chat only; never overwrites `pickedModel`.
   const same = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) => a === b || Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast);
-  // Only the composer on top writes it: Home behind the bar would undo the bar's each render, a loop.
+  // Only the composer whose draft is shown writes it: Home behind the bar, or under a PR's review draft, would undo it each render, a loop.
   const inBar = useContext(InBar);
-  const behind = barOpen.use() && !inBar;
+  const behind = (barOpen.use() && !inBar) || shared.review !== review;
   useEffect(() => {
     if (!behind && !same(model, draft.model)) setHomeDraft({ model });
   }, [behind, model, draft.model]);
