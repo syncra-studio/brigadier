@@ -388,7 +388,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     {
         return refuse(
             "changed",
-            "The session's agent or account changed. Look again.",
+            "The chat's agent or account changed. Look again.",
         );
     }
     // The thread's line names both sides as the picker does [D76].

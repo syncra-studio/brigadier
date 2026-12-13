@@ -32,13 +32,16 @@ export function ExtensionsSheet() {
   }, []);
   return (
     <Sheet open={open} onClose={() => sheet.set({ open: false, detail })} title="Extensions">
-      <Inside detail={detail} />
+      <div className="flex min-h-0 flex-1">
+        <ExtensionsInside detail={detail} onDetail={(to) => sheet.set({ open: true, detail: to })} />
+      </div>
     </Sheet>
   );
 }
 
-/** The sheet's inside, mounted only while it is open: what it reads is asked for then. */
-function Inside({ detail }: { detail: string | null }) {
+/** The sheet's inside, and the Library's Extensions pane: its list card and page card, mounted only while it shows, what
+ *  it reads asked for then. */
+export function ExtensionsInside({ detail, onDetail }: { detail: string | null; onDetail: (to: string | null) => void }) {
   const { show, add } = useCapsView();
   const plugins = usePlugins();
   const [query, setQuery] = useState("");
@@ -46,7 +49,6 @@ function Inside({ detail }: { detail: string | null }) {
   const [shown, setShown] = useState<Plugins | null>(null);
   const value = shown ?? plugins.value;
   const { mods } = plugins;
-  const onDetail = (to: string | null) => sheet.set({ open: true, detail: to });
 
   // The catalog's first-party mods first, installed or not; then the user's own.
   const installed = mods?.installed ?? [];
@@ -85,8 +87,8 @@ function Inside({ detail }: { detail: string | null }) {
   const deeper = detail && !own ? (entry?.name ?? value?.catalog?.entries.find((each) => each.id === item?.catalog)?.name ?? item?.name ?? every.find((each) => `mod:${each.id}` === detail)?.name) : null;
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <nav aria-label="Extensions" className="flex w-62 shrink-0 flex-col gap-2 border-e border-divider px-2.5 pt-4 pb-2.5">
+    <>
+      <nav aria-label="Extensions" className="page-card w-62 shrink-0 gap-2 px-2 pt-2 pb-3">
         <h2 className="px-2 pb-1 text-nav-title font-semibold">Extensions</h2>
         <div className="flex shrink-0">
           <SearchField label="Search extensions" value={query} onChange={setQuery} />
@@ -125,7 +127,7 @@ function Inside({ detail }: { detail: string | null }) {
           {all.every((row) => !matches(query, row.name)) && <p className="px-2 text-xs text-faint-foreground">Nothing matches “{query.trim()}”</p>}
         </div>
       </nav>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main className="page-card flex-1">
         {deeper ? (
           <nav aria-label="Where you are" className="mx-auto flex w-full max-w-settings items-center gap-1 px-5 pt-4 text-xs text-faint-foreground">
             <button type="button" className="cursor-pointer rounded-control hover:text-foreground focus-visible:focus-ring" onClick={() => onDetail(null)}>
@@ -140,7 +142,7 @@ function Inside({ detail }: { detail: string | null }) {
         <div className="flex min-h-0 flex-1">
           <ExtensionsPage {...plugins} title={parent.name} detail={detail} onDetail={onDetail} onShown={setShown} />
         </div>
-      </div>
-    </div>
+      </main>
+    </>
   );
 }

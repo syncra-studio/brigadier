@@ -11,6 +11,8 @@ import path from "node:path";
 
 import { app, type BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
 
+import { frontMain, mainCount, showChat } from "./windows";
+
 /** A menu bar icon's height on macOS, in points: it draws the PNG by height, in its text colour. */
 const ICON_POINTS = 18;
 /** Longest title the Running list shows before cutting it with "…". */
@@ -36,7 +38,6 @@ function icoImage(size: number): Electron.NativeImage {
 
 // Held here: a tray nobody holds is collected, and leaves the menu bar.
 let tray: Tray | null = null;
-let main: BrowserWindow | null = null;
 let quitting = false;
 let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = null;
 let running: { id: string; title: string }[] = [];
@@ -53,22 +54,21 @@ const cut = (text: string) => {
 };
 
 function showMain(): void {
-  if (!main || main.isDestroyed()) return;
+  const main = frontMain();
+  if (!main) return;
   if (main.isMinimized()) main.restore();
   main.show();
   main.focus();
 }
 
-/** Opens a session in the window, as a notice's click does (notices.ts). */
-function openSession(id: string): void {
-  showMain();
-  main?.webContents.send("notice-click", id);
-}
+/** Opens a session in its window, else the front one, as a notice's click does (windows.ts). */
+const openSession = (id: string) => showChat(id, () => undefined);
 
 /** Stops clicked while the page loads, when nothing hears them: sent once it says who uses the computer, its listener up. */
 const stops: string[] = [];
 
 function stopComputer(id: string): void {
+  const main = frontMain();
   if (main?.webContents.isLoading()) stops.push(id);
   else main?.webContents.send("computer-stop", id);
 }
@@ -166,14 +166,13 @@ export function serveTray(): void {
 /** Lets the windows close and the app quit, for the update's restart, which closes them before `before-quit` (update.ts). */
 export const allowQuit = () => void (quitting = true);
 
-/** Closing the app's window hides it, and the Dock icon with it, while the item can bring it back. */
+/** Closing the app's last window hides it, and the Dock icon with it, while the item can bring it back; any other just closes. */
 export function keepOnClose(window: BrowserWindow): void {
-  main = window;
   // shortcut: sized for the screen it opens on; a move to a screen of another scale keeps it until the next launch.
   if (process.platform === "win32") window.setIcon(icoImage(Math.round(24 * screen.getDisplayMatching(window.getBounds()).scaleFactor)));
   else if (process.platform !== "darwin") window.setIcon(OWN_ICON);
   window.on("close", (event) => {
-    if (quitting || !tray || process.platform === "linux") return;
+    if (quitting || !tray || process.platform === "linux" || mainCount() > 1) return;
     event.preventDefault();
     window.hide();
     app.dock?.hide();

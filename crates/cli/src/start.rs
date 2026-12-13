@@ -255,6 +255,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // Its record is written, so Remove project counts it from here: the lock goes before its
     // worktree's git and copy, which would hold up every other add, pin and start.
     drop(projects_lock);
+    // A loose chat's space: `--space`'s, else the first (spaces.ts). Never holds up its start.
+    if spec.project.is_none() {
+        let _ = core::spaces::begin(data, id, flag(args, "--space"));
+    }
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {
         overnight::on(data, &spec, None)?;
@@ -265,7 +269,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         // only into a session that's still there, never a folder made again around them.
         let _one = core::worktrees::lock(&spec.dir)?;
         if !spec.dir.join("session.json").exists() {
-            return Err(io::Error::other("This session was deleted."));
+            return Err(io::Error::other("This chat was deleted."));
         }
         core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
     }

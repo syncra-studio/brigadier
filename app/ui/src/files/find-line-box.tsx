@@ -2,6 +2,8 @@ import type { RefObject } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
+import { MAC } from "../device/menus";
+import { pressOf } from "../shortcuts";
 import { ArrowDown, ArrowUp, X } from "../icons";
 import { PLAIN_FIELD } from "./field";
 
@@ -70,10 +72,10 @@ export function FindLineBox({
           <span className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums">
             {!query ? "" : count === 0 ? "No results" : `${current + 1} of ${count >= MAX_MATCHES ? `${MAX_MATCHES}+` : count}`}
           </span>
-          <TooltipIconButton tooltip="Previous match" shortcut="⇧↵" size="icon-xs" disabled={!count} onClick={() => onStep(-1)}>
+          <TooltipIconButton tooltip="Previous match" shortcut={MAC ? "⇧↵" : pressOf("Shift+Enter")} size="icon-xs" disabled={!count} onClick={() => onStep(-1)}>
             <ArrowUp />
           </TooltipIconButton>
-          <TooltipIconButton tooltip="Next match" shortcut="↵" size="icon-xs" disabled={!count} onClick={() => onStep(1)}>
+          <TooltipIconButton tooltip="Next match" shortcut={MAC ? "↵" : pressOf("Enter")} size="icon-xs" disabled={!count} onClick={() => onStep(1)}>
             <ArrowDown />
           </TooltipIconButton>
         </>

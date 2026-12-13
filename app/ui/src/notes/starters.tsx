@@ -11,7 +11,7 @@ import { HOME } from "../shell/tab-store";
 import { NewNote } from "./nav";
 import { openNote } from "./route";
 
-/* The Notes page's main area while there are no notes yet (mockup C): a blank note or one laid out already. */
+/* The Notes page's main area while there are no notes yet (mockup C): a blank note or one laid out already. Its card is Scheduled's starters' too. */
 
 const STARTERS: { icon: ComponentType<{ className?: string }>; name: string; line: string; head: string; body: string }[] = [
   { icon: StickyNote, name: "Blank note", line: "An empty page", head: "", body: "" },
@@ -20,9 +20,9 @@ const STARTERS: { icon: ComponentType<{ className?: string }>; name: string; lin
   { icon: Bug, name: "Bug report", line: "What broke and how to see it", head: "🐛 Bug report", body: "## What happens\n\n## Steps\n1. \n\n## Expected\n" },
 ];
 
-function Card({ icon: Icon, name, line, ...props }: { icon: ComponentType<{ className?: string }>; name: string; line: string; onClick?: () => void; children?: ReactNode }) {
+export function StarterCard({ icon: Icon, name, line, ...props }: { icon: ComponentType<{ className?: string }>; name: string; line: string; onClick?: () => void; children?: ReactNode }) {
   return (
-    <button type="button" className="flex cursor-pointer flex-col items-start gap-2 rounded-settings border border-divider bg-card p-4 text-start hover:bg-fill focus-visible:focus-ring" {...props}>
+    <button type="button" className="flex cursor-pointer flex-col items-start gap-2 rounded-settings border border-divider bg-fill-subtle p-4 text-start hover:bg-fill focus-visible:focus-ring" {...props}>
       <Icon aria-hidden className="size-icon-lg text-quiet-foreground" />
       <span className="flex flex-col gap-0.5">
         <span className="text-sm font-medium text-foreground">{name}</span>
@@ -59,7 +59,7 @@ export function Starters({ project, projects }: { project: string; projects: Sho
       </div>
       <div className="grid grid-cols-2 gap-3">
         {STARTERS.map((each) => (
-          <NewNote key={each.name} project={project} projects={projects} make={(into) => start(into, each.head, each.body)} render={<Card icon={each.icon} name={each.name} line={each.line} />}>
+          <NewNote key={each.name} project={project} projects={projects} make={(into) => start(into, each.head, each.body)} render={<StarterCard icon={each.icon} name={each.name} line={each.line} />}>
             {null}
           </NewNote>
         ))}

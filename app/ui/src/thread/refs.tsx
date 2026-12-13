@@ -64,7 +64,7 @@ function requestPaths(owner: string, paths: readonly string[], force: boolean) {
 
 function SessionRef({ id, plain, chip }: { id: string; plain: ReactNode; chip: (each: Chip) => ReactNode }) {
   const row = useRow(id);
-  return row ? chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New session" }) : plain;
+  return row ? chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New chat" }) : plain;
 }
 
 /**

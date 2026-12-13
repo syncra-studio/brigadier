@@ -12,7 +12,7 @@ const nameOf = (el: Element) =>
 document.addEventListener(
   "click",
   (e) => {
-    if (!(e.target instanceof Element) || e.target.closest(".feedback-desk")) return;
+    if (!(e.target instanceof Element) || e.target.closest("[data-feedback]")) return;
     const el = e.target.closest(controls);
     if (!el || el.matches("input,textarea") || nameOf(el).toLowerCase() === "send feedback") return;
     recent.push({ at: Date.now(), name: nameOf(el) });

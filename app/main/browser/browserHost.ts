@@ -50,7 +50,10 @@ export function installBrowserHost(origin: string): void {
     }
     applyPermissionPolicy(created);
     // Pages see plain Chrome: sites treat an "Electron" or "Brigadier" agent as an embedded app, and Google may drop an imported session for it [D728].
-    created.setUserAgent(created.getUserAgent().replace(/ (Electron|Brigadier)\/\S+/g, ""));
+    const agent = created.getUserAgent();
+    created.setUserAgent(agent.replace(/ (Electron|Brigadier)\/\S+/g, ""));
+    // Google's sign-in rejects a Chrome-shaped header from Electron as "may not be secure", and takes the untouched one.
+    created.webRequest.onBeforeSendHeaders({ urls: ["https://accounts.google.com/*"] }, ({ requestHeaders }, done) => done({ requestHeaders: { ...requestHeaders, "User-Agent": agent } }));
     keepSessionCookies(created);
     watchProfileCookies(created);
     if (process.platform === "darwin") created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });

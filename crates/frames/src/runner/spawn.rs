@@ -44,7 +44,7 @@ impl Runner {
         let stops = self.stops.load(Ordering::SeqCst) + replace.is_some() as u64;
         // A stop that left work running (or, on Windows, maybe outside its jobs) gets no successor.
         if replace.is_some() && self.stop("handoff", None, 2000)["ok"] != true {
-            return json!({"ok": false, "error": "stop_failed", "message": "The agent's work didn't fully stop, so nothing replaced it. Stop the session, then try again."});
+            return json!({"ok": false, "error": "stop_failed", "message": "The agent's work didn't fully stop, so nothing replaced it. Stop the chat, then try again."});
         }
         if !self.wait_free(replace.is_some()) {
             return fail("busy");

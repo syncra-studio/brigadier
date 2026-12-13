@@ -40,7 +40,7 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
   const total = plan.filter((step) => step.status !== "cancelled").length;
   const over = plan.length > 0 && left.length === 0;
   return (
-    <Sheet title={over ? PLAN_DONE : PLAN_TITLE} description={plan.length === 0 ? "The agent hasn't made a plan in this session." : planCount(done, total, left.length, over)} onClose={onClose}>
+    <Sheet title={over ? PLAN_DONE : PLAN_TITLE} description={plan.length === 0 ? "The agent hasn't made a plan in this chat." : planCount(done, total, left.length, over)} onClose={onClose}>
       {plan.length > 0 && (
         <Card>
           {ended.length > 0 && !over && (

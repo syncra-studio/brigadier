@@ -141,7 +141,7 @@ fn refused(error: &str, message: &str) -> Value {
 /// [D3107].
 pub fn offer(data: &Path, spec: &Spec, s: &Source, at: &str) -> Value {
     if session::lifecycle(&spec.dir).0.is_some() {
-        return refused("archived", "Restore this session to fork from it.");
+        return refused("archived", "Restore this chat to fork from it.");
     }
     // The agent whose conversation the answer is in: picking it forks natively [D1081].
     let agent = if s.gone {
@@ -288,7 +288,7 @@ pub fn fork(data: &Path, spec: &Spec, s: &Source, ask: &Ask, call_in: CallIn) ->
         return Ok(refused("agent", "That agent isn't available."));
     }
     if session_dir(data, ask.fork).exists() {
-        return Ok(refused("taken", "There's already a session with that id."));
+        return Ok(refused("taken", "There's already a chat with that id."));
     }
     let place = ask.place.unwrap_or(offer["default"].as_str().unwrap_or(""));
     let offered = match place {

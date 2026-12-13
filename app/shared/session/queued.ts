@@ -46,7 +46,7 @@ export type RustQueued = { id: string; text: string; parts?: Draft; error?: stri
 function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMessage[] {
   const title = (id: string) => {
     const row = rows.find((r) => r.id === id);
-    return row ? row.title || "New session" : null;
+    return row ? row.title || "New chat" : null;
   };
   const paused = (id: string) => {
     const row = rows.find((r) => r.id === id) as (Row & ComposerRow) | undefined;

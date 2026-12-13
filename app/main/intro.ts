@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { BrowserWindow, ipcMain, screen } from "electron";
+import { app, BrowserWindow, ipcMain, screen } from "electron";
 
 /** Current intro version (matches crates/cli/src/setup/profile.rs INTRO_VERSION). */
 export const INTRO_VERSION = 2;
@@ -192,6 +192,9 @@ ipcMain.handle("intro-begin", () => {
   shown.setIgnoreMouseEvents(false);
   shown.setOpacity(1);
   shown.show();
+  // Another app may be the active one by now: the intro takes the keyboard too, so it is seen and Enter continues (owner, 2026-12-13).
+  app.focus({ steal: true });
+  shown.focus();
   // Showing brings the title-bar buttons back.
   shown.setWindowButtonVisibility(false);
   const armed = ends;

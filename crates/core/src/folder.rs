@@ -39,7 +39,7 @@ pub fn ensure(
             let _one = worktrees::lock(&spec.dir)?;
             match spec.dir.join("session.json").exists() {
                 true => fs::create_dir_all(&spec.cwd),
-                false => err("This session is gone."),
+                false => err("This chat is gone."),
             }
         }
         false => worktrees::ensure(spec, project, base, title, carry),

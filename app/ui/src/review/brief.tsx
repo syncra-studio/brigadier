@@ -49,7 +49,7 @@ function runFacts(run: LastRun): { result: string; since: string } {
 
 /** "last run `cargo test`, exited 0, ran 9:02 AM · changed since: unknown" (D1188, D1192). */
 function runWords(run: LastRun | null, now = Date.now()): BriefLine {
-  if (!run) return { text: "No test or build run this session", tone: "quiet" };
+  if (!run) return { text: "No test or build run in this chat", tone: "quiet" };
   const { result, since } = runFacts(run);
   return { text: `last run \`${run.command}\`, ${result}, ran ${sentAt(run.at, now)} · ${since}`, tone: run.exit || run.changed ? "warn" : "quiet" };
 }
@@ -65,7 +65,7 @@ function turnWords(review: Review): BriefLine[] {
   const turn = review.turn;
   if (turn?.live) lines.push({ text: "The turn is still running: its start against now", tone: "quiet" });
   if (turn?.missed) lines.push({ text: "The turn's end wasn't captured: its start against now", tone: "warn" });
-  if (review.shared) lines.push({ text: "Another session works in this folder: its changes may be in this diff", tone: "warn" });
+  if (review.shared) lines.push({ text: "Another chat works in this folder: its changes may be in this diff", tone: "warn" });
   if (turn) {
     const out = turn.excluded.slice(0, 3).map((path) => `\`${baseName(path)}\``);
     const more = turn.excluded.length > 3 ? ` and ${turn.excluded.length - 3} more` : "";

@@ -6,8 +6,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Switch } from "../components/switch";
 import { ChevronDown, Folder } from "../icons";
 import { store } from "../onboarding/api";
-import { previewing } from "../projects/adding";
+import { ALL, useSpaceHere } from "../sidebar/here";
 import { ProjectBadge } from "../sidebar/row";
+import { useSpaces } from "../sidebar/spaces";
+import { useDaemon } from "../daemon";
 import { BranchList, branchLabel, type RepoState } from "./branch";
 import { HOME_WORDS } from "../../../shared/words";
 import { type DraftProject, ProjectList, RepoCount, type WorkIn, WorkInList } from "./pills";
@@ -35,7 +37,7 @@ const shown = new Map<string, number>();
  * picked, so one visit sets all three.
  */
 export function WherePicker(props: {
-  /** Home's or the bar's: the one whose sheet stays open while Home redraws. */
+  /** Home's, the bar's or a form's: the one whose sheet stays open while Home redraws. */
   place: string;
   projects: readonly DraftProject[];
   value: DraftProject | null;
@@ -55,6 +57,15 @@ export function WherePicker(props: {
   onCarry?: (on: boolean) => void;
 }) {
   const open = opened.use() === props.place;
+  // Home's and the bar's in a space of the user's: its projects only, titled with it.
+  const here = useSpaceHere();
+  const seen = useSpaces();
+  const { projects: listed } = useDaemon();
+  const space = props.place !== "form" && here !== ALL ? seen.list.find((each) => each.id === here) : undefined;
+  const ofSpace = (each: DraftProject) => {
+    const full = listed?.find((one) => one.id === each.id);
+    return !full || seen.ofProject(full) === space!.id;
+  };
   const setOpen = (next: boolean) => opened.set(next ? props.place : null);
   // Gone, not drawn again (the bar closed): its sheet is shut.
   useEffect(() => {
@@ -72,12 +83,10 @@ export function WherePicker(props: {
     document.addEventListener("focusin", keep);
     return () => document.removeEventListener("focusin", keep);
   }, [open]);
-  // The project the page after the last space points at, before it's added.
-  const peek = previewing.use();
   const { value: project, repo } = props;
   const inRepo = project && project.kind !== "folder";
   const branch = inRepo ? branchLabel(props) : undefined;
-  const name = peek ?? project?.name ?? "Choose project";
+  const name = project?.name ?? "Choose project";
   return (
     <Popover
       open={open}
@@ -88,7 +97,7 @@ export function WherePicker(props: {
         if (next && inRepo) repo.refresh();
       }}
     >
-      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, branch].filter(Boolean).join(", ")}`} title="Where this session works: its project, worktree and branch" className="max-w-80" />}>
+      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" className="max-w-80" />}>
         {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Folder />}
         <span className="truncate text-foreground">{name}</span>
         {branch && (
@@ -102,8 +111,8 @@ export function WherePicker(props: {
         <ChevronDown aria-hidden className="text-faint-foreground" />
       </PopoverTrigger>
       <PopoverContent initialFocus={() => document.querySelector<HTMLElement>("[data-where] input") ?? true} data-where side="bottom" align="start" padded={false} className="flex max-w-full divide-x divide-divider">
-        <Column title="Project" className="w-64">
-          <ProjectList projects={props.projects} value={project} onChange={props.onProject} onAdd={(path) => (setOpen(false), props.onAdd(path))} onNone={props.onNone} />
+        <Column title={space ? `Project in ${space.name}` : "Project"} className="w-64">
+          <ProjectList projects={space ? props.projects.filter(ofSpace) : props.projects} value={project} onChange={props.onProject} onAdd={(path) => (setOpen(false), props.onAdd(path))} onNone={props.onNone} />
         </Column>
         {inRepo && (
           <>

@@ -159,7 +159,7 @@ pub(crate) fn read(dir: &Path) -> io::Result<Thread> {
         saved = core::thread::Saved::default();
     }
     Err(io::Error::other(
-        "The session changed while reading widgets. Try again.",
+        "The chat changed while reading widgets. Try again.",
     ))
 }
 
@@ -171,7 +171,7 @@ pub(super) fn guard(dir: &Path, req: &mut Value, ping: &Value) -> io::Result<()>
         .ok_or_else(|| io::Error::other("Invalid A2UI action."))?;
     let len = ping["len"]
         .as_u64()
-        .ok_or_else(|| io::Error::other("The session log is unavailable."))?;
+        .ok_or_else(|| io::Error::other("The chat log is unavailable."))?;
     let thread = read(dir)?;
     let known = req["cid"]
         .as_str()

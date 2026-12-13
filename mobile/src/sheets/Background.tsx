@@ -78,7 +78,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
         </Card>
       )}
       <ErrorLine error={error} />
-      <Text style={group.heading}>Everything that ran this session{history ? ` · ${history.length}` : ""}</Text>
+      <Text style={group.heading}>Everything that ran in this chat{history ? ` · ${history.length}` : ""}</Text>
       {!history && !error && <Skeleton words="Loading background history…" />}
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (

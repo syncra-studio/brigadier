@@ -17,6 +17,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
+import { MAC } from "../device/menus";
 import { Grid } from "../icons/tab";
 import { intoQuestion } from "../components/composer/question-kept";
 import { daemonRun } from "../session/composer";
@@ -24,6 +25,7 @@ import { openQuestion } from "../session/decisions";
 import { base64 } from "../session/files";
 import { sendMessage } from "../session/sent";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
+import { pressOf } from "../shortcuts";
 import { clearMockupPins, formatNotesMessage, type MockupPin, updateMockupPins, useMockupPins } from "./notes";
 import { PinLayer } from "./pins";
 import { sendBuild } from "./card";
@@ -337,7 +339,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
             </span>
             <Button size="xs" disabled={sending} onClick={sendAll}>
               {sending ? "Sending…" : "Send notes"}
-              {!sending && <Kbd variant="chip">⌘↩</Kbd>}
+              {!sending && <Kbd variant="chip">{MAC ? "⌘↩" : pressOf("CmdOrCtrl+Enter")}</Kbd>}
             </Button>
             <TooltipIconButton
               tooltip="Discard notes"

@@ -115,7 +115,7 @@ export function PlusSheet(props: {
           <Card>
             {level?.levels.length ? <ListRow icon={<level.shown.Icon width={17} height={17} color={level.tone} />} title="Permission" label={`Permission: ${level.shown.label}`} end={<Value words={level.shown.label} tone={level.value === "full" ? level.tone : undefined} />} onPress={() => push({ kind: "level" })} /> : null}
             {night ? <ListRow icon={icon(Moon, night.on ? color.tileViolet : color.mutedForeground)} title={NIGHT_WORDS.pill} end={<Switch label={NIGHT_WORDS.pill} on={night.on} disabled={night.disabled} onChange={night.toggle} />} /> : null}
-            {to ? <ListRow icon={<WorkerGlyph id={to.id} />} title={`To ${to.name}`} label={`To ${to.name}: send to this session instead`} disabled={to.busy} end={<Text style={st.link}>Send here instead</Text>} onPress={() => (to.clear(), setShut(true))} /> : null}
+            {to ? <ListRow icon={<WorkerGlyph id={to.id} />} title={`To ${to.name}`} label={`To ${to.name}: send to this chat instead`} disabled={to.busy} end={<Text style={st.link}>Send here instead</Text>} onPress={() => (to.clear(), setShut(true))} /> : null}
           </Card>
         ) : null}
         {level?.error ? <Text style={sheet.error}>{level.error}</Text> : null}

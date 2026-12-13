@@ -61,7 +61,7 @@ fn split_unified_diff(raw: &str) -> HashMap<String, String> {
 pub(super) fn files(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io::Result<Value> {
     let page = kept_view(&pr.dir, other, number);
     if page.is_null() {
-        return err(format!("#{number} isn't one of this session's PRs."));
+        return err(format!("#{number} isn't one of this chat's PRs."));
     }
     let auth =
         credential(&pr.data, &repo.host, pr.pick(repo)).ok_or_else(|| io::Error::other(no_bb()))?;

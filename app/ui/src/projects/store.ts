@@ -1,4 +1,5 @@
 import { run, store } from "../onboarding/api";
+import { spaceToAdd } from "../sidebar/here";
 import { addProject } from "./projects";
 
 /** What a chosen folder is, as Rust checked it [D165]. */
@@ -40,13 +41,12 @@ export type Source = {
   pick(at?: string): Promise<string | null>;
 };
 
-/** The page after the last space, where projects not added yet are listed: each opening starts over, on `query`. */
-const opener = store({ opening: 0, query: "" });
-export const useAddProject = opener.use;
+/** The Add project sheet: open, on a path typed at a door, for the space it was opened from (sheet.tsx). */
+export const addSheet = store({ open: false, path: "", space: null as string | null });
 
-/** Goes to the page after the last space: from the foot's +, the switcher, Home, the Library [D165]. */
-export function openAddProject(query = ""): void {
-  opener.set({ opening: opener.get().opening + 1, query });
+/** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill, the Library [D165]. */
+export function openAddProject(path = "", space = spaceToAdd()): void {
+  addSheet.set({ open: true, path, space });
 }
 
 /** Project settings: open, on which project; its own id stays while it closes. */

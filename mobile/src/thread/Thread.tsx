@@ -79,7 +79,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const status = (start && !session && open?.status !== "ready" ? null : open?.status) ?? "loading";
   // A lost link says so in the strip over the composer, Reconnecting and then, if it doesn't come back, Try again [D32].
   useDown(id, pk, paired, onConnect);
-  const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
+  const problem = status === "missing" ? `This chat is no longer on your computer.` : status === "error" ? "Couldn't open this chat." : null;
   const retry = status === "error" ? () => openThread(id, pk) : null;
   // Sent before the first rows came, it shows over the composer still.
   const over = useAnimatedStyle(() => ({ paddingBottom: pad.value }));
@@ -101,7 +101,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </>
       ) : status === "loading" ? (
         <View style={[styles.fill, { paddingTop: head }]}>
-          {start ? null : <Skeleton words="Opening session" />}
+          {start ? null : <Skeleton words="Opening chat" />}
           <Reanimated.View style={[styles.float, styles.content, over]}><SentBubbles id={id} session={null} onSent={() => {}} /></Reanimated.View>
         </View>
       ) : (

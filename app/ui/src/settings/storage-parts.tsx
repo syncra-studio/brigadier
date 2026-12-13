@@ -4,7 +4,7 @@ import { Skeleton } from "../components/skeleton";
 import { Reload } from "../icons";
 import { type Holder, KINDS, type Kind, SOME, type Storage, gb } from "./storage-data";
 
-export const titleOf = (holder: Holder) => holder.title || "New session";
+export const titleOf = (holder: Holder) => holder.title || "New chat";
 
 /** A size at a row's end, or a grey block until it is counted. */
 export function Size({ value, ready = true, className }: { value: number; ready?: boolean; className?: string }) {

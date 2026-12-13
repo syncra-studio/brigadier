@@ -39,8 +39,8 @@ type Waiting = (u64, Sender<Value>);
 
 #[derive(Default)]
 pub(super) struct Hub {
-    /// The app's connections that run calls; the newest runs them.
-    pub(super) pages: Mutex<Vec<(u64, Sender<String>)>>,
+    /// The app's connections that run calls, with the chat each one's window shows.
+    pub(super) pages: Mutex<Vec<(u64, Sender<String>, String)>>,
     calls: Mutex<HashMap<String, Waiting>>,
     /// The tabs the user took over, with the agents whose calls wait on each for Continue.
     paused: Mutex<HashMap<String, Vec<String>>>,
@@ -68,23 +68,34 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The app's connection `conn` runs the agents' calls from now on.
-pub fn page(conn: u64, out: Sender<String>) {
+/// The app's connection `conn` runs the agents' calls from now on, first those of `chat`, the
+/// chat its window shows ("" for none).
+pub fn page(conn: u64, out: Sender<String>, chat: &str) {
     let mut pages = lock(&HUB.pages);
-    pages.retain(|(c, _)| *c != conn);
-    pages.push((conn, out));
+    pages.retain(|(c, _, _)| *c != conn);
+    pages.push((conn, out, chat.to_string()));
 }
 
-/// Connection `conn` went: what waits on it fails at once, and with no window left the tabs it
-/// paused go with it.
+/// The page that runs `owner`'s calls: its chat's window, else the newest.
+pub(super) fn page_for(owner: &str) -> Option<(u64, Sender<String>)> {
+    let pages = lock(&HUB.pages);
+    let page = pages.iter().rfind(|p| !owner.is_empty() && p.2 == owner);
+    page.or(pages.last()).map(|(c, out, _)| (*c, out.clone()))
+}
+
+/// Connection `conn` went: what waits on it fails at once, the tabs paused from it go on, and
+/// with no window left every paused tab goes with it.
 pub fn leave(conn: u64) {
     let mut pages = lock(&HUB.pages);
-    pages.retain(|(c, _)| *c != conn);
+    pages.retain(|(c, _, _)| *c != conn);
     lock(&HUB.calls).retain(|_, (c, _)| *c != conn);
     if pages.is_empty() {
         lock(&HUB.paused).clear();
         HUB.pause_changed.notify_all();
         handoff::ended();
+    } else {
+        drop(pages);
+        handoff::closed(conn);
     }
 }
 
@@ -104,6 +115,8 @@ pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
             // How many of the tab's agent's (arg 5) calls the hand-back lets go on: with none, the
             // app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
+            let from = page_for(session).filter(|_| arg(4) == "true");
+            handoff::by(arg(3), from.map(|(conn, _)| conn));
             handoff::noted(data, session, arg(3), arg(4) == "true", arg(6));
             let mine = waiting.iter().filter(|w| arg(5).is_empty() || *w == arg(5));
             return Ok(json!({"ok": true, "waiting": mine.count()}));
@@ -164,7 +177,7 @@ fn unpaused(tab: &str, me: &str, until: Instant, here: &dyn Fn() -> bool) -> boo
 /// Sends `op` to the app's page and waits for its answer, the call's wait at most.
 fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> bool) -> Value {
     let failed = |m: &str| json!({"result": "failed", "message": m});
-    let Some((conn, out)) = lock(&HUB.pages).last().cloned() else {
+    let Some((conn, out)) = page_for(owner) else {
         return failed("Brigadier's window isn't open, so its browser can't be used now.");
     };
     let id = core::adapters::uuid();
@@ -397,7 +410,7 @@ pub fn turn_ended(me: &str, finished: u64) {
     let Some((owner, _)) = owner else {
         return;
     };
-    let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
+    let Some((_, out)) = page_for(&owner) else {
         return;
     };
     let op = json!({"op": "end"});
@@ -425,7 +438,7 @@ pub fn gone(me: &str) {
     lock(&HUB.tabs).remove(me);
     lock(&HUB.owners).remove(me);
     lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
-    let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
+    let Some((_, out)) = page_for(me) else {
         return;
     };
     let op = json!({"op": "gone"});

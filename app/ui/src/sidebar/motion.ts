@@ -77,3 +77,14 @@ export function press(el: HTMLElement, how: Spring) {
   addEventListener("pointerup", up);
   addEventListener("pointercancel", up);
 }
+
+/** A timed curve for an element's `animate`; none with reduced motion. */
+const curve = (duration: number, easing: string) => ({ easing, duration: still.matches ? 0 : duration });
+/** A folder opening, closing, or closing on the open chat, as a drawer (Arc's, from the owner's recording). */
+export const FOLDER = {
+  open: () => curve(200, "cubic-bezier(0, 0, 0.58, 1)"),
+  close: () => curve(242, "cubic-bezier(0.25, 0.1, 0.25, 1)"),
+  closeOnOpenChat: () => curve(108, "cubic-bezier(0.27, 0.31, 0.31, 0.95)"),
+};
+/** How the rows move at the next layout, once, in place of the row spring: a folder's. */
+export const nextMove: { how?: { easing: string; duration: number } } = {};

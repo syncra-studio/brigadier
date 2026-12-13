@@ -44,6 +44,7 @@ pub mod rules;
 mod send;
 pub mod session;
 pub mod share;
+pub mod spaces;
 pub mod standing;
 pub mod summary;
 pub mod switch;
@@ -334,7 +335,7 @@ pub fn create(data: &Path, spec: &Spec) -> io::Result<Spec> {
     // A deleted session's folder still holding a worktree another uses keeps its id [D1080].
     if dir.join(worktrees::RETAINED).exists() {
         return Err(io::Error::other(
-            "That id still holds a folder another session uses.",
+            "That id still holds a folder another chat uses.",
         ));
     }
     // Windows: the profile's own ACL keeps the data folder the user's.

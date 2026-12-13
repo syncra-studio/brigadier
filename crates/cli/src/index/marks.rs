@@ -17,6 +17,8 @@ pub(super) struct Marks {
     /// Its labels' names (`labels`), in the order given [D3101, D3103].
     pub(super) labels: Value,
     pub(super) seen: u64,
+    /// Till when the user put it out of the Inbox's way (ms) [snooze].
+    pub(super) snoozed: Option<u64>,
     /// When it was archived, and an archive, restore or delete under way or left unfinished [D180].
     pub(super) archived: Option<u64>,
     pub(super) lifecycle: Value,
@@ -51,6 +53,7 @@ impl Marks {
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_else(|| json!([])),
             seen: ms("seen").unwrap_or(0),
+            snoozed: ms("snoozed"),
             archived,
             lifecycle,
             archive_failed: text(core::session::FAILED)

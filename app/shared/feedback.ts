@@ -2,7 +2,7 @@
 export const evidenceNames = ["Screenshot", "Location", "Recent actions", "System details", "App log", "Daemon log", "Agent log", "Error shown"] as const;
 export type EvidenceName = (typeof evidenceNames)[number];
 export type Evidence = Partial<Record<EvidenceName, string>>;
-export type PublicDraft = { title: string; body: string; duplicate?: number | null };
+export type PublicDraft = { title: string; body: string; duplicate?: number | null; duplicate_title?: string | null; duplicate_url?: string | null };
 export type Posted = { url: string; warning?: string | null; browser?: boolean; text?: string | null };
 export type Runner = (args: string[]) => Promise<Record<string, any>>;
 export function redact(text: string): string {
@@ -34,7 +34,7 @@ function postReport(run: Runner, draft: PublicDraft, evidence: Evidence, include
   });
   const image = included.includes("Screenshot") ? png : null;
   const reviewed = [draft.body, ...parts];
-  return run(["feedback", "post", JSON.stringify({ ...draft, body: reviewed.join("\n\n"), parts: image ? reviewed : undefined, image })]) as Promise<Posted>;
+  return run(["feedback", "post", JSON.stringify({ ...draft, body: reviewed.join("\n\n"), parts: reviewed, image })]) as Promise<Posted>;
 }
 
 export function browserNotice(drafts: PublicDraft[]) {
@@ -43,7 +43,8 @@ export function browserNotice(drafts: PublicDraft[]) {
   return "Post opens a filled-in issue on GitHub and copies your picture to paste.";
 }
 
-export function handoffMessage(result: Posted, duplicate?: number | null) {
+export function handoffMessage(result: Posted, duplicate?: number | null, picture = true) {
+  if (!picture) return !result.text ? "Check the issue on GitHub, then submit it." : duplicate ? "Comment copied. Paste it on GitHub, then submit the comment." : "The report was too long for a link. Its text is copied. Paste it into the issue, then submit it.";
   if (!result.text) return "Picture copied. Paste it into the issue on GitHub, then submit it.";
   if (duplicate) return "Comment copied. Paste it on GitHub, then return here to copy the picture. Paste the picture and submit the comment.";
   return "The report was too long for a link. Its text is copied. Paste it into the issue, then copy and paste the picture before submitting.";
@@ -63,7 +64,7 @@ type Publication = {
 export async function publish(run: Runner, { drafts, evidence, included, png, posted, onPosted, onCode, onBrowser }: Publication) {
   if (!(await run(["feedback", "account"])).signed_in) {
     const auth = await run(["feedback", "sign-in"]);
-    if (auth.state === "no-gh") throw new Error("Install the GitHub CLI on your computer, then try again.");
+    // With no GitHub CLI, posting opens GitHub with the report filled in.
     if (auth.state === "code") {
       onCode({ code: auth.code, url: auth.url });
       try {

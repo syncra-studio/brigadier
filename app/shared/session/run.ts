@@ -14,7 +14,7 @@ const PLAIN_ERRORS: [RegExp, string][] = [
   [/Permission denied \(os error 13\)|Access is denied\. \(os error 5\)/, "Brigadier isn't allowed to write there. Check the folder's permissions."],
   [/No such file or directory \(os error 2\)|The system cannot find the (file|path) specified\. \(os error [23]\)/, "That file or folder is gone. It may have been moved or deleted."],
   [/Read-only file system \(os error 30\)/, "That disk is read-only, so Brigadier can't save there."],
-  [/Too many open files \(os error 24\)/, "Too many files are open at once. Close some sessions or devices and try again."],
+  [/Too many open files \(os error 24\)/, "Too many files are open at once. Close some chats or devices and try again."],
   [/Connection refused \(os error (61|111)\)|No connection could be made because the target machine actively refused it\. \(os error 10061\)/, "A Brigadier helper isn't answering. Try again; if it keeps happening, restart Brigadier."],
   [/Operation timed out \(os error (60|110)\)|\(os error 10060\)/, "That took too long. Try again."],
 ];

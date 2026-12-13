@@ -1,40 +1,42 @@
-import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { NavRow } from "../components/nav";
 import { SidebarPanel } from "../components/sidebar";
-import { Skeleton } from "../components/skeleton";
-import { newChat, newSession } from "../home/start";
-import { Plus } from "../icons";
-import { AddStrip, NextSpace } from "../projects/next-space";
 import { type Project, useLeaving } from "../projects/projects";
-import { clickRow, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
+import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
 import { useCommandHeld } from "../shell/tab-keys";
-import { blocked } from "../shell/titlebar";
-import { ask } from "../daemon";
-import { showToast } from "../components/toast";
-import { askRename, join, pin, place, rename, useShown } from "./actions";
+import { blocked, tabsBlocked } from "../shell/titlebar";
+import { askRename, pin, rename, unread, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
+import { placeOf, useDropZones } from "./drop";
+import { useNewChatInFolder } from "./folders";
+import { expanded } from "./groups";
+import { HeldChip } from "./held";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
-import { useLanding, useNewProjectStep } from "./new-step";
+import { useLanding } from "./landing";
+import { pinOut } from "./pin-drag";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
-import { held, ROW_DRAG, SessionRowItem, tintOf, TAGS } from "./row";
-import { ALL, ClearLine, EmptySpace, finished, NEW_SPACE, type Page, SectionLabel, type Space, SpaceHeader, TopPill } from "./space";
-import { press, spring, SPRINGS } from "./motion";
+import { SessionRowItem, tintOf, TAGS } from "./row";
+import { lay, Slide, snoozedOpen } from "./slide";
+import { ALL, finished, type Space, TopPill } from "./space";
+import { DeleteSpaceAsk } from "./space-menu";
+import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
+import { nextMove, press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import type { SessionRow } from "./words";
-import { needsYou } from "../../../shared/rows";
+import { nextProjectTint, useWarmProjects } from "../projects/adding";
+import { CreateSpace } from "./create-space";
 
 /*
- * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one space's sessions under its header: All, by
- * what needs you, what works and the rest; or one project, its favourites (pinned) over the Clear line, then the rest by
- * your last send and New session. The foot has the Library, every space's icon and +. Two fingers across the list, ⌃1–9
- * or a foot icon change the space; the open project tints the window (frame-ground). Pins are Rust's; the space, width
- * and fold are this window's, kept in localStorage.
+ * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one slide under its header: the Inbox, every
+ * chat by what needs you, what works and the rest, each badged with its space; or one of the user's spaces, its chats and
+ * projects as groups (slide.tsx). The foot has the Library, the Inbox, every space's icon and +. Two fingers across the
+ * list, ⌃1–9 or a foot icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
+ * the space showing, width and fold are this window's.
  */
 
 /** A view choice kept across launches. */
@@ -56,23 +58,10 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
   return [value, update];
 }
 
-const NO_ROWS: SessionRow[] = [];
-// A drag's place, else the last send; favourites by their pin, which a drag sets too.
-const placeOf = (row: SessionRow) => row.placed ?? row.sent;
-const byLastSend = (a: SessionRow, b: SessionRow) => placeOf(b) - placeOf(a) || b.id.localeCompare(a.id);
-const byPin = (a: SessionRow, b: SessionRow) => b.pinned! - a.pinned! || byLastSend(a, b);
 
-/** The key that sorts a row dropped `before` the row of that id (null: last) among `rows`, sorted by `keyOf` high first. */
-function keyAt(rows: SessionRow[], before: string | null, keyOf: (row: SessionRow) => number) {
-  const at = before === null ? rows.length : rows.findIndex((each) => each.id === before);
-  const above = rows[at - 1] && keyOf(rows[at - 1]!);
-  const below = rows[at] && keyOf(rows[at]!);
-  if (above === undefined) return Math.max(Date.now(), (below ?? 0) + 1);
-  // Last: a day below, so later drops between have room.
-  return below === undefined ? above - 86_400_000 : Math.floor((above + below) / 2);
-}
-// The tile colours' tokens by place (TAGS), the window's tint while a swipe goes by.
-const TINTS = TAGS.map((each) => `--color-${each.slice(3)}`);
+const NO_ROWS: SessionRow[] = [];
+// The window's tint while a swipe goes by, worked out on this.
+let tintProbe: HTMLElement | undefined;
 
 export function AppSidebar({
   rows,
@@ -80,7 +69,6 @@ export function AppSidebar({
   active,
   space,
   onSpace,
-  page,
   offline,
   onOpen,
   onNewSession,
@@ -89,26 +77,22 @@ export function AppSidebar({
 }: {
   /** undefined until the first list arrives. */
   rows: SessionRow[] | undefined;
-  /** In Rust's order, the foot's. */
+  /** In Rust's order. */
   projects: Project[];
   /** The open session's id. */
   active: string | null;
-  /** The space showing: ALL or a project's id. */
+  /** The space showing: ALL (the Inbox) or one of the user's. */
   space: string;
   onSpace: (space: string) => void;
-  /** The page a tile opens, showing: its tile lit and no row. */
-  page: Page | null;
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The Library shown while hidden, given every project's space (in the sidebar or not) and the rename, which only the sidebar has the rows for. */
+  /** The Library shown while hidden, given every project (in the sidebar or not) with its chats and the rename, which only the sidebar has the rows for. */
   rail?: (sidebar: { spaces: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
 }) {
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
-  // The list a dragged row would drop in, the row it goes before (null: last), and where its line draws.
-  const [drop, setDrop] = useState<{ zone: string; before: string | null; y: number } | null>(null);
   // The last nav stays drawn while it fades out, then goes.
   const lastNav = useRef(nav);
   if (nav) lastNav.current = nav;
@@ -135,106 +119,88 @@ export function AppSidebar({
   const pickedList = usePicked();
   const picks = useMemo(() => new Set(pickedList.map((each) => each.id)), [pickedList]);
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  // The foot's icons in the order dragged, till Rust's list comes back with it.
-  const [ordered, setOrdered] = useState<string[] | null>(null);
-  const rustOrder = projects.map((each) => each.id).join(" ");
-  useEffect(() => setOrdered(null), [rustOrder]);
-  const orderProjects = (ids: string[]) => {
-    setOrdered(ids);
-    ask({ op: "run", args: ["projects", "order", ...ids] }, (reply) => {
-      if (reply.ok) return;
-      setOrdered(null);
-      showToast(`Couldn't move the project: ${reply.message ?? reply.error ?? "it failed"}`, { tone: "error" });
-    });
-  };
-  // Every space, All first then the projects in their order: the Library's. Those in the sidebar are its spaces: the foot's icons, the switcher's rows and ⌃1–9.
-  const everySpace = useMemo<Space[]>(() => {
+  const seen = useSpaces();
+  const draft = draftSpace.use();
+  const naming = namingSpace.use();
+  const more = expanded.use();
+  // Every project with its chats, in Rust's order: the Library's.
+  const everyProject = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
-    // One not dragged goes after those dragged, as Rust puts it.
-    const rank = (id: string) => (ordered ? ordered.indexOf(id) + 1 || ordered.length + 1 : 0);
-    const live = projects.filter((project) => !leaving.has(project.id)).toSorted((a, b) => rank(a.id) - rank(b.id));
-    return [{ id: ALL, rows: all }, ...live.map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }))];
-  }, [shown, projects, leaving, ordered]);
-  const spaces = useMemo(() => everySpace.filter((each) => !each.project?.out_of_sidebar), [everySpace]);
-  const spaceAt = Math.max(spaces.findIndex((each) => each.id === space), 0);
-  const current = spaces[spaceAt]!;
-  const newPage = useNewProjectStep(projects, space, viewport, track);
-  const spaceIds = useMemo(() => spaces.map((each) => each.id), [spaces]);
-  const slideIds = useMemo(() => (newPage.active ? [...spaceIds, NEW_SPACE] : spaceIds), [spaceIds, newPage.active]);
-  const activeSlideId = newPage.active ? NEW_SPACE : current.id;
-  const at = newPage.active ? spaces.length : spaceAt;
-  // Each space's sorted sections, favourites and keyboard-walk order, pre-built so every slide stays ready during a swipe.
-  const laid = useMemo(
-    () =>
-      spaces.map((each) => {
-        const sorted = each.rows.toSorted(byLastSend);
-        const favourites = sorted.filter((row) => row.pinned).toSorted(byPin);
-        const rest = sorted.filter((row) => !row.pinned);
-        if (!each.project) {
-          const needs = rest.filter(needsYou);
-          const working = rest.filter((row) => row.mark === "working");
-          const quiet = rest.filter((row) => !needsYou(row) && row.mark !== "working");
-          const sections: [string, SessionRow[]][] = [
-            ["Needs you", needs],
-            ["Working", working],
-            ["Quiet", quiet],
-          ];
-          return { sections, favourites, order: [...favourites, ...needs, ...working, ...quiet] };
-        }
-        return { sections: [["", rest]] as [string, SessionRow[]][], favourites, order: [...favourites, ...rest] };
-      }),
-    [spaces],
-  );
+    return projects.filter((project) => !leaving.has(project.id)).map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }));
+  }, [shown, projects, leaving]);
+  // The Inbox, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
+  const slides = useMemo<Space[]>(() => {
+    const all = shown ?? NO_ROWS;
+    const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
+    const hidden = (row: SessionRow) => row.project !== null && !listed.some((each) => each.id === row.project);
+    return [
+      { id: ALL, rows: all },
+      ...(draft ? [...seen.list, draft] : seen.list).map((each) => ({
+        id: each.id,
+        space: each,
+        projects: listed.filter((project) => seen.ofProject(project) === each.id),
+        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id),
+      })),
+    ];
+  }, [shown, everyProject, seen, draft]);
+  const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
+  const creating = draft !== null && space === draft.id;
+  const current = slides[spaceAt]!;
+  // ⌘K and the Library list projects not added yet: looked for as the app starts.
+  useWarmProjects();
+  // Left untouched, a new space goes as soon as another shows.
+  const was = useRef(space);
+  useEffect(() => {
+    if (draft && was.current === draft.id && space !== draft.id) {
+      draftSpace.set(null);
+      draftPicks.set([]);
+    }
+    was.current = space;
+  }, [space, draft]);
+  const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
+  // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
+  const snoozeOpen = snoozedOpen.use();
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
   const goSlide = useCallback(
     (index: number) => {
-      if (index === spaces.length) return newPage.open();
-      newPage.close();
-      if (spaces[index]) onSpace(spaces[index].id);
+      if (slides[index]) onSpace(slides[index].id);
     },
-    [spaces, onSpace, newPage.open, newPage.close],
+    [slides, onSpace],
   );
-  const cssTint = useCallback((index: number) => getComputedStyle(document.documentElement).getPropertyValue(TINTS[index]!), []);
+  // As theme.css's [data-tint] works it out, the tile eased into the ground by the space's intensity: read off a probe.
+  const cssTint = useCallback((index: number, intensity?: number | null) => {
+    const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
+    probe.dataset.tint = String(index);
+    if (intensity == null) delete probe.dataset.intensity;
+    else probe.dataset.intensity = String(intensity);
+    return getComputedStyle(probe).getPropertyValue("--tint");
+  }, []);
   const tintAt = useCallback(
     (index: number) => {
-      if (index === spaces.length) return cssTint(newPage.tint);
-      const project = spaces[index]?.project;
-      return project ? cssTint(tintOf(project)) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
+      if (index === slides.length) return cssTint(nextProjectTint(seen.list));
+      const own = slides[index]?.space;
+      return own ? cssTint(tintOf(own), own.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
-    [spaces, newPage.tint, cssTint],
+    [slides, seen.list, cssTint],
   );
+  const makeSpace = useCallback(() => newSpace(seen.list), [seen.list]);
+  // Past the last space a swipe makes a new one; while one is new, it's the last slide.
   const newStep = useMemo(
-    () => ({ open: newPage.active, tint: () => cssTint(newPage.nextTint), onOpen: newPage.open, onSettled: newPage.settled }),
-    [newPage.active, cssTint, newPage.nextTint, newPage.open, newPage.settled],
+    () => ({ open: Boolean(draft), tint: () => cssTint(nextProjectTint(seen.list)), onOpen: makeSpace }),
+    [draft, cssTint, seen.list, makeSpace],
   );
-  const { cancel: cancelSwipe, clearTint } = useSpaceSwipe(column, viewport, track, band, edge, activeSlideId, at, slideIds, goSlide, tintAt, newStep);
-  useLanding(newPage, space, viewport, track);
-  const handleDraftTint = useCallback(
-    (tint: number | null) => {
-      if (tint === null) return;
-      clearTint();
-      newPage.setDraftTint(tint);
-    },
-    [clearTint, newPage.setDraftTint],
-  );
+  const { cancel: cancelSwipe } = useSpaceSwipe(column, viewport, track, band, edge, current.id, spaceAt, spaceIds, goSlide, tintAt, newStep);
+  useLanding(space, viewport, track);
   const pickSpace = useCallback(
     (id: string) => {
-      if (newPage.activeRef.current) {
-        newPage.close();
-        if (id !== current.id) onSpace(id);
-        return;
-      }
       if (id === current.id) cancelSwipe(spaceAt);
       else onSpace(id);
     },
-    [current.id, spaceAt, cancelSwipe, onSpace, newPage.activeRef, newPage.close],
+    [current.id, spaceAt, cancelSwipe, onSpace],
   );
-  const clickNew = useCallback(() => {
-    if (newPage.activeRef.current) cancelSwipe(spaces.length);
-    else newPage.open();
-  }, [cancelSwipe, spaces.length, newPage.activeRef, newPage.open]);
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
   // Rows moving to their place or coming in inside the active space, on the row spring; not as the space changes.
@@ -244,12 +210,16 @@ export function AppSidebar({
     if (!el) return;
     const was = spots.current?.id === current.id && spots.current.tops.size > 0 ? spots.current.tops : null;
     const tops = new Map<string, number>();
-    const motion = spring(SPRINGS.row);
-    for (const row of el.querySelectorAll<HTMLElement>("[data-row-id]")) {
+    // A folder opening or closing moves them its own way, once.
+    const motion = nextMove.how ?? spring(SPRINGS.row);
+    nextMove.how = undefined;
+    // Each row, and each folder's and group's own row.
+    for (const row of el.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
+      const id = row.dataset.rowId ?? row.dataset.flip!;
       let top = 0;
       for (let node: HTMLElement | null = row; node && node !== el; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
-      tops.set(row.dataset.rowId!, top);
-      const before = was?.get(row.dataset.rowId!);
+      tops.set(id, top);
+      const before = was?.get(id);
       if (!was || before === top) continue;
       if (before === undefined) row.animate([{ opacity: 0 }, { opacity: 1 }], motion);
       else row.animate([{ translate: `0 ${before - top}px` }, { translate: "0" }], motion);
@@ -259,8 +229,8 @@ export function AppSidebar({
 
   // Holding ⌘: the first nine rows' ⌘1–9.
   const commandHeld = useCommandHeld();
-  const latestRef = useRef({ order, active, activeRow, onOpen, current, spaces });
-  latestRef.current = { order, active, activeRow, onOpen, current, spaces };
+  const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
+  latestRef.current = { order, active, activeRow, onOpen, current, slides, pickedList };
   const reveal = useCallback((id: string) => requestAnimationFrame(() => viewport.current?.querySelector(`[data-space-active] [data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" })), []);
   useEffect(() => {
     if (activeRow) reveal(activeRow.id);
@@ -285,7 +255,29 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
       };
-      // ⌘1–9 the first nine rows; ⌃1–9 the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
+      // U and E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
+      // the picked rows, else the focused one; never under the commander, a sheet, a dialog or a menu.
+      const focused = document.activeElement?.closest("[data-sidebar=sidebar] [data-row-id]")?.getAttribute("data-row-id");
+      const triage = !!focused && !typing(document.activeElement) && !tabsBlocked();
+      const targets = cur.pickedList.length > 0 ? cur.pickedList : cur.order.filter((each) => each.id === focused);
+      const markUnread = () => {
+        const done = targets.filter((each) => each.finished > 0);
+        const on = !done.every((each) => each.mark === "unread");
+        for (const each of done) unread(each, on);
+      };
+      // The row below the last of them, else above the first: the keyboard stays in the list.
+      const archiveNext = () => {
+        const gone = new Set(targets.map((each) => each.id));
+        const at = cur.order.findLastIndex((each) => gone.has(each.id));
+        const next = cur.order.slice(at + 1).find((each) => !gone.has(each.id)) ?? cur.order.slice(0, at).findLast((each) => !gone.has(each.id));
+        archiveRows(targets);
+        if (!next || at < 0) return;
+        cur.onOpen(next.id);
+        reveal(next.id);
+        // Focus follows, so the next E or U lands on it.
+        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > div > button`)?.focus());
+      };
+      // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
       const digit = Number(event.key);
       const nth = cur.order[digit - 1];
       const action = Object.entries({
@@ -293,10 +285,12 @@ export function AppSidebar({
         "next-session": () => step(1),
         "previous-session": () => step(-1),
         "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
-        "show-space": digit >= 1 && digit <= 9 && (() => cur.spaces[digit - 1] && pickSpace(cur.spaces[digit - 1]!.id)),
-        clear: !newPage.activeRef.current && cur.current.project && (() => archiveRows(cur.current.rows.filter(finished))),
+        "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
+        clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
+        "mark-unread": triage && targets.length > 0 && markUnread,
+        "archive-next": triage && targets.length > 0 && archiveNext,
       }).find(([id, run]) => run && matches(event, id))?.[1];
       if (!action) return;
       event.preventDefault();
@@ -313,49 +307,47 @@ export function AppSidebar({
     return () => askRename.removeEventListener("ask", open);
   }, []);
 
+  useNewChatInFolder(active);
+  // New Folder from a chat's menu: where the chat is, holding it.
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  const newFolderOf = useCallback((each: SessionRow) => {
+    const { ofRow, within, folders } = seenRef.current;
+    // A run in a live folder: the new one beside that folder, the run taken out.
+    const at = folders.find((one) => one.id === within(each));
+    void newFolder({ space: ofRow(each), project: each.project, parent: (at?.live ? at.parent : at?.id) ?? null, place: placeOf(each) }, [each.id]);
+  }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
-  const row = (each: SessionRow, badged: boolean) => (
-    <SessionRowItem key={each.id} row={each} project={each.project === null ? undefined : projectOf.get(each.project)} active={page === null && each.id === active} badged={badged} offline={offline} onOpen={onOpen} picked={picks.has(each.id)} onClick={handleRowClick} onRename={setRenaming} keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined} />
+  const spaceOf = (each: SessionRow) => slides.find((slide) => slide.id === seen.ofRow(each))?.space;
+  const row = (each: SessionRow, badged: boolean, indent = 0) => (
+    <SessionRowItem
+      key={each.id}
+      row={each}
+      indent={indent}
+      onNewFolder={current.space && !each.pinned && !each.archived ? newFolderOf : undefined}
+      project={each.project === null ? undefined : projectOf.get(each.project)}
+      active={each.id === active}
+      badged={badged}
+      badge={badged && !current.space ? spaceOf(each) : undefined}
+      offline={offline}
+      onOpen={onOpen}
+      picked={picks.has(each.id)}
+      onClick={handleRowClick}
+      onRename={setRenaming}
+      keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined}
+    />
   );
-  // A row dragged among the favourites pins it there, among the rest places it, unpinned (iKtFT); its line shows
-  // where. In All, a row moves only within its own section.
-  const dropZone = (zone: string, rows: SessionRow[], pinning: boolean) => ({
-    "data-drop": drop?.zone === zone || undefined,
-    style: (drop?.zone === zone ? { "--drop-y": `${drop.y}px` } : undefined) as CSSProperties | undefined,
-    onDragOver: (event: DragEvent<HTMLElement>) => {
-      if (!event.dataTransfer.types.includes(ROW_DRAG) || (!current.project && !rows.some((each) => each.id === held.id))) return;
-      event.preventDefault();
-      const items = [...event.currentTarget.querySelectorAll<HTMLElement>(":scope > [data-row-id]")];
-      const next = items.find((each) => each.getBoundingClientRect().top + each.offsetHeight / 2 > event.clientY);
-      const last = items.at(-1);
-      const y = next ? next.offsetTop : last ? last.offsetTop + last.offsetHeight : 0;
-      const before = next?.dataset.rowId ?? null;
-      // A tap on the trackpad at each new place it would drop.
-      if (drop?.zone !== zone || drop.before !== before) window.brigadier?.haptic("generic");
-      if (drop?.zone !== zone || drop.before !== before || drop.y !== y) setDrop({ zone, before, y });
-    },
-    onDragLeave: (event: DragEvent) => !event.currentTarget.contains(event.relatedTarget as Node) && setDrop(null),
-    onDrop: (event: DragEvent) => {
-      setDrop(null);
-      const dropped = current.rows.find((each) => each.id === event.dataTransfer.getData(ROW_DRAG));
-      if (!dropped || !drop) return;
-      const others = rows.filter((each) => each.id !== dropped.id);
-      const from = rows.indexOf(dropped);
-      if (drop.before === dropped.id || (from !== -1 && others[from]?.id === (drop.before ?? undefined))) return;
-      const at = keyAt(others, drop.before, pinning ? (each) => each.pinned! : placeOf);
-      if (pinning) return pin(dropped, true, at);
-      if (current.project && dropped.pinned) pin(dropped, false);
-      place(dropped, at);
-    },
-  });
+  const zone = useDropZones(current.rows);
+  // A new space is kept by what's moved into it.
+  const into = (to: string) => (to === draft?.id ? keepDraft() : Promise.resolve(true));
   return (
     <SidebarPanel
       rail={
         <div ref={library} className="h-full">
-          {rail?.({ spaces: everySpace, onRename: setRenaming })}
+          {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], onRename: setRenaming })}
         </div>
       }
       // A tile or a row's Pin or Archive gives as it's pressed, springing back.
@@ -369,97 +361,61 @@ export function AppSidebar({
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
-          <Pins active={active} rows={shown} />
-          <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
-            <div ref={track} className="flex h-full w-full will-change-transform">
-              {spaces.map((each, index) => {
-                const { sections, favourites } = laid[index]!;
-                const slideProject = each.project;
-                const isHere = !newPage.active && index === spaceAt;
-                return (
-                  <div key={each.id} data-space-id={each.id} data-space-active={isHere || undefined} inert={!isHere} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4">
-                    <SpaceHeader spaces={spaces} current={each} active={active} onSpace={pickSpace} onNewProject={clickNew} />
-                    {slideProject && <AddStrip project={slideProject} tuning={newPage.tuning === each.id} onDone={() => newPage.setTuning(null)} />}
-                    <div data-space-list className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-                      {shown === undefined ? (
-                        <Loading />
-                      ) : each.rows.length === 0 ? (
-                        <EmptySpace project={slideProject} />
-                      ) : slideProject ? (
-                        <>
-                          <ul {...(isHere ? dropZone("pin", favourites, true) : undefined)} className={cx("sidebar-drop flex flex-col gap-px", favourites.length === 0 && "min-h-2")}>
-                            {favourites.map((item) => row(item, false))}
-                          </ul>
-                          <ClearLine rows={each.rows} />
-                          <ul {...(isHere ? dropZone("rest", sections[0]![1], false) : undefined)} className="sidebar-drop flex flex-1 flex-col gap-px">
-                            {sections[0]![1].map((item) => row(item, false))}
-                            <li>
-                              <NavRow className="text-faint-foreground" onClick={() => newSession(slideProject.id)}>
-                                <Plus />
-                                New session
-                              </NavRow>
-                            </li>
-                          </ul>
-                        </>
-                      ) : (
-                        <>
-                          {/* Pinned sessions sit under the header here too, each with its project's badge. */}
-                          {favourites.length > 0 && (
-                            <ul {...(isHere ? dropZone("pin", favourites, true) : undefined)} className="sidebar-drop flex flex-col gap-px">
-                              {favourites.map((item) => row(item, true))}
-                            </ul>
-                          )}
-                          {sections.map(([title, items]) => items.length > 0 && (
-                            <section key={title}>
-                              <SectionLabel>{title}</SectionLabel>
-                              <ul {...(isHere ? dropZone(title, items, false) : undefined)} className="sidebar-drop flex flex-col gap-px">
-                                {items.map((item) => row(item, true))}
-                              </ul>
-                            </section>
-                          ))}
-                          <NavRow className="text-faint-foreground" onClick={newChat}>
-                            <Plus />
-                            New session
-                          </NavRow>
-                        </>
-                      )}
-                    </div>
+          {/* New space's Create page, in the column the space will live in; its list kept under it for the swipe. */}
+          <div className="grid min-h-0 flex-1 grid-rows-1">
+            <div inert={creating} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", creating && "invisible")}>
+              <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
+              <Pins active={active} rows={shown} />
+              <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
+                {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
+                <div className="sidebar-slides flex min-w-0 flex-1">
+                  <div ref={track} className="flex h-full w-full will-change-transform">
+                    {slides.map((each, index) => (
+                      <Slide
+                        key={each.id}
+                        each={each}
+                        laid={laid[index]!}
+                        here={index === spaceAt}
+                        slides={slides}
+                        active={active}
+                        loading={shown === undefined}
+                        naming={naming === each.id}
+                        onSpace={pickSpace}
+                        row={row}
+                        zone={zone}
+                      />
+                    ))}
                   </div>
-                );
-              })}
-              {newPage.mounted && (
-                <div
-                  key={NEW_SPACE}
-                  data-space-id={NEW_SPACE}
-                  data-space-active={newPage.active || undefined}
-                  inert={!newPage.active}
-                  className="flex h-full w-full shrink-0 flex-col px-2.5"
-                >
-                  <NextSpace key={newPage.epoch} initial={newPage.query} next={newPage.nextTint} active={newPage.active} offline={offline} onPreview={handleDraftTint} onCancel={newPage.close} />
                 </div>
-              )}
+                <div ref={edge} aria-hidden className="sidebar-new-edge" />
+                <div ref={band} aria-hidden className="sidebar-new-band">
+                  <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                    <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                    <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+                  </svg>
+                </div>
+              </div>
             </div>
-            <div ref={edge} aria-hidden className="sidebar-new-edge" />
-            <div ref={band} aria-hidden className="sidebar-new-band">
-              <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
-                <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
-                <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
-              </svg>
-            </div>
+            {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
-            spaces={spaces}
+            spaces={slides}
             current={current.id}
+            draft={draft?.id ?? null}
             active={active}
-            newActive={newPage.active}
-            newTint={newPage.tint}
             onSpace={pickSpace}
-            onNewProject={clickNew}
-            onOrder={orderProjects}
-            onJoin={(id, project) => {
-              const dropped = shown?.find((each) => each.id === id);
-              if (dropped && dropped.project !== project) join(dropped, project);
+            onNewSpace={makeSpace}
+            onOrder={(ids) => void orderSpaces(ids)}
+            onChat={(id, to) => {
+              const held = shown?.find((each) => each.id === id);
+              if (!held) return undefined;
+              const from = seen.ofRow(held);
+              if (to && to !== ALL && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
+              return { at: from, loose: !held.project };
+            }}
+            onProject={(id, to) => {
+              const project = projectOf.get(id);
+              if (project && to !== ALL && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
             }}
           />
         </div>
@@ -473,21 +429,17 @@ export function AppSidebar({
           </div>
         )}
       </div>
+      <HeldChip />
       <DeleteAsk />
+      <DeleteSpaceAsk
+        counts={(id) => {
+          const slide = slides.find((each) => each.id === id);
+          return { projects: slide?.projects?.length ?? 0, chats: slide?.rows.filter((each) => !each.project).length ?? 0 };
+        }}
+      />
       <LabelAsk />
       <ProjectAsk />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>
-  );
-}
-
-/** Rows to come, until the first list arrives. */
-function Loading() {
-  return (
-    <div role="status" aria-label="Loading sessions" className="flex flex-col gap-1 px-2 pt-2">
-      {[0, 1, 2].map((each) => (
-        <Skeleton key={each} className="h-6" />
-      ))}
-    </div>
   );
 }

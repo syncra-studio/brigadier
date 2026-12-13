@@ -29,12 +29,12 @@ export type Exchange = {
 };
 
 /** A session the app no longer has (deleted): named plainly. */
-export const UNKNOWN_SESSION = "a session";
+export const UNKNOWN_SESSION = "a chat";
 
 /** A session by its id, named from the app's rows: "New session" till it has a title, "a session" once it's gone. */
 export function peerOf(session: string, rows: readonly { id: string; title: string }[]): PeerRef {
   const row = rows.find((r) => r.id === session);
-  return row ? { session, title: row.title || "New session" } : { session, title: UNKNOWN_SESSION, gone: true };
+  return row ? { session, title: row.title || "New chat" } : { session, title: UNKNOWN_SESSION, gone: true };
 }
 
 /** "A", "A and B", "A, B and C": each session once. */
@@ -107,10 +107,10 @@ export function sessionSendWords(state: SessionSendState): string {
 
 /** The caption over a message another session sent: "Sent by API work from another session"; one of this session's
  * workers, "Sent by API work, a worker of this session" [D394]. */
-export const sentByCaption = (title: string, worker = false) => `Sent by ${title}${worker ? ", a worker of this session" : " from another session"}`;
+export const sentByCaption = (title: string, worker = false) => `Sent by ${title}${worker ? ", a worker of this chat" : " from another chat"}`;
 
 /** Proposed: why a message reads uncertain. */
-export const UNSURE = "Its session didn’t confirm it, so it wasn’t sent again.";
+export const UNSURE = "Its chat didn’t confirm it, so it wasn’t sent again.";
 
 /** A stopped message's row: the hop limit's words are 4.2's; the rate limit's proposed. */
 export const HOPS_STOPPED = "Stopped after 8 hops";

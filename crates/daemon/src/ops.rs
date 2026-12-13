@@ -20,7 +20,7 @@ use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 63] = [
+const ROUTED: [&str; 67] = [
     // Computer use [D913], Simulators, Voice [D151], Warm [D202], and routed CLI verbs.
     "computer",
     "sim",
@@ -39,7 +39,11 @@ const ROUTED: [&str; 63] = [
     "seen",
     "rename",
     "pin",
+    "snooze",
     "pins",
+    "space",
+    "folder",
+    "schedule",
     "place",
     "join",
     "label",
@@ -162,15 +166,7 @@ pub(super) fn serve(
                 let partial = req["partial"] == true;
                 let ready = s.ready && (partial || !s.indexing);
                 if ready {
-                    let _ = out.send(snapshot(
-                        &re,
-                        s.n,
-                        &s.rows,
-                        &s.projects,
-                        &s.lid,
-                        s.indexing,
-                        s.usage,
-                    ));
+                    let _ = out.send(snapshot(&re, &s));
                 }
                 let waiting = (!ready).then_some(re);
                 s.subs.insert(
@@ -344,7 +340,7 @@ pub(super) fn serve(
             }
             // This connection's page runs the agents' browser calls, pushed as `{"browser": …}` [D516].
             "browser" => {
-                brigadier::browser::page(conn, out.clone());
+                brigadier::browser::page(conn, out.clone(), req["chat"].as_str().unwrap_or(""));
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // Brigadier Computer Use, connected out: the driver's calls go to it, its answers come back [D913].

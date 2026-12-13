@@ -242,7 +242,7 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
       <StepHeader title="Connect your agents" description={description} />
-      <div className="scroll-gutter-both mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+      <div className="scroll-gutter-both mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-2">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
           {error && (

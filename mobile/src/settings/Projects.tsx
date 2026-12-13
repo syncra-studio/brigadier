@@ -166,7 +166,7 @@ export function Project({ id }: { id: string }) {
         </Row>
         <Pick label="Use an image from your computer" onPress={() => setPickIcon(true)} />
       </Section>
-      <Section title="Sessions">
+      <Section title="Chats">
         <Row label={W.trust.label} line={W.trust.line} error={failed.trusted}>
           <Toggle label={W.trust.label} on={project.trusted === true} onChange={(on) => set("trusted", W.trust.label, "--trusted", String(on), on ? "On" : "Off")} />
         </Row>

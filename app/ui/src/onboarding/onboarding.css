@@ -146,9 +146,10 @@
   animation-delay: calc(var(--onboarding-stagger) * 3);
 }
 
-/* An installed agent's card on its own surface (theme.css), its mark in the card's ink. */
+/* An installed agent's card on its own surface (theme.css), its mark in the card's ink; the surface spans its
+   clear border, or a gradient's other end repeats into it as a line. */
 .agent-card[data-brand] {
-  background: var(--agent-card);
+  background: var(--agent-card) border-box;
   color: var(--agent-card-ink);
 }
 

@@ -320,7 +320,7 @@ function SimulatorsView({
       {onAdd && (
         <SettingsSection title={DW.devices}>
           <SettingsCard>
-            <SettingsRow icon={<Plus />} label="Create a device" description="New devices are shared across all sessions.">
+            <SettingsRow icon={<Plus />} label="Create a device" description="New devices are shared across all chats.">
               <div className="flex items-center gap-2">
                 {MAC && ios && (
                   <Button variant="soft" size="sm" disabled={runtime.kind !== "ready"} onClick={() => onAdd("ios")}>

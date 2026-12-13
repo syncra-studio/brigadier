@@ -54,5 +54,5 @@ export const PeerMessageBlock: FC<{ from: PeerRef | null; text: string; at: numb
 
 /** A queued row another session sent: who it is from. */
 export function FromPeer({ title }: { title: string | null }) {
-  return <span className="min-w-0 shrink-8 truncate text-xs text-muted-foreground">From {title ?? "another session"}</span>;
+  return <span className="min-w-0 shrink-8 truncate text-xs text-muted-foreground">From {title ?? "another chat"}</span>;
 }

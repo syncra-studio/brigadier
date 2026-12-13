@@ -53,7 +53,7 @@ fn hold() -> Command {
         "--what=idle"
     })
     .args(["--mode=block", "--who=Brigadier"])
-    .args(["--why=Sessions are working", "tail", "--pid"])
+    .args(["--why=Chats are working", "tail", "--pid"])
     .args([&process::id().to_string(), "-f", "/dev/null"]);
     c
 }
@@ -87,7 +87,7 @@ fn screen(held: &mut Screen, on: bool) {
         *held = held.take().filter(|_| on);
         return;
     }
-    let why = "Sessions are working";
+    let why = "Chats are working";
     let inhibit = async {
         let conn = zbus::Connection::session().await?;
         let saver = "org.freedesktop.ScreenSaver";

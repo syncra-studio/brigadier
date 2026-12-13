@@ -96,7 +96,7 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
             .is_some_and(|caps| caps.iter().any(|c| c == "switch"))
     {
         return Err(
-            json!({"ok": false, "result": "refused", "error": "old_host", "message": "This session's host is on an older build. It moves to the new one once nothing runs."}),
+            json!({"ok": false, "result": "refused", "error": "old_host", "message": "This chat's host is on an older build. It moves to the new one once nothing runs."}),
         );
     }
     let len = ping["len"].as_u64().ok_or(changed.clone())?;

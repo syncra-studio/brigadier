@@ -141,7 +141,7 @@ pub fn choose(
         }
     }
     Err(io::Error::other(
-        "Couldn't find a valid unused branch name for this session.",
+        "Couldn't find a valid unused branch name for this chat.",
     ))
 }
 

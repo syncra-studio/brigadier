@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
+import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
@@ -26,9 +27,8 @@ type View = {
   indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
-  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
-  usage?: number;
-};
+  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */ usage?: number;
+} & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
 
 export let view: View = { daemon: undefined };
 let port: MessagePort | undefined;
@@ -46,6 +46,7 @@ export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 export const simHandlers = new Set<(frame: Record<string, any>) => void>();
 let onGit: ((frame: Record<string, any>) => void) | undefined;
 let onBrowser: ((call: Record<string, any>) => void) | undefined;
+let browserChat = "";
 
 /** The open thread's request: what the view shows beside the rows (loading, not found, an error). */
 type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
@@ -140,8 +141,10 @@ export function setGitHandler(handler: typeof onGit): void {
 /** Where agents' browser calls go: this window runs them once the daemon is told so, on each connect [D516]. */
 export function setBrowserHandler(handler: typeof onBrowser): void {
   onBrowser = handler;
-  if (view.daemon) send({ op: "browser" });
+  if (view.daemon) send({ op: "browser", chat: browserChat });
 }
+/** The chat this window shows: its agent's browser calls come here first, once this window runs them. */
+export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && view.daemon && send({ op: "browser", chat }));
 
 let threadFrame = 0;
 function flushThread(): void {
@@ -285,7 +288,7 @@ function onFrame(frame: Record<string, any>): void {
     lasting = undefined;
     set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined, stuck: undefined });
     subscribe();
-    if (onBrowser) send({ op: "browser" });
+    if (onBrowser) send({ op: "browser", chat: browserChat });
     // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
     watch(reachOf(session));
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
@@ -325,6 +328,7 @@ function onFrame(frame: Record<string, any>): void {
 
 function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
+  if (frame.spaces || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [] }));
   const all = [...rows.values()];
   if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage });
   if (prune) {
