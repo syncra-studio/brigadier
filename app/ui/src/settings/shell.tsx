@@ -106,7 +106,7 @@ export function listenToSettingsKeys(): void {
     if (command === "go" && args?.[0] !== undefined) window.location.hash = args[0];
     else if (command === "tour") startTour();
     else if (command === "replay-intro") replayIntro().catch((cause) => showToast(errorText(cause), { tone: "error" }));
-    else if (command === "feedback") void openFeedback();
+    else if (command === "feedback") void openFeedback(args?.[0]);
     else if (command === "open-profile" && args?.length === 2) openProfile(args[0]!, args[1]!);
     else if (command === "reload-profile" && args?.[0] !== undefined) reloadProfileTabs(args[0]);
     else if (command === "extensions" && args?.[0] !== undefined) openExtensionsSheet(args[0], args[1] || undefined);
