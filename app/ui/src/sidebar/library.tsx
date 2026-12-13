@@ -31,8 +31,8 @@ import { attentionOf } from "../../../shared/rows";
 import { plural, SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
- * The Library: takes the window's edge with no row above it. Its rail holds Projects, Pull requests, Notes and
- * Extensions (each its sheet) and Archive, with the traffic lights inside its top, and at its foot only a left arrow back
+ * The Library: takes the window's edge with no row above it. Its rail holds Projects, then Pull requests, Scheduled, Notes and
+ * Extensions (each its sheet), and Archive last, with the traffic lights inside its top, and at its foot only a left arrow back
  * to the sidebar and the gear.
  * Beside a hairline sits the bare pane on the window's ground, wide for Projects and ~336px for the rest.
  */
@@ -89,8 +89,8 @@ const OPENS = { pulls: () => void (window.location.hash = prPageHash()), notes: 
 const PARTS: { pane: Pane | keyof typeof OPENS; label: string; icon: ReactNode }[] = [
   { pane: "projects", label: "Projects", icon: <Stack /> },
   { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
-  { pane: "notes", label: "Notes", icon: <StickyNote /> },
   { pane: "scheduled", label: "Scheduled", icon: <Clock /> },
+  { pane: "notes", label: "Notes", icon: <StickyNote /> },
   { pane: "extensions", label: "Extensions", icon: <Plugin /> },
   { pane: "archive", label: "Archive", icon: <Archive /> },
 ];

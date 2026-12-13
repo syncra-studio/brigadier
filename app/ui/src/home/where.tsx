@@ -35,7 +35,7 @@ const shown = new Map<string, number>();
  * picked, so one visit sets all three.
  */
 export function WherePicker(props: {
-  /** Home's or the bar's: the one whose sheet stays open while Home redraws. */
+  /** Home's, the bar's or a form's: the one whose sheet stays open while Home redraws. */
   place: string;
   projects: readonly DraftProject[];
   value: DraftProject | null;
