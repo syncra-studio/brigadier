@@ -244,10 +244,13 @@ pub(super) fn shown(device: &str, s: &Screen) -> String {
 }
 
 fn shown_with_ids(device: &str, s: &Screen, ids: bool) -> String {
-    let home = s.app.is_empty() && s.items.is_empty();
+    // iOS names no app for the Home screen or a SpringBoard prompt (its label is blank or a space);
+    // only a prompt has words of its own.
+    let blank = s.app.trim().is_empty();
+    let home = blank && !s.items.iter().any(|(_, e)| e.role == "StaticText");
     let mut out = format!(
         "{device} · {}\n",
-        match s.app.is_empty() {
+        match blank {
             true if home => "the Home screen (no app in front)",
             true => "a system prompt (no app in front)",
             false => &s.app,
@@ -260,8 +263,10 @@ fn shown_with_ids(device: &str, s: &Screen, ids: bool) -> String {
         }
         out.push('\n');
     }
-    if home {
+    if home && s.items.is_empty() {
         out += HOME;
+    } else if home {
+        out += "(the Home screen: tap an app's icon, or start one with `brigadier sim launch <bundle id|package>` or `brigadier sim open <url>`)\n";
     } else if s.items.is_empty() {
         out += "(no elements: the app may still be starting; snapshot again)\n";
     }
