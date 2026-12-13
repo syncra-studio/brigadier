@@ -34,8 +34,7 @@ const TYPING_MS = 150;
 const titleOf = (row: { title: string }) => row.title || "New chat";
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const countOf = (group: Group) => {
-  const noun = group.key === "chats" ? "chat" : "session";
-  return `${group.rows.length} ${noun}${group.rows.length === 1 ? "" : "s"}`;
+  return `${group.rows.length} chat${group.rows.length === 1 ? "" : "s"}`;
 };
 
 /**
