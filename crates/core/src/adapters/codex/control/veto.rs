@@ -16,13 +16,19 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     if !crate::summary::vetoes(spec, "codex") {
         return;
     }
-    let me = me.display().to_string().replace('\'', r"'\''");
+    let q = |p: &Path| p.display().to_string().replace('\'', r"'\''");
+    let (me, flag) = (q(me), q(&crate::summary::flag(&spec.dir)));
     let (mut groups, mut state) = (vec![], serde_json::Map::new());
-    // `codex`: the shell guard's Codex part, `codex::rules::drive`.
-    for (at, verb) in ["tool", "drive codex"].into_iter().enumerate() {
-        // The shell guard waits while the build output copies in (D56), under 10 minutes.
-        let timeout = if verb == "tool" { 3 } else { 600 };
-        let handler = json!({"async": false, "command": format!("'{me}' hook {verb}"), "onFailure": "block", "timeout": timeout, "type": "command"});
+    // `tool` is skipped under skeleton renewal (no summary turn runs) and guarded by the flag
+    // otherwise; `drive codex` is the shell guard every Codex run needs (`codex::rules::drive`).
+    let mut specs = vec![];
+    if !crate::handoff::skeleton::on() {
+        specs.push((3, format!("test ! -e '{flag}' || '{me}' hook tool")));
+    }
+    // The shell guard waits while the build output copies in (D56), under 10 minutes.
+    specs.push((600, format!("'{me}' hook drive codex")));
+    for (at, (timeout, command)) in specs.into_iter().enumerate() {
+        let handler = json!({"async": false, "command": command, "onFailure": "block", "timeout": timeout, "type": "command"});
         // Codex trusts a hook by its definition's hash: keys sorted, compact (codex-rs `hook_hash`).
         let hashed = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": "*"});
         let hash: String = (Sha256::digest(hashed.to_string()).iter())
