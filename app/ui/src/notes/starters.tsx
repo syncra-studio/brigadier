@@ -22,7 +22,7 @@ const STARTERS: { icon: ComponentType<{ className?: string }>; name: string; lin
 
 export function StarterCard({ icon: Icon, name, line, ...props }: { icon: ComponentType<{ className?: string }>; name: string; line: string; onClick?: () => void; children?: ReactNode }) {
   return (
-    <button type="button" className="flex cursor-pointer flex-col items-start gap-2 rounded-settings border border-divider bg-card p-4 text-start hover:bg-fill focus-visible:focus-ring" {...props}>
+    <button type="button" className="flex cursor-pointer flex-col items-start gap-2 rounded-settings border border-divider bg-fill-subtle p-4 text-start hover:bg-fill focus-visible:focus-ring" {...props}>
       <Icon aria-hidden className="size-icon-lg text-quiet-foreground" />
       <span className="flex flex-col gap-0.5">
         <span className="text-sm font-medium text-foreground">{name}</span>
