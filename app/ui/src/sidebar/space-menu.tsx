@@ -1,10 +1,10 @@
 import { type ReactElement, type ReactNode, useState } from "react";
 
+import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { NavRow } from "../components/nav";
 import { useSidebar } from "../components/sidebar";
 import { ArrowRight, ChatCompose, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
 import { SimpleSmile } from "../icons/note";
@@ -15,10 +15,8 @@ import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
 import { setSpaceHere } from "./here";
 import { LiveFolderItems } from "./live";
-import { ProjectBadge } from "./row";
 import { SpaceMark } from "./space-mark";
-import { SectionLabel } from "./space";
-import { deleteSpace, editSpace, heldIntensity, keepDraft, newFolder, newSpace, putProject, useSpaces } from "./spaces";
+import { deleteSpace, editSpace, heldIntensity, newFolder, newSpace, putProject, useSpaces } from "./spaces";
 import { LookPopover } from "./space-look";
 import type { Space } from "../../../shared/spaces";
 
@@ -63,7 +61,7 @@ export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: 
 }
 
 /**
- * Right-clicked anywhere in a space a row's own menu doesn't take (its header, the gaps, New chat, Add project): a new
+ * Right-clicked anywhere in a space a row's own menu doesn't take (its header, the gaps, New chat): a new
  * chat, folder or project there, its "⋯" items, then New space. The Inbox's: New space only.
  */
 export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, children }: {
@@ -179,22 +177,22 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
   );
 }
 
-/** Under a new space's New chat and Add project while it holds nothing: the projects in other spaces to move in. */
-export function EmptyNewSpace({ space, projects }: { space: string; projects: Project[] }) {
-  const spaces = useSpaces();
-  const nameOf = (id: string) => spaces.list.find((each) => each.id === id)?.name ?? "";
-  const others = projects.filter((each) => !each.out_of_sidebar && spaces.ofProject(each) !== space);
-  if (others.length === 0) return null;
+/** A space with nothing in it yet: its badge, one line, New chat and Add project side by side. */
+export function SpaceWelcome({ space }: { space: Space }) {
   return (
-    <div className="flex flex-col gap-px">
-      <SectionLabel>Move a project in</SectionLabel>
-      {others.map((project) => (
-        <NavRow key={project.id} onClick={() => void keepDraft().then((kept) => kept && putProject(project, space))}>
-          <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
-          <span className="min-w-0 flex-1 truncate">{project.name}</span>
-          <span className="shrink-0 text-2xs text-faint-foreground">from {nameOf(spaces.ofProject(project))}</span>
-        </NavRow>
-      ))}
+    <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-10 pb-6 text-center">
+      <SpaceMark space={space} size="size-9 text-sm" glyph="size-1/2" />
+      <p className="text-xs text-quiet-foreground">Start a chat or bring in a project.</p>
+      <div className="flex gap-1.5">
+        <Button size="sm" onClick={() => newSession(null)}>
+          <ChatCompose />
+          New chat
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => openAddProject("", space.id)}>
+          <FolderPlus />
+          Add project
+        </Button>
+      </div>
     </div>
   );
 }

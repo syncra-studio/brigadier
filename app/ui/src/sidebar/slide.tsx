@@ -4,23 +4,22 @@ import { cx } from "../components/cx";
 import { ChevronDown } from "../icons";
 import { store } from "../onboarding/api";
 import { Skeleton } from "../components/skeleton";
-import { newChat, newSession } from "../home/start";
+import { newChat } from "../home/start";
 import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
-import { openAddProject } from "../projects/store";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
 import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
-import { Groups, type Laid, LaidGroup, layGroup, QuietRow } from "./groups";
+import { Groups, type Laid, LaidGroup, layGroup, NewChatRow, QuietRow } from "./groups";
 import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
-import { EmptyNewSpace, iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint } from "./space-menu";
+import { iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint, SpaceWelcome } from "./space-menu";
 import { draftSpace, editSpace, keepDraft, namingSpace, newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
  * One slide of the sidebar's track: the Inbox, every chat by what needs you, each badged with its space; or one of the
- * user's spaces, the Groups layout (New chat, the pinned over the Clear line: chats, whole projects and folders; Chats while it has any, each project a
- * group, Add project while it has no project), or while it holds nothing, New chat, Add project and the projects to move in.
+ * user's spaces, the Groups layout (New chat with Add project at its end, the pinned over the Clear line: chats, whole projects and folders; Chats while
+ * it has any, each project a group), or while it holds nothing, its welcome: New chat and Add project.
  */
 
 /** One of a space's pinned, by its pin's order (`key`, high first). */
@@ -69,7 +68,7 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
   return { sections: [], snoozed: [], pinned, groups, order: [...top, ...groups.flatMap((laid) => laid.shown)] };
 }
 
-export function Slide({ each, laid, here, slides, active, loading, projects, naming, onSpace, row, zone }: {
+export function Slide({ each, laid, here, slides, active, loading, naming, onSpace, row, zone }: {
   each: Space;
   laid: Lay;
   /** The slide showing, whose lists take drops. */
@@ -77,8 +76,6 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
   slides: Space[];
   active: string | null;
   loading: boolean;
-  /** Every project, for a new space's offer of those in other spaces. */
-  projects: Project[];
   naming: boolean;
   onSpace: (id: string) => void;
   row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
@@ -165,14 +162,10 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
           <>
             <SpacesHint only={only} name={space.name} />
             {each.rows.length === 0 && groups.length === 0 && pinned.length === 0 ? (
-              <>
-                <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
-                <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>
-                <EmptyNewSpace space={space.id} projects={projects} />
-              </>
+              <SpaceWelcome space={space} />
             ) : (
               <>
-                <QuietRow onClick={() => newSession(null)}>New chat</QuietRow>
+                <NewChatRow space={space.id} shown={!each.projects?.length} />
                 <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "min-h-2")}>
                   {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
                   {pinned.map((item, at) =>
@@ -186,7 +179,7 @@ export function Slide({ each, laid, here, slides, active, loading, projects, nam
                   )}
                 </ul>
                 <ClearLine rows={each.rows} />
-                <Groups groups={groups} add={!each.projects?.length} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
+                <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
                 {/* Room below to right-click for the space's menu. */}
                 <div aria-hidden className="min-h-8 flex-1" />
               </>

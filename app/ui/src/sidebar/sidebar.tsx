@@ -379,7 +379,6 @@ export function AppSidebar({
                         slides={slides}
                         active={active}
                         loading={shown === undefined}
-                        projects={projects}
                         naming={naming === each.id}
                         onSpace={pickSpace}
                         row={row}

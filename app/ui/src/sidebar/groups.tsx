@@ -6,7 +6,7 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { newSession } from "../home/start";
-import { Chat, ChevronDown, DotsHorizontal, Plus } from "../icons";
+import { Chat, ChevronDown, DotsHorizontal, FolderPlus, Plus } from "../icons";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
@@ -47,7 +47,28 @@ export function Chevron({ open }: { open: boolean }) {
   return <ChevronDown className={cx("size-icon-xs! text-faint-foreground opacity-0 transition-all group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 motion-reduce:transition-none", !open && "-rotate-90")} />;
 }
 
-/** A quiet row a list starts or ends with: New chat, Add project. */
+/** A space's New chat, Add project a quiet folder-plus at its end: always there while the space has no project
+ *  (`shown`), else while the row is pointed at or focused. */
+export function NewChatRow({ space, shown }: { space: string; shown: boolean }) {
+  return (
+    <div className="group/row relative shrink-0">
+      <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={() => newSession(null)}>
+        <Plus />
+        New chat
+      </NavRow>
+      <span className={cx("absolute end-1 top-1/2 flex -translate-y-1/2", !shown && "pointer-events-none opacity-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100")}>
+        <Tooltip>
+          <TooltipTrigger render={<RowAction thread aria-label="Add project" onClick={() => openAddProject("", space)} />}>
+            <FolderPlus />
+          </TooltipTrigger>
+          <TooltipContent side="right">Add project</TooltipContent>
+        </Tooltip>
+      </span>
+    </div>
+  );
+}
+
+/** A quiet row a list ends with: the Inbox's New chat. */
 export function QuietRow({ children, onClick }: { children: string; onClick: () => void }) {
   return (
     <NavRow className="shrink-0 text-faint-foreground hover:text-foreground" onClick={onClick}>
@@ -127,14 +148,13 @@ export function LaidGroup({ laid, under, className, ...level }: Omit<LevelProps,
   );
 }
 
-/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add), then Add project while the space has none (`add`). A pinned project let go here is unpinned. */
-export function Groups({ groups, under, add, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; add: boolean; drop: DropZone }) {
+/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add). A pinned project let go here is unpinned. */
+export function Groups({ groups, under, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; drop: DropZone }) {
   return (
     <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned))} className="sidebar-drop flex flex-col gap-2 pb-2">
       {groups.map((laid) => (
         <LaidGroup key={laid.key} laid={laid} under={laid.project && under(laid.project)} {...level} />
       ))}
-      {add && <QuietRow onClick={() => openAddProject()}>Add project</QuietRow>}
     </div>
   );
 }
