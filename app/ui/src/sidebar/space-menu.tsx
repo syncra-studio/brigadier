@@ -32,7 +32,7 @@ const SpaceBadge = ({ space }: { space: Space }) => <ProjectBadge name={space.na
 export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: boolean; onRename: () => void }) {
   return (
     <>
-      <DropdownMenuItem onClick={() => openAddProject()}>
+      <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>

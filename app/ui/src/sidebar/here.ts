@@ -12,13 +12,19 @@ const KEY = "sidebar.space";
 // JSON, as windows/ and the stored settings read it; a bare id, as an earlier build wrote, still reads.
 const read = (raw: string | null) => (raw?.startsWith('"') ? (JSON.parse(raw) as string) : raw);
 let here = read(sessionStorage.getItem(KEY)) ?? read(localStorage.getItem(KEY));
+// The space this window was on before the Inbox.
+let last = here === ALL ? null : here;
 const listeners = new Set<() => void>();
 
 /** The space showing, as kept: null before any was picked. */
 export const spaceHere = () => here;
 
+/** Where an add from this window goes: its space, or on the Inbox the one it was on last; null: the first. */
+export const spaceToAdd = () => (here === ALL ? last : here);
+
 export function setSpaceHere(id: string): void {
   if (id === here) return;
+  if (here !== ALL) last = here;
   here = id;
   sessionStorage.setItem(KEY, JSON.stringify(id));
   localStorage.setItem(KEY, JSON.stringify(id));

@@ -1,5 +1,5 @@
 import { run, store } from "../onboarding/api";
-import { spaceHere } from "../sidebar/here";
+import { spaceToAdd } from "../sidebar/here";
 import { addProject } from "./projects";
 
 /** What a chosen folder is, as Rust checked it [D165]. */
@@ -45,8 +45,8 @@ export type Source = {
 export const addSheet = store({ open: false, path: "", space: null as string | null });
 
 /** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill, the Library [D165]. */
-export function openAddProject(path = ""): void {
-  addSheet.set({ open: true, path, space: spaceHere() });
+export function openAddProject(path = "", space = spaceToAdd()): void {
+  addSheet.set({ open: true, path, space });
 }
 
 /** Project settings: open, on which project; its own id stays while it closes. */
