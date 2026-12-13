@@ -1230,6 +1230,11 @@
   &:where([data-slot="composer-card"]) {
     box-shadow: var(--shadow-composer);
   }
+  /* Glass on glass stacks into a dark slab: a composer's card in a dialog is a field of the dialog's, its glass showing through. */
+  :where(.glass) &:where([data-slot="composer-card"]) {
+    background-color: var(--color-fill);
+    backdrop-filter: none;
+  }
 }
 
 /* A dialog's card corners; a confirm's are rounder. A plain confirm (no more lines) is small and centred, its
@@ -1276,6 +1281,12 @@
 @utility mockup-at {
   left: calc(attr(data-x type(<number>), 0) * 100%);
   top: calc(attr(data-y type(<number>), 0) * 100cqw);
+}
+/* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
+   at most 62vh tall: the field and Send stay in view under it. */
+@utility feedback-shot {
+  width: min(100% - --spacing(6), 62vw);
+  margin-inline: auto;
 }
 /* The tour's spotlight (onboarding/tour.tsx): the window dimmed as behind a dialog but round the part it lights,
    placed where it measures that part [D3109]. */
@@ -1522,9 +1533,6 @@
   /* The close X, centred in the strip the sheet keeps for it (SHEET_FRAME's end padding). */
   & > [data-slot="dialog-close"] {
     inset-inline-end: --spacing(3.5);
-  }
-  & [data-slot="settings-card"] {
-    background-color: var(--color-fill-subtle);
   }
   & [data-slot="scroll-fade"],
   & [data-slot="settings-page"] > .app-drag {
@@ -1859,9 +1867,6 @@
     & > nav {
       background: none;
     }
-    & [data-slot="settings-card"] {
-      background-color: var(--color-fill-subtle);
-    }
     & [data-slot="scroll-fade"] {
       display: none;
     }
@@ -2105,7 +2110,7 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Clear on the favourites' line (iKtFT): hovered, it says how many it archives. */
+/* Clear on the pinned's line (iKtFT): hovered, it says how many it archives. */
 @utility sidebar-clear {
   display: flex;
   align-items: center;
@@ -2159,6 +2164,10 @@
 [data-sidebar="sidebar"] [data-row-id] > div > button {
   transition-property: color, background-color;
 }
+/* A sidebar row stepped into its group or folder (sidebar/row.tsx stepIn), six steps a level, its fill still the list's width. */
+[data-step-in] {
+  padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
+}
 /* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
 @utility sidebar-drop {
   position: relative;
@@ -2179,9 +2188,9 @@
   &[data-drop]::after {
     opacity: 1;
   }
-  /* Inside a folder: a step in, at its chats' titles. */
+  /* In a group or a folder: its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
   &[data-indent]::after {
-    inset-inline-start: calc(var(--spacing) * 8);
+    inset-inline-start: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
   }
 }
 /* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
@@ -2388,13 +2397,18 @@
     }
   }
 }
-/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, or wide for Projects). */
+/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane (336, wide for Projects, and for a page
+   with a list and its detail up to 90% of the window with the rail). */
 [data-library="pane"] {
   --library-pane-width: 21rem;
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 [data-library="projects"] {
   --library-pane-width: min(calc(var(--spacing) * 175), max(21rem, calc(100vw - 11rem)));
+  --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
+}
+[data-library="page"] {
+  --library-pane-width: max(21rem, calc(90vw - var(--spacing) * 28.5));
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 /* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
@@ -2452,6 +2466,20 @@
   }
   &:focus-visible {
     @apply focus-ring;
+  }
+}
+/* A page in the Library's pane (library-pages.tsx): its list bare on the Library's ground, what it opens on the
+   detail's fill, as Projects' list and the chosen project. */
+@utility library-sheet {
+  & .page-card {
+    background-color: transparent;
+  }
+  & main.page-card {
+    background-color: var(--color-fill-subtle);
+  }
+  & [data-slot="scroll-fade"],
+  & [data-slot="settings-page"] > .app-drag {
+    display: none;
   }
 }
 /* The chosen project's sessions beside the Library's Projects list. */

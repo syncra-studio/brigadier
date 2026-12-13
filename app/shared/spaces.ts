@@ -2,15 +2,16 @@
 // project) too. A folder groups chats inside a space. Rust keeps both in `spaces.json` and alone decides what is where;
 // every change is pushed to every window in the list frames, before its reply.
 
-/** A space; the list's order is the foot's. There is always one: the first run makes Main, holding everything. */
-export type Space = { id: string; name: string; /** As a project's: `emoji:<it>` or null. */ icon?: string | null; /** A place in the project colours; null: its name's. */ colour?: number | null };
+/** A space; the list's order is the foot's. There is always one: the first run makes Default, holding everything. */
+export type Space = { id: string; name: string; /** As a project's: `emoji:<it>` or null. */ icon?: string | null; /** A place in the project colours; null: its name's. */ colour?: number | null; /** Its Chats group closed. */ folded?: boolean };
 
 /**
  * A folder of chats. `project`: the project group it sits in, null in the space's loose list on top. `parent`: the
  * folder it is inside, null at the top of that list. `place` sorts it among the chats beside it (a key as a row's
  * `placed ?? sent`); it only changes by a drag. `open` is the same in every window.
  */
-export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean };
+/** `pinned`: when it was pinned, its order among its space's pinned (high first); null: not pinned. */
+export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null };
 
 /** Where a folder goes: `folder add` and `folder move` take it as JSON. */
 export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;
@@ -25,7 +26,7 @@ export const newFolderId = () => fresh("f");
 //
 // Rust's rules, the app never works these out:
 // - A project is in one space. Its chats follow it; only a loose chat moves between spaces alone.
-// - A loose-list folder takes any chat of its space; one in a project's group takes that project's chats only.
+// - A loose-list folder takes its space's loose chats; one in a project's group takes that project's chats only.
 // - A chat that leaves its folder's reach (its project or itself moved to another space, or joined another project)
 //   leaves the folder. A project's folders move with it.
 // - Deleting a folder moves its chats and folders up a level. Deleting a space moves all it holds to the space before

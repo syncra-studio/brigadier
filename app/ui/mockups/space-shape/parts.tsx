@@ -26,8 +26,15 @@ import { FOLDERS, project, rowsInSpace, within } from "./data";
 
 const noop = () => {};
 
-/** The sidebar's column (AppSidebar's, as ../spaces/parts.tsx's Column): `top` where the pill is, the pins, the space's header and list, the foot. */
-export function Column({ top, pins, header, foot, children }: { top?: ReactNode; pins: ReactNode; header: ReactNode; foot: ReactNode; children: ReactNode }) {
+/** The sidebar's column (AppSidebar's, as ../spaces/parts.tsx's Column): `top` where the pill is, the pins, the space's
+ *  header and list, the foot. `next`: mid-swipe, the next space's slide coming in, the track two fifths along. */
+export function Column({ top, pins, header, foot, children, next }: { top?: ReactNode; pins: ReactNode; header: ReactNode; foot: ReactNode; children: ReactNode; next?: { header: ReactNode; list: ReactNode } }) {
+  const slide = (head: ReactNode, list: ReactNode) => (
+    <div data-space-active className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4">
+      {head}
+      <div className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">{list}</div>
+    </div>
+  );
   return (
     <SidebarPanel>
       <div className="grid min-h-0 flex-1 grid-rows-1">
@@ -35,9 +42,11 @@ export function Column({ top, pins, header, foot, children }: { top?: ReactNode;
           {top}
           {pins}
           <div className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip">
-            <div data-space-active className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4">
-              {header}
-              <div className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
+            <div className="sidebar-slides flex min-w-0 flex-1">
+              <div className={cx("flex h-full w-full", next && "-translate-x-2/5")}>
+                {slide(header, children)}
+                {next && slide(next.header, next.list)}
+              </div>
             </div>
           </div>
           {foot}
@@ -136,6 +145,13 @@ type ListProps = {
   skip?: string;
   /** A loose chat held over this project's chats, dimmed where it was lifted from. */
   drag?: { chat: string; over: string; held: ReactNode };
+  /** The space's chats, if not the first round's. */
+  rows?: SessionRow[];
+  /** The pinned section, between New chat and the Clear line. */
+  pinned?: ReactNode;
+  /** Typed in a filter: only the chats whose title holds it, every group open, nothing else; `after` under them. */
+  query?: string;
+  after?: ReactNode;
 };
 
 /** "Chats": the loose chats and their folders, a group built as a project's: the Chat mark where the badge goes, the
@@ -185,17 +201,21 @@ const rowOf = (active: string | null, lifted?: string) =>
 
 const CHATS = { id: "chats", name: "Chats" } as Project;
 
-/** A space's list as Slide lays it (slide.tsx): New chat, the favourites over the Clear line, then today the loose chats
+/** A space's list as Slide lays it (slide.tsx): New chat, the pinned over the Clear line, then today the loose chats
  *  unheaded and each project a group; or Chats as a group above (`first`) or below (`last`) the projects, every group's
  *  rows a step in to its name. A drop does nothing: the drawing's zones are inert. */
-export function SpaceList({ space, projects, active, layout, chatsOpen = true, newRow = true, skip, drag }: ListProps) {
-  const rows = rowsInSpace(space).filter((each) => each.id !== skip).toSorted(byLastSend);
-  const nested = (id: string | null): Entry[] => nest(rows.filter((each) => each.project === id), FOLDERS, within, space, id);
+export function SpaceList({ space, projects, active, layout, chatsOpen = true, newRow = true, skip, drag, rows: given, pinned, query, after }: ListProps) {
+  const find = query?.toLowerCase();
+  const rows = (given ?? rowsInSpace(space)).filter((each) => each.id !== skip && !each.pinned && (!find || each.title.toLowerCase().includes(find))).toSorted(byLastSend);
+  // Filtered, a folder shows only while it holds a match.
+  const nested = (id: string | null): Entry[] => nest(rows.filter((each) => each.project === id), FOLDERS, within, space, id).filter((each) => !find || each.row || each.rows.length > 0);
   const loose = nested(null);
-  const groups = projects.map((each) => layGroup(project(each.id), rows.filter((row) => row.project === each.id), nested(each.id), each.open, active, []));
+  const groups = projects
+    .filter((each) => !find || rows.some((row) => row.project === each.id))
+    .map((each) => layGroup(each.id, project(each.id), rows.filter((row) => row.project === each.id), nested(each.id), each.open || Boolean(find), active, []));
   const level = { space, active, row: rowOf(active, drag?.chat), drop: () => ({}) };
   const depth = layout === "today" ? 0 : 1;
-  const laidChats = layGroup(CHATS, rows.filter((each) => !each.project), loose, chatsOpen, active, []);
+  const laidChats = layGroup("chats", CHATS, rows.filter((each) => !each.project), loose, chatsOpen, active, []);
   const chats = layout !== "today" && loose.length > 0 && (
     <ChatsGroup laid={laidChats} active={active}>
       <Level entries={laidChats.entries} parent={null} depth={1} project={null} zone="loose" {...level} />
@@ -203,17 +223,17 @@ export function SpaceList({ space, projects, active, layout, chatsOpen = true, n
   );
   return (
     <>
-      {newRow && <QuietRow onClick={noop}>New chat</QuietRow>}
-      <ul className="sidebar-drop flex min-h-2 shrink-0 flex-col gap-px" />
-      <ClearLine rows={rows} />
+      {newRow && !find && <QuietRow onClick={noop}>New chat</QuietRow>}
+      {!find && <ul className="sidebar-drop flex min-h-2 shrink-0 flex-col gap-px">{pinned}</ul>}
+      {!find && <ClearLine rows={rows} />}
       {layout === "today" && <Level entries={loose} parent={null} depth={0} project={null} zone="loose" className="min-h-2 shrink-0 pb-2" {...level} />}
       <div className={cx("flex flex-col gap-2 pb-2", depth > 0 && "step-in")}>
         {layout === "first" && chats}
         {groups.map((laid) => (
-          <Group key={laid.project.id} laid={laid} space={space} active={active}>
+          <Group key={laid.key} laid={laid} space={space} active={active}>
             <div className="relative">
-              <Level entries={laid.entries} parent={null} depth={depth} project={laid.project.id} zone={`g:${laid.project.id}`} {...level} />
-              {drag?.over === laid.project.id && (
+              <Level entries={laid.entries} parent={null} depth={depth} project={laid.key} zone={`g:${laid.key}`} {...level} />
+              {drag?.over === laid.key && (
                 <>
                   <span aria-hidden className="drop-anchor absolute start-0 top-1/2 h-0 w-3/4" />
                   {drag.held}
@@ -223,7 +243,8 @@ export function SpaceList({ space, projects, active, layout, chatsOpen = true, n
           </Group>
         ))}
         {layout === "last" && chats}
-        <QuietRow onClick={noop}>Add project</QuietRow>
+        {!find && <QuietRow onClick={noop}>Add project</QuietRow>}
+        {after}
       </div>
       <div aria-hidden className="min-h-8 flex-1" />
     </>

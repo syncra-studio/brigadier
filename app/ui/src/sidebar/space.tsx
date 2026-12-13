@@ -34,7 +34,7 @@ import { attentionOf, needsYou } from "../../../shared/rows";
 
 /** The space showing every project's sessions. */
 export { ALL } from "./here";
-/** What Clear archives: nothing running or asked of you, not a favourite. */
+/** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
 /** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
@@ -65,14 +65,36 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
   }, [active, card.folderChat, updated]);
   const many = card.folderChat && repos?.owner === active && repos.list.length > 1 ? repos.list : null;
   const branch = active && target && "session" in target && target.session.split("@")[0] === active ? source?.branch : null;
-  if (!active || !(branch || many))
+  const session = row && (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Session" className="-me-1.5" />}>
+        <SettingsSlider />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent anchor={pill} align="end">
+        <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  if (!active || !(branch || many)) {
+    if (!session)
+      return (
+        <button type="button" onClick={openSearch} className="sidebar-pill cursor-pointer text-faint-foreground hover:bg-fill-hover focus-visible:focus-ring">
+          <MagnifyingGlassSearch />
+          <span className="min-w-0 flex-1 truncate text-start">Search or start a session</span>
+          <Kbd>{keysOf("search")[0]}</Kbd>
+        </button>
+      );
+    // A session with no branch to show: Search still, and the session's own menu at its end.
     return (
-      <button type="button" onClick={openSearch} className="sidebar-pill cursor-pointer text-faint-foreground hover:bg-fill-hover focus-visible:focus-ring">
-        <MagnifyingGlassSearch />
-        <span className="min-w-0 flex-1 truncate text-start">Search or start a session</span>
-        <Kbd>{keysOf("search")[0]}</Kbd>
-      </button>
+      <div ref={pill} className="sidebar-pill">
+        <button type="button" onClick={openSearch} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-faint-foreground focus-visible:focus-ring">
+          <MagnifyingGlassSearch className="size-icon-xs shrink-0" />
+          <span className="min-w-0 flex-1 truncate">Search or start a session</span>
+        </button>
+        {session}
+      </div>
     );
+  }
   return (
     <div ref={pill} className="sidebar-pill">
       {many ? (
@@ -96,16 +118,7 @@ export function TopPill({ active, row, project, onRename }: { active: string | n
       <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1" onClick={openSearch}>
         <MagnifyingGlassSearch />
       </TooltipIconButton>
-      {row && (
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger render={<TooltipIconButton tooltip="Session" className="-me-1.5" />}>
-            <SettingsSlider />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent anchor={pill} align="end">
-            <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      {session}
     </div>
   );
 }
@@ -253,7 +266,7 @@ export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space
   return <Tray className={cx("shrink-0", size)} />;
 }
 
-/** The line under the favourites: Clear archives the space's finished sessions, saying how many on hover and asking in its place first (iKtFT). */
+/** The line under the pinned: Clear archives the space's finished sessions, saying how many on hover and asking in its place first (iKtFT). */
 export function ClearLine({ rows }: { rows: SessionRow[] }) {
   const done = rows.filter(finished);
   const [asking, setAsking] = useState(false);

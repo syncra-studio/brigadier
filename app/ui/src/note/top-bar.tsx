@@ -92,7 +92,7 @@ export function NoteFileItems({ item, pinned, sidebarPinned, onRename, onPin, on
       {onSidebarPin && (
         <DropdownMenuItem className={item} onClick={onSidebarPin}>
           {sidebarPinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
-          {sidebarPinned ? PIN_WORDS.unpinFromSidebar : PIN_WORDS.pinToSidebar}
+          {sidebarPinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
         </DropdownMenuItem>
       )}
       <DropdownMenuItem className={item} onClick={onCopy}>

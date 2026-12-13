@@ -45,10 +45,12 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-di
 let opening = false;
 /** Opens the bar with the window's screenshot, taken first, and its diagnostics; `error` is one the user is reporting. */
 export async function openFeedback(error = "") {
-  if (inSettingsWindow) return toApp("feedback", error);
+  // The bar is the main window's: Settings' and a device's windows ask it.
+  if (inSettingsWindow || new URLSearchParams(location.search).has("device")) return toApp("feedback", error);
   const now = feedback.get();
   if (opening || now.open) return;
-  if (going(now.phase)) return patch({ open: true });
+  // On its way, failed or asking: it opens where it is, its screenshot and choices kept.
+  if (going(now.phase) || (!error && now.phase.at !== "write")) return patch({ open: true });
   opening = true;
   try {
     // ⌘K, a menu or a toast closes first, so the screenshot is of the window.
@@ -96,13 +98,15 @@ export async function sendFeedback(withoutShot = false) {
     }
     const posting: Phase = { at: "busy", words: "Posting to GitHub…" };
     patch({ phase: posting });
-    const png = shot ? (await pngOf(shot, state.marks)).split(",")[1]! : null;
+    // The diagnostics as they are now: some may have come in while it checked.
+    const latest = feedback.get();
+    const png = shot ? (await pngOf(shot, latest.marks)).split(",")[1]! : null;
     picture = png;
-    const included = evidenceNames.filter((name) => !state.left.includes(name));
+    const included = evidenceNames.filter((name) => !latest.left.includes(name));
     let posted: Posted[] = [];
     await publish(run, {
       drafts: [draft],
-      evidence: evidenceOf(state),
+      evidence: evidenceOf(latest),
       included,
       png,
       posted,

@@ -191,11 +191,12 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     : selected;
   // Sync resolved model for Note chat only; never overwrites `pickedModel`.
   const same = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) => a === b || Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast);
-  // Only the composer on top writes it: Home behind the bar would undo the bar's each render, a loop.
+  // Only the composer on top writes it: Home behind the bar would undo the bar's each render, a loop. A PR's review
+  // chat over Home never writes it, for the same reason.
   const inBar = useContext(InBar);
   const behind = barOpen.use() && !inBar;
   useEffect(() => {
-    if (!mine && !behind && !same(model, draft.model)) setHomeDraft({ model });
+    if (!mine && !review && !behind && !same(model, draft.model)) setHomeDraft({ model });
   }, [behind, model, draft.model]);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);

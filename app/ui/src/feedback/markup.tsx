@@ -119,7 +119,7 @@ export function Markup({ shot, marks, add, undo, done }: { shot: Snapshot; marks
           Done
         </Button>
       </div>
-      <div className="relative mx-3 overflow-hidden rounded-surface">
+      <div className="feedback-shot relative overflow-hidden rounded-surface">
         <canvas
           ref={canvas}
           width={shot.width}

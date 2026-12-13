@@ -23,6 +23,9 @@ pub struct Space {
     /// A place in the project colours; None: its name's.
     #[serde(default)]
     pub colour: Option<u8>,
+    /// Its Chats group (the loose chats) closed, as a project's `folded`.
+    #[serde(default)]
+    pub folded: bool,
 }
 
 /// A folder of chats: in a project's group (`project`) or the space's loose list (None), inside
@@ -40,6 +43,9 @@ pub struct Folder {
     pub place: u64,
     #[serde(default = "open")]
     pub open: bool,
+    /// When it was pinned, its order among its space's pinned (high first); none: not pinned.
+    #[serde(default)]
+    pub pinned: Option<u64>,
 }
 
 fn open() -> bool {
@@ -85,6 +91,7 @@ fn main_space() -> Space {
         name: "Default".into(),
         icon: Some("emoji:🏠".into()),
         colour: None,
+        folded: false,
     }
 }
 
@@ -197,11 +204,10 @@ impl Saved {
         }
     }
 
-    /// Whether a chat may be in a folder: a loose-list one takes any chat of its space, one in a
+    /// Whether a chat may be in a folder: a loose-list one takes its space's loose chats, one in a
     /// project's group that project's chats only.
     pub fn reaches(&self, f: &Folder, id: &str, project: Option<&str>) -> bool {
-        f.space == self.of_chat(id, project)
-            && f.project.as_deref().is_none_or(|p| Some(p) == project)
+        f.space == self.of_chat(id, project) && f.project.as_deref() == project
     }
 
     /// The folder a chat is in, while archived none.

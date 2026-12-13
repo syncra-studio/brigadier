@@ -286,7 +286,7 @@ export function AppSidebar({
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
   const spaceOf = (each: SessionRow) => slides.find((slide) => slide.id === seen.ofRow(each))?.space;
-  const row = (each: SessionRow, badged: boolean, indent = false) => (
+  const row = (each: SessionRow, badged: boolean, indent = 0) => (
     <SessionRowItem
       key={each.id}
       row={each}
