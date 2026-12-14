@@ -3546,6 +3546,7 @@ const git = (dir, args) => (spawnSync('git', args, { cwd: dir, encoding: 'utf8' 
 
 // Usage as each CLI reports it at a turn's end, null where it reports none. Claude's cost is the process's
 // running total, so it starts again after a renewal: a drop starts a new sum. Codex's input holds its cached part.
+// Brigadier's Antigravity usage keeps Gemini's thinking apart from its output: it is billed as output, so counted as output.
 // parts: the tokens by kind, for pricing from a list: input (uncached), cache_read, cache_write (Claude's 5-minute), cache_write_1h, output.
 function count(usages) {
   let usd = null, base = 0, last = 0, tokens = null
@@ -3553,14 +3554,14 @@ function count(usages) {
   for (const u of usages) {
     const c = u.cost_usd ?? u.total_cost_usd
     if (typeof c === 'number') { if (c < last) base += last; last = c; usd = +(base + c).toFixed(4) }
-    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
     const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? 0
     parts.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0)
     parts.cache_read += cached
     const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
     parts.cache_write += (u.cache_creation_input_tokens ?? 0) - hour
     parts.cache_write_1h += hour
-    parts.output += u.output_tokens ?? 0
+    parts.output += (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0)
   }
   return { usd, tokens, parts }
 }
