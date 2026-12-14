@@ -124,3 +124,68 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         _ => Err(REFUSED),
     }
 }
+
+/// Validates desktop-parity `space ...` and `folder ...` sidebar organization commands from mobile.
+pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
+    let n = args.len();
+    let rest = |from: usize| args.get(from..).unwrap_or(&[]);
+    let safe_json = |raw: &str| -> Result<serde_json::Value, Fail> {
+        let v: serde_json::Value = serde_json::from_str(raw).map_err(|_| REFUSED)?;
+        if v.get("icon")
+            .and_then(|x| x.as_str())
+            .is_some_and(|s| s.starts_with("image:"))
+        {
+            return Err(REFUSED);
+        }
+        Ok(v)
+    };
+    match (a(0)?, a(1)?) {
+        ("space", "add") if n >= 3 => {
+            safe_json(a(2)?)?;
+            for id in rest(3) {
+                cx.project(id)?;
+            }
+        }
+        ("space", "edit") if n == 4 => {
+            plain(a(2)?)?;
+            safe_json(a(3)?)?;
+        }
+        ("space", "order") if n >= 3 => {
+            for id in rest(2) {
+                plain(id)?;
+            }
+        }
+        ("space", "delete") if n == 3 => plain(a(2)?)?,
+        ("space", "put") if n == 5 => {
+            plain(a(2)?)?;
+            match a(3)? {
+                "project" => cx.project(a(4)?)?,
+                "chat" => drop(cx.visible(a(4)?)?),
+                _ => return Err(REFUSED),
+            }
+        }
+        ("space", "fold") if n == 4 && matches!(a(3)?, "on" | "off") => cx.project(a(2)?)?,
+        ("folder", "add") if n >= 3 => {
+            safe_json(a(2)?)?;
+            for id in rest(3) {
+                cx.visible(id)?;
+            }
+        }
+        ("folder", "edit" | "move") if n == 4 => {
+            plain(a(2)?)?;
+            safe_json(a(3)?)?;
+        }
+        ("folder", "delete") if n == 3 => plain(a(2)?)?,
+        ("folder", "put") if n >= 4 => {
+            if a(2)? != "--out" {
+                plain(a(2)?)?;
+            }
+            for id in rest(3) {
+                cx.visible(id)?;
+            }
+        }
+        _ => return Err(REFUSED),
+    }
+    Ok(())
+}

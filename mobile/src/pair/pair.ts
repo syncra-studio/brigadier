@@ -70,7 +70,7 @@ export const isLinux = (pk = macNow()) => osOf(pk) === "linux";
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket
  * down for a moment, or turned off) keeps the old one, which then meets an offline relay after the direct paths.
  */
-export async function hello(pk: string, askOn = (req: object) => linkOf(pk).ask(req)): Promise<"ok" | Problem> {
+export async function hello(pk: string, askOn = (req: object) => linkOf(pk).ask(req), postHello = true): Promise<"ok" | Problem> {
   const r = await askOn({ op: "hello", proto: PROTO, build: Link.build });
   systems.set(pk, r.os);
   if (r.ok) {
@@ -79,8 +79,10 @@ export async function hello(pk: string, askOn = (req: object) => linkOf(pk).ask(
     else localStorage.removeItem(`removed:${pk}`);
     if (r.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
-    void register(pk);
-    void syncLiveActivityTokens(pk);
+    if (postHello) {
+      void register(pk);
+      void syncLiveActivityTokens(pk);
+    }
     return "ok";
   }
   if (r.error === "proto") return PROTO < r.proto_min ? "updatePhone" : "updateMac";
@@ -213,17 +215,16 @@ let looking: ReturnType<typeof Link.browse> | null = null;
 export const look = () => (looking ??= Link.browse(1500).finally(() => (looking = null)));
 
 async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" | Problem | "cancelled" | "limited" | { seen: number } | { paused: number }> {
-  const near = look();
   // The addresses and pass as the last `hello` or `route` left them, which may be newer than the record shown.
   const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
   if (!live()) return "cancelled";
-  // Happy Eyeballs races kept addresses + relay; never stall on the 1.5 s Bonjour browse when a stream already opened.
+  // Happy Eyeballs races kept addresses + relay first; only invoke 1.5 s Bonjour browse if kept targets fail.
   let r = await opened(own, "device", mac.pk, [...kept.addresses, ...socket(kept.relay)], null);
   const says = localStorage.getItem(`removed:${mac.pk}`) !== null;
   const gone = (e?: string) => e === "removed" || (e === "refused" && !says);
   let denied = false;
   if (r.stream === undefined && r.error !== "closed" && !gone(r.error) && live()) {
-    const res = await near;
+    const res = await look();
     denied = res.denied;
     const here = res.found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
     if (here.length && live()) r = await opened(own, "device", mac.pk, here, null);
@@ -234,6 +235,7 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   if (r.error === "limited") return "limited";
   if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied ? "localNetwork" : "unreachable";
   const u = await Link.key();
+  if (!live()) return "cancelled";
   link.send({ resume: true, u });
   let answer = await link.next();
   if (answer?.signed === false) {
@@ -253,5 +255,6 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   if (answer.signed !== true) return "notPaired";
   // A computer from before D20 signs this phone in but keeps the old U, so every action would be refused.
   if (answer.u !== u) return "updateMac";
+  if (!live()) return "cancelled";
   return hello(mac.pk);
 }

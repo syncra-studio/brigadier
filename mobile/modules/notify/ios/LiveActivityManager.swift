@@ -56,7 +56,7 @@ final class LiveActivityManager {
                     "mac": activity.attributes.mac,
                     "session": activity.attributes.session,
                     "project": activity.attributes.project,
-                    "title": activity.attributes.title,
+                    "title": (activity.content.state.title?.isEmpty == false ? activity.content.state.title! : activity.attributes.title),
                     "projectIcon": activity.attributes.projectIcon,
                     "hasProjectIcon": activity.attributes.projectIconData != nil,
                     "state": activity.content.state.state,
@@ -84,20 +84,18 @@ final class LiveActivityManager {
             guard !session.isEmpty else {
                 throw NSError(domain: "BrigadierLiveActivity", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing session id"])
             }
-            let cs = parseContentState(state)
+            let cs = parseContentState(state, fallbackTitle: title)
             let content = ActivityContent(state: cs, staleDate: staleDate(for: cs.state))
             let active = Activity<BrigadierSessionAttributes>.activities.filter {
                 $0.attributes.session == session
                     && $0.attributes.mac == mac
                     && ($0.activityState == .active || $0.activityState == .stale)
             }
-            let placeholder: (String) -> Bool = { t in t.isEmpty || t == "New chat" || t == "Untitled" }
             if let existing = active.first {
-                // A placeholder's real title, or its project or the project's icon changed (an icon kept just after start).
-                let replace = (!title.isEmpty && existing.attributes.title != title && placeholder(existing.attributes.title))
-                    || existing.attributes.project != project
+                // Only recreate when immutable project identity changed; title updates smoothly in place via ContentState.
+                let replace = existing.attributes.project != project
                     || existing.attributes.projectIcon != projectIcon
-                    || existing.attributes.projectIconData != projectIconData
+                    || (existing.attributes.projectIconData == nil && projectIconData != nil)
                 if !replace {
                     for extra in active.dropFirst() {
                         cancelObservers(for: extra.id)
@@ -126,11 +124,13 @@ final class LiveActivityManager {
         throw NSError(domain: "BrigadierLiveActivity", code: 2, userInfo: [NSLocalizedDescriptionKey: "Live Activities unavailable"])
     }
 
-    func update(session: String, state: [String: Any]) async -> Bool {
+    func update(session: String, state: [String: Any], mac: String? = nil) async -> Bool {
         #if canImport(ActivityKit)
         if #available(iOS 16.2, *) {
             let matches = Activity<BrigadierSessionAttributes>.activities.filter {
-                $0.attributes.session == session && ($0.activityState == .active || $0.activityState == .stale)
+                $0.attributes.session == session
+                    && (mac == nil || mac!.isEmpty || $0.attributes.mac == mac)
+                    && ($0.activityState == .active || $0.activityState == .stale)
             }
             guard !matches.isEmpty else { return false }
             let cs = parseContentState(state)
@@ -145,11 +145,13 @@ final class LiveActivityManager {
         return false
     }
 
-    func end(session: String, state: [String: Any]?, dismissalPolicy: String?) async -> Bool {
+    func end(session: String, state: [String: Any]?, dismissalPolicy: String?, mac: String? = nil) async -> Bool {
         #if canImport(ActivityKit)
         if #available(iOS 16.2, *) {
             let matches = Activity<BrigadierSessionAttributes>.activities.filter {
-                (session == "*" || $0.attributes.session == session) && $0.activityState != .dismissed
+                (session == "*" || $0.attributes.session == session)
+                    && (mac == nil || mac!.isEmpty || $0.attributes.mac == mac)
+                    && ($0.activityState == .active || $0.activityState == .stale)
             }
             guard !matches.isEmpty else { return false }
             let policy: ActivityUIDismissalPolicy
@@ -175,7 +177,7 @@ final class LiveActivityManager {
 
     #if canImport(ActivityKit)
     @available(iOS 16.2, *)
-    private func parseContentState(_ state: [String: Any]) -> BrigadierSessionAttributes.ContentState {
+    private func parseContentState(_ state: [String: Any], fallbackTitle: String? = nil) -> BrigadierSessionAttributes.ContentState {
         let kind = (state["state"] as? String) ?? "working"
         let detail = (state["detail"] as? String) ?? ""
         let startedAt = (state["startedAt"] as? Double)
@@ -184,11 +186,14 @@ final class LiveActivityManager {
         let pendingCount = (state["pendingCount"] as? Int)
             ?? (state["pendingCount"] as? NSNumber)?.intValue
             ?? 0
+        let rawTitle = (state["title"] as? String) ?? fallbackTitle
+        let title = (rawTitle?.isEmpty == false) ? rawTitle : nil
         return BrigadierSessionAttributes.ContentState(
             state: kind,
             detail: detail,
             startedAt: startedAt,
-            pendingCount: pendingCount
+            pendingCount: pendingCount,
+            title: title
         )
     }
 
@@ -221,12 +226,26 @@ final class LiveActivityManager {
         let tokenTask = Task { [weak self] in
             for await tokenData in activity.pushTokenUpdates {
                 guard !Task.isCancelled, let self else { break }
+                // Hold a brief background assertion so immediate swipe-home after Send still finishes token registration.
+                var bgTask: UIBackgroundTaskIdentifier = .invalid
+                await MainActor.run {
+                    bgTask = UIApplication.shared.beginBackgroundTask(withName: "LiveActivityTokenSync") {
+                        if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
+                    }
+                }
                 self.send("liveActivityToken", [
                     "id": id,
                     "mac": mac,
                     "session": session,
                     "token": self.hex(tokenData),
                 ])
+                if bgTask != .invalid {
+                    let taskId = bgTask
+                    Task {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        await MainActor.run { UIApplication.shared.endBackgroundTask(taskId) }
+                    }
+                }
             }
         }
         let stateTask = Task { [weak self] in
@@ -264,16 +283,29 @@ final class LiveActivityManager {
 enum ProjectIconThumb {
     static let side: CGFloat = 40
     static let maxBytes = 1800
+    private static let cacheLock = NSLock()
+    private static var cache: [String: Data] = [:]
 
     static func make(uri: String, kind: String) async -> Data? {
-        guard !uri.isEmpty, let url = URL(string: uri), let data = try? Data(contentsOf: url) else { return nil }
+        guard !uri.isEmpty, let url = URL(string: uri), url.isFileURL else { return nil }
+        let key = "\(kind)|\(uri)"
+        cacheLock.lock()
+        let hit = cache[key]
+        cacheLock.unlock()
+        if let hit { return hit }
+        guard let data = try? Data(contentsOf: url) else { return nil }
         let image: UIImage?
         if kind == "svg" {
             image = await svgImage(String(decoding: data, as: UTF8.self))
         } else {
             image = UIImage(data: data)
         }
-        return image.flatMap(compress)
+        guard let out = image.flatMap(compress) else { return nil }
+        cacheLock.lock()
+        if cache.count >= 64 { cache.removeAll() }
+        cache[key] = out
+        cacheLock.unlock()
+        return out
     }
 
     private static func compress(_ image: UIImage) -> Data? {
@@ -310,8 +342,10 @@ enum ProjectIconThumb {
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         // Behind the app's own views: WebKit draws only a view in a window.
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        window?.insertSubview(web, at: 0)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.compactMap(\.keyWindow).first ?? scenes.flatMap(\.windows).first
+        guard let window else { return nil }
+        window.insertSubview(web, at: 0)
         defer { web.removeFromSuperview() }
         let loaded = Loaded()
         web.navigationDelegate = loaded
@@ -331,6 +365,7 @@ enum ProjectIconThumb {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false) }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(false) }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(false) }
 
         func wait(seconds: Double) async -> Bool {
             if let result { return result }

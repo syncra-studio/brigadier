@@ -10,12 +10,27 @@ public struct BrigadierSessionAttributes: ActivityAttributes {
         public var detail: String
         public var startedAt: Double
         public var pendingCount: Int
+        /// Mutable chat title so auto-titling or renames update in place without recreating the Live Activity.
+        public var title: String?
 
-        public init(state: String, detail: String, startedAt: Double, pendingCount: Int) {
+        public init(state: String, detail: String, startedAt: Double, pendingCount: Int, title: String? = nil) {
             self.state = state
             self.detail = detail
             self.startedAt = startedAt
             self.pendingCount = pendingCount
+            self.title = title
+        }
+
+        enum CodingKeys: String, CodingKey { case state, detail, startedAt, pendingCount, title }
+
+        // Backward compatible with older daemon/relay pushes that omit `title`.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            state = try c.decode(String.self, forKey: .state)
+            detail = try c.decode(String.self, forKey: .detail)
+            startedAt = try c.decode(Double.self, forKey: .startedAt)
+            pendingCount = try c.decode(Int.self, forKey: .pendingCount)
+            title = try c.decodeIfPresent(String.self, forKey: .title)
         }
     }
 

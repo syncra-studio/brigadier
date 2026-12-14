@@ -52,6 +52,10 @@ final class SpeechEngine {
 
                 let input = self.engine.inputNode
                 let format = input.outputFormat(forBus: 0)
+                guard format.sampleRate > 0, format.channelCount > 0 else {
+                    self.stopInternal(notify: false)
+                    return ["ok": false, "error": "No audio input available"]
+                }
                 input.removeTap(onBus: 0)
                 input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                     req.append(buffer)
@@ -63,18 +67,20 @@ final class SpeechEngine {
                 self.active = true
 
                 self.task = recognizer.recognitionTask(with: req) { [weak self] result, error in
-                    guard let self else { return }
-                    if let result {
-                        self.emit?("speech", [
-                            "text": result.bestTranscription.formattedString,
-                            "final": result.isFinal,
-                        ])
-                        if result.isFinal {
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        if let result {
+                            self.emit?("speech", [
+                                "text": result.bestTranscription.formattedString,
+                                "final": result.isFinal,
+                            ])
+                            if result.isFinal {
+                                self.stopInternal(notify: false)
+                            }
+                        } else if let error, self.active {
                             self.stopInternal(notify: false)
+                            self.emit?("speech", ["error": error.localizedDescription, "final": true])
                         }
-                    } else if let error, self.active {
-                        self.stopInternal(notify: false)
-                        self.emit?("speech", ["error": error.localizedDescription, "final": true])
                     }
                 }
                 return ["ok": true, "onDevice": recognizer.supportsOnDeviceRecognition]
@@ -126,6 +132,8 @@ final class SpeechEngine {
         let rms = sqrt(sum / Float(count))
         let db = rms > 0 ? 20 * log10(rms) : -160
         let level = max(0, min(1, Double(db + 50) / 50))
-        emit?("speech", ["level": level])
+        DispatchQueue.main.async { [weak self] in
+            self?.emit?("speech", ["level": level])
+        }
     }
 }

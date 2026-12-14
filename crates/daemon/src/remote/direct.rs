@@ -55,12 +55,17 @@ pub(super) fn answer(s: &mut State, bytes: &[u8]) {
     let Ok(mut a) = serde_json::from_slice::<Value>(bytes) else {
         return;
     };
-    let Some(t) = a["ticket"].as_str().and_then(|k| s.direct.get(k)) else {
+    let Some(ticket) = a["ticket"].as_str().map(String::from) else {
+        return;
+    };
+    let Some(t) = s.direct.get(&ticket) else {
         return;
     };
     let (id, re) = (t.stream, t.re.clone());
-    a["ok"] = (a["cands"].as_array().is_some_and(|c| !c.is_empty())).into();
-    if a["ok"] == false {
+    let ok = a["cands"].as_array().is_some_and(|c| !c.is_empty());
+    a["ok"] = ok.into();
+    if !ok {
+        s.direct.remove(&ticket);
         a["error"] = "unreachable".into();
     }
     a["re"] = re;

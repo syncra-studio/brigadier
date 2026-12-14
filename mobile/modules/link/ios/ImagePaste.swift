@@ -28,12 +28,17 @@ final class ImagePaste {
               let swizMethod = class_getInstanceMethod(cls, swizSel) else { return }
         let added = class_addMethod(
             cls,
-            swizSel,
+            origSel,
             method_getImplementation(swizMethod),
             method_getTypeEncoding(swizMethod)
         )
-        if added, let addedMethod = class_getInstanceMethod(cls, swizSel) {
-            method_exchangeImplementations(origMethod, addedMethod)
+        if added {
+            class_replaceMethod(
+                cls,
+                swizSel,
+                method_getImplementation(origMethod),
+                method_getTypeEncoding(origMethod)
+            )
         } else {
             method_exchangeImplementations(origMethod, swizMethod)
         }

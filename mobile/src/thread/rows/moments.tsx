@@ -19,7 +19,7 @@ import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
-import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
+import { BranchAlt, Chat, Check, Clock, Grid, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { Chevron, Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, useKept } from "./parts";
 
 const rowsNow = () => lists.get().rows;
@@ -124,7 +124,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
   return (
     <View style={st.mockupCard}>
       <View style={st.mockupHead}>
-        <RowIcon icon={ImageSquare} />
+        <RowIcon icon={Grid} />
         <Text style={[text.sm, { fontWeight: fontWeight.semibold, color: color.foreground, flex: 1 }]} numberOfLines={1}>
           {mockup.title} · {optionCount(mockup.items.length)}
         </Text>
@@ -149,7 +149,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
               <View style={st.mockupActs}>
                 <DialogButton title="Open" variant="secondary" size="sm" onPress={() => openMockup(mockupTarget(mockup.id, opt.key))} />
                 {!item.inherited && (
-                  <DialogButton title={mockup.items.length === 1 ? "Build" : `Build ${opt.key}`} variant="default" size="sm" onPress={() => build(opt.key)} />
+                  <DialogButton title={mockup.items.length === 1 ? "Build this" : `Build ${opt.key}`} variant="default" size="sm" onPress={() => build(opt.key)} />
                 )}
               </View>
             </View>
@@ -224,7 +224,7 @@ const Then = ({ label, words, action, on, onPress }: { label: string; words: str
 
 /** What the open session's composer holds, for what the card has put there; and putting words in or taking them out. */
 function useComposerWords() {
-  const id = useSyncExternalStore(thread.subscribe, thread.get)?.id;
+  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const { drafts } = forMac();
   const draft = useSyncExternalStore(drafts.onDraft, () => (id ? drafts.draftOf(id) : undefined));
   const typed = draft ? plainText(draft.parts) : "";

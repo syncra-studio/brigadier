@@ -81,7 +81,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         return Ok(fresh::power("site", args));
     }
     match (a(3)?, args.len()) {
-        ("watch" | "stop" | "back" | "forward" | "reload", 4) => {}
+        ("watch" | "stop" | "back" | "forward" | "reload" | "mute" | "unmute", 4) => {}
         ("click" | "rightclick" | "move" | "scroll", 6) if finite(a(4)?) && finite(a(5)?) => {}
         ("navigate", 5) if web(a(4)?) => {}
         ("type", 5) if a(4)?.len() <= 65_536 => {}
@@ -131,11 +131,24 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
     let tab = args[if is_tabs { 3 } else { 2 }].clone();
     let verb = args[if is_tabs { 2 } else { 3 }].as_str();
     if verb == "watch" {
-        if s.streams
-            .iter()
-            .any(|(other, st)| *other != id && st.screen.as_ref().is_some_and(|g| g.tab == tab))
-        {
+        let device = s
+            .streams
+            .get(&id)
+            .map(|st| st.device.clone())
+            .unwrap_or_default();
+        if s.streams.iter().any(|(other, st)| {
+            *other != id && st.device != device && st.screen.as_ref().is_some_and(|g| g.tab == tab)
+        }) {
             return fail(s, id, &re, "This tab is open on another phone.");
+        }
+        // Evict any stale grant from the same device (e.g. half-open stream after reconnect).
+        for (other, st) in s.streams.iter_mut() {
+            if *other != id
+                && st.device == device
+                && st.screen.as_ref().is_some_and(|g| g.tab == tab)
+            {
+                st.screen = None;
+            }
         }
         let Some(signed) = super::terminal::signed_in(s, s.streams.get(&id)) else {
             return fail(s, id, &re, fresh::NEEDS);
@@ -150,15 +163,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
                 action();
             }
         });
-        let tabs = brigadier::run(&s.data, &["tabs".into(), owner.clone()]).unwrap_or_default();
-        let driver = tabs["tabs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|t| t["id"] == tab)
-            .and_then(|t| t["driver"].as_str())
-            .unwrap_or("")
-            .to_string();
+        let data = s.data.clone();
         let grant = Grant {
             actions,
             owner: owner.clone(),
@@ -172,12 +177,12 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             width: 0.,
             height: 0.,
             held: false,
-            driver,
+            driver: String::new(),
         };
         s.streams.get_mut(&id).unwrap().screen = Some(grant);
         // Sharp frames on a direct link; the relay keeps the small ones.
         let wide = super::site::shown(s, id)["via"] != "relay";
-        thread::spawn(move || pump((id, signed, wide), owner, tab, token, live, from, re));
+        thread::spawn(move || pump((id, signed, wide), data, owner, tab, token, live, from, re));
         return Ok(());
     }
     let Some(g) = s.streams.get(&id).and_then(|st| st.screen.as_ref()) else {
@@ -193,7 +198,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
     if is_tabs && verb == "drive" && (args[5] != g.driver || g.driver.is_empty() || !g.held) {
         return fail(s, id, &re, REFUSED);
     }
-    if !is_tabs && !g.held {
+    if !is_tabs && !g.held && !matches!(verb, "mute" | "unmute") {
         return fail(s, id, &re, "Take over this tab first.");
     }
     if matches!(verb, "click" | "rightclick" | "move") {
@@ -227,13 +232,17 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
                 &here,
             )
         } else if !is_tabs && here() {
-            let num = |i: usize| {
-                args.get(i)
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.)
-            };
             let kind = &args[3];
-            let op = json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "url": args.get(4), "accept": args.get(4).is_some_and(|a| a == "true"), "prompt": args.get(5).map(String::as_str).unwrap_or("")});
+            let op = if kind == "mute" || kind == "unmute" {
+                json!({"op": "screen_mute", "tab": tab, "token": token, "muted": kind == "mute"})
+            } else {
+                let num = |i: usize| {
+                    args.get(i)
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(0.)
+                };
+                json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "url": args.get(4), "accept": args.get(4).is_some_and(|a| a == "true"), "prompt": args.get(5).map(String::as_str).unwrap_or("")})
+            };
             brigadier::browser::screen(&owner, &op, &here)
         } else {
             result
@@ -308,6 +317,7 @@ pub(super) fn ack(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
 
 fn pump(
     at: (u32, Instant, bool),
+    data: std::path::PathBuf,
     owner: String,
     tab: String,
     token: String,
@@ -316,11 +326,35 @@ fn pump(
     mut re: Value,
 ) {
     let (id, signed, wide) = at;
+    let tabs = brigadier::run(&data, &["tabs".into(), owner.clone()]).unwrap_or_default();
+    let driver = tabs["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["id"] == tab)
+        .and_then(|t| t["driver"].as_str())
+        .unwrap_or("")
+        .to_string();
+    {
+        let mut s = STATE.lock().unwrap();
+        if !live(&s, id, &token) {
+            return;
+        }
+        if let Some(g) = s.streams.get_mut(&id).and_then(|st| st.screen.as_mut()) {
+            g.driver = driver;
+        }
+    }
     let mut awaiting = true;
+    let mut audio_started = false;
     let here = || alive.load(Ordering::Relaxed);
     let mut op = json!({"op": "screen_watch", "tab": tab, "token": token, "maxWidth": if wide { 1280 } else { 780 }});
     while here() {
         let frame = brigadier::browser::screen(&owner, &op, &here);
+        if !audio_started && frame["seq"].is_u64() {
+            audio_started = true;
+            let (o, t, tok, a) = (owner.clone(), tab.clone(), token.clone(), Arc::clone(&alive));
+            thread::spawn(move || audio_pump(id, o, t, tok, a));
+        }
         let sent = Instant::now();
         let relay;
         {
@@ -395,5 +429,31 @@ fn pump(
         .is_some_and(|g| g.token == token)
     {
         s.streams.get_mut(&id).unwrap().screen = None;
+    }
+}
+
+/// Long-polls non-silent PCM16 chunks from the desktop tab and pushes them to the watching phone.
+fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<AtomicBool>) {
+    let here = || alive.load(Ordering::Relaxed);
+    let op = json!({"op": "screen_audio", "tab": tab, "token": token});
+    while here() {
+        let chunk = brigadier::browser::screen(&owner, &op, &here);
+        if !here() || chunk["ended"] == true || chunk["ok"] != true {
+            break;
+        }
+        if chunk["idle"] == true {
+            continue;
+        }
+        let Some(pcm) = chunk["pcm"].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mut s = STATE.lock().unwrap();
+        if !live(&s, id, &token) {
+            break;
+        }
+        let push = json!({"screenAudio": tab, "pcm": pcm, "rate": chunk["rate"], "ch": chunk["ch"]});
+        if link::reply(&mut s, id, &push).is_err() {
+            break;
+        }
     }
 }

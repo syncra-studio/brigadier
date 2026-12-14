@@ -8,7 +8,14 @@ enum Cover {
     static var armed = false
     static var onUnlock: () -> Void = {}
 
+    private static var watching = false
+
     static func watch() {
+        guard !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            if armed { show(true) }
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             if armed { show(true) }
         }

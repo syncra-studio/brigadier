@@ -34,6 +34,8 @@ export function loadSample(powers = false, reply = false) {
     ready: true,
     // No Mac is connected in a sample: its rows act as the connected Mac's ("").
     mac: "",
+    spaces: [{ id: "main", name: "Default", colour: 4, intensity: 100 }],
+    folders: [],
     projects: [
       { id: "p1", name: "brigadier", folder: "", trusted: true, setup: "", include: [], added: 0 },
       { id: "p2", name: "website", folder: "", trusted: true, setup: "", include: [], added: 0 },

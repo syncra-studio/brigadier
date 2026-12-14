@@ -48,13 +48,13 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
               <Text style={[st.lineText, { color: color.mutedForeground }]}>{planEnded(done, ended.length)}</Text>
             </Line>
           )}
-          {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e${at}`} step={step} />)}
+          {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e:${step.status}:${step.text}:${at}`} step={step} />)}
           {(over || earlier) && ended.length > shown && (
             <Line onPress={() => setShown(shown + FINISHED)}>
               <Text style={[st.lineText, { color: color.mutedForeground }]}>Show {ended.length - shown} more</Text>
             </Line>
           )}
-          {left.map((step, at) => <StepRow key={at} step={step} />)}
+          {left.map((step, at) => <StepRow key={`l:${step.status}:${step.text}:${at}`} step={step} />)}
         </Card>
       )}
     </Sheet>

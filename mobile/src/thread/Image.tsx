@@ -5,7 +5,7 @@ import { choose } from "../ask";
 import * as Clipboard from "expo-clipboard";
 import * as MediaLibrary from "expo-media-library/legacy";
 import * as Haptics from "expo-haptics";
-import { type ComponentType, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { type ComponentType, memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, FlatList, Image as Native, type ImageStyle, Modal, Platform, Pressable, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -17,7 +17,7 @@ import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
-import { asFile, forgetImage, imageBase64, imageUri, keepImage } from "./image-cache";
+import { asFile, forgetImage, imageBase64, imageUri, keepImage, peekImageUri } from "./image-cache";
 
 export { asFile, forgetImage, imageUri, keepImage };
 
@@ -67,10 +67,13 @@ function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: P
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;
   const key = `${macNow()}\n${from ?? ""}\n${attachment}\n${rev}\n${sentRaster}`;
-  const [got, setGot] = useState<{ key: string; uri: string | null; done: boolean }>({ key: "", uri: null, done: false });
+  const syncUri = from ? peekImageUri(from, attachment, mime, rev, sentRaster) : null;
+  const [got, setGot] = useState<{ key: string; uri: string | null; done: boolean }>(() =>
+    syncUri ? { key, uri: syncUri, done: true } : { key: "", uri: null, done: false },
+  );
   const [tries, setTries] = useState(0);
-  const uri = got.key === key ? got.uri : null;
-  const failed = got.key === key && got.done && uri === null;
+  const uri = syncUri ?? (got.key === key ? got.uri : null);
+  const failed = !syncUri && got.key === key && got.done && uri === null;
 
   useEffect(() => {
     let live = true;
@@ -95,7 +98,7 @@ function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: P
 }
 
 /** An image in the thread or composer: loads from disk cache or Mac with spinner + retry, tap opens full-screen Viewer. */
-export function ThreadImage({
+export const ThreadImage = memo(function ThreadImage({
   set,
   style,
   whole,
@@ -147,7 +150,7 @@ export function ThreadImage({
       {open ? <Viewer images={images} index={Math.max(0, images.findIndex((each) => each.attachment === picture.attachment))} onClose={() => setOpen(false)} /> : null}
     </>
   );
-}
+});
 
 /** Apple Photos-grade full-screen image viewer with 120 fps gesture-driven zoom, pan, swipe-down dismiss, and chrome toggle. */
 export function Viewer({ images, index, onClose }: { images: readonly Picture[]; index: number; onClose: () => void }) {

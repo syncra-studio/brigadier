@@ -23,22 +23,30 @@ final class Proxy {
     /// Everything here, and every connection, runs on it.
     fileprivate let queue = DispatchQueue(label: "sh.brigadier.site")
     private var listener: NWListener?
+    private var waiters: [(UInt16) -> Void] = []
     private var conns: [Int: Conn] = [:]
     private var made = 0
+    private var retryCount = 0
 
-    /// Starts listening if it isn't; `ready` gets the port.
+    /// Starts listening if it isn't; `ready` gets the port. Coalesces concurrent callers.
     func start(_ ready: @escaping (UInt16) -> Void) {
         queue.async {
             if let port = self.port, self.listener?.state == .ready { return ready(port) }
-            self.listen(self.port, ready)
+            self.waiters.append(ready)
+            if self.listener == nil {
+                self.listen(self.port)
+            }
         }
     }
 
-    private func listen(_ wanted: UInt16?, _ ready: @escaping (UInt16) -> Void) {
+    private func listen(_ wanted: UInt16?) {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: wanted.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any)
-        guard let listener = try? NWListener(using: params) else { return }
+        guard let listener = try? NWListener(using: params) else {
+            if wanted != nil { self.listen(nil) }
+            return
+        }
         self.listener?.cancel()
         self.listener = listener
         listener.stateUpdateHandler = { [weak self, weak listener] state in
@@ -47,12 +55,22 @@ final class Proxy {
             case .ready:
                 guard let port = listener.port?.rawValue else { return }
                 self.port = port
-                ready(port)
+                self.retryCount = 0
+                let pending = self.waiters
+                self.waiters.removeAll()
+                pending.forEach { $0(port) }
                 self.onPort(port)
             case .failed:
-                // iOS takes the socket while the app is away: listen again, on the same port if it's free.
                 self.listener = nil
-                self.queue.asyncAfter(deadline: .now() + 0.5) { self.listen(self.port, { _ in }) }
+                self.retryCount += 1
+                // Fall back to any free port if the previous port is busy; cap background retries.
+                let nextPort = self.retryCount >= 2 ? nil : self.port
+                let delay = min(5.0, 0.5 * Double(self.retryCount))
+                if self.retryCount <= 5 {
+                    self.queue.asyncAfter(deadline: .now() + delay) {
+                        if self.listener == nil { self.listen(nextPort) }
+                    }
+                }
             default: break
             }
         }
@@ -72,14 +90,19 @@ final class Proxy {
         if tell { emit("close", ["cid": cid]) }
     }
 
-    /// The site's bytes for connection `cid`, base64, raw deflate when `packed`.
+    /// The site's bytes for connection `cid`, base64, raw deflate when `packed`. Decoded off the JS thread.
     func deliver(_ cid: Int, _ b64: String, _ packed: Bool) {
-        guard var data = Data(base64Encoded: b64) else { return }
-        if packed {
-            guard let plain = try? (data as NSData).decompressed(using: .zlib) as Data else { return end(cid) }
-            data = plain
+        queue.async {
+            guard var data = Data(base64Encoded: b64) else { return }
+            if packed {
+                guard let plain = try? (data as NSData).decompressed(using: .zlib) as Data else {
+                    self.conns[cid]?.finish()
+                    return
+                }
+                data = plain
+            }
+            self.conns[cid]?.write(swap(data, from: "localhost", to: Proxy.host))
         }
-        queue.async { self.conns[cid]?.write(swap(data, from: "localhost", to: Proxy.host)) }
     }
 
     /// The computer ended connection `cid` (or refused it).

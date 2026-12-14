@@ -5,16 +5,25 @@ import Link from "../modules/link";
 import Notify from "../modules/notify";
 import { pushWords } from "../../app/shared/away";
 import { linkOf } from "./link";
-import { thread } from "./mac/mac";
+import { locked } from "./Lock";
+import { computers, thread, threadMacNow } from "./mac/mac";
 
 export type PushTarget = { session: string; title?: string; kind?: string; mac?: string };
+
+const macIdCache = new Map<string, string>();
+function rememberMacIds(macs: readonly { pk: string; id?: string }[]) {
+  for (const m of macs) if (m.id) macIdCache.set(m.pk, m.id);
+}
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const content = notification.request.content;
     const data = (content.data ?? {}) as Record<string, unknown>;
     const session = typeof data.session === "string" && data.session ? data.session : (content.threadIdentifier || "");
-    const open = session !== "" && thread.get()?.id === session;
+    const targetMac = typeof data.mac === "string" ? data.mac : "";
+    const curMac = threadMacNow();
+    const sameMac = !targetMac || targetMac === curMac || macIdCache.get(curMac) === targetMac;
+    const open = !locked.get() && session !== "" && thread.get()?.id === session && sameMac;
     return {
       shouldShowBanner: !open,
       shouldShowList: !open,
@@ -27,8 +36,21 @@ Notifications.setNotificationHandler({
 // Deduplicate token registration per Mac this run so reconnects/upgrades don't spam Keychain + Mac disk writes.
 const sent = new Map<string, string>();
 const sentActivity = new Map<string, { sig: string; push: boolean }>();
+const inFlightActivity = new Set<string>();
+const handledNotifications = new Set<string>();
 let lastToken: string | null = null;
 let lastKey: { device: string; n: string } | null = null;
+
+// Re-register all connected Macs if APNs rotates the device token mid-run.
+Notifications.addPushTokenListener((ev) => {
+  const next = typeof ev.data === "string" ? ev.data : "";
+  if (!next || next === lastToken) return;
+  lastToken = next;
+  sent.clear();
+  for (const [pk, comp] of Object.entries(computers.get())) {
+    if (comp.ready) void register(pk);
+  }
+});
 
 const sessionListeners = new Set<(target: PushTarget) => void>();
 let pendingSession: PushTarget | null = null;
@@ -38,7 +60,9 @@ export async function register(pk: string) {
   try {
     const asked = await Notifications.getPermissionsAsync();
     const granted = asked.granted || (asked.canAskAgain && (await Notifications.requestPermissionsAsync()).granted);
-    const device = (await Link.macs()).find((m) => m.pk === pk)?.device;
+    const macs = await Link.macs();
+    rememberMacIds(macs);
+    const device = macs.find((m) => m.pk === pk)?.device;
     if (!granted || !device) return;
     const token = lastToken ?? String((await Notifications.getDevicePushTokenAsync()).data);
     lastToken = token;
@@ -53,9 +77,32 @@ export async function register(pk: string) {
   }
 }
 
+/** Clears this phone's push registration on computer `pk` before forgetting it. */
+export async function unregisterPush(pk: string) {
+  sent.delete(pk);
+  try {
+    if (linkOf(pk).streamNow() >= 0) await linkOf(pk).ask({ op: "push", n: "", token: "" }, 3_000);
+  } catch {}
+}
+
+/** Dismisses delivered iOS notifications in Notification Center belonging to `session`. */
+export async function dismissSessionNotifications(session: string) {
+  if (!session) return;
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    for (const item of presented) {
+      const content = item.request.content;
+      const data = (content.data ?? {}) as Record<string, unknown>;
+      const sid = typeof data.session === "string" && data.session ? data.session : (content.threadIdentifier || "");
+      if (sid === session) void Notifications.dismissNotificationAsync(item.request.identifier).catch(() => {});
+    }
+  } catch {}
+}
+
 export async function registerActivity(pk: string, session: string, token: string, startedAt?: number, force = false): Promise<boolean> {
   if (!pk || !session || !token) return false;
   const key = `${pk}\n${session}`;
+  inFlightActivity.add(key);
   try {
     const started = startedAt !== undefined && Number.isFinite(startedAt) ? Math.floor(startedAt) : undefined;
     const sig = `${token}|${started ?? ""}`;
@@ -73,12 +120,19 @@ export async function registerActivity(pk: string, session: string, token: strin
   } catch {
     sentActivity.delete(key);
     return false;
+  } finally {
+    inFlightActivity.delete(key);
   }
 }
 
 /** Whether the Mac confirmed it can push Live Activity updates for this session right now. */
 export function activityCanPush(pk: string, session: string): boolean {
   return sentActivity.get(`${pk}\n${session}`)?.push === true;
+}
+
+/** Whether a Live Activity push registration RPC is currently in flight for this session. */
+export function isActivityRegistering(pk: string, session: string): boolean {
+  return inFlightActivity.has(`${pk}\n${session}`);
 }
 
 export async function unregisterActivity(pk: string, session: string) {
@@ -157,13 +211,12 @@ export function onSessionOpen(handler: (target: PushTarget) => void): () => void
     pendingSession = null;
     handler(held);
   }
-  const handled = new Set<string>();
   const dispatch = (response: Notifications.NotificationResponse | null | undefined) => {
     const id = response?.notification.request.identifier;
-    if (!id || handled.has(id)) return;
+    if (!id || handledNotifications.has(id)) return;
     const target = targetOf(response);
     if (!target) return;
-    handled.add(id);
+    handledNotifications.add(id);
     handler(target);
   };
   void Notifications.getLastNotificationResponseAsync().then(dispatch).catch(() => {});

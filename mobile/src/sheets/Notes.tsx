@@ -6,7 +6,7 @@ import * as ImagePicker from "expo-image-picker";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, splitHead, splitNoteBody, UNTITLED_NOTE, written } from "../../../app/shared/notes";
-import { ago, type Project } from "../../../app/shared/rows";
+import { type Project } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { Bug, Chat, Chats, ChevronDown, ChevronLeft, ChevronRight, DotsHorizontal, EditPencil, ImageSquare, ListBullets, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -177,10 +177,8 @@ function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; id
           </>
         }
       >
-        <Text style={[sheet.lineText, st.grow]} numberOfLines={1}>{row.title || UNTITLED_NOTE}</Text>
-        {/* The time leads the line under the name, as the desktop's list. */}
-        <Text style={group.detail} numberOfLines={1}>{ago(row.at, Date.now())}  {row.preview}</Text>
-        {row.match ? <Text style={group.detail} numberOfLines={1}>{row.match}</Text> : null}
+        <Text style={sheet.lineText} numberOfLines={1}>{row.title || UNTITLED_NOTE}</Text>
+        {row.match ? <Text style={st.match} numberOfLines={1}>{row.match}</Text> : null}
       </Line>
     );
   };
@@ -248,7 +246,6 @@ function NotePage({ id, note, dirtyRef, onBack, onChat }: { id: string; note: st
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
-  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
   useEffect(() => {
     let live = true;
     void run(["note", id, "chats"]).then((r) => live && r.ok && setHistory(r.chats));
@@ -313,7 +310,7 @@ function NotePage({ id, note, dirtyRef, onBack, onChat }: { id: string; note: st
     setBusy(false);
   };
   const earlierChats = history.filter((c) => c !== read.chat);
-  const earlier = () => picker({ title: "Earlier note chats", options: earlierChats.map((c) => rows.find((r) => r.id === c)?.title || c), Icon: Chat }).then((at) => {
+  const earlier = () => picker({ title: "Earlier note chats", options: earlierChats.map((c) => lists.get().rows.find((r) => r.id === c)?.title || c), Icon: Chat }).then((at) => {
     if (at === null) return;
     const chat = earlierChats[at]; if (!chat) return;
     void signed(["note", id, "chat", note, chat, "--open", ...(project ? ["--project", project] : [])]).then((r) => r.ok ? onChat(note, name, chat) : Alert.alert(failure(r)));
@@ -358,7 +355,7 @@ function NotePage({ id, note, dirtyRef, onBack, onChat }: { id: string; note: st
         <View style={st.page}>
           <Choice label="Note emoji" value={edit.emoji ?? emoji ?? ""} options={[{value: "", label: "No emoji"}, ...EMOJI.map((value) => ({value, label: value}))]} onChange={(value) => setEdit({...edit, emoji: value})} />
           <Input label="Note name" textStyle={{ fontWeight: fontWeight.semibold }} placeholder={read.title || UNTITLED_NOTE} editable={!busy} value={edit.title} onChange={(next) => setEdit({ ...edit, title: next })} />
-          <ScrollView horizontal contentContainerStyle={{gap: space(2)}}>{[["Heading", "\n## ", ""], ["Bold", "**", "**"], ["Italic", "_", "_"], ["List", "\n- ", ""], ["Checklist", "\n- [ ] ", ""], ["Quote", "\n> ", ""], ["Code", "`", "`"]].map(([label, before, after]) => <DialogButton key={label} title={label!} variant="soft" size="sm" disabled={busy} onPress={() => format(before!, after)} />)}</ScrollView>
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{gap: space(2)}}>{[["Heading", "\n## ", ""], ["Bold", "**", "**"], ["Italic", "_", "_"], ["List", "\n- ", ""], ["Checklist", "\n- [ ] ", ""], ["Quote", "\n> ", ""], ["Code", "`", "`"]].map(([label, before, after]) => <DialogButton key={label} title={label!} variant="soft" size="sm" disabled={busy} onPress={() => format(before!, after)} />)}</ScrollView>
           <Input label={name} placeholder="" textStyle={{ minHeight: space(40) }} onSelectionChange={(e) => setSelection(e.nativeEvent.selection)} multiline editable={!busy} autoFocus={!read.body} value={edit.body} onChange={(next) => setEdit({ ...edit, body: next })} />
           <View style={st.buttons}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add an image" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void image()} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
@@ -427,6 +424,7 @@ const st = StyleSheet.create({
   bar: { flexDirection: "row", alignItems: "center", gap: space(2) },
   icon: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.capsule },
   grow: { flex: 1 },
+  match: { fontSize: 13, color: color.mutedForeground, marginTop: 2 },
   page: { gap: space(3) },
   emoji: { fontSize: space(8), lineHeight: space(10) },
   fold: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(1), marginBottom: -10 },

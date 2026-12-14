@@ -2,7 +2,7 @@
 import { View } from "react-native";
 import { color, radius, space } from "./theme";
 
-const TONES = { ready: color.success, needs: color.warning, off: color.mutedForeground };
+const TONES = { ready: color.success, needs: color.warning, unread: color.link, off: color.mutedForeground };
 
 export const StateDot = ({ tone = "off" }: { tone?: keyof typeof TONES }) => (
   <View accessible={false} style={{ width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: TONES[tone] }} />

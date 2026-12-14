@@ -7,7 +7,7 @@ import type { Draft } from "../../../app/shared/draft";
 import { ago } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
-import { Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, ImageSquare, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
+import { Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, Grid, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { confirm } from "../ask";
@@ -28,12 +28,12 @@ import { phoneSize } from "./Terminal";
 
 const ICONS: Record<string, ComponentType<IconProps>> = {
   browser: Globe, terminal: Dock, file: Document, attachment: FileDocument, pr: PullRequestOpen, review: Compare, background: Clock,
-  note: StickyNote, actions: PlayCircle, mockup: ImageSquare, mockups: ImageSquare, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
+  note: StickyNote, actions: PlayCircle, mockup: Grid, mockups: Grid, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
 };
 const NAMES: Record<string, string> = {
   browser: "Browser", terminal: TERMINAL_WORDS.name, file: "File", attachment: "Attachment", pr: "Pull request",
   review: "Review", background: "Background", note: "Note", actions: "Actions", mockup: "Mockup", mockups: MOCKUPS_WORDS.name,
-  device: "Simulator", workers: "Workers", subagents: "Subagents",
+  device: "Device", workers: "Workers", subagents: "Subagents",
 };
 const base = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
@@ -55,7 +55,7 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
     const { id: mid } = parseMockupTarget(target);
     return [thread.get()?.session?.mockups?.find((each) => each.id === mid)?.title || NAMES.mockup];
   }
-  if (tab.kind === "device") return [target || NAMES.device, "Live simulator"];
+  if (tab.kind === "device") return [target || NAMES.device, "Live device"];
   return [NAMES[tab.kind] ?? tab.kind];
 }
 
@@ -71,6 +71,7 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     case "review": return { kind: "changes", fromTabs: true };
     case "background": return { kind: "background", fromTabs: true };
     case "mockup": return target ? { kind: "mockup", target, fromTabs: true } : null;
+    case "mockups": return { kind: "mockup", target: target ?? "", fromTabs: true };
     case "workers": return { kind: "workers", worker: target, fromTabs: true };
     case "subagents": return { kind: "workers", agent: target, fromTabs: true };
     case "pr": {
@@ -91,9 +92,12 @@ export function openTerminal(id: string, tab: { id: string; name: string; fresh?
 }
 
 export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
-  const open = useSyncExternalStore(thread.subscribe, thread.get);
-  const tabs = open?.id === id ? open.session?.tabs : undefined;
-  const older = open?.id === id && open.status === "ready" && !open.session.tabs;
+  // Narrow selectors so streaming text deltas never re-render the Tabs sheet.
+  const tabs = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.tabs : undefined));
+  const older = useSyncExternalStore(thread.subscribe, () => {
+    const open = thread.get();
+    return Boolean(open?.id === id && open.status === "ready" && !open.session?.tabs);
+  });
   const allLost = useSyncExternalStore(lostRewinds.subscribe, lostRewinds.get);
   const lost = allLost.filter((each) => each.mac === macNow() && each.id === id);
   const [then, setThen] = useState<() => void>();
@@ -161,9 +165,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Sheet title={shown.length ? `Tabs · ${shown.length}` : "Tabs"} start="large" shut={then !== undefined} onClose={then ?? onClose}>
       {/* Quick-launch strip for creating/opening workspace views right from Tabs. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickStrip} contentContainerStyle={styles.quickRow}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.quickStrip} contentContainerStyle={styles.quickRow}>
         <QuickChip Icon={Plus} label={busyTerminal ? "Opening…" : "Terminal"} disabled={busyTerminal} onPress={newTerminal} />
-        <QuickChip Icon={Phone} label="Simulator" onPress={() => launch(() => sheet.set({ id, kind: "device", fromTabs: true }))} />
+        <QuickChip Icon={Phone} label="Device" onPress={() => launch(() => sheet.set({ id, kind: "device", fromTabs: true }))} />
         <QuickChip Icon={Compare} label="Changes" onPress={() => inSheet({ kind: "changes", fromTabs: true })} />
         <QuickChip Icon={Folder} label="Files" onPress={() => inSheet({ kind: "files", fromTabs: true })} />
         <QuickChip Icon={StickyNote} label="Notes" onPress={() => inSheet({ kind: "notes", fromTabs: true })} />
@@ -173,7 +177,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
       {shown.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>{older ? "Update Brigadier on your computer" : "No open tabs"}</Text>
-          <Text style={group.empty}>{older ? "Update your desktop app to sync live tabs here." : "Open a Terminal, Simulator, or workspace view above, or open tabs on your computer."}</Text>
+          <Text style={group.empty}>{older ? "Update your desktop app to sync live tabs here." : "Open a Terminal, Device, or workspace view above, or open tabs on your computer."}</Text>
         </View>
       ) : (
         <View style={styles.grid}>

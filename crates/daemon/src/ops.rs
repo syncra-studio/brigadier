@@ -178,6 +178,11 @@ pub(super) fn serve(
                     },
                 );
             }
+            "thread_unwatch" => {
+                watching.fetch_add(1, Ordering::SeqCst);
+                *shown.lock().unwrap() = None;
+                let _ = out.send(json!({"re": re, "ok": true}).to_string());
+            }
             // A peek is the same snapshot with nothing followed after it, so the open thread stays watched.
             op @ ("thread" | "peek") => {
                 let follow = op == "thread";
@@ -270,7 +275,7 @@ pub(super) fn serve(
             // The Device tab's live view (brigadier::sim::live): `stop` ends it.
             "sim_watch" => match req["stop"] == true {
                 true => {
-                    brigadier::sim::live::unwatch(req["watch"].as_str().unwrap_or(""));
+                    brigadier::sim::live::unwatch(conn, req["watch"].as_str().unwrap_or(""));
                     let _ = out.send(json!({"re": re, "ok": true}).to_string());
                 }
                 false => {

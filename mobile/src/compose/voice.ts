@@ -6,9 +6,13 @@ import { haptic } from "../haptics";
 import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import type { Runner } from "../../../app/shared/session/run";
+import { store } from "../../../app/shared/store";
 import { type Recording, VOICE, VOICE_WORDS as W } from "../../../app/shared/session/voice";
 import Link from "../../modules/link";
 import { confirm } from "../ask";
+
+/** Live on-device speech meter + interim transcript isolated from Composer state so 12.5 Hz audio ticks never re-render the Composer. */
+export const speechFeed = store<{ text: string; level: number | null }>({ text: "", level: null });
 
 const CLIP: RecordingOptions = {
   extension: ".m4a",
@@ -38,8 +42,6 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
   const [mode, setMode] = useState<Recording>("idle");
   const [pct, setPct] = useState(0);
   const [notice, setNotice] = useState<{ text: string; settings?: boolean } | null>(null);
-  const [liveText, setLiveText] = useState("");
-  const [liveLevel, setLiveLevel] = useState<number | null>(null);
   const [onDevice, setOnDevice] = useState(false);
   const clip = useRef<string | null>(null);
   const then = useRef<(() => void) | undefined>(undefined);
@@ -61,8 +63,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     speechSub.current = null;
     native.current = false;
     setOnDevice(false);
-    setLiveText("");
-    setLiveLevel(null);
+    speechFeed.set({ text: "", level: null });
   };
 
   useEffect(
@@ -215,10 +216,12 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
       speechSub.current?.remove();
       speechSub.current = Link.addListener("speech", (ev) => {
         if (!live.current || !native.current) return;
-        if (typeof ev.level === "number") setLiveLevel(ev.level);
-        if (typeof ev.text === "string") {
-          heardText.current = ev.text;
-          setLiveText(ev.text);
+        if (typeof ev.level === "number" || typeof ev.text === "string") {
+          const prev = speechFeed.get();
+          const nextText = typeof ev.text === "string" ? ev.text : prev.text;
+          const nextLevel = typeof ev.level === "number" ? ev.level : prev.level;
+          if (typeof ev.text === "string") heardText.current = ev.text;
+          speechFeed.set({ text: nextText, level: nextLevel });
         }
         if (ev.final) {
           if (ev.error && !heardText.current.trim()) {
@@ -261,7 +264,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     void (model.state === "downloading" ? getting() : ask());
   };
 
-  return { mode, recorder, pct, notice, liveText, liveLevel, onDevice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
+  return { mode, recorder, pct, notice, onDevice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
 }
 
 const quiet = () => setAudioModeAsync({ allowsRecording: false });

@@ -3,6 +3,7 @@ import { tabsOf, tabsRead } from "../shell/tab-store";
 import { agentPage, focusPage } from "./layer";
 import { guardFocus, userComposing } from "./focus-guard";
 import { browserPage, openPage, pageReady } from "./pages";
+import { muteTabAudio, pollTabAudio, startTabAudio, stopTabAudio } from "./tabAudio";
 
 const watches = new Map<string, unknown>();
 export const isScreenWatched = (id: string): boolean => watches.has(id);
@@ -10,21 +11,27 @@ export const isScreenWatched = (id: string): boolean => watches.has(id);
 export async function screenCall(owner: string, op: Record<string, any>, take: (tab: string) => void): Promise<object> {
   if (op.op === "screen_watch") watches.set(op.tab, op.token);
   if (op.op === "screen_stop") {
+    stopTabAudio(op.tab, op.token);
     if (watches.get(op.tab) === op.token) watches.delete(op.tab);
     try { return await window.brigadierShell.agent({ call: "screen", guest: agentPage(op.tab).guest, op }) as object; }
     catch { return { ok: true }; }
   }
+  if (op.op === "screen_audio") return pollTabAudio(op.tab, op.token);
   const current = () => watches.get(op.tab) === op.token;
   if (!current()) throw new Error("This live view ended.");
-  await tabsRead(owner, !["screen_ack", "screen_stop"].includes(op.op));
+  await tabsRead(owner, !["screen_ack", "screen_stop", "screen_mute"].includes(op.op));
   if (!current()) throw new Error("This live view ended.");
   const tab = tabsOf(owner).tabs.find((tab) => tab.id === op.tab && tab.kind === "browser");
-  if (!tab) throw new Error("This tab closed.");
+  if (!tab) {
+    stopTabAudio(op.tab, op.token);
+    throw new Error("This tab closed.");
+  }
   if (!pageReady(tab.id)) {
     if (op.op !== "screen_watch") throw new Error("This live view ended.");
     await openPage(owner, tab.id, browserPage(tab.id)?.url || tab.target || "about:blank", { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
   }
   if (!current()) throw new Error("This live view ended.");
+  if (op.op === "screen_mute") return muteTabAudio(op.tab, op.token, op.muted === true, agentPage(tab.id).guest);
   if (op.op === "screen_take" || op.op === "screen_give") {
     if (op.op === "screen_take") { take(tab.id); await window.brigadierShell.agent({ call: "release", guest: agentPage(tab.id).guest }); }
     if (!current()) throw new Error("This live view ended.");
@@ -32,6 +39,7 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
     return { ok: true };
   }
   const { guest, element } = agentPage(tab.id);
+  if (op.op === "screen_watch") startTabAudio(op.tab, op.token, guest);
   if (op.op === "screen_input") {
     if (tab.driver) throw new Error("Take over this tab first.");
     if (userComposing()) throw new Error("The computer’s keyboard is composing text. Try again in a moment.");

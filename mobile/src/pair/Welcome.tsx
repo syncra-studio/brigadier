@@ -17,22 +17,22 @@ export function Welcome({ onContinue, onHelp }: { onContinue: () => void; onHelp
       <ScrollView contentContainerStyle={[st.page, { paddingTop: top + BAR + space(6) }]}>
         <View style={st.art}><Art mode="remote" /></View>
         <Text accessibilityRole="header" style={st.title}>Brigadier for iPhone</Text>
-        <Text style={st.line}>The remote for Brigadier on your Mac. Follow agents, answer prompts and review changes from anywhere.</Text>
+        <Text style={st.line}>The remote for Brigadier on your computer. Follow agents, answer prompts and review changes from anywhere.</Text>
         <View style={{ gap: space(2) }}>
-          <Text style={st.section}>First, get Brigadier on your Mac</Text>
+          <Text style={st.section}>First, get Brigadier on your computer</Text>
           <Card inset={52}>
             <View style={w.row}>
               <Desktop width={20} height={20} color={color.foreground} />
               <View style={{ flex: 1 }}>
                 <Text selectable style={w.url}>brigadier.sh</Text>
-                <Text style={st.small}>Type this on your Mac (also on Windows and Linux)</Text>
+                <Text style={st.small}>Type this on your computer (Mac, Windows and Linux)</Text>
               </View>
               <CopyButton text="https://brigadier.sh" copied="Link copied" size="code" />
             </View>
             <Pressable accessibilityRole="button" onPress={share} style={({ pressed }) => [w.row, pressed && { backgroundColor: color.fill }]}>
               <ArrowUpRight width={20} height={20} color={color.link} />
               <View style={{ flex: 1 }}>
-                <Text style={w.share}>Send link to your Mac</Text>
+                <Text style={w.share}>Send link to your computer</Text>
                 <Text style={st.small}>AirDrop, message or email yourself the download link</Text>
               </View>
             </Pressable>

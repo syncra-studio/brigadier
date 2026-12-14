@@ -1,0 +1,334 @@
+// Pure layout builder matching desktop redesign (app/ui/src/sidebar/slide.tsx + groups.tsx) 1:1:
+// - Inbox: pinned chats on top (no heading), Needs you, Working, Quiet, collapsible Snoozed, collapsible Archived, + New chat.
+// - Space: quiet + New chat row (with Add project), pinned chats/folders/projects on top (no PINNED heading), subtle hairline divider,
+//   then loose "Chats" group (when any) and each Project directly as a top-level collapsible group (no PROJECTS heading, no "No chats" clutter, no Archived clutter).
+import { isHelper, needsYou } from "../../../app/shared/rows";
+import type { Space } from "../../../app/shared/spaces";
+import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
+import { INBOX_SPACE } from "./ground";
+import type { View as ListView } from "./view";
+
+export type Hit = { id: string; snippet: string };
+
+export type Line =
+  | { kind: "newchat"; space: ListedSpace | null; showAddProject?: boolean }
+  | { kind: "divider"; key: string }
+  | { kind: "chats-head"; spaceKey: string; open: boolean; count: number }
+  | { kind: "project"; project: ListedProject; open: boolean; count: number; dot: boolean }
+  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number }
+  | { kind: "row"; row: Listed; indent: number; badged: boolean; named?: boolean; dim?: boolean; snippet?: string }
+  | { kind: "more"; groupKey: string; count: number };
+
+export type Section = {
+  key: string;
+  title: string;
+  data: Line[];
+  open: boolean;
+  noFold?: boolean;
+  showView?: boolean;
+};
+
+export type SlideMeta = {
+  key: string;
+  space: ListedSpace | null;
+  waiting: number;
+};
+
+export type LayoutParams = {
+  pc: "all" | string;
+  activeKey: string;
+  v: ListView;
+  everyProjects: ListedProject[];
+  everyRows: Listed[];
+  rows: Listed[];
+  projects: ListedProject[];
+  spaces: ListedSpace[];
+  folders: ListedFolder[];
+  connectedSet: ReadonlySet<string>;
+  folded: readonly string[];
+  expandedGroups: readonly string[];
+  dockOpen: boolean;
+  needle: string;
+  hits: { q: string; hits: (Hit & { mac: string })[] };
+  ready: boolean;
+};
+
+const GROUP_CAP = 5;
+const FALLBACK_SPACE = (mac: string): ListedSpace => ({ id: "main", name: "Default", mac, colour: 4, intensity: 100 });
+
+export function buildSlides({
+  pc,
+  activeKey,
+  everyProjects,
+  everyRows,
+  rows,
+  projects,
+  spaces,
+  connectedSet,
+}: Pick<LayoutParams, "pc" | "activeKey" | "everyProjects" | "everyRows" | "rows" | "projects" | "spaces" | "connectedSet">) {
+  const projectOf = new Map(everyProjects.map((p) => [`${p.mac}:${p.id}`, p]));
+  const everyProject = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  const byName = everyProject.filter((p) => connectedSet.has(p.mac));
+  const onTwo = new Set(byName.filter((p, i) => byName.some((o, j) => i !== j && o.name === p.name && o.mac !== p.mac)).map((p) => p.name));
+
+  const countByProject = new Map<string, number>();
+  for (const r of rows) {
+    if (!shown(r)) continue;
+    const k = r.project ? `${r.mac}:${r.project}` : "__none__";
+    countByProject.set(k, (countByProject.get(k) ?? 0) + 1);
+  }
+
+  const macsInView = pc === "all" ? [...new Set([...spaces.map((s) => s.mac), ...projects.map((p) => p.mac), ...rows.map((r) => r.mac)])] : [pc];
+  const spaceList: ListedSpace[] = [];
+  for (const mk of macsInView) {
+    const mine = spaces.filter((s) => s.mac === mk);
+    if (mine.length) spaceList.push(...mine);
+    else if (projects.some((p) => p.mac === mk) || rows.some((r) => r.mac === mk)) spaceList.push(FALLBACK_SPACE(mk));
+  }
+
+  const spaceKeyOfProject = (p: ListedProject) => {
+    if (p.space) {
+      const k = `${p.mac}:${p.space}`;
+      if (spaceList.some((s) => `${s.mac}:${s.id}` === k)) return k;
+    }
+    const first = spaceList.find((s) => s.mac === p.mac);
+    return first ? `${first.mac}:${first.id}` : INBOX_SPACE;
+  };
+  const spaceKeyOfRow = (r: Listed) => {
+    const proj = r.project ? projectOf.get(`${r.mac}:${r.project}`) : undefined;
+    if (proj) return spaceKeyOfProject(proj);
+    if (r.space) {
+      const k = `${r.mac}:${r.space}`;
+      if (spaceList.some((s) => `${s.mac}:${s.id}` === k)) return k;
+    }
+    const first = spaceList.find((s) => s.mac === r.mac);
+    return first ? `${first.mac}:${first.id}` : INBOX_SPACE;
+  };
+
+  const slides: SlideMeta[] = [
+    { key: INBOX_SPACE, space: null, waiting: rows.filter((r) => shown(r) && !r.snoozed && needsYou(r)).length },
+    ...spaceList.map((s) => {
+      const key = `${s.mac}:${s.id}`;
+      return { key, space: s, waiting: rows.filter((r) => shown(r) && !r.snoozed && needsYou(r) && spaceKeyOfRow(r) === key).length };
+    }),
+  ];
+
+  const validKey = activeKey === INBOX_SPACE || slides.some((s) => s.key === activeKey) ? activeKey : INBOX_SPACE;
+  const activeIndex = Math.max(0, slides.findIndex((s) => s.key === validKey));
+  const selectedSpace = slides[activeIndex]?.space ?? null;
+
+  return {
+    projectOf,
+    everyProject,
+    byName,
+    onTwo,
+    countByProject,
+    spaceList,
+    slides,
+    activeIndex,
+    currentKey: validKey,
+    selectedSpace,
+    spaceKeyOfProject,
+    spaceKeyOfRow,
+    everyRows,
+  };
+}
+
+export function buildSlideSections(
+  slideKey: string,
+  meta: ReturnType<typeof buildSlides>,
+  params: LayoutParams,
+): { sections: Section[]; isEmptySpace: boolean } {
+  const { pc, v, everyRows, rows, projects, folders, connectedSet, folded, expandedGroups, dockOpen, needle, hits, ready } = params;
+  const isOpen = (key: string) => !folded.includes(key);
+  const rank = (row: Listed) => (v.sort === "updated" ? row.updated : row.sent);
+  const byTime = (a: Listed, b: Listed) => rank(b) - rank(a);
+  const byPin = (a: Listed, b: Listed) => (b.pinned ?? 0) - (a.pinned ?? 0);
+  const show = (row: Listed) => (row.project ? !v.hidden.includes(`${row.mac}:${row.project}`) : !v.hideChats);
+
+  const visible = rows.filter((row) => shown(row) && show(row));
+  const active = visible.filter((row) => !row.snoozed);
+  const snoozed = visible.filter((row) => row.snoozed).sort((a, b) => a.snoozed! - b.snoozed!);
+  const archived = rows.filter((row) => row.archived && !isHelper(row) && show(row)).sort(byTime);
+  const away = pc !== "all" ? everyRows.filter((row) => row.mac !== pc && connectedSet.has(row.mac) && shown(row) && needsYou(row)).sort(byTime) : [];
+
+  if (needle) {
+    const low = needle.toLowerCase();
+    const match = (row: Listed) =>
+      row.title.toLowerCase().includes(low) ||
+      (row.project ? (meta.projectOf.get(`${row.mac}:${row.project}`)?.name.toLowerCase().includes(low) ?? false) : false);
+    const titled = rows.filter((row) => !isHelper(row) && match(row)).sort(byTime);
+    const seen = new Set(titled.map((row) => `${row.mac}:${row.id}`));
+    const matched = hits.q === needle ? hits.hits : [];
+    const byId = new Map(rows.map((row) => [`${row.mac}:${row.id}`, row]));
+    const inMessages = matched
+      .filter((hit) => !seen.has(`${hit.mac}:${hit.id}`))
+      .flatMap((hit) => {
+        const row = byId.get(`${hit.mac}:${hit.id}`);
+        return row && !isHelper(row) ? [{ kind: "row" as const, row, indent: 0, badged: true, dim: Boolean(row.archived), snippet: hit.snippet }] : [];
+      });
+    const sections: Section[] = [];
+    if (titled.length) sections.push({ key: "found", title: "Chats", open: true, noFold: true, data: titled.map((row) => ({ kind: "row", row, indent: 0, badged: true, dim: Boolean(row.archived) })) });
+    if (inMessages.length) sections.push({ key: "said", title: "In messages", open: true, noFold: true, data: inMessages });
+    return { sections, isEmptySpace: false };
+  }
+
+  const sections: Section[] = [];
+  if (away.length) sections.push({ key: "needs", title: "Needs you", open: true, noFold: true, data: away.map((row) => ({ kind: "row", row, indent: 0, badged: true, named: true })) });
+
+  const slideSpace = meta.slides.find((s) => s.key === slideKey)?.space ?? null;
+
+  // --- INBOX SLIDE (matches desktop slide.tsx:125-160) ---
+  if (!slideSpace) {
+    const pinned = active.filter((row) => row.pinned).sort(byPin);
+    const rest = active.filter((row) => !row.pinned);
+    const needs = rest.filter(needsYou).sort(byTime);
+    const working = rest.filter((row) => !needsYou(row) && row.mark === "working").sort(byTime);
+    const quiet = rest.filter((row) => !needsYou(row) && row.mark !== "working").sort(byTime);
+
+    // Pinned sits cleanly on top with NO heading (desktop slide.tsx:131).
+    if (pinned.length) sections.push({ key: "pinned", title: "", open: true, noFold: true, data: pinned.map((row) => ({ kind: "row", row, indent: 0, badged: true })) });
+    let firstSection = true;
+    const pushInboxSection = (key: string, title: string, list: Listed[]) => {
+      if (!list.length) return;
+      sections.push({ key, title, open: true, noFold: true, showView: firstSection, data: list.map((row) => ({ kind: "row", row, indent: 0, badged: true })) });
+      firstSection = false;
+    };
+    pushInboxSection("inbox-needs", "Needs you", needs);
+    pushInboxSection("inbox-working", "Working", working);
+    pushInboxSection("inbox-quiet", "Quiet", quiet);
+    if (snoozed.length) sections.push({ key: "snoozed", title: `Snoozed  ${snoozed.length}`, open: isOpen("snoozed"), data: isOpen("snoozed") ? snoozed.map((row) => ({ kind: "row", row, indent: 0, badged: true })) : [] });
+    if (archived.length) sections.push({ key: "archived", title: `Archived  ${archived.length}`, open: dockOpen, data: dockOpen ? archived.map((row) => ({ kind: "row", row, indent: 0, badged: true, dim: true })) : [] });
+    if (ready && connectedSet.size > 0) sections.push({ key: "inbox-foot", title: "", open: true, noFold: true, data: [{ kind: "newchat", space: null }] });
+    return { sections, isEmptySpace: false };
+  }
+
+  // --- SPACE SLIDE (exact desktop slide.tsx:161-188 + groups.tsx — NO PINNED/PROJECTS headers, NO "No chats", NO Archived) ---
+  const inSpaceRows = active.filter((r) => meta.spaceKeyOfRow(r) === slideKey);
+  const inSpaceProjects = projects.filter((p) => !v.hidden.includes(`${p.mac}:${p.id}`) && meta.spaceKeyOfProject(p) === slideKey);
+  const inSpaceFolders = folders.filter((f) => f.mac === slideSpace.mac && f.space === slideSpace.id);
+
+  const pinnedChats = inSpaceRows.filter((r) => r.pinned).sort(byPin);
+  const pinnedFolders = inSpaceFolders.filter((f) => f.pinned).sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
+  const pinnedFolderIds = new Set(pinnedFolders.map((f) => f.id));
+  const unpinnedRows = inSpaceRows.filter((r) => !r.pinned && !(r.within && pinnedFolderIds.has(r.within)));
+
+  const buildProjectLines = (project: ListedProject): Line[] => {
+    const pKey = `project:${project.mac}:${project.id}`;
+    const pOpen = isOpen(pKey);
+    const pRows = unpinnedRows.filter((r) => r.project === project.id && r.mac === project.mac).sort(byTime);
+    const pFolders = inSpaceFolders.filter((f) => f.project === project.id && !f.parent && !f.pinned);
+    const dot = !pOpen && pRows.some((r) => needsYou(r) || r.mark === "working");
+    const out: Line[] = [{ kind: "project", project, open: pOpen, count: pRows.length, dot }];
+    if (!pOpen) return out;
+    const inF = new Set(pFolders.map((f) => f.id));
+    for (const folder of pFolders) {
+      const fKey = `folder:${folder.mac}:${folder.id}`;
+      const fOpen = isOpen(fKey);
+      const fRows = pRows.filter((r) => r.within === folder.id);
+      out.push({ kind: "folder", folder, open: fOpen, count: fRows.length, indent: 1 });
+      if (fOpen) fRows.forEach((row) => out.push({ kind: "row", row, indent: 2, badged: false }));
+    }
+    const direct = pRows.filter((r) => !r.within || !inF.has(r.within));
+    const expanded = expandedGroups.includes(pKey);
+    const shownDirect = expanded || direct.length <= GROUP_CAP ? direct : direct.slice(0, GROUP_CAP);
+    shownDirect.forEach((row) => out.push({ kind: "row", row, indent: 1, badged: false }));
+    if (direct.length > shownDirect.length) out.push({ kind: "more", groupKey: pKey, count: direct.length - shownDirect.length });
+    return out;
+  };
+
+  const pinnedProjects = inSpaceProjects.filter((p) => p.pinned).sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
+  const regularProjects = inSpaceProjects.filter((p) => !p.pinned);
+  const looseFolders = inSpaceFolders.filter((f) => !f.project && !f.parent && !f.pinned);
+  const looseFolderIds = new Set(looseFolders.map((f) => f.id));
+  const loose = unpinnedRows.filter((r) => !r.project).sort(byTime);
+
+  const isEmptySpace = ready && inSpaceRows.length === 0 && inSpaceProjects.length === 0 && inSpaceFolders.length === 0;
+  if (isEmptySpace) return { sections, isEmptySpace: true };
+
+  // Top quiet "+ New chat" row with Add project action (desktop groups.tsx NewChatRow)
+  const topLines: Line[] = [];
+  if (ready && connectedSet.has(slideSpace.mac)) {
+    topLines.push({ kind: "newchat", space: slideSpace, showAddProject: true });
+  }
+
+  // Pinned items directly below New chat — NO "PINNED" label (desktop slide.tsx:169-180)
+  const pinnedLines: Line[] = [];
+  for (const row of pinnedChats) pinnedLines.push({ kind: "row", row, indent: 0, badged: true });
+  for (const folder of pinnedFolders) {
+    const fKey = `folder:${folder.mac}:${folder.id}`;
+    const fOpen = isOpen(fKey);
+    const fRows = inSpaceRows.filter((r) => r.within === folder.id && !r.pinned).sort(byTime);
+    pinnedLines.push({ kind: "folder", folder, open: fOpen, count: fRows.length, indent: 0 });
+    if (fOpen) fRows.forEach((row) => pinnedLines.push({ kind: "row", row, indent: 1, badged: true }));
+  }
+  for (const project of pinnedProjects) pinnedLines.push(...buildProjectLines(project));
+
+  // Unpinned groups: loose "Chats" group (only if any) + each Project directly (NO "PROJECTS" header!)
+  const groupLines: Line[] = [];
+  if (!v.hideChats && (loose.length || looseFolders.length)) {
+    const cKey = `chats:${slideKey}`;
+    const cOpen = isOpen(cKey);
+    groupLines.push({ kind: "chats-head", spaceKey: slideKey, open: cOpen, count: loose.length });
+    if (cOpen) {
+      for (const folder of looseFolders) {
+        const fKey = `folder:${folder.mac}:${folder.id}`;
+        const fOpen = isOpen(fKey);
+        const fRows = loose.filter((r) => r.within === folder.id);
+        groupLines.push({ kind: "folder", folder, open: fOpen, count: fRows.length, indent: 1 });
+        if (fOpen) fRows.forEach((row) => groupLines.push({ kind: "row", row, indent: 2, badged: false }));
+      }
+      const topLoose = loose.filter((r) => !r.within || !looseFolderIds.has(r.within));
+      const expanded = expandedGroups.includes(cKey);
+      const shownLoose = expanded || topLoose.length <= GROUP_CAP ? topLoose : topLoose.slice(0, GROUP_CAP);
+      shownLoose.forEach((row) => groupLines.push({ kind: "row", row, indent: 1, badged: false }));
+      if (topLoose.length > shownLoose.length) groupLines.push({ kind: "more", groupKey: cKey, count: topLoose.length - shownLoose.length });
+    }
+  }
+
+  if (v.grouping === "sessions") {
+    const projectRows = unpinnedRows.filter((r) => r.project).sort(byTime);
+    projectRows.forEach((row) => groupLines.push({ kind: "row", row, indent: 0, badged: true }));
+  } else {
+    const orderedProjects = [...regularProjects].sort((a, b) => {
+      const aTop = unpinnedRows.filter((r) => r.project === a.id && r.mac === a.mac).reduce((m, r) => Math.max(m, rank(r)), 0);
+      const bTop = unpinnedRows.filter((r) => r.project === b.id && r.mac === b.mac).reduce((m, r) => Math.max(m, rank(r)), 0);
+      return bTop - aTop || a.name.localeCompare(b.name);
+    });
+    for (const project of orderedProjects) groupLines.push(...buildProjectLines(project));
+  }
+
+  const allSpaceLines: Line[] = [
+    ...topLines,
+    ...pinnedLines,
+    ...(pinnedLines.length > 0 && groupLines.length > 0 ? [{ kind: "divider" as const, key: `div:${slideKey}` }] : []),
+    ...groupLines,
+  ];
+  if (allSpaceLines.length) sections.push({ key: `space:${slideKey}`, title: "", open: true, noFold: true, data: allSpaceLines });
+
+  return { sections, isEmptySpace: false };
+}
+
+/** Find the Space that owns a session (by its project's space or its own loose space), for Thread/Start tinting. */
+export function findSpaceFor(pk: string, projectId?: string | null, rowSpace?: string | null): Space | null {
+  const comp = computers.get()[pk];
+  if (!comp) return null;
+  const spaces = comp.spaces ?? [];
+  if (!spaces.length) return null;
+  const proj = projectId ? comp.projects.find((p) => p.id === projectId) : undefined;
+  const sid = proj?.space ?? rowSpace;
+  return (sid ? spaces.find((s) => s.id === sid) : undefined) ?? spaces[0] ?? null;
+}
+
+/** Most recently messaged project in `projects`, matching desktop Home default. */
+export function lastProject(rows: readonly Listed[], projects: readonly ListedProject[]): ListedProject | undefined {
+  const byKey = new Map(projects.map((p) => [`${p.mac}:${p.id}`, p]));
+  let best: ListedProject | undefined;
+  let at = -1;
+  for (const row of rows) {
+    if (!row.project || !shown(row)) continue;
+    const project = byKey.get(`${row.mac}:${row.project}`);
+    if (project && row.sent > at) (at = row.sent, best = project);
+  }
+  return best;
+}
