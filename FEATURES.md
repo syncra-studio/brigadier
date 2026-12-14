@@ -18,6 +18,7 @@ says where each one runs.
 - [Pull requests and git](#pull-requests-and-git)
 - [Extensions](#extensions)
 - [Terminal, notes and files](#terminal-notes-and-files)
+- [Spaces, windows and many repos](#spaces-windows-and-many-repos)
 - [The chat](#the-chat)
 - [Your agents, your sign-ins](#your-agents-your-sign-ins)
 
@@ -312,6 +313,22 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
   [Notes](https://brigadier.sh/docs/notes)
 - **Files.** A file tree and viewer; a PDF an agent names opens in place.
+
+## Spaces, windows and many repos
+
+- **Spaces.** A space holds your projects, each with its chats and folders, and loose chats too. You see
+  one space at a time: swipe the sidebar, or press Ctrl+1 to 9 (Alt on Windows and Linux). Folders nest,
+  and a live folder fills itself with the space's pull requests or a schedule's runs.
+- **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
+  image) and one of ten colours, and the colour tints the whole window as strongly as you set. Work and
+  side projects look different at a glance.
+- **Many windows.** New window (Shift+Cmd+N) opens another window on the space you are in, and any chat
+  opens in a window of its own. Every window shows a change at once.
+- **Many repos as one project.** Add a folder that holds several git repos, as it is. The agent gets a map
+  of them and takes its own copy of only the repos a task needs, each on a branch and worktree for that
+  chat alone, so one chat can change several services together. The diff and file tree show each repo
+  under its name, and rewind and fork carry every repo the chat touched.
+  [Git](https://brigadier.sh/docs/git)
 
 ## The chat
 
