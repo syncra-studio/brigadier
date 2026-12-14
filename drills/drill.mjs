@@ -4558,7 +4558,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       limited: () => dead ?? cur().failed(),
       ran: () => cur().ran(), tools: () => ps.reduce((a, p) => a + p.tools(), 0), window: () => cur().window(),
       usage: () => sum(ps.map((p) => p.usage())),
-      compactions: () => backend !== 'claude' ? cur().seams() : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
+      compactions: () => backend === 'codex' ? cur().seams() : backend === 'antigravity' ? ps.reduce((a, p) => a + p.seams(), 0) : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
       rebirths: () => 0,
       end: () => { keep(`${name}.transcript.jsonl`, ps.flatMap((p) => p.events).map((e) => JSON.stringify(e)).join('\n')); ps.forEach((p) => p.end()); return [] },
     }
