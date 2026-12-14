@@ -3524,12 +3524,12 @@ async function asksLead() {
 //   backend fake: a dry run, its context past AT every sixth message.
 //   With AT=60000 use LINES=150: Claude's and Codex's own compaction sits at the ceiling, 1.2 × AT (Claude's fires
 //   ~2k under it), so a read must stay well under 0.2 × AT or the CLI compacts before Brigadier: 150 lines is ~5k.
-const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
+const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', antigravity: 'gemini-4-neon', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
 const EFFORT = process.env.EFFORT ?? 'medium'
 // A run uses the model and ceiling it names, or stops: a misspelt or retired setting would run the defaults unseen.
 function benchSettings() {
   const bad = []
-  for (const m of (process.env.MODELS ?? '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (!['claude', 'codex', 'opencode', 'fake'].includes(k) || !v) bad.push(`MODELS entry "${m}"`) }
+  for (const m of (process.env.MODELS ?? '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (!['claude', 'codex', 'opencode', 'antigravity', 'fake'].includes(k) || !v) bad.push(`MODELS entry "${m}"`) }
   if (process.env.AT !== undefined && !/^(\d+|real)$/.test(process.env.AT)) bad.push(`AT=${process.env.AT}`)
   for (const k of Object.keys(process.env)) if (/^(CONTINUITY|SKELETON|STATE)_/.test(k)) bad.push(`${k} (not read: use MODELS=<agent>=<model> and AT=<tokens>)`)
   if (bad.length) throw new Error(`unknown setting: ${bad.join('; ')}`)
@@ -3635,6 +3635,58 @@ function plain(backend, cwd, at, o = {}) {
       }),
       end: () => { try { c.kill('SIGKILL') } catch {} },
       // Its input ended, as a user quitting does, so it writes its conversation out; killed only if it hangs.
+      quit: () => new Promise((res) => {
+        if (closed) return res()
+        const t = setTimeout(() => { try { c.kill('SIGKILL') } catch {}; res() }, 30000)
+        c.once('close', () => { clearTimeout(t); res() })
+        c.stdin.end()
+      }),
+    }
+  }
+  // Antigravity (longhaul): its print mode as its headless docs show it, one process taking a turn per stdin line,
+  // `--conversation` to go on with one. AGY_CLI_AUTO_COMPACT_OVERRIDE is its own compaction line (its changelog,
+  // 1.5.15). Its result's usage is the session's running total, with no cost and no cache writes: count each turn's
+  // growth. Its input holds its cached part, as Gemini's prompt count does.
+  if (backend === 'antigravity') {
+    const env = { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: at }
+    if (!at) delete env.AGY_CLI_AUTO_COMPACT_OVERRIDE
+    const c = spawn(agentPaths().find(([k]) => k === 'antigravity')?.[1] ?? 'agy', ['--input-format', 'stream-json', '--output-format', 'stream-json', '--model', as, '--effort', EFFORT, '--dangerously-skip-permissions', ...(o.resume ? ['--conversation', o.resume] : [])], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
+    let buf = '', wake = null, fail = null, gone = null, closed = false, prev = {}
+    const die = (why) => { gone ??= why; fail?.(new Error(gone)) }
+    c.stdout.on('data', (d) => {
+      buf += d
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1)
+        try {
+          const e = JSON.parse(line); events.push(e)
+          if (e.event !== 'result') continue
+          const r = e.result ?? {}, u = r.usage ?? {}, d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0))
+          usages.push({ input_tokens: d('input_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') + d('thinking_tokens') }); prev = u
+          if (r.status !== 'SUCCESS') error ??= `${r.status}: ${String(r.error ?? r.finished_reason ?? '').slice(0, 300)}`
+          wake?.(r)
+        } catch {}
+      }
+    })
+    c.on('error', (e) => die(`agy could not run: ${e.message}`))
+    c.on('close', (code) => { closed = true; die(`agy exited (${code}) mid-chat`) })
+    c.stdin.on('error', () => {})
+    const steps = (t) => new Set(events.filter((e) => e.event === 'step_update' && e.step_update?.step_type === t && !/ask_?question/i.test(e.step_update?.tool_name ?? '')).map((e) => `${e.step_update.conversation_id}:${e.step_update.step_index}`)).size
+    return {
+      events, usage: () => count(usages), prev: () => prev, failed: () => error,
+      session: () => events.map((e) => e.conversation_id ?? e.result?.conversation_id ?? e.step_update?.conversation_id).find(Boolean) ?? null,
+      seams: () => null,
+      // Its init names the model it was given; it reports no window.
+      ran: () => events.find((e) => e.event === 'init')?.init?.model ?? null, window: () => null,
+      // Its question tool is Brigadier's question card, not a tool call there: the same here.
+      tools: () => steps('tool'),
+      send: (text, ms = 20 * 60000) => new Promise((res, rej) => {
+        if (gone) return rej(new Error(gone))
+        const t = setTimeout(() => { c.kill('SIGKILL'); rej(new Error('a turn took over 20 minutes')) }, ms)
+        wake = (r) => { clearTimeout(t); wake = fail = null; res(r.response ?? '') }
+        fail = (e) => { clearTimeout(t); wake = fail = null; rej(e) }
+        c.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n')
+      }),
+      end: () => { try { c.kill('SIGKILL') } catch {} },
       quit: () => new Promise((res) => {
         if (closed) return res()
         const t = setTimeout(() => { try { c.kill('SIGKILL') } catch {}; res() }, 30000)
@@ -4293,11 +4345,12 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   // keeps back (claude/control.rs), at least its own floor of 100000.
   const AT = process.env.AT ?? null, LINE = +(AT ?? 85000)
   const CAP = backend === 'claude' ? String(Math.max(100000, LINE + 33000)) : String(LINE)
+  const CAP_SETTING = { claude: 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', codex: 'model_auto_compact_token_limit', antigravity: 'AGY_CLI_AUTO_COMPACT_OVERRIDE' }[backend]
   const name = `longhaul-${arm}-${backend}-${seed}`
   const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
     line: arm === 'plain' ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
     line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's lull line, 85000 for a window of 189k or more",
-    cli_setting: arm === 'capped' ? (backend === 'claude' ? `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${CAP}` : `model_auto_compact_token_limit=${CAP}`) : null }
+    cli_setting: arm === 'capped' ? `${CAP_SETTING}=${CAP}` : null }
   if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
 
   // The script: every fact, correction, event and question from the seed alone, the same for every arm.
@@ -4499,11 +4552,11 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       card: async (e) => { await send(askText(e.text)); events.card.push({ q: e.text, via: 'message' }); return send(e.answer) },
       // The switch: this process ends as a user quits, the same conversation goes on in a new one on the other model,
       // Codex's running total carried over.
-      swap: async () => { const old = cur(), sid = old.session(); if (!sid) throw new Error('no conversation id to resume'); await old.quit?.(); ps.push(plain(backend, dir, cap, { even: true, model: to, resume: sid, prev: old.prev?.() })); return { ok: true, how: backend === 'claude' ? 'claude --resume <id> --model' : 'codex exec resume -m', from: sid } },
+      swap: async () => { const old = cur(), sid = old.session(); if (!sid) throw new Error('no conversation id to resume'); await old.quit?.(); ps.push(plain(backend, dir, cap, { even: true, model: to, resume: sid, prev: old.prev?.() })); return { ok: true, how: { claude: 'claude --resume <id> --model', codex: 'codex exec resume -m', antigravity: 'agy --conversation <id> --model' }[backend], from: sid } },
       limited: () => dead ?? cur().failed(),
       ran: () => cur().ran(), tools: () => ps.reduce((a, p) => a + p.tools(), 0), window: () => cur().window(),
       usage: () => sum(ps.map((p) => p.usage())),
-      compactions: () => backend === 'codex' ? cur().seams() : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
+      compactions: () => backend !== 'claude' ? cur().seams() : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
       rebirths: () => 0,
       end: () => { keep(`${name}.transcript.jsonl`, ps.flatMap((p) => p.events).map((e) => JSON.stringify(e)).join('\n')); ps.forEach((p) => p.end()); return [] },
     }

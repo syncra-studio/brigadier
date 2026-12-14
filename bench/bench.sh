@@ -31,7 +31,7 @@ done
 # The CLIs' own homes come from BENCH_HOME alone: a config folder set elsewhere would sign them in as someone else.
 unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_HOME
 # Nothing from the caller moves a CLI's own compaction: each arm sets only what it says.
-unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_AUTO_COMPACT
+unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_AUTO_COMPACT AGY_CLI_AUTO_COMPACT_OVERRIDE
 
 # Defaults per tier. The fake tier makes no model calls.
 if [[ $TIER == fake ]]; then
@@ -52,12 +52,12 @@ fi
 [[ $BENCH_RUNS =~ ^[1-9][0-9]*$ ]] || { echo "BENCH_RUNS=$BENCH_RUNS: a whole number from 1" >&2; exit 2; }
 [[ $BENCH_AT =~ ^[0-9]+$ ]] || { echo "BENCH_AT=$BENCH_AT: a token count" >&2; exit 2; }
 for m in ${BENCH_MODELS//,/ }; do
-  [[ $m =~ ^(claude|codex|opencode|fake)=.+$ ]] || { echo "BENCH_MODELS entry \"$m\": <claude|codex|opencode|fake>=<model>" >&2; exit 2; }
+  [[ $m =~ ^(claude|codex|opencode|antigravity|fake)=.+$ ]] || { echo "BENCH_MODELS entry \"$m\": <claude|codex|opencode|antigravity|fake>=<model>" >&2; exit 2; }
 done
 for d in ${BENCH_DRILLS//,/ }; do [[ $d =~ ^(continuity|state|longhaul)$ ]] || { echo "BENCH_DRILLS entry \"$d\": continuity, state or longhaul" >&2; exit 2; }; done
 for k in BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES; do [[ ${!k} =~ ^[1-9][0-9]*$ ]] || { echo "$k=${!k}: a whole number from 1" >&2; exit 2; }; done
 [[ $BENCH_LONGHAUL_AT =~ ^[0-9]*$ ]] || { echo "BENCH_LONGHAUL_AT=$BENCH_LONGHAUL_AT: a token count, or empty for Brigadier's own line" >&2; exit 2; }
-for m in ${BENCH_SWITCH//,/ }; do [[ $m =~ ^(claude|codex|opencode|fake)=.+$ ]] || { echo "BENCH_SWITCH entry \"$m\": <agent>=<model>" >&2; exit 2; }; done
+for m in ${BENCH_SWITCH//,/ }; do [[ $m =~ ^(claude|codex|opencode|antigravity|fake)=.+$ ]] || { echo "BENCH_SWITCH entry \"$m\": <agent>=<model>" >&2; exit 2; }; done
 for o in ${BENCH_OPT_IN//,/ }; do [[ $o == sim || $o == desktop ]] || { echo "BENCH_OPT_IN entry \"$o\": sim or desktop" >&2; exit 2; }; done
 
 for t in git cargo node npm python3; do command -v $t >/dev/null || { echo "$t is not on PATH: see BENCHMARKS.md" >&2; exit 2; }; done
