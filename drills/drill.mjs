@@ -3601,8 +3601,23 @@ function plain(backend, cwd, at, o = {}) {
     c.stdin.on('error', () => {})
     // The model that read the most, as Brigadier's Claude adapter takes it (claude/tools.rs).
     const main = (mu) => Object.values(mu ?? {}).sort((a, b) => ['inputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'].reduce((t, k) => t + (b[k] ?? 0) - (a[k] ?? 0), 0))[0]
+    const lastMu = () => events.findLast((e) => e.type === 'result' && e.modelUsage)
+    // Longhaul: the CLI's own running total by model, its compaction calls in it (a turn's usage leaves them out),
+    // less what a resumed conversation carried over from the process before it. Cache writes split by the hour as
+    // its turns split them.
+    const own = () => {
+      const r = lastMu(), p = o.prev ?? {}
+      if (!r) return count([])
+      const carried = !!p.mu && Object.keys(p.mu).every((m) => (r.modelUsage[m]?.outputTokens ?? -1) >= p.mu[m].outputTokens)
+      const of = (m, k) => (r.modelUsage[m]?.[k] ?? 0) - (carried ? p.mu[m]?.[k] ?? 0 : 0)
+      const cw = usages.reduce((a, u) => a + (u.cache_creation_input_tokens ?? 0), 0), h = cw ? usages.reduce((a, u) => a + (u.cache_creation?.ephemeral_1h_input_tokens ?? 0), 0) / cw : 0
+      return count(Object.keys(r.modelUsage).map((m, i) => ({ input_tokens: of(m, 'inputTokens'), cache_read_input_tokens: of(m, 'cacheReadInputTokens'), output_tokens: of(m, 'outputTokens'),
+        cache_creation_input_tokens: of(m, 'cacheCreationInputTokens'), cache_creation: { ephemeral_1h_input_tokens: Math.round(of(m, 'cacheCreationInputTokens') * h) },
+        ...(i ? {} : { cost_usd: r.total_cost_usd - (carried ? p.usd ?? 0 : 0) }) })))
+    }
     return {
-      events, usage: () => count(usages),
+      events, usage: () => even ? own() : count(usages),
+      prev: () => { const r = lastMu(); return r ? { mu: r.modelUsage, usd: r.total_cost_usd ?? 0 } : (o.prev ?? {}) },
       // AskUserQuestion is Brigadier's question card, not a tool call there: the same here.
       tools: () => events.flatMap((e) => e.type === 'assistant' ? e.message?.content ?? [] : []).filter((x) => x.type === 'tool_use' && !(even && x.name === 'AskUserQuestion')).length,
       ran: () => events.find((e) => e.type === 'system' && e.subtype === 'init')?.model ?? null,
@@ -4590,10 +4605,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const seams = () => drv.compactions() + drv.rebirths()
 
   const limit = { tokens: +(process.env.TOKENS ?? 400e6), ms: +(process.env.MINUTES ?? 300) * 60000 }
-  // A rough count of the renewals the chat's size calls for: every character it sends at four to a token, over the
-  // line. A Brigadier seed under half of it is flagged in the report.
-  const sent = ev.reduce((a, e) => a + e.text.length + (e.answer ?? '').length, 0) + Object.keys(truth).reduce((a, f) => a + fs.statSync(`${dir}/${f}`).size + readText(1).length, 0)
-  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCH_AT, expect_renewals: arm === 'plain' ? null : Math.floor(sent / 4 / LINE) }
+  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCH_AT, expect_renewals: null }
   const work = [], probes = [], agent = {}, seamAt = {}, said_ = {}, calls = {}
   let stopped = null, before = null, checked = false
   // Tokens by the model that ran them: the first half at the model it started on, the rest at the one it switched
@@ -4647,6 +4659,9 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     }
     result.ran_before = before?.ran ?? drv.ran()
     result.ran_after = before ? drv.ran() : null
+    // The renewals the context it took in calls for: its new tokens (uncached input and cache writes) over the line.
+    // A Brigadier seed under half of it is flagged in the report.
+    if (arm !== 'plain') { const p = drv.usage().parts ?? {}; result.expect_renewals = Math.floor(((p.input ?? 0) + (p.cache_write ?? 0) + (p.cache_write_1h ?? 0)) / LINE) }
     // Whether the CLI itself reported the model it switched to: null where it reported no model after the switch.
     result.switch_confirmed = !before ? null : result.ran_after && result.ran_after !== result.ran_before ? result.ran_after.includes(to.split('/').at(-1)) : null
     result.window = { before: before?.window ?? drv.window(), after: before ? drv.window() : null }
