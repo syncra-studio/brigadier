@@ -97,7 +97,7 @@ Every setting is an environment variable. Any other `BENCH_` name stops the run,
 | `BENCH_DRILLS` | `continuity,state` | the session layer's drills; add `longhaul` to run it |
 | `BENCH_LONGHAUL_TURNS` | fake: 30; real: 180 | file reads in the longhaul chat; about 40 makes a pilot |
 | `BENCH_LONGHAUL_AT` | none: Brigadier's own line | a line for the longhaul `skeleton` and `capped` arms, in tokens |
-| `BENCH_SWITCH` | `claude=sonnet,codex=gpt-6.2-sol,fake=fake-large` | the model each agent switches to halfway through longhaul |
+| `BENCH_SWITCH` | `claude=sonnet,codex=gpt-6.2-sol,fake=fake-large` | the model each agent switches to halfway through longhaul; `<agent>=none` stays on one model |
 | `BENCH_LONGHAUL_TOKENS`, `BENCH_LONGHAUL_MINUTES` | 400000000, 300 | a longhaul cell stops past either |
 | `BENCH_RUNS` | 3 (smoke and fake: 1) | L1 runs per lead model |
 | `BENCH_CAP` | 40 | L1 stops past this many list-price US dollars |

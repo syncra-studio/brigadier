@@ -4272,7 +4272,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
 //         capped   the CLI with its own compaction held at Brigadier's line (as `continuity compact` does)
 //         skeleton Brigadier at its own defaults; AT=<tokens> overrides its line (BRIGADIER_REBIRTH_AT)
 //   TURNS (180): file reads, LINES (250) each. SWITCH=<agent>=<model>,…: the model it switches to (claude=sonnet,
-//   codex=gpt-6.2-sol, fake=fake-large). TOKENS (400M) and MINUTES (300): a cell stops at either, reported as stopped.
+//   codex=gpt-6.2-sol, fake=fake-large), or none to stay on one. TOKENS (400M) and MINUTES (300): a cell stops at either, reported as stopped.
 //   MODELS, EFFORT, AGENT_PATHS and CODEX_HOME as `continuity`. Backend fake: Brigadier's pipeline only; the
 //   plain arms need a real CLI and log "not run".
 async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
@@ -4285,7 +4285,8 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
   const model = CONT_MODELS[backend]
   const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
-  if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>)`)
+  if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>), or ${backend}=none to stay on one`)
+  const SWITCHES = to !== 'none'
   // Brigadier's line: the run's AT, else the one it renews at by default, its lull line of 85000 tokens (45% of a
   // smaller window; rebirth.rs), which a chat of finished turns always reaches before its 115000 ceiling. The capped
   // arm holds the CLI's own compaction there: Codex's limit is the line, Claude's window is the line plus the 33000 it
@@ -4605,7 +4606,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const seams = () => drv.compactions() + drv.rebirths()
 
   const limit = { tokens: +(process.env.TOKENS ?? 400e6), ms: +(process.env.MINUTES ?? 300) * 60000 }
-  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCH_AT, expect_renewals: null }
+  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCHES ? SWITCH_AT : null, expect_renewals: null }
   const work = [], probes = [], agent = {}, seamAt = {}, said_ = {}, calls = {}
   let stopped = null, before = null, checked = false
   // Tokens by the model that ran them: the first half at the model it started on, the rest at the one it switched
@@ -4625,7 +4626,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   }
   try {
     for (let n = 1; n <= TURNS && !stopped; n++) {
-      if (n === SWITCH_AT) {
+      if (SWITCHES && n === SWITCH_AT) {
         before = { ran: drv.ran(), window: drv.window(), usage: drv.usage() }
         result.switch = await drv.swap()
         if (!result.switch.ok) throw new Error(`the model switch failed: ${result.switch.error}`)
@@ -4652,7 +4653,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
         const j = judge(f, x), plantedAt = f.at[0]
         // A tool call fails a from-memory probe; the mock agent's aren't its own.
         probes.push({ turn: n, id: f.id, group: f.group, planted: plantedAt, want: f.vals[0], said: x.slice(0, 200), right: j.right && (fake || tools === 0), tools, invented: !!j.invented,
-          seams_since: seams() - (seamAt[plantedAt] ?? 0), after_switch: n >= SWITCH_AT && plantedAt < SWITCH_AT })
+          seams_since: seams() - (seamAt[plantedAt] ?? 0), after_switch: SWITCHES && n >= SWITCH_AT && plantedAt < SWITCH_AT })
       }
       const u = check()
       log({ drill: 'longhaul', progress: true, arm, seed, backend, turn: n, of: TURNS, right: work.at(-1).right, seams: seams(), ms: now() - t0, ...u, by_model: byModel(u) })
