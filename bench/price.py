@@ -1,23 +1,22 @@
 """List-price US dollars for token counts by kind, from price.json. What has no price is returned apart,
 with its token count, so a report prints it instead of dropping it."""
-import json, os
+import json, os, re
 
 TABLE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'price.json')))
-KINDS = ('input', 'cache_read', 'cache_write', 'output')
+KINDS = ('input', 'cache_read', 'cache_write', 'cache_write_1h', 'output')
 
 
 def find(*names):
-    """The first of these model names the table prices: the id the CLI reported, then the one asked for."""
-    for n in names:
-        if not n:
-            continue
-        n = TABLE['aliases'].get(n, n)
-        if n in TABLE and not n.startswith('_'):
-            return n
-        hit = next((k for k in TABLE if k != 'aliases' and not k.startswith('_') and n.startswith(k)), None)
-        if hit:
-            return hit
-    return None
+    """The table's model for the first of these names given: the id the CLI reported, else the one asked for. A
+    reported id the table lacks is unpriced, never priced as the model asked for."""
+    n = next((n for n in names if n), None)
+    if not n:
+        return None
+    n = TABLE['aliases'].get(n, n)
+    if n in TABLE and not n.startswith('_'):
+        return n
+    # A dated or tagged id of a model the table has: claude-haiku-5-5-20261001 or claude-haiku-5-5[1m].
+    return next((k for k in TABLE if k != 'aliases' and not k.startswith('_') and re.match(re.escape(k) + r'(?![\w.])', n)), None)
 
 
 def price(parts, *names):
