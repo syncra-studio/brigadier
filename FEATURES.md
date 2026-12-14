@@ -77,7 +77,7 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
   model sheet; type, paste clipboard images, or dictate on-device with Apple Speech, and follow workers
   live.
-- Watch and drive live iOS Simulators and Android emulators directly on your phone (~60 fps H.264 with
+- Watch and drive live iOS Simulators and Android emulators directly on your phone (up to 60 fps H.264 with
   touch and keyboard input), and track running sessions from **Lock Screen** and **Dynamic Island**
   Live Activities with project icons and tag colors.
 - Queue, steer, fork and rewind; answer questions, approvals (with a **Hide** bar above the composer
@@ -195,7 +195,7 @@ costs 1.9k to 4.2k. [Computer use](https://brigadier.sh/docs/computer-use)
 
 Real devices, your agents at the wheel. Agents boot iOS simulators and Android emulators, install the
 app, tap, type, swipe, open links, read the screen as a list of elements and read the logs, up to 32
-steps in one command. You watch live at around 60 fps and take over with a click: the agent waits,
+steps in one command. You watch live at up to 60 fps and take over with a click: the agent waits,
 then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 - A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool. Actions
