@@ -11,7 +11,17 @@ import { Check, Globe } from "../icons";
 /** A browser's app icon, or a globe in a tile when it has none; `className` gives its size. */
 export function BrowserAppIcon({ source, className = "size-12" }: { source: ListedSource; className?: string }) {
   const [icon, setIcon] = useState<string | null>(null);
-  useEffect(() => void iconOf(source).then(setIcon, () => setIcon(null)), [source]);
+  useEffect(() => {
+    let live = true;
+    setIcon(null);
+    void iconOf(source).then(
+      (found) => live && setIcon(found),
+      () => live && setIcon(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [source]);
   return icon ? (
     <img src={icon} alt="" aria-hidden className={cx("shrink-0 object-contain", className)} />
   ) : (

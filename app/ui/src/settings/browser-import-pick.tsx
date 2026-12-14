@@ -6,7 +6,9 @@ import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
 import { DialogFooter } from "../components/dialog";
 import { Select } from "../components/select";
+import { SettingsCard } from "../components/settings-card";
 import { FlowHeader } from "./browser-import-cards";
+import { Primary } from "./vault-modals";
 
 const DAY = 86_400_000;
 const PLATFORM = window.brigadier?.platform;
@@ -39,7 +41,7 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
   return (
     <>
       <FlowHeader source={source} title={`Import from ${source.name}`} description="Each profile you tick stays separate in Brigadier." />
-      <div data-slot="import-profiles" className="flex flex-col overflow-hidden rounded-settings border border-divider bg-card">
+      <SettingsCard split={false} data-slot="import-profiles" className="max-h-import-results overflow-y-auto">
         {source.profiles.map((each) => {
           const on = ticked.has(each.id);
           return (
@@ -64,7 +66,7 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
             </div>
           );
         })}
-      </div>
+      </SettingsCard>
       <p className={twice ? "text-xs text-destructive" : "text-xs text-quiet-foreground"}>
         {twice ? "Two profiles can't replace the same one." : "Replacing swaps a profile's sign-ins for these."}
       </p>
@@ -108,9 +110,9 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button disabled={chosen.length === 0 || twice || !source.signIns} onClick={() => onImport(source, chosen.map((each) => ({ id: each.id, name: each.name, into: targets[each.id] ?? "new" })))}>
+        <Primary disabled={chosen.length === 0 || twice || !source.signIns} onClick={() => onImport(source, chosen.map((each) => ({ id: each.id, name: each.name, into: targets[each.id] ?? "new" })))}>
           Import {counted(chosen.length, "profile", "profiles")}
-        </Button>
+        </Primary>
       </DialogFooter>
     </>
   );

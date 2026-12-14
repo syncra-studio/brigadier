@@ -51,9 +51,8 @@ pub(super) struct Hub {
     /// The user's yes to one call until it goes through, by agent, tab and the call itself. In
     /// memory only, so nothing typed is ever written down.
     grants: Mutex<HashMap<(String, String, String), Value>>,
-    /// Each tab's last read: its page load and text, for the next read's changes, who read it and
-    /// when its call began (ms).
-    reads: Mutex<HashMap<String, (u64, String, String, u64)>>,
+    /// Each agent's last read of each tab: `(driver, tab) -> (gen, text, started_ms)`.
+    reads: Mutex<HashMap<(String, String), (u64, String, u64)>>,
     /// The tab each agent works in now.
     tabs: Mutex<HashMap<String, String>>,
     /// The session whose tabs each agent worked in this turn, so its turn's end lets go of them all,
@@ -322,30 +321,29 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
 /// the pause's wait at most, then hears `paused`. A call whose agent went never reaches the tab.
 fn held(owner: &str, me: &str, label: &str, op: &Value, here: &dyn Fn() -> bool) -> Value {
     let until = Instant::now() + PAUSE_WAIT;
-    // A window's id is its tab's and its own (windows.ts): the user takes over the tab.
     let tab_of = |id: &str| id.split('/').next().unwrap_or(id).to_string();
     let on = op["tab"].as_str().unwrap_or("");
-    let tab = &tab_of(on);
+    let mut tab = tab_of(on);
     let at = brigadier_frames::log::now_ms();
     lock(&HUB.owners).insert(me.to_string(), (owner.to_string(), at));
-    // The app decides whether a close can settle a request for the user's help immediately.
     let mut close = op["op"] == "close";
     loop {
-        if !close && !tab.is_empty() && !unpaused(tab, me, until, here) {
-            // The window it is on stays its target, as any answer's does.
-            lock(&HUB.tabs).insert(me.to_string(), on.to_string());
-            return json!({"result": "paused", "tab": on});
+        if !close && !tab.is_empty() && !unpaused(&tab, me, until, here) {
+            let target = if on.is_empty() { tab.as_str() } else { on };
+            lock(&HUB.tabs).insert(me.to_string(), target.to_string());
+            return json!({"result": "paused", "tab": target});
         }
         let let_go = HUB.let_go.load(Ordering::Relaxed);
         let result = call(owner, me, label, op, here);
         close = false;
-        // The user took the tab over as the call reached it: wait as for any pause.
         if result["result"] == "paused" && Instant::now() < until && here() {
-            let mut set = lock(&HUB.paused);
-            // A Continue since the call went may be newer than this answer: the page is asked again.
-            if HUB.let_go.load(Ordering::Relaxed) == let_go {
-                set.entry(tab_of(result["tab"].as_str().unwrap_or(tab)))
-                    .or_default();
+            let paused_tab = tab_of(result["tab"].as_str().unwrap_or(&tab));
+            if !paused_tab.is_empty() {
+                tab = paused_tab;
+                let mut set = lock(&HUB.paused);
+                if HUB.let_go.load(Ordering::Relaxed) == let_go {
+                    set.entry(tab.clone()).or_default();
+                }
             }
             continue;
         }
@@ -398,8 +396,7 @@ pub fn row_seen(
 /// its group, as Claude in Chrome's do [D894 D901]. `finished` is when it ended (ms): the daemon
 /// may hear of it late, and what its next turn did since stays.
 pub fn turn_ended(me: &str, finished: u64) {
-    // The user may use its tabs until its next turn: their next read is whole, not their changes.
-    lock(&HUB.reads).retain(|_, (_, _, by, at)| by != me || *at > finished);
+    lock(&HUB.reads).retain(|(by, _), (_, _, at)| by != me || *at > finished);
     let owner = {
         let mut owners = lock(&HUB.owners);
         if owners.get(me).is_some_and(|(_, at)| *at > finished) {
@@ -418,17 +415,15 @@ pub fn turn_ended(me: &str, finished: u64) {
     let _ = out.send(push.to_string());
 }
 
-/// Session `me` was rewound: drop stale approval cards, read diffs, paused waits, and coaching
-/// state from dropped turns without closing the user's open browser tabs.
+/// Session `me` was rewound: drop stale cards, read diffs, and waits without unpausing other sessions' tabs.
 pub fn rewound(me: &str) {
     cards::gone(me);
-    lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
+    lock(&HUB.reads).retain(|(by, _), _| by != me);
     lock(&HUB.last_action).remove(me);
     let mut paused = lock(&HUB.paused);
-    paused.retain(|_, waiting| {
+    for waiting in paused.values_mut() {
         waiting.retain(|w| w != me);
-        !waiting.is_empty()
-    });
+    }
     HUB.pause_changed.notify_all();
 }
 
@@ -436,13 +431,14 @@ pub fn rewound(me: &str) {
 pub fn gone(me: &str) {
     cards::gone(me);
     lock(&HUB.tabs).remove(me);
-    lock(&HUB.owners).remove(me);
-    lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
-    let Some((_, out)) = page_for(me) else {
+    let target = lock(&HUB.owners).remove(me).map(|(o, _)| o);
+    lock(&HUB.reads).retain(|(by, _), _| by != me);
+    let route = target.as_deref().unwrap_or(me);
+    let Some((_, out)) = page_for(route) else {
         return;
     };
     let op = json!({"op": "gone"});
-    let push = json!({"browser": {"id": "", "owner": me, "driver": me, "label": "", "op": op}});
+    let push = json!({"browser": {"id": "", "owner": route, "driver": me, "label": "", "op": op}});
     let _ = out.send(push.to_string());
 }
 
@@ -494,6 +490,6 @@ pub fn unless_acting<T>(me: &str, close: impl FnOnce() -> T) -> Option<T> {
 /// The tab closed, or its page moved on: its last read goes.
 fn forget(tab: &str) {
     cards::closed(tab);
-    lock(&HUB.reads).remove(tab);
+    lock(&HUB.reads).retain(|(_, t), _| t != tab);
     lock(&HUB.grants).retain(|(_, t, _), _| t != tab);
 }

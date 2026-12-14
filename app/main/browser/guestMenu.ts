@@ -34,13 +34,21 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
     found.push([{ id: "copy", label: "Copy", run: () => contents.copy() }]);
   }
   // A Mac right-click selects the word under it, so text alone mustn't take these away.
-  if (linkURL || isEditable || (mediaType === "image" && srcURL)) return found;
-  const history = contents.navigationHistory;
-  return [...found, [
-    { id: "back", label: "Back", enabled: history.canGoBack(), run: () => history.goBack() },
-    { id: "forward", label: "Forward", enabled: history.canGoForward(), run: () => history.goForward() },
-    { id: "reload", label: "Reload", run: () => contents.reload() },
-  ]];
+  if (!linkURL && !isEditable && !(mediaType === "image" && srcURL)) {
+    const history = contents.navigationHistory;
+    found.push([
+      { id: "back", label: "Back", enabled: history.canGoBack(), run: () => history.goBack() },
+      { id: "forward", label: "Forward", enabled: history.canGoForward(), run: () => history.goForward() },
+      { id: "reload", label: "Reload", run: () => contents.reload() },
+    ]);
+  }
+  if (contents.hostWebContents) {
+    found.push([
+      { id: "pick", label: "Pick Element for Agent", run: () => contents.hostWebContents?.send("brigadier:guest-action", { from: contents.id, action: "pick" }) },
+      { id: "inspect", label: "Inspect", run: () => contents.hostWebContents?.send("brigadier:guest-action", { from: contents.id, action: "inspect" }) },
+    ]);
+  }
+  return found;
 }
 
 export function installGuestMenu(contents: WebContents, openAsTab: OpenAsTab): void {

@@ -20,7 +20,7 @@ import { installGuest, webOrBlank } from "./guestPopups";
 import { installLocalCerts } from "./localCerts";
 import { applyAppSessionPolicy, applyPermissionPolicy, installPermissionAnswers } from "./permissions";
 import { isDeleting, installProfileStore } from "./profileStore";
-import { isProfilePartition, profilePartition } from "./profiles";
+import { isEphemeralProfile, isProfilePartition, profilePartition } from "./profiles";
 import { keepSessionCookies } from "./sessionCookies";
 
 const guestPasskeyPath = path.join(__dirname, "guestPasskey.js");
@@ -43,24 +43,44 @@ export function installBrowserHost(origin: string): void {
   installBrowserImport();
   installLocalCerts();
 
+  const ephemeralSessions = new WeakSet<Electron.Session>();
+  const configureProfileSession = (created: Electron.Session, ephemeral: boolean) => {
+    applyPermissionPolicy(created);
+    // Pages see plain Chrome: sites treat an "Electron" or "Brigadier" agent as an embedded app, and Google drops an
+    // imported or active session when UA/Client-Hints contradict [D728].
+    const agent = created.getUserAgent();
+    const cleanAgent = agent.replace(/ (Electron|Brigadier)\/\S+/g, "");
+    created.setUserAgent(cleanAgent);
+    // Only send the untouched Electron UA on fresh, unauthenticated Google sign-in pages — NEVER on cookie-bearing
+    // sessions or background RotateCookies/ListAccounts/CheckCookie endpoints, which triggers GAIA revocation.
+    created.webRequest.onBeforeSendHeaders({ urls: ["https://accounts.google.com/*"] }, ({ url, requestHeaders }, done) => {
+      const cookie = String(requestHeaders.Cookie ?? requestHeaders.cookie ?? "");
+      const hasSession = /\b(SID|__Secure-1PSID|__Secure-3PSID|LSID|__Host-1PLSID)=/.test(cookie);
+      const isSignInPath = /^https:\/\/accounts\.google\.com\/(v3\/signin|signin|o\/oauth2|ServiceLogin|InteractiveLogin)/i.test(url);
+      if (!hasSession && isSignInPath) {
+        done({ requestHeaders: { ...requestHeaders, "User-Agent": agent } });
+        return;
+      }
+      done({ requestHeaders });
+    });
+    if (!ephemeral) {
+      keepSessionCookies(created);
+      watchProfileCookies(created);
+    }
+    if (process.platform === "darwin") created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
+    watchNetwork(created);
+    watchDownloads(created);
+  };
+
   // Ready has come, so the app's own session was made before this could hear it.
   applyAppSessionPolicy(session.defaultSession);
   app.on("session-created", (created) => {
+    if (ephemeralSessions.has(created)) return;
     if (!isProfilePartition(created.storagePath)) {
       applyAppSessionPolicy(created);
       return;
     }
-    applyPermissionPolicy(created);
-    // Pages see plain Chrome: sites treat an "Electron" or "Brigadier" agent as an embedded app, and Google may drop an imported session for it [D728].
-    const agent = created.getUserAgent();
-    created.setUserAgent(agent.replace(/ (Electron|Brigadier)\/\S+/g, ""));
-    // Google's sign-in rejects a Chrome-shaped header from Electron as "may not be secure", and takes the untouched one.
-    created.webRequest.onBeforeSendHeaders({ urls: ["https://accounts.google.com/*"] }, ({ requestHeaders }, done) => done({ requestHeaders: { ...requestHeaders, "User-Agent": agent } }));
-    keepSessionCookies(created);
-    watchProfileCookies(created);
-    if (process.platform === "darwin") created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
-    watchNetwork(created);
-    watchDownloads(created);
+    configureProfileSession(created, false);
   });
 
   app.on("web-contents-created", (_event, contents) => {
@@ -94,6 +114,13 @@ export function installBrowserHost(origin: string): void {
   handleFromApp("brigadier:profile-partition", (_event, profileId: string) => {
     if (isDeleting(profileId)) throw new Error("This profile is being deleted");
     const partition = profilePartition(profileId);
+    if (isEphemeralProfile(profileId)) {
+      const created = session.fromPartition(partition);
+      if (!ephemeralSessions.has(created)) {
+        ephemeralSessions.add(created);
+        configureProfileSession(created, true);
+      }
+    }
     profileSessions.add(partition);
     return partition;
   });

@@ -58,9 +58,10 @@ function auditSession(): Electron.Session {
       netErrors.get(webContentsId)?.push(`${error} loading ${url}`);
     }
   });
-  ses.webRequest.onCompleted(({ webContentsId, url, statusCode }) => {
+  ses.webRequest.onCompleted(({ webContentsId, url, statusCode, resourceType }) => {
     if (webContentsId !== undefined && statusCode >= 400) {
-      netErrors.get(webContentsId)?.push(`HTTP ${statusCode} loading ${url}`);
+      if (statusCode === 404 && (/\/favicon\.ico(?:[?#]|$)/i.test(url) || resourceType === "image" && /apple-touch-icon|favicon/i.test(url))) return;
+      netErrors.get(webContentsId)?.push(`network_error: HTTP ${statusCode} loading ${url}`);
     }
   });
   madeSession = ses;
@@ -163,17 +164,21 @@ async function loadPage(win: AuditWin, url: string, timeoutMs: number): Promise<
   const contents = win.page.webContents;
   return new Promise<string | null>((done) => {
     let settled = false;
+    const onFinish = () => finish(null);
+    const onFail = (_e: Electron.Event, code: number, desc: string, _u: string, mainFrame: boolean) => {
+      if (mainFrame && code !== -3) finish(`${desc} (${code})`);
+    };
     const finish = (err: string | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      contents.off("did-finish-load", onFinish);
+      contents.off("did-fail-load", onFail);
       done(err);
     };
     const timer = setTimeout(() => finish(`load timed out after ${timeoutMs} ms`), timeoutMs);
-    contents.once("did-finish-load", () => finish(null));
-    contents.on("did-fail-load", (_e, code, desc, _u, mainFrame) => {
-      if (mainFrame && code !== -3) finish(`${desc} (${code})`);
-    });
+    contents.once("did-finish-load", onFinish);
+    contents.on("did-fail-load", onFail);
     contents.loadURL(url).catch((e) => finish(String(e)));
   });
 }
@@ -248,8 +253,12 @@ async function runAudit(req: AuditRequest): Promise<AuditReply> {
               const norm = err.replace(/^(console\.error|page_error):\s*(Uncaught\s+)?/i, "").replace(/\s*\([^)]*:\d+\)\s*$/, "").trim();
               if (seenErrors.has(norm)) continue;
               seenErrors.add(norm);
-              const kind = err.startsWith("console.error:") ? "console_error" : "page_error";
-              defects.push({ kind, severity: "broken", selector: "window", tag: "window", text: "", rect: { x: 0, y: 0, w: vp.width, h: vp.height }, detail: err.slice(0, 240) });
+              const kind = err.startsWith("console.error:")
+                ? "console_error"
+                : err.startsWith("network_error:")
+                  ? "network_error"
+                  : "page_error";
+              defects.push({ kind, severity: kind === "network_error" ? "weak" : "broken", selector: "window", tag: "window", text: "", rect: { x: 0, y: 0, w: vp.width, h: vp.height }, detail: err.slice(0, 240) });
             }
             if (win.crashed) {
               defects.push({ kind: "page_error", severity: "broken", selector: "window", tag: "window", text: "", rect: { x: 0, y: 0, w: vp.width, h: vp.height }, detail: win.crashed });

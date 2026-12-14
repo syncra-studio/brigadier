@@ -1,7 +1,10 @@
+import { useState } from "react";
+
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { Spinner } from "../icons";
 import { Camera } from "../icons/browser";
 import { Cursor } from "../icons/settings";
 import { useChips } from "../panel/chips";
@@ -21,21 +24,28 @@ function Slot({ ready, children }: { ready: boolean; children: React.ReactNode }
 
 /** The toolbar's Screenshot: what shows or the whole page, into the chat or copied. */
 export function BrowserShotButton({ id, ready }: { id: string; ready: boolean }) {
-  const take = (whole: boolean, copy: boolean) => void screenshot(id, whole, copy).catch(failed);
+  const [busy, setBusy] = useState(false);
+  const take = (whole: boolean, copy: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    void screenshot(id, whole, copy)
+      .catch((err) => failed(err, "shot"))
+      .finally(() => setBusy(false));
+  };
   return (
     <Slot ready={ready}>
       <DropdownMenu>
-        <DropdownMenuTrigger disabled={!ready} render={<TooltipIconButton tooltip="Screenshot" size="icon-md" className="shrink-0 rounded-capsule" />}>
-          <Camera />
+        <DropdownMenuTrigger disabled={!ready || busy} render={<TooltipIconButton tooltip={busy ? "Capturing…" : "Screenshot"} size="icon-md" aria-busy={busy} className="shrink-0 rounded-capsule" />}>
+          {busy ? <Spinner className="animate-spin" /> : <Camera />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" data-slot="browser-shot-menu" className="w-60">
           <DropdownMenuLabel variant="heading">Add to chat</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => take(false, false)}>Visible area</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => take(true, false)}>Whole page</DropdownMenuItem>
-          <DropdownMenuSeparator className="mx-2" />
+          <DropdownMenuItem disabled={busy} onClick={() => take(false, false)}>Visible area</DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onClick={() => take(true, false)}>Whole page</DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuLabel variant="heading">Copy</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => take(false, true)}>Visible area</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => take(true, true)}>Whole page</DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onClick={() => take(false, true)}>Visible area</DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onClick={() => take(true, true)}>Whole page</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </Slot>

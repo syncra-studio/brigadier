@@ -34,7 +34,9 @@ function quarantine(target: string): void {
 export function watchDownloads(session: Session): void {
   session.on("will-download", (_event, item) => {
     const target = freePath(app.getPath("downloads"), path.basename(item.getFilename()) || "download");
-    if (askFor.delete(item.getURL())) item.setSaveDialogOptions({ defaultPath: target });
+    const chain = item.getURLChain();
+    const matched = chain.find((u) => askFor.delete(u)) ?? (askFor.delete(item.getURL()) ? item.getURL() : null);
+    if (matched) item.setSaveDialogOptions({ defaultPath: target });
     else item.setSavePath(target);
     // Electron holds an interrupted item open to resume, and "done" never comes; nothing resumes one, so it ends.
     item.on("updated", (_updated, state) => state === "interrupted" && item.cancel());

@@ -11,6 +11,7 @@
 // Where a page shows is in data attributes, which the theme reads (theme.css's #brigadier-tab-layer).
 
 import { readFavicon } from "./favicon";
+import { clearPageHadKey, installKeyboardHandover, keyboardInPage, takeKeyboard } from "./keyboard-handover";
 import { pressGuestKey, ZOOM_LEAST, ZOOM_MOST } from "./keys";
 import { watchUserComposition } from "./focus-guard";
 import { agentShields, dropOverlay, installAgentOverlays, placeOverlay } from "./overlay";
@@ -30,6 +31,7 @@ declare global {
       onGuestPermission(listener: (details: { from: number; request: number; origin: string; camera: boolean; microphone: boolean; location: boolean }) => void): void;
       onGuestPermissionRefused(listener: (details: { from: number; origin: string; refused: string[]; why?: string }) => void): void;
       onGuestEscape(listener: (details: { from: number }) => void): void;
+      onGuestAction?(listener: (details: { from: number; action: "inspect" | "pick" }) => void): void;
       onGuestKey(listener: () => void): void;
       /** A swipe over a tab's page so far, and at its end (main's browser/guestSwipe.ts) [D3110]. */
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
@@ -69,6 +71,8 @@ type BrowserEvent =
   | { type: "favicon"; url: string; dataUrl: string }
   | { type: "blocked"; url: string }
   | { type: "failed"; url: string }
+  | { type: "crashed" }
+  | { type: "action"; action: "inspect" | "pick" }
   | { type: "console"; message: string }
   | { type: "escape" }
   | { type: "popup"; id: string; url: string }
@@ -112,6 +116,10 @@ type Page = {
   /** The element's own methods throw until its first dom-ready, so this follows the events. */
   url: string;
   loading: boolean;
+  /** True while an agent or phone stream needs this hidden page to keep painting. */
+  awake: boolean;
+  /** Cancels an in-flight makePage if closePage runs before dom-ready. */
+  abort?: () => void;
   /** The page loads so far: an agent's refs and the user's yes hold within one. */
   generation: number;
 };
@@ -119,56 +127,8 @@ type Page = {
 const pages = new Map<string, Page>();
 let layer: HTMLDivElement | null = null;
 
-/**
- * A page holding the keyboard keeps it through a host element's focus(): Chromium moves it back only when a frame
- * of the host says it took focus (WebContentsImpl::SetFocusedFrame), a frame says so only when Blink's focused frame
- * changes, and the app's page may already be that frame. hostWebContents.focus() does nothing here on macOS, since
- * the host's view is first responder all along (RenderWidgetHostViewMac::Focus), and window.focus() asks for a user
- * gesture that a key taken in the page never gave the host. So a hidden frame takes focus, then the app's page does.
- */
-let keyboardFrame: HTMLIFrameElement | null = null;
-let keyboardAnchor: HTMLElement | null = null;
-/** A page's shortcut just came through it, whatever document.hasFocus() says. */
-let pageHadKey = false;
 /** The tab whose page gets the keyboard once it shows: its page may not exist or show yet. */
 let wantsKeyboard: string | null = null;
-const nativeFocus = HTMLElement.prototype.focus;
-
-function keyboardInPage(): boolean {
-  return pageHadKey || !document.hasFocus();
-}
-
-function takeKeyboard(): void {
-  if (!keyboardFrame || !keyboardAnchor) return;
-  pageHadKey = false;
-  const had = document.activeElement;
-  nativeFocus.call(keyboardFrame, { preventScroll: true });
-  nativeFocus.call(keyboardAnchor, { preventScroll: true });
-  if (had instanceof HTMLElement && had !== document.body && had !== keyboardFrame && had !== keyboardAnchor && had.tagName !== "WEBVIEW") {
-    nativeFocus.call(had, { preventScroll: true });
-  } else {
-    keyboardAnchor.blur();
-  }
-}
-
-function focusTakingKeyboard(this: HTMLElement, options?: FocusOptions): void {
-  if (this.tagName !== "WEBVIEW" && keyboardInPage()) takeKeyboard();
-  nativeFocus.call(this, options);
-}
-
-function installKeyboardHandover(): void {
-  keyboardAnchor = document.createElement("div");
-  keyboardAnchor.id = "brigadier-keyboard-anchor";
-  keyboardAnchor.tabIndex = -1;
-  keyboardAnchor.setAttribute("aria-hidden", "true");
-  keyboardFrame = document.createElement("iframe");
-  keyboardFrame.tabIndex = -1;
-  keyboardAnchor.append(keyboardFrame);
-  document.body.append(keyboardAnchor);
-  // Every field of the app, by whatever path it takes focus: autoFocus, a menu key, a shortcut.
-  HTMLElement.prototype.focus = focusTakingKeyboard;
-  window.brigadierShell.onGuestKey(() => { pageHadKey = true; });
-}
 
 /** The page whose guest is `from`, once it has one. */
 const pageOf = (from: number) => [...pages.values()].find((page) => page.ready && page.element.getWebContentsId() === from);
@@ -192,7 +152,7 @@ export function installTabLayer(): void {
   // selection's pointer stays with the app until it's let go.
   window.addEventListener("pointerdown", (event) => {
     if (event.target instanceof Element && event.target.closest("webview, .brigadier-agent-frame")) return;
-    pageHadKey = false;
+    clearPageHadKey();
     layer?.toggleAttribute("data-locked", true);
   }, { capture: true });
   const release = () => { if (!modal) layer?.toggleAttribute("data-locked", false); };
@@ -208,6 +168,7 @@ export function installTabLayer(): void {
   window.brigadierShell.onGuestPermission(({ from, ...question }) => pageOf(from)?.emit({ type: "permission", ...question }));
   window.brigadierShell.onGuestPermissionRefused(({ from, origin, refused, why }) => pageOf(from)?.emit({ type: "permissionRefused", origin, refused, why }));
   window.brigadierShell.onGuestEscape(({ from }) => pageOf(from)?.emit({ type: "escape" }));
+  window.brigadierShell.onGuestAction?.(({ from, action }) => pageOf(from)?.emit({ type: "action", action }));
   window.brigadierShell.onGuestShortcut(pressGuestKey);
   window.brigadierShell.onBrowserDates(recordDates);
   window.brigadierShell.onLocalCert(trustLocalCert);
@@ -239,6 +200,19 @@ function need(id: string): Page {
   return page;
 }
 
+function syncVisibility(page: Page): void {
+  const idleHidden = !page.shown && !page.awake && !page.element.hasAttribute("data-canvas");
+  page.element.toggleAttribute("data-idle-hidden", idleHidden);
+}
+
+/** Keeps an off-screen page painting while an agent or mobile live view uses it; idle hidden tabs sleep with visibility:hidden. */
+export function setPageAwake(id: string, awake: boolean): void {
+  const page = pages.get(id);
+  if (!page || page.awake === awake) return;
+  page.awake = awake;
+  syncVisibility(page);
+}
+
 function place(page: Page, bounds: BrowserBounds | null): void {
   const { element } = page;
   placeOverlay(page.id, bounds);
@@ -250,6 +224,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
     if (page.shown && keyboardInPage()) takeKeyboard();
     if (page.shown || page.hiddenAt === 0) page.hiddenAt = Date.now();
     page.shown = false;
+    syncVisibility(page);
     return;
   }
   size(element, bounds);
@@ -257,6 +232,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
   element.inert = false;
   page.shown = true;
   page.hiddenAt = 0;
+  syncVisibility(page);
   if (wantsKeyboard === page.id && element.isConnected) {
     wantsKeyboard = null;
     if (document.activeElement === null || document.activeElement === document.body) element.focus();
@@ -312,6 +288,10 @@ function listen(page: Page): void {
     if (level === 3) emit({ type: "console", message: `${message} (${sourceId}:${line})` });
   });
   on("close", () => emit({ type: "closed" }));
+  on("render-process-gone", () => {
+    page.loading = false;
+    emit({ type: "crashed" });
+  });
   on<{ result: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean } }>("found-in-page", ({ result }) => {
     if (result.finalUpdate) answerFind(page, { found: result.matches > 0, current: result.activeMatchOrdinal, total: result.matches });
   });
@@ -342,15 +322,34 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
-  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, generation: 0 };
+  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, awake: canvas, generation: 0 };
   pages.set(id, page);
   listen(page);
   place(page, bounds);
   element.removeAttribute("data-shown");
   element.inert = true;
   page.shown = false;
-  await new Promise<void>((resolve) => {
-    element.addEventListener("dom-ready", () => { page.ready = true; resolve(); }, { once: true });
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      page.abort = undefined;
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(() => {
+      pages.delete(id);
+      element.remove();
+      finish(new Error("Page took too long to start."));
+    }, 20_000);
+    page.abort = () => finish(new Error("Page closed while opening."));
+    element.addEventListener("dom-ready", () => { page.ready = true; finish(); }, { once: true });
+    element.addEventListener("did-fail-load", (event: Event) => {
+      const { isMainFrame, errorCode } = event as Event & { isMainFrame?: boolean; errorCode?: number };
+      if (isMainFrame && errorCode !== -3) { page.ready = true; finish(); }
+    }, { once: true });
     // Main destroys a guest with any other first address, and dom-ready would never come (a tab restored at a blob:).
     element.setAttribute("src", /^https?:/.test(url) ? url : "about:blank");
     (layer as HTMLDivElement).append(element);
@@ -480,13 +479,21 @@ export function printPage(id: string): Promise<void> {
   return need(id).element.print();
 }
 
-export const suspendablePages = (): { id: string; hiddenAt: number }[] =>
-  [...pages.values()].filter((p) => !p.shown && p.ready && !p.loading && p.hiddenAt > 0 && !p.element.hasAttribute("data-canvas") && !p.element.isCurrentlyAudible?.()).sort((a, b) => a.hiddenAt - b.hiddenAt).map((p) => ({ id: p.id, hiddenAt: p.hiddenAt }));
+const STUCK_LOADING_MS = 2 * 60_000;
+export const suspendablePages = (): { id: string; hiddenAt: number }[] => {
+  const now = Date.now();
+  return [...pages.values()]
+    .filter((p) => !p.shown && p.ready && (!p.loading || now - p.hiddenAt > STUCK_LOADING_MS) && p.hiddenAt > 0 && !p.element.hasAttribute("data-canvas") && !p.element.isCurrentlyAudible?.())
+    .sort((a, b) => a.hiddenAt - b.hiddenAt)
+    .map((p) => ({ id: p.id, hiddenAt: p.hiddenAt }));
+};
 export function closePage(id: string): void {
   const page = pages.get(id);
   if (!page) return;
   answerFind(page, NOT_FOUND);
   pages.delete(id);
+  opening.delete(id);
+  page.abort?.();
   dropOverlay(id);
   page.element.remove();
 }

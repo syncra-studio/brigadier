@@ -1,13 +1,15 @@
 // Settings › Browser, main's half: Rust (crates/cli/src/browser/imports.rs) reads the other browser's
 // sign-ins and copies its site storage; main sets the cookies in the profile's session, which only it can reach, and
 // puts staged site storage in place before any session opens [D725].
+import fs from "node:fs";
 import path from "node:path";
 
 import { app, type CookiesSetDetails, dialog, nativeImage, session, shell, webContents } from "electron";
 
 import { handleFromApp } from "./appPage";
+import { pauseDateTracking } from "./browserClearData";
 import { applyStagedStorage } from "./browserImportStaged";
-import { profileOfStorage, profilePartition } from "./profiles";
+import { profileFolderName, profileOfStorage, profilePartition } from "./profiles";
 
 /** A cookie as Rust read it (crates/browser-data). */
 type ReadCookie = {
@@ -32,11 +34,12 @@ function cookieDetails(cookie: ReadCookie, nowSeconds: number): CookiesSetDetail
   const host = cookie.domain.replace(/^\./, "");
   // The URL says who set it, for a store that binds cookies to their scheme.
   const scheme = cookie.secure || !cookie.source_insecure ? "https" : "http";
+  const cookiePath = cookie.path && cookie.path.startsWith("/") ? cookie.path : `/${cookie.path || ""}`;
   return {
-    url: `${scheme}://${host}${cookie.path || "/"}`,
+    url: `${scheme}://${host}${cookiePath}`,
     name: cookie.name,
     value: cookie.value,
-    path: cookie.path || "/",
+    path: cookiePath,
     secure: cookie.secure,
     httpOnly: cookie.http_only,
     sameSite: cookie.same_site ? SAME_SITE[cookie.same_site] : "unspecified",
@@ -54,12 +57,13 @@ type Args = { profile: string; path: string; cookies: ReadCookie[]; storageCopie
 
 const OPS: Record<string, (args: Args) => unknown> = {
   icon: async ({ path: file }) => {
-    if (!icons.has(file)) {
-      // app.getFileIcon ends the whole app on macOS (SIGTRAP on Electron's build here), even for Safari.
-      const icon = process.platform === "darwin" ? nativeImage.createThumbnailFromPath(file, { width: 64, height: 64 }) : app.getFileIcon(file, { size: "large" });
-      icons.set(file, await icon.then((image) => image.toDataURL(), () => null));
-    }
-    return icons.get(file) ?? null;
+    const cached = icons.get(file);
+    if (cached) return cached;
+    // app.getFileIcon ends the whole app on macOS (SIGTRAP on Electron's build here), even for Safari.
+    const icon = process.platform === "darwin" ? nativeImage.createThumbnailFromPath(file, { width: 64, height: 64 }) : app.getFileIcon(file, { size: "large" });
+    const dataUrl = await icon.then((image) => (image.isEmpty() ? null : image.toDataURL()), () => null);
+    if (dataUrl) icons.set(file, dataUrl);
+    return dataUrl;
   },
   opened: ({ profile }) => openSessions.has(profile),
   // Importing over a profile: its sign-ins go first, and its site storage unless the import's was just copied in.
@@ -67,13 +71,22 @@ const OPS: Record<string, (args: Args) => unknown> = {
     const target = session.fromPartition(profilePartition(profile));
     const storages = ["cookies", "cachestorage", "serviceworkers", ...(storageCopied ? [] : ["localstorage", "indexdb"])];
     await target.clearStorageData({ storages: storages as never });
+    if (!storageCopied) {
+      fs.rmSync(path.join(app.getPath("userData"), "browser-import-staged", profileFolderName(profile)), { recursive: true, force: true });
+    }
     target.flushStorageData();
   },
-  /** One batch; a cookie the store refuses is left out. */
+  /** One batch; a cookie the store refuses is left out. Returns how many actually landed. */
   cookies: async ({ profile, cookies }) => {
     const target = session.fromPartition(profilePartition(profile));
     const now = Math.floor(Date.now() / 1000);
-    await Promise.allSettled(cookies.map((cookie) => target.cookies.set(cookieDetails(cookie, now))));
+    pauseDateTracking(profile, true);
+    try {
+      const settled = await Promise.allSettled(cookies.map((cookie) => target.cookies.set(cookieDetails(cookie, now))));
+      return { set: settled.filter((r) => r.status === "fulfilled").length };
+    } finally {
+      pauseDateTracking(profile, false);
+    }
   },
   settled: async ({ profile, replaced }) => {
     const target = session.fromPartition(profilePartition(profile));

@@ -164,7 +164,9 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             // Named for its folder and engine, and keyed apart from a known browser of the
             // same name.
             let mut key = key_for(&folder);
-            if KNOWN.iter().any(|known| known.key == key) {
+            if KNOWN.iter().any(|known| known.key == key)
+                || matches!(key.as_str(), "safari" | "firefox")
+            {
                 key.push_str("-chromium");
             }
             let root = Root {
@@ -287,11 +289,12 @@ fn profile(
     let history = dir.join("History");
     let (has_cookies, cookies_readable) = probe(&cookies);
     let (has_history, history_readable) = probe(&history);
-    if !has_cookies && !has_history {
+    let has_bookmarks = dir.join("Bookmarks").is_file();
+    let has_passwords =
+        dir.join("Login Data").is_file() || dir.join("Login Data For Account").is_file();
+    if !has_cookies && !has_history && !has_bookmarks && !has_passwords {
         return None;
     }
-    let has_bookmarks = dir.join("Bookmarks").is_file();
-    let has_passwords = dir.join("Login Data").is_file();
     let mtime_ms = [&history, &cookies]
         .iter()
         .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())

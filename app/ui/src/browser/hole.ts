@@ -8,8 +8,8 @@ import { type BrowserBounds, setModal } from "./layer";
  * menu, popover or dialog is open, which takes every click over a page (a click beside a menu closes it).
  */
 
-/** App layers that take every click over a page while they are open; a note's editor keeps an empty typeahead listbox mounted, which is no open menu. */
-const MODAL = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]:not(:empty)";
+/** App layers that take every click over a page while they are open; includes popovers (SiteInfo, Autofill) so clicking the page dismisses them. */
+const MODAL = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]:not(:empty), [data-slot=popover-content]";
 
 /** A popover that leaves the page live around it, taking clicks only on itself. */
 const ABOVE = "[data-above-page]";
@@ -34,9 +34,36 @@ function modalOpen(layers: Iterable<Element>): boolean {
   return false;
 }
 
+export type CornerRadii = { tl: number; tr: number; br: number; bl: number };
+
+const syncListeners = new Set<() => void>();
+/** Runs `listener` whenever the page hole's surface geometry updates (resize, sidebar fold, DevTools dock). */
+export function onHoleSync(listener: () => void): () => void {
+  syncListeners.add(listener);
+  return () => void syncListeners.delete(listener);
+}
+
+/** Which corners of `bounds` lie flush on `[data-slot=page-surface]` and should carry its corner radius. */
+export function surfaceCorners(bounds: BrowserBounds, surface = surfaceEdges()): CornerRadii {
+  if (!surface || surface.radius <= 0) return { tl: 0, tr: 0, br: 0, bl: 0 };
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  const onTop = Math.abs(bounds.y - surface.top) < 1;
+  const onBottom = Math.abs(bottom - surface.bottom) < 1;
+  const onLeft = Math.abs(bounds.x - surface.left) < 1;
+  const onRight = Math.abs(right - surface.right) < 1;
+  const r = surface.radius;
+  return {
+    tl: onTop && onLeft ? r : 0,
+    tr: onTop && onRight ? r : 0,
+    br: onBottom && onRight ? r : 0,
+    bl: onBottom && onLeft ? r : 0,
+  };
+}
+
 /**
  * The app's clip: the whole window but the holes, as a path whose window runs one way and each
- * hole the other, so a hole is cut however the holes overlap. A hole's bottom corner on the page
+ * hole the other, so a hole is cut however the holes overlap. Any corner flush on the page
  * surface's own corner follows its curve, so the app's corner caps stay and the page sits in the
  * surface instead of poking out square.
  */
@@ -44,30 +71,30 @@ function clipPath(
   width: number,
   height: number,
   cuts: Iterable<BrowserBounds>,
-  surface?: { left: number; right: number; bottom: number; radius: number },
+  surface?: { top: number; left: number; right: number; bottom: number; radius: number },
 ): string {
   let path = `M0 0H${width}V${height}H0Z`;
-  for (const { x, y, width: w, height: h } of cuts) {
+  for (const cut of cuts) {
+    const { x, y, width: w, height: h } = cut;
     const bottom = y + h;
     const right = x + w;
-    const onBottom = surface !== undefined && Math.abs(bottom - surface.bottom) < 1;
-    const r = surface?.radius ?? 0;
-    const roundStart = onBottom && Math.abs(x - surface.left) < 1;
-    const roundEnd = onBottom && Math.abs(right - surface.right) < 1;
-    path += `M${x} ${y}`;
-    path += roundStart ? `V${bottom - r}A${r} ${r} 0 0 0 ${x + r} ${bottom}` : `V${bottom}`;
-    path += roundEnd ? `H${right - r}A${r} ${r} 0 0 0 ${right} ${bottom - r}` : `H${right}`;
-    path += `V${y}Z`;
+    const { tl, tr, br, bl } = surfaceCorners(cut, surface);
+    path += tl ? `M${x + tl} ${y}A${tl} ${tl} 0 0 0 ${x} ${y + tl}` : `M${x} ${y}`;
+    path += bl ? `V${bottom - bl}A${bl} ${bl} 0 0 0 ${x + bl} ${bottom}` : `V${bottom}`;
+    path += br ? `H${right - br}A${br} ${br} 0 0 0 ${right} ${bottom - br}` : `H${right}`;
+    path += tr ? `V${y + tr}A${tr} ${tr} 0 0 0 ${right - tr} ${y}Z` : `V${y}Z`;
   }
   return path;
 }
 
-/** The page surface's edges and corner radius, read from the surface itself. */
+/** The visible page surface's edges and corner radius, read from the surface itself. */
 function surfaceEdges() {
-  const element = document.querySelector("[data-slot=page-surface]");
-  if (!element) return undefined;
-  const { left, right, bottom } = element.getBoundingClientRect();
-  return { left, right, bottom, radius: parseFloat(getComputedStyle(element).borderBottomRightRadius) };
+  for (const element of document.querySelectorAll("[data-slot=page-surface]")) {
+    const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+    if (width <= 0 || height <= 0) continue;
+    return { top, left, right, bottom, radius: parseFloat(getComputedStyle(element).borderBottomRightRadius) || 0 };
+  }
+  return undefined;
 }
 
 /** An SVG clip, since the theme can't take a path from an attribute; nonzero is its default rule. */
@@ -93,6 +120,7 @@ function sync() {
     shape ??= makeShape();
     shape.setAttribute("d", clip);
     document.documentElement.toggleAttribute("data-page-beneath", shown);
+    for (const listener of syncListeners) listener();
   }
   const modal = shown && modalOpen(document.querySelectorAll(MODAL));
   if (modal !== sent) {

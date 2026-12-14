@@ -190,9 +190,7 @@ fn parse_profiles_ini(text: &str) -> Vec<IniProfile> {
     );
     if let Some(def_path) = install_default {
         for p in &mut out {
-            if p.path == def_path {
-                p.is_default = true;
-            }
+            p.is_default = p.path == def_path;
         }
     }
     out
@@ -210,14 +208,31 @@ pub(crate) fn read_cookies(dir: &Path, now_unix: i64) -> Result<Cookies, Error> 
     } else {
         "-1"
     };
+    let origin_attr_col = if cols.contains("originAttributes") {
+        "originAttributes"
+    } else {
+        "''"
+    };
     let sql = format!(
-        "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, {same_site_col} FROM moz_cookies"
+        "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, {same_site_col}, {origin_attr_col} FROM moz_cookies"
     );
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query([])?;
     let mut out = Cookies::default();
     while let Some(row) = rows.next()? {
         let host: String = row.get(0)?;
+        let origin_attr: String = row.get::<_, Option<String>>(8)?.unwrap_or_default();
+        if !origin_attr.is_empty() {
+            if origin_attr.contains("partitionKey=") {
+                out.partitioned += 1;
+            }
+            continue;
+        }
+        let name: String = row.get(1)?;
+        if crate::is_bound_auth_cookie(&host, &name) {
+            out.skipped_bound += 1;
+            continue;
+        }
         let expiry: i64 = row.get::<_, Option<i64>>(4)?.unwrap_or(0);
         // Firefox stores expiry in seconds (newer versions may store milliseconds if > 1e12).
         let expires_unix = if expiry <= 0 {
@@ -238,7 +253,7 @@ pub(crate) fn read_cookies(dir: &Path, now_unix: i64) -> Result<Cookies, Error> 
             _ => None,
         };
         out.cookies.push(Cookie {
-            name: row.get(1)?,
+            name,
             value: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
             host_only: !host.starts_with('.'),
             domain: host,

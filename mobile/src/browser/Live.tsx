@@ -5,7 +5,7 @@
 import { askText } from "../ask";
 import { Asks } from "../Asks";
 import * as Haptics from "expo-haptics";
-import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentType, memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,12 +23,72 @@ import { type Mode, Pad, type PadHandle } from "./Trackpad";
 
 const EXTRA_KEYS = ["Esc", "Tab", "↑", "↓", "Enter"] as const;
 const KEY_NAME: Record<(typeof EXTRA_KEYS)[number], string> = { Esc: "Escape", Tab: "Tab", "↑": "ArrowUp", "↓": "ArrowDown", Enter: "Enter" };
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[^/:]+\.(local|localhost))(:\d+)?(\/|$)/i;
+
+type FrameChannel = {
+  current: Frame | null;
+  listeners: Set<() => void>;
+  set(next: Frame | null): void;
+  subscribe(listener: () => void): () => void;
+};
+
+function makeFrameChannel(): FrameChannel {
+  const listeners = new Set<() => void>();
+  const channel: FrameChannel = {
+    current: null,
+    listeners,
+    set(next) {
+      channel.current = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return channel;
+}
+
+/** Isolated leaf subscriber so 30–60 fps frames never re-render Live's HUD, Pad, or dock. */
+const LiveFrame = memo(function LiveFrame({
+  channel,
+  closed,
+  error,
+  onLoad,
+  onError,
+}: {
+  channel: FrameChannel;
+  closed: boolean;
+  error: string | null;
+  onLoad: (frame: Frame) => void;
+  onError: (frame: Frame) => void;
+}) {
+  const frame = useSyncExternalStore(channel.subscribe, () => channel.current);
+  if (!frame) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.detail}>{closed ? "" : error ? "Live view paused" : "Opening the computer’s tab…"}</Text>
+      </View>
+    );
+  }
+  return (
+    <Image
+      style={[StyleSheet.absoluteFill, closed && styles.dim]}
+      resizeMode="contain"
+      source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
+      onLoad={() => onLoad(frame)}
+      onError={() => onError(frame)}
+    />
+  );
+});
 
 export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; onBack: () => void; onClose: () => void }) {
   const pk = useRef(macNow()).current;
   const link = linkOf(pk);
   const { run } = forMac(pk);
-  const [frame, setFrame] = useState<Frame | null>(null);
+  const frameChannel = useRef<FrameChannel | null>(null);
+  if (!frameChannel.current) frameChannel.current = makeFrameChannel();
+  const [frameMeta, setFrameMeta] = useState<{ w: number; h: number; generation: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
   const [driver, setDriver] = useState("");
@@ -81,7 +141,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       return;
     }
     if (reply.idle) return ack(reply.seq, gen);
-    setFrame({ ...reply, generation: gen });
+    frameChannel.current!.set({ ...reply, generation: gen });
+    setFrameMeta((cur) => (cur && cur.w === reply.w && cur.h === reply.h && cur.generation === gen ? cur : { w: reply.w, h: reply.h, generation: gen }));
     if (reply.d === drawn.current) { loaded.current = reply.seq; ack(reply.seq, gen); }
   };
   const ack = (n: number, gen: number) => {
@@ -183,14 +244,15 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   // A tab no agent drives is the user's: taken over at once, once per stream.
   const auto = useRef(-1);
   useEffect(() => {
-    if (!frame || held || driver || busy || closed || auto.current === frame.generation) return;
-    auto.current = frame.generation;
+    if (!frameMeta || held || driver || busy || closed || auto.current === frameMeta.generation) return;
+    auto.current = frameMeta.generation;
     void take();
-  }, [frame?.generation, held, driver, busy, closed]);
+  }, [frameMeta?.generation, held, driver, busy, closed]);
   const go = async () => {
     const typed = (await askText("Open address", address.current, { confirm: "Go" }))?.trim();
     if (!typed) return;
-    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (scheme) => scheme.toLowerCase()) : `https://${typed}`;
+    const scheme = LOCAL_HOST.test(typed) ? "http://" : "https://";
+    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (s) => s.toLowerCase()) : `${scheme}${typed}`;
     if (/\s/.test(url)) return void setError("That isn't a web address.");
     void input("navigate", url);
   };
@@ -218,7 +280,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
                     </Text>
                   </View>
                 </Pressable>
-                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setHud(false); }} />
+                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setKeys(false); setHud(false); }} />
                 <Round icon={X} label="Close live view" onPress={() => { Keyboard.dismiss(); leave(onClose); }} />
               </View>
             ) : null}
@@ -237,29 +299,30 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
             ) : null}
 
             <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }}>
-              <Pad ref={pad} size={frame && { w: frame.w, h: frame.h }} width={width} height={height} mode={mode} held={held && !busy} send={input} onBlocked={flashHint}>
-                {frame ? (
-                  <Image
-                    style={[StyleSheet.absoluteFill, closed && styles.dim]}
-                    resizeMode="contain"
-                    source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
-                    onLoad={() => {
-                      if (!active.current || generation.current !== frame.generation || loaded.current === frame.seq || seq.current !== frame.seq) return;
-                      loaded.current = frame.seq;
-                      drawn.current = frame.d;
-                      ack(frame.seq, frame.generation);
-                    }}
-                    onError={() => { if (active.current && generation.current === frame.generation && seq.current === frame.seq) { stop(); setError("Couldn't display this frame. Try again."); } }}
-                  />
-                ) : (
-                  <View style={styles.center}><Text style={styles.detail}>{closed ? "" : error ? "Live view paused" : "Opening the computer’s tab…"}</Text></View>
-                )}
+              <Pad ref={pad} size={frameMeta && { w: frameMeta.w, h: frameMeta.h }} width={width} height={height} mode={mode} held={held && !busy} send={input} onBlocked={flashHint}>
+                <LiveFrame
+                  channel={frameChannel.current!}
+                  closed={closed}
+                  error={error}
+                  onLoad={(loadedFrame) => {
+                    if (!active.current || generation.current !== loadedFrame.generation || loaded.current === loadedFrame.seq || seq.current !== loadedFrame.seq) return;
+                    loaded.current = loadedFrame.seq;
+                    drawn.current = loadedFrame.d;
+                    ack(loadedFrame.seq, loadedFrame.generation);
+                  }}
+                  onError={(badFrame) => {
+                    if (active.current && generation.current === badFrame.generation && seq.current === badFrame.seq) {
+                      stop();
+                      setError("Couldn't display this frame. Try again.");
+                    }
+                  }}
+                />
               </Pad>
 
               {closed && (
                 <View style={styles.ended}>
                   <Text style={styles.endTitle}>This tab closed</Text>
-                  <Text style={styles.endLine}>It closed on your computer.{frame ? " This is its last frame." : ""}</Text>
+                  <Text style={styles.endLine}>It closed on your computer.{frameMeta ? " This is its last frame." : ""}</Text>
                   <Pressable accessibilityRole="button" onPress={() => leave(onBack)} style={styles.endButton}>
                     <Glass interactive style={styles.pill}><Text style={styles.label}>Back to Tabs</Text></Glass>
                   </Pressable>

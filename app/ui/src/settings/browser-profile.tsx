@@ -7,6 +7,7 @@ import { Input } from "../components/input";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
+import { showToast } from "../components/toast";
 import { plural } from "../panel/words";
 import { ClearBrowsingDataDialog } from "./browser-clear";
 import { ProfileDeleteDialog, useSessionIds } from "./browser-profile-dialogs";
@@ -27,6 +28,9 @@ export function ProfileDetailPage({ id }: { id: string }) {
   const [clearing, setClearing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState(profile?.name ?? "");
+  useEffect(() => {
+    if (profile) setName(profile.name);
+  }, [profile?.id, profile?.name]);
   useEffect(() => {
     let current = true;
     profileCounts(id).then(
@@ -52,8 +56,14 @@ export function ProfileDetailPage({ id }: { id: string }) {
   const saveName = () => {
     const trimmed = name.trim();
     const taken = profiles.some((each) => each.id !== id && each.name.toLowerCase() === trimmed.toLowerCase());
-    if (!trimmed || taken) setName(profile.name);
-    else if (trimmed !== profile.name) void renameProfile(id, trimmed);
+    if (taken) {
+      showToast("Another profile already has this name.", { tone: "error" });
+      setName(profile.name);
+    } else if (!trimmed) {
+      setName(profile.name);
+    } else if (trimmed !== profile.name) {
+      void renameProfile(id, trimmed);
+    }
   };
   return (
     <SettingsPage title={profile.name} mark={<ProfileDisc profile={profile} size="xl" />} description={`${isDefault ? "The default profile. " : ""}${on}`}>
@@ -64,7 +74,7 @@ export function ProfileDetailPage({ id }: { id: string }) {
               aria-label="Name"
               value={name}
               maxLength={40}
-              className="h-7 w-52"
+              className="h-control-sm w-52"
               onChange={(event) => setName(event.target.value)}
               onBlur={saveName}
               onKeyDown={(event) => {

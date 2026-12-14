@@ -169,6 +169,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),
   onGuestPermissionRefused: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission-refused", (_event, details) => listener(details)),
   onGuestEscape: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-escape", (_event, details) => listener(details)),
+  onGuestAction: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-action", (_event, details) => listener(details)),
   onGuestKey: (listener: () => void) => void ipcRenderer.on("brigadier:guest-key", () => listener()),
   onPageSwipe: (listener: (details: unknown) => void) => {
     const heard = (_event: unknown, details: unknown) => listener(details);

@@ -15,7 +15,7 @@ const TALLY = `(() => {
   if (window.__swipe) return;
   const swipe = (window.__swipe = { dx: 0, events: 0, at: 0, ours: null });
   const scrollsSideways = (from, dx) => {
-    for (let at = from instanceof Element ? from : null; at; at = at.parentElement) {
+    for (let at = from instanceof Element ? from : null; at; at = at.parentElement || (at.getRootNode() instanceof ShadowRoot ? at.getRootNode().host : null)) {
       const overflowX = getComputedStyle(at).overflowX;
       const scroller = overflowX === "auto" || overflowX === "scroll" || (at === document.scrollingElement && overflowX !== "hidden" && overflowX !== "clip");
       if (scroller && (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1)) return true;
@@ -46,13 +46,17 @@ export function installGuestSwipe(guest: WebContents): void {
   // The app while a swipe lasts: a page that goes mid-swipe tells it the end, so its chip never stays.
   let host: WebContents | null = null;
   const from = guest.id;
+  let inFlight = false;
   const send = (end: boolean) => {
+    if (!end && inFlight) return;
+    inFlight = true;
     const to = host;
     void guest.executeJavaScriptInIsolatedWorld(SWIPE_WORLD, [{ code: read(end) }]).then((now: { dx: number; events: number } | false | null) => {
+      inFlight = false;
       // Once the first wheel event shows this is a vertical/page scroll, stop polling at 60 Hz for its remainder.
       if (now === false) return void clearInterval(reading);
       if (now && to && !to.isDestroyed() && !guest.isDestroyed()) to.send("brigadier:page-swipe", { from, ...now, end });
-    }, () => {});
+    }, () => { inFlight = false; });
   };
   const ended = () => {
     clearInterval(reading);

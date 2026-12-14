@@ -37,7 +37,7 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
   const now = useRef({ size, width, height, mode, held, send, onBlocked });
   now.current = { size, width, height, mode, held, send, onBlocked };
   // The view's zoom and offset, the pointer in page pixels, and each gesture's start and last point.
-  const v = useRef({ z: 1, tx: 0, ty: 0, cx: -1, cy: -1, z0: 1, tx0: 0, ty0: 0, fx: 0, fy: 0, zooming: false, lx: 0, ly: 0, sdx: 0, sdy: 0, moveDirty: false, moveBusy: false, scrollBusy: false }).current;
+  const v = useRef({ z: 1, tx: 0, ty: 0, cx: -1, cy: -1, sx: -1, sy: -1, z0: 1, tx0: 0, ty0: 0, fx: 0, fy: 0, zooming: false, lx: 0, ly: 0, sdx: 0, sdy: 0, moveDirty: false, moveBusy: false, scrollBusy: false }).current;
 
   const fitted = () => {
     const { size: s, width: w, height: h } = now.current;
@@ -88,7 +88,10 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
     const dx = v.sdx, dy = v.sdy;
     v.sdx = v.sdy = 0;
     v.scrollBusy = true;
-    void now.current.send("scroll", String(dx), String(dy)).finally(() => { v.scrollBusy = false; flushScroll(); });
+    const atX = v.sx >= 0 ? v.sx : v.cx;
+    const atY = v.sy >= 0 ? v.sy : v.cy;
+    const args = atX >= 0 && atY >= 0 ? [String(dx), String(dy), String(atX), String(atY)] : [String(dx), String(dy)];
+    void now.current.send("scroll", ...args).finally(() => { v.scrollBusy = false; flushScroll(); });
   };
   const click = (kind: "click" | "rightclick", x: number, y: number) => {
     const at = toScreen(x, y);
@@ -134,7 +137,13 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
     .onFinalize(() => { v.zooming = false; });
 
   const scroll = Gesture.Pan().runOnJS(true).minPointers(2).maxPointers(2)
-    .onStart((e) => { v.lx = e.translationX; v.ly = e.translationY; })
+    .onStart((e) => {
+      v.lx = e.translationX;
+      v.ly = e.translationY;
+      const at = toPage(e.x, e.y);
+      v.sx = at ? at.x : -1;
+      v.sy = at ? at.y : -1;
+    })
     .onUpdate((e) => {
       const f = fitted();
       const dx = e.translationX - v.lx, dy = e.translationY - v.ly;
@@ -145,7 +154,8 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
       v.sdx -= dx / (f.k * v.z);
       v.sdy -= dy / (f.k * v.z);
       flushScroll();
-    });
+    })
+    .onFinalize(() => { v.sx = v.sy = -1; });
 
   const drag = Gesture.Pan().runOnJS(true).maxPointers(1).minDistance(2)
     .onStart((e) => { v.lx = e.translationX; v.ly = e.translationY; })

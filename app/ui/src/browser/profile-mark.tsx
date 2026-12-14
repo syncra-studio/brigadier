@@ -48,7 +48,7 @@ export function ProfileSwatches({ value, onChange }: { value: number; onChange: 
           aria-label={HUE_NAMES[hue]}
           title={HUE_NAMES[hue]}
           onClick={() => onChange(hue)}
-          className={cx("flex size-5 items-center justify-center rounded-full", BACKGROUND[hue], hue === value && "ring-2 ring-foreground ring-offset-2 ring-offset-card")}
+          className={cx("flex size-5 cursor-pointer items-center justify-center rounded-full focus-visible:focus-ring", BACKGROUND[hue], hue === value && "ring-2 ring-foreground ring-offset-2 ring-offset-background")}
         />
       ))}
     </div>
@@ -68,7 +68,7 @@ export function TabProfileDot({ owner, tab }: { owner: string; tab: Tab }) {
     <span
       data-slot="tab-profile-dot"
       title={profile.name}
-      className={cx("absolute -end-0.5 -bottom-0.5 block size-1.75 rounded-full ring-2 ring-background", BACKGROUND[profile.hue] ?? BACKGROUND[6])}
+      className={cx("absolute -end-0.5 -bottom-0.5 block size-1.75 rounded-full ring-1 ring-glass-stroke", BACKGROUND[profile.hue] ?? BACKGROUND[6])}
     />
   );
 }

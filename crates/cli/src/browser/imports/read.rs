@@ -11,20 +11,26 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long a browser's key stays for the rest of its profiles: one question per browser.
-const KEY_KEPT: Duration = Duration::from_secs(120);
+const KEY_KEPT: Duration = Duration::from_secs(300);
 
-/// A browser's key for its other profiles, by browser key. Gone when it's next looked at, late.
+/// A browser's key for its other profiles, keyed by Keychain service/account when present so
+/// sibling channels sharing one Safe Storage entry prompt once.
 static KEYS: Mutex<Option<HashMap<String, (ChromiumKeys, Instant)>>> = Mutex::new(None);
 
 pub(super) fn keys_of(browser: &str, profile: &Profile) -> Result<ChromiumKeys, Error> {
+    let cache_key = match (&profile.keychain_service, &profile.keychain_account) {
+        (Some(svc), Some(acc)) => format!("{svc}\0{acc}"),
+        (Some(svc), None) => svc.clone(),
+        _ => browser.to_owned(),
+    };
     let mut kept = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     let kept = kept.get_or_insert_default();
     kept.retain(|_, (_, at)| at.elapsed() < KEY_KEPT);
-    if let Some((keys, _)) = kept.get(browser) {
+    if let Some((keys, _)) = kept.get(&cache_key) {
         return Ok(keys.clone());
     }
     let keys = reader::chromium_keys(profile)?;
-    kept.insert(browser.to_owned(), (keys.clone(), Instant::now()));
+    kept.insert(cache_key, (keys.clone(), Instant::now()));
     Ok(keys)
 }
 
@@ -127,7 +133,8 @@ pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<
     // Partitioned cookies stay behind: Electron 45's cookies.set takes no partition key, and a copy without it would
     // go where the site never meant. They are embeds' and bot checks' cookies, not sign-ins.
     let cookies = read.cookies;
-    if cookies.is_empty() && profile.family == Family::Safari {
+    let skipped_bound = read.skipped_bound;
+    if cookies.is_empty() && skipped_bound == 0 && profile.family == Family::Safari {
         return Ok(failed(
             "readFailed",
             format!("There's nothing to bring from {}.", profile.name),
@@ -137,5 +144,11 @@ pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<
         profiles: vec![profile.name.clone()],
         ..Record::default()
     };
-    Ok(json!({"ok": true, "type": "ready", "cookies": cookies, "record": record}))
+    Ok(json!({
+        "ok": true,
+        "type": "ready",
+        "cookies": cookies,
+        "skippedBound": skipped_bound,
+        "record": record,
+    }))
 }

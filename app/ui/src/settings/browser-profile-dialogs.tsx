@@ -41,8 +41,12 @@ function Form({ editing, onClose, onCreated }: { editing: BrowserProfile | undef
     event.preventDefault();
     if (!ready) return;
     if (editing) {
-      if (name.trim() !== editing.name) void renameProfile(editing.id, name);
-      if (hue !== editing.hue) void recolourProfile(editing.id, hue);
+      const rename = name.trim() !== editing.name;
+      const recolour = hue !== editing.hue;
+      void (async () => {
+        if (rename) await renameProfile(editing.id, name);
+        if (recolour) await recolourProfile(editing.id, hue);
+      })();
     } else {
       createProfile(name, hue).then(onCreated, (error: unknown) => showToast(errorText(error), { tone: "error" }));
     }
@@ -69,7 +73,7 @@ function Form({ editing, onClose, onCreated }: { editing: BrowserProfile | undef
           </div>
         </div>
       </div>
-      <DialogFooter className={editing ? undefined : "sm:justify-between"}>
+      <DialogFooter className={editing ? undefined : "flex-wrap items-center gap-2 sm:justify-between"}>
         {!editing && (
           <Button
             variant="link-blue"

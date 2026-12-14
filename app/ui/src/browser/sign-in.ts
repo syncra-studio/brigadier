@@ -21,22 +21,36 @@ export function dismissSignInRejected(tab: string): void {
   rejected.set(rest);
 }
 
-/** The stop each tab last had: the user's Continue answers it, until its page stops being one. */
-const answered = new Map<string, string>();
+/** The stop each tab last had: the user's Continue answers it, until its page stops being one or changes step. */
+const answered = new Map<string, { key: string; url: string }>();
 
-/** Stops the agent driving `tab` for `stop`, unless the user has already answered it. Whether it stopped now. */
+/** Don't yank the user out of typing in a composer/input when a background agent hits a sign-in page. */
+function userTypingInApp(): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  return active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable;
+}
+
+/** Stops the agent driving `tab` for `stop`, unless the user already answered this exact URL+step. */
 export function stopAgent(tab: string, stop: SignInStop): boolean {
-  if (!isDriven(tab) || answered.get(tab) === stop.key) return false;
-  answered.set(tab, stop.key);
+  const currentUrl = (() => { try { return agentPage(tab).element?.getURL() ?? ""; } catch { return ""; } })();
+  const prev = answered.get(tab);
+  if (!isDriven(tab) || (prev && prev.key === stop.key && prev.url === currentUrl)) return false;
+  answered.set(tab, { key: stop.key, url: currentUrl });
   pausedFor(tab, stop);
-  // The tab's the user's now, so they need to see it. Only within its session: no window moves and no focus goes.
   const owner = driverOf(tab);
-  if (owner) selectTab(owner.session, tab);
+  if (owner && !userTypingInApp()) selectTab(owner.session, tab);
   return true;
 }
 
 /** The tab's page needs nobody, so a later sign-in on it is a new one. */
 export const signInCleared = (tab: string) => answered.delete(tab);
+
+/** Tab closed: drop any stored sign-in or refusal state. */
+export function forgetSignIn(tab: string): void {
+  answered.delete(tab);
+  dismissSignInRejected(tab);
+}
 
 /** What a page asks of the user now, looked into while an agent drives its tab. */
 export const signInStopOf = (tab: string) => window.brigadierShell.agent({ call: "signInStop", guest: agentPage(tab).guest }) as Promise<SignInStop | null>;

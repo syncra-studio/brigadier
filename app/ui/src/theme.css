@@ -1455,7 +1455,12 @@
     flex: none;
     width: attr(data-width px, auto);
     height: attr(data-height px, auto);
+    border-radius: var(--radius-control);
+    box-shadow: 0 0 0 1px var(--color-border), var(--shadow-overlay);
   }
+}
+@utility pick-note-box {
+  max-width: calc(100% - 20px);
 }
 @utility browser-devtools-share {
   flex: 0 0 calc(attr(data-share type(<number>), 0.42) * 100%);
@@ -3673,12 +3678,16 @@
     height: attr(data-height px, 0px);
     border: 0;
     background: var(--color-web-page);
-    /* Not visibility: a page behind its tab keeps drawing (layer.ts). */
+    /* Off-screen agent/canvas tabs keep opacity 0 so Chromium paints them; idle hidden user tabs get visibility:hidden so Chromium fires WasHidden(), frees GPU surfaces, and throttles timers/rAF. */
     opacity: 0;
     pointer-events: none;
   }
+  & webview[data-idle-hidden] {
+    visibility: hidden;
+  }
   & webview[data-shown] {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
   }
   /* A mockup canvas's page: where it hasn't drawn yet (opening, resized by a zoom), the canvas's dark, not white. */
@@ -3707,20 +3716,26 @@
   top: attr(data-top px, 0px);
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
+  border-radius: attr(data-tl px, 0px) attr(data-tr px, 0px) attr(data-br px, 0px) attr(data-bl px, 0px);
   overflow: hidden;
   outline: none;
   &[data-shown] {
     display: block;
   }
-  /* A 2px orange edge and a peach glow fading in ~40px say an agent has it, as Claude in Chrome's [D777 D894]. */
+  /* Refined group-coloured frame and soft ambient inner glow while an agent holds the tab. */
   &[data-shielded] {
     pointer-events: auto;
-    box-shadow: inset 0 0 0 2px #bc5433, inset 0 0 40px rgb(188 84 51 / 0.8);
+    box-shadow:
+      inset 0 0 0 1.5px color-mix(in srgb, var(--group, var(--color-group-orange)) 78%, transparent),
+      inset 0 0 24px color-mix(in srgb, var(--group, var(--color-group-orange)) 18%, transparent);
   }
-  /* The agent let go: a still copy fades out (overlay.ts's dropOverlay) [D909]. */
+  /* The agent let go: a still copy fades out (overlay.ts's dropOverlay) and never intercepts clicks [D909]. */
+  &[data-fading],
+  &[data-fading] * {
+    pointer-events: none !important;
+  }
   &[data-fading] {
-    pointer-events: none;
-    animation: brigadier-agent-fade 500ms ease-out forwards;
+    animation: brigadier-agent-fade 360ms ease-out forwards;
   }
 }
 @keyframes brigadier-agent-fade {
@@ -3728,60 +3743,91 @@
     opacity: 0;
   }
 }
-/* Who works here, with Stop (and Take over once the user clicks the page), hanging from the page's top as Chrome's. */
+@keyframes brigadier-pill-nudge {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+/* Floating glass control pill while an agent drives the tab: matches the redesign's unified glass material and group accent. */
 .brigadier-agent-pill {
   position: absolute;
-  top: 0;
+  top: 10px;
   left: 50%;
   translate: -50% 0;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 24px);
   pointer-events: auto;
   & [data-slot="browser-agent-pill"] {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 5px 6px 6px 14px;
-    border-radius: 0 0 12px 12px;
-    background: #bc5433;
-    color: #fff;
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
-    font: 600 13px/18px system-ui, sans-serif;
+    gap: 8px;
+    padding: 5px 6px 5px 12px;
+    border-radius: var(--radius-capsule);
+    background: color-mix(in oklab, var(--color-popover) 84%, transparent);
+    backdrop-filter: var(--blur-material);
+    -webkit-backdrop-filter: var(--blur-material);
+    color: var(--color-foreground);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--group, var(--color-group-orange)) 42%, transparent),
+      var(--shadow-material);
+    font: 500 13px/18px var(--font-sans);
     white-space: nowrap;
+  }
+  & [data-slot="browser-agent-pill"][data-nudged] {
+    animation: brigadier-pill-nudge 220ms ease-out;
+  }
+  & [data-agent-dot] {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-capsule);
+    background: var(--group, var(--color-group-orange));
+    box-shadow: 0 0 8px color-mix(in srgb, var(--group, var(--color-group-orange)) 75%, transparent);
+    flex-shrink: 0;
   }
   & button {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     height: 26px;
-    padding: 0 10px;
-    border-radius: 7px;
-    background: rgb(255 255 255 / 0.18);
-    color: #fff;
+    padding: 0 11px;
+    border-radius: var(--radius-capsule);
     font: inherit;
+    font-size: 12px;
     font-weight: 500;
-    cursor: default;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 120ms ease, transform 100ms ease, opacity 120ms ease;
+    &:active {
+      transform: scale(0.96);
+    }
     &:focus-visible {
-      outline: 2px solid #fff;
+      outline: 2px solid var(--color-ring);
       outline-offset: 1px;
     }
   }
-  /* Take over shows only once the user clicks the page: the one to press. */
   & button:not([data-stop]) {
-    background: #fff;
-    color: #bc5433;
+    background: var(--color-primary);
+    color: var(--color-primary-fg);
+    &:hover {
+      background: var(--color-primary-hover);
+    }
   }
   & button[data-stop] {
-    background: #1a1a1a;
+    background: var(--color-fill);
+    color: var(--color-foreground);
+    &:hover {
+      background: var(--color-fill-hover);
+    }
   }
   & [data-square] {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 2px;
-    background: #fff;
+    background: currentColor;
   }
 }
 /* A menu of the app is open or a drag crosses the page: the click is the app's, as it is over a page. */
-#brigadier-tab-layer[data-locked] ~ #brigadier-agent-layer .brigadier-agent-frame {
+#brigadier-tab-layer[data-locked] ~ #brigadier-agent-layer .brigadier-agent-frame,
+#brigadier-tab-layer[data-locked] ~ #brigadier-agent-layer [data-slot="browser-pick-layer"] {
   pointer-events: none;
 }
 .brigadier-agent-cursor {
@@ -3915,10 +3961,10 @@
 }
 /* An agent holds the tab: its orange cursor stands for the favicon, as Claude in Chrome's [D894]. */
 .browser-tab-icon[data-agent] svg {
-  width: 16px;
-  height: 16px;
+  width: 100%;
+  height: 100%;
   /* In its group's colour, the agent's own [mockup-rebuild D17]. */
-  fill: var(--group, #bc5433);
+  fill: var(--group, var(--color-group-orange));
 }
 .browser-tab-favicon {
   position: absolute;

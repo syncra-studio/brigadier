@@ -83,6 +83,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     match (a(3)?, args.len()) {
         ("watch" | "stop" | "back" | "forward" | "reload", 4) => {}
         ("click" | "rightclick" | "move" | "scroll", 6) if finite(a(4)?) && finite(a(5)?) => {}
+        ("scroll", 8) if finite(a(4)?) && finite(a(5)?) && finite(a(6)?) && finite(a(7)?) => {}
         ("navigate", 5) if web(a(4)?) => {}
         ("type", 5) if a(4)?.len() <= 65_536 => {}
         ("dialog", 6) if matches!(a(4)?, "true" | "false") && a(5)?.len() <= 65_536 => {}
@@ -233,7 +234,23 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
                     .unwrap_or(0.)
             };
             let kind = &args[3];
-            let op = json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": if kind == "scroll" { width / 2. } else { num(4) }, "y": if kind == "scroll" { height / 2. } else { num(5) }, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "url": args.get(4), "accept": args.get(4).is_some_and(|a| a == "true"), "prompt": args.get(5).map(String::as_str).unwrap_or("")});
+            let sx = if kind == "scroll" {
+                args.get(6)
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .filter(|n| n.is_finite() && *n >= 0. && *n < width)
+                    .unwrap_or(width / 2.)
+            } else {
+                num(4)
+            };
+            let sy = if kind == "scroll" {
+                args.get(7)
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .filter(|n| n.is_finite() && *n >= 0. && *n < height)
+                    .unwrap_or(height / 2.)
+            } else {
+                num(5)
+            };
+            let op = json!({"op": "screen_input", "tab": tab, "token": token, "kind": kind, "x": sx, "y": sy, "dx": num(4), "dy": num(5), "text": args.get(4), "key": args.get(4), "url": args.get(4), "accept": args.get(4).is_some_and(|a| a == "true"), "prompt": args.get(5).map(String::as_str).unwrap_or("")});
             brigadier::browser::screen(&owner, &op, &here)
         } else {
             result

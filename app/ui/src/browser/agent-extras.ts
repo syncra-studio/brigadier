@@ -3,10 +3,13 @@
 import { run } from "../onboarding/api";
 import { allTabs, closeTab, type Tab, tabsOf } from "../shell/tab-store";
 import { errorOf, failed, type Result } from "./agent-answer";
-import { settled } from "./agent-load";
-import { agentPage } from "./layer";
+import { loaded, settled, wait } from "./agent-load";
+import { guardFocus, userComposing } from "./focus-guard";
+import { agentRun, agentShown } from "./hands";
+import { agentPage, focusPage } from "./layer";
 import { closeBrowserPage } from "./pages";
 import { askedOf, isPaused } from "./pause";
+import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 const cleanupTimers = new Map<string, { driver: string; timer: ReturnType<typeof setTimeout> }>();
 /** Bumped when an agent acts again, so a cleanup still reading the setting sets no timer. */
@@ -76,17 +79,27 @@ export async function runFillSecret(
   op: Record<string, unknown>,
   readPage: (id: string) => Promise<Result>,
 ): Promise<Result> {
-  const { guest } = agentPage(tab);
+  if (op.submit === true && userComposing()) {
+    return failed("The user is typing with an input method in Brigadier, so nothing was sent. Try again in a moment.");
+  }
+  const { guest, element } = agentPage(tab);
   const started = Date.now();
-  const answer = await window.brigadierShell.agent({
-    call: "fillSecret",
-    guest,
-    target: typeof op.target === "string" ? op.target : null,
-    field: op.field === "username" || op.field === "both" ? op.field : "password",
-    username: typeof op.username === "string" ? op.username : "",
-    value: typeof op.value === "string" ? op.value : "",
-    submit: op.submit === true,
-  });
+  const release = guardFocus(element, () => focusPage(null));
+  let answer: unknown;
+  try {
+    answer = await window.brigadierShell.agent({
+      call: "fillSecret",
+      guest,
+      target: typeof op.target === "string" ? op.target : null,
+      field: op.field === "username" || op.field === "both" ? op.field : "password",
+      username: typeof op.username === "string" ? op.username : "",
+      value: typeof op.value === "string" ? op.value : "",
+      expectedSite: typeof op.expectedSite === "string" ? op.expectedSite : "",
+      submit: op.submit === true,
+    });
+  } finally {
+    release();
+  }
   const error = errorOf(answer);
   if (error) return failed(error);
   const sentAt = Number((answer as { sentAt?: unknown } | null)?.sentAt ?? started);
@@ -103,9 +116,63 @@ export function sameAddress(a: string | undefined, b: string): boolean {
 }
 
 export function backgroundBounds() {
-  const area = document.querySelector('[data-slot="pane-workspace"]')?.getBoundingClientRect();
+  const area = (document.querySelector('[data-slot="page-surface"]') ?? document.querySelector('[data-slot="tabbed-main"]'))?.getBoundingClientRect();
   if (area && area.width > 200 && area.height > 200) return { x: area.left, y: area.top, width: area.width, height: area.height };
   return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+export const READ_MOST = 15_000;
+const WAIT_MOST_MS = 20_000;
+
+/** The session's browser tabs and the windows their pages opened. */
+export const idsNow = (owner: string) =>
+  new Set(tabsOf(owner).tabs.filter((each) => each.kind === "browser").flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]));
+
+/** The page after an action, naming the tabs and windows it opened: the agent goes on in them by their ids. */
+export async function withPopups(result: Result, owner: string, before: Set<string>): Promise<Result> {
+  const opened = [...idsNow(owner)].filter((id) => !before.has(id));
+  if (result.result !== "page" || !opened.length) return result;
+  const read = result.page as { text: string };
+  const browserTabs = tabsOf(owner).tabs.filter((each) => each.kind === "browser");
+  const lines = await Promise.all(opened.map(async (id) => {
+    const { url } = await agentShown(id, windowOf(id)?.url ?? browserTabs.find((each) => each.id === id)?.target ?? "");
+    return `(This opened a new ${isWindow(id) ? "window" : "tab"}: ${id} at ${url}. Use it with --tab.)`;
+  }));
+  return { ...result, page: { ...read, text: `${read.text}\n\n${lines.join("\n")}` } };
+}
+
+/** The page after a `wait` for `op.text` to show, or `op.gone` to go; said so when it didn't. */
+export async function waited(
+  tab: string,
+  op: Record<string, unknown>,
+  readPage: (id: string) => Promise<Result>,
+): Promise<Result> {
+  const ms = Math.min(Number(op.ms) || WAIT_MOST_MS, WAIT_MOST_MS);
+  const wanted = String(op.text ?? op.gone ?? "");
+  if (!wanted) {
+    if (op.ms) {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        if (isPaused(tabOf(tab))) return { result: "paused", tab };
+        await wait(Math.min(250, until - Date.now()));
+      }
+    } else await loaded(tab);
+    if (isPaused(tabOf(tab))) return { result: "paused", tab };
+    return readPage(tab);
+  }
+  const deadline = Date.now() + ms;
+  const needle = wanted.toLowerCase();
+  for (;;) {
+    if (isPaused(tabOf(tab))) return { result: "paused", tab };
+    const answer = await agentRun(tab, { kind: "read", max: READ_MOST });
+    const there = String((answer as { text?: unknown } | null)?.text ?? "").toLowerCase().includes(needle);
+    if (there === Boolean(op.text)) return readPage(tab);
+    if (Date.now() >= deadline) {
+      const note = `Waited ${Math.round(ms / 1000)} s: ${JSON.stringify(wanted)} ${op.text ? "didn't show" : "is still there"}.`;
+      return { ...(await readPage(tab)), note };
+    }
+    await wait(250);
+  }
 }
 
 export function messageOf(error: unknown): string {
