@@ -95,6 +95,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "app-server",
             "-c",
             "features.default_mode_request_user_input=true",
+            // A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only
+            // inside `exec`, and its async one top-level, which asks in text and sleeps (0.177.4).
+            "-c",
+            "features.code_mode.direct_only_tool_namespaces=[\"message_user\"]",
             "-c",
             "suppress_unstable_features_warning=true",
         ])
