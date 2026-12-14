@@ -4584,6 +4584,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     Object.assign(process.env, { BRIGADIER_FAKE_ACCOUNTS: '1' })
     for (const k of ['BRIGADIER_LEGACY_NOTE', 'BRIGADIER_COMPACTIONS', 'BRIGADIER_REBIRTH_AT']) delete process.env[k]
     if (AT) process.env.BRIGADIER_REBIRTH_AT = AT
+    process.env.BRIGADIER_DUMP_RENEWAL = '1' // each renewal's carried text, kept beside the transcript at the end
     startDaemon()
     await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
     for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
@@ -4671,7 +4672,9 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       limited: () => limited && `usage limit: ${limited}`,
       end: () => {
         keep(`${name}.transcript.jsonl`, items().map((x) => JSON.stringify(x)).join('\n'))
-        const left = cleanup(); drop(scr); delete process.env.BRIGADIER_FAKE_ACCOUNTS; delete process.env.BRIGADIER_REBIRTH_AT; return left
+        const sd = `${DATA}/sessions/${id}`
+        for (const f of fs.readdirSync(sd).filter((f) => /^renewal-\d+\.md$/.test(f))) keep(`${name}.${f}`, fs.readFileSync(`${sd}/${f}`, 'utf8'))
+        const left = cleanup(); drop(scr); delete process.env.BRIGADIER_FAKE_ACCOUNTS; delete process.env.BRIGADIER_REBIRTH_AT; delete process.env.BRIGADIER_DUMP_RENEWAL; return left
       },
     }
   }
