@@ -287,7 +287,20 @@ function keep(s, result) {
   const sample = { name: s.name, scenario: s.sc.id, title: s.sc.title, points: s.sc.points, agent: s.agent, k: s.k, lead: s.lead, data: inst.data, root: inst.root,
     began: s.began, ended: now(), routing: routing(s.agent), said: s.said, cards: s.cards, keys: s.keys, marks: s.marks, notes: s.notes, finals, ...result }
   fs.writeFileSync(`${out}/sample.json`, JSON.stringify(sample, null, 1))
+  scrub(out)
   return sample
+}
+
+// Saved files may be published: the owner's home folder becomes ~ and their user name `user`, as they're saved.
+const ME = os.userInfo()
+const clean = (t) => t.replaceAll(ME.homedir, '~').replace(new RegExp(`(?<![\\w.-])${ME.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'user')
+function scrub(dir) {
+  for (const f of fs.readdirSync(dir, { recursive: true })) {
+    const p = `${dir}/${f}`
+    if (!fs.statSync(p).isFile()) continue
+    const t = fs.readFileSync(p, 'utf8'), c = clean(t)
+    if (c !== t && !t.includes('\0')) fs.writeFileSync(p, c)
+  }
 }
 
 // Heat rule: wait while the 1-minute load is over the number of cores.

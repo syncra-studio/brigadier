@@ -2,10 +2,12 @@
 """The session layer's metrics.json: metrics.py <raw dir>. One cell per drill, agent and arm, its seeds as a
 list, every figure as mean, min and max over the seeds that finished; failed and unrun seeds are listed, never
 dropped. Renewals, task accuracy and tokens are per model, side by side. A longhaul cell a cap stopped is listed as
-stopped, never scored; a planned cell with no file never ran."""
+stopped, never scored; a planned cell with no file never ran. A Brigadier seed (skeleton, legacy) that renewed fewer than
+FLOOR times didn't test renewal: it is listed, and left out of its cell's means."""
 import glob, json, os, sys
 
 raw = sys.argv[1]
+FLOOR = 1
 
 
 def last(path):
@@ -70,7 +72,7 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     name = os.path.basename(p)[:-6]
     kind, arm, agent, seed = name.split('-')
     r = last(p)
-    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}})
+    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': []})
     if r is None:
         c['failed'].append({'seed': int(seed), 'error': f'no result line: see raw/{name}.err'})
         continue
@@ -90,13 +92,18 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     if r.get('result') == 'stopped':
         c['stopped'].append({'seed': int(seed), 'reason': r.get('stopped'), 'at_turn': r.get('at_turn'), 'minutes': (r.get('ms') or 0) / 60000})
         continue
+    f = figures(r)
+    c['renewals_per_seed'].append({'seed': int(seed), 'renewals': f.get('renewals')})
+    if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR:
+        c['untested'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'floor': FLOOR})
+        continue
     c['done'].append(int(seed))
-    c['seeds'].append(figures(r))
+    c['seeds'].append(f)
 
 out = {'cells': {}}
 for key, c in cells.items():
     names = sorted({k for s in c['seeds'] for k in s})
-    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'done', 'failed', 'stopped')}, 'ran': sorted(c['ran']),
+    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'done', 'failed', 'stopped', 'untested', 'renewals_per_seed')}, 'ran': sorted(c['ran']),
                          'tokens_by_kind': c['parts'], 'tokens_by_model': c['by_model'], 'per_seed': c['seeds'],
                          'figures': {k: spread([s.get(k) for s in c['seeds']]) for k in names}}
 # Cells the run planned that never wrote a file: the layer stopped before them.

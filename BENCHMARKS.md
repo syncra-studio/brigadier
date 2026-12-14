@@ -34,6 +34,9 @@ A failed or unfinished part never prints as passed: an errored lead call, an unp
 - Each session cell runs `BENCH_SEEDS` seeds (3 by default). The report gives mean, min and max, and lists every failed seed.
 - Every model is shown side by side: renewals, task accuracy and tokens. The report has no headline figure for one model alone.
 - A comparison is printed only when its baseline ran in the same invocation and is saved in the same folder.
+- A Brigadier seed (`skeleton` or `legacy`) that renewed fewer than once didn't test renewal. The report prints every seed's renewals, lists that seed as "did not test renewal" and leaves it out of the means.
+- A run stopped by hand holds `stopped.json` in its folder (`stopped_by`, `stopped_at`, `reason`, `completed`, `unrun`). The report prints who stopped it, when and why for the layer it stopped in, and the unrun seeds under the session tables. Cells the session layer planned but never started are listed too.
+- Raw files are written clean: wherever a drill or L3 saves transcripts, answers, logs or argv, the owner's home folder is written as `~` and their user name as `user`, as the file is written. Nothing is edited after a run.
 - Cost is tokens by kind and list-price USD from `bench/price.json`. A model or token kind with no price is printed as unpriced tokens, never dropped. Long-context rates are not applied: the report warns for each model that has them. Codex reports no cache writes, so a Codex cost is a floor.
 
 ### The longhaul drill

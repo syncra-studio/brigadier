@@ -36,7 +36,11 @@ const BUILDS = (process.env.BUILDS ?? '').split(path.delimiter).filter(Boolean) 
 const OWNER_BIN = 'brigadier-host'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const now = () => Date.now()
-const log = (o) => console.log(JSON.stringify(o))
+// What a drill prints and keeps may be published: the owner's home folder is written as ~ and their user name as
+// `user`, as it's written. From the account, not HOME, which the bench points at a home of its own.
+const ME = os.userInfo()
+const clean = (t) => t.replaceAll(ME.homedir, '~').replace(new RegExp(`(?<![\\w.-])${ME.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'user')
+const log = (o) => console.log(clean(JSON.stringify(o)))
 let DATA = ''
 // Codex's rollouts, for `standing`: where AGENT_PATHS's wrapper keeps them.
 const ROLLOUTS = process.env.CODEX_HOME ?? ''
@@ -3532,7 +3536,7 @@ function benchSettings() {
 }
 // Where a run's full transcripts and raw answers go: the bench's run folder.
 const OUT = process.env.OUT ? (fs.mkdirSync(process.env.OUT, { recursive: true }), process.env.OUT) : null
-const keep = (file, text) => OUT && fs.writeFileSync(`${OUT}/${file}`, text)
+const keep = (file, text) => OUT && fs.writeFileSync(`${OUT}/${file}`, clean(text))
 // Tool calls in a session's items, each once.
 const toolCalls = (xs) => new Set(xs.filter((x) => x.kind === 'tool').map((x) => x.id)).size
 const agentPaths = () => (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean).map((kv) => kv.split('='))

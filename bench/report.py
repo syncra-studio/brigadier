@@ -44,10 +44,13 @@ say('Scored by code: L2, the session drills and the L3 lines above "graded by". 
 say('human labels: every "judge" line of L1 and every "graded by" line of L3. Only code-scored numbers are published.')
 say('')
 say('Layers')
+# A run stopped by hand says who stopped it, when and why, in stopped.json.
+stop = load(f'{RUN}/stopped.json')
 for layer in info.get('layers', []):
     e = load(f'{RUN}/{layer}/exit.json') or {}
     m = load(f'{RUN}/{layer}/metrics.json') or {}
-    state = 'not run: ' + m['skipped'] if m.get('skipped') else 'STOPPED EARLY: it never finished (no exit.json)' if not e else 'passed' if e.get('exit') == 0 else f"FAILED, exit {e.get('exit')}"
+    cut = f"stopped by {stop.get('stopped_by')} at {stop.get('stopped_at')}: {stop.get('reason')}" if stop else 'STOPPED EARLY: it never finished (no exit.json)'
+    state = 'not run: ' + m['skipped'] if m.get('skipped') else (cut if os.path.isdir(f'{RUN}/{layer}') else 'never started') if not e else 'passed' if e.get('exit') == 0 else f"FAILED, exit {e.get('exit')}"
     say(f"  {layer}: {state}; {e.get('seconds', 'n/a')} s; log {layer}/run.log")
 total, unpriced = 0.0, []
 
@@ -130,15 +133,21 @@ if m:
             if un: unpriced.append((f"session {drill} {c['agent']} {c['arm']}", un))
             row.append(f"{usd(u)}" + (f" +unpriced {un}" if un else ''))
         say('    ' + 'list USD, all seeds'.ljust(26) + ''.join(x.ljust(29) + ' ' for x in row))
+        say('    ' + 'renewals per seed'.ljust(26) + ''.join(', '.join(f"s{x['seed']}={x['renewals']}" for x in c.get('renewals_per_seed', [])).ljust(29) + ' ' for c in cells))
         say('    ' + 'tokens by kind'.ljust(26) + ''.join(str(c['tokens_by_kind'] or 'n/a').ljust(29) + ' ' for c in cells))
         if any(c.get('tokens_by_model') for c in cells):
             say('    ' + 'tokens by model'.ljust(26) + ''.join(str({k: sum(v.values()) for k, v in (c.get('tokens_by_model') or {}).items()} or 'n/a').ljust(29) + ' ' for c in cells))
         for c in cells:
             for f in c['failed']:
                 say(f"    FAILED or not run: {c['agent']} {c['arm']} seed {f['seed']}: {f.get('result', 'failed')}, {f.get('error')}")
+            for f in c.get('untested', []):
+                say(f"    did not test renewal, left out of the means: {c['agent']} {c['arm']} seed {f['seed']}: {f['renewals']} renewals, under the floor of {f['floor']}")
             # Stopped by a cap: not scored, not a loss.
             for f in c.get('stopped', []):
                 say(f"    STOPPED, not scored: {c['agent']} {c['arm']} seed {f['seed']}: {f['reason']} at turn {f['at_turn']} after {num(f['minutes'], '0.1')} min")
+    for k, v in ((stop or {}).get('unrun') or {}).items():
+        if k.startswith('session'):
+            say(f"  unrun, per stopped.json: {k.split('_', 1)[-1]}: {v}")
     if m.get('never_ran'):
         say(f"  never ran (the layer stopped before them): {', '.join(m['never_ran'])}")
     say('  comparisons (only where the baseline ran in this same invocation): arm mean minus baseline mean')
