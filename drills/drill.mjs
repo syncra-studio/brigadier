@@ -3524,12 +3524,12 @@ async function asksLead() {
 //   backend fake: a dry run, its context past AT every sixth message.
 //   With AT=60000 use LINES=150: Claude's and Codex's own compaction sits at the ceiling, 1.2 × AT (Claude's fires
 //   ~2k under it), so a read must stay well under 0.2 × AT or the CLI compacts before Brigadier: 150 lines is ~5k.
-const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
+const CONT_MODELS = { claude: 'haiku', codex: 'gpt-6-luna', opencode: 'opencode-go/glm-5.3', antigravity: 'gemini-4-neon', ...Object.fromEntries((process.env.MODELS ?? '').split(',').filter(Boolean).map((m) => m.split('='))) }
 const EFFORT = process.env.EFFORT ?? 'medium'
 // A run uses the model and ceiling it names, or stops: a misspelt or retired setting would run the defaults unseen.
 function benchSettings() {
   const bad = []
-  for (const m of (process.env.MODELS ?? '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (!['claude', 'codex', 'opencode', 'fake'].includes(k) || !v) bad.push(`MODELS entry "${m}"`) }
+  for (const m of (process.env.MODELS ?? '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (!['claude', 'codex', 'opencode', 'antigravity', 'fake'].includes(k) || !v) bad.push(`MODELS entry "${m}"`) }
   if (process.env.AT !== undefined && !/^(\d+|real)$/.test(process.env.AT)) bad.push(`AT=${process.env.AT}`)
   for (const k of Object.keys(process.env)) if (/^(CONTINUITY|SKELETON|STATE)_/.test(k)) bad.push(`${k} (not read: use MODELS=<agent>=<model> and AT=<tokens>)`)
   if (bad.length) throw new Error(`unknown setting: ${bad.join('; ')}`)
@@ -3546,6 +3546,7 @@ const git = (dir, args) => (spawnSync('git', args, { cwd: dir, encoding: 'utf8' 
 
 // Usage as each CLI reports it at a turn's end, null where it reports none. Claude's cost is the process's
 // running total, so it starts again after a renewal: a drop starts a new sum. Codex's input holds its cached part.
+// Brigadier's Antigravity usage keeps Gemini's thinking apart from its output: it is billed as output, so counted as output.
 // parts: the tokens by kind, for pricing from a list: input (uncached), cache_read, cache_write (Claude's 5-minute), cache_write_1h, output.
 function count(usages) {
   let usd = null, base = 0, last = 0, tokens = null
@@ -3553,14 +3554,14 @@ function count(usages) {
   for (const u of usages) {
     const c = u.cost_usd ?? u.total_cost_usd
     if (typeof c === 'number') { if (c < last) base += last; last = c; usd = +(base + c).toFixed(4) }
-    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
     const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? 0
     parts.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0)
     parts.cache_read += cached
     const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
     parts.cache_write += (u.cache_creation_input_tokens ?? 0) - hour
     parts.cache_write_1h += hour
-    parts.output += u.output_tokens ?? 0
+    parts.output += (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0)
   }
   return { usd, tokens, parts }
 }
@@ -3643,13 +3644,74 @@ function plain(backend, cwd, at, o = {}) {
       }),
     }
   }
+  // Antigravity (longhaul): its print mode as its headless docs show it, one process taking a turn per stdin line,
+  // `--conversation` to go on with one. AGY_CLI_AUTO_COMPACT_OVERRIDE is its own compaction line (its changelog,
+  // 1.5.15). Its result's usage is the session's running total, with no cost and no cache writes: count each turn's
+  // growth. Its input leaves out its cached part, and its thinking is apart from its output (its own records).
+  if (backend === 'antigravity') {
+    const env = { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: at }
+    if (!at) delete env.AGY_CLI_AUTO_COMPACT_OVERRIDE
+    const c = spawn(agentPaths().find(([k]) => k === 'antigravity')?.[1] ?? 'agy', ['--input-format', 'stream-json', '--output-format', 'stream-json', '--model', as, '--effort', EFFORT, '--dangerously-skip-permissions', ...(o.resume ? ['--conversation', o.resume] : [])], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
+    let buf = '', wake = null, fail = null, gone = null, closed = false, prev = {}, turnAt = 0
+    const die = (why) => { gone ??= why; fail?.(new Error(gone)) }
+    c.stdout.on('data', (d) => {
+      buf += d
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1)
+        try {
+          const e = JSON.parse(line); events.push(e)
+          if (e.event !== 'result') continue
+          const r = e.result ?? {}, u = r.usage ?? {}, d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0))
+          usages.push({ input_tokens: d('input_tokens') + d('cache_read_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') + d('thinking_tokens') }); prev = u
+          if (r.status !== 'SUCCESS') error ??= `${r.status}: ${String(r.error ?? r.finished_reason ?? '').slice(0, 300)}`
+          wake?.(r)
+        } catch {}
+      }
+    })
+    c.on('error', (e) => die(`agy could not run: ${e.message}`))
+    c.on('close', (code) => { closed = true; die(`agy exited (${code}) mid-chat`) })
+    c.stdin.on('error', () => {})
+    const steps = (t) => new Set(events.filter((e) => e.event === 'step_update' && e.step_update?.step_type === t && !/ask_?question/i.test(e.step_update?.tool_name ?? '')).map((e) => `${e.step_update.conversation_id}:${e.step_update.step_index}`)).size
+    return {
+      events, usage: () => count(usages), prev: () => prev, failed: () => error,
+      // Headless, its question tool ends the turn and takes the next message as the answer: it can't hang one.
+      asked: () => events.slice(turnAt).some((e) => e.event === 'step_update' && /ask_?question/i.test(e.step_update?.tool_name ?? '')),
+      session: () => events.map((e) => e.conversation_id ?? e.result?.conversation_id ?? e.step_update?.conversation_id).find(Boolean) ?? null,
+      // Its own compaction leaves a checkpoint step, the step its headless stream names for it.
+      seams: () => steps('checkpoint'),
+      // Its init names the model it was given; it reports no window.
+      ran: () => events.find((e) => e.event === 'init')?.init?.model ?? null, window: () => null,
+      // Its question tool is Brigadier's question card, not a tool call there: the same here.
+      tools: () => steps('tool'),
+      send: (text, ms = 20 * 60000) => new Promise((res, rej) => {
+        if (gone) return rej(new Error(gone))
+        turnAt = events.length
+        const t = setTimeout(() => { c.kill('SIGKILL'); rej(new Error('a turn took over 20 minutes')) }, ms)
+        wake = (r) => { clearTimeout(t); wake = fail = null; res(r.response ?? '') }
+        fail = (e) => { clearTimeout(t); wake = fail = null; rej(e) }
+        c.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n')
+      }),
+      end: () => { try { c.kill('SIGKILL') } catch {} },
+      quit: () => new Promise((res) => {
+        if (closed) return res()
+        const t = setTimeout(() => { try { c.kill('SIGKILL') } catch {}; res() }, 30000)
+        c.once('close', () => { clearTimeout(t); res() })
+        c.stdin.end()
+      }),
+    }
+  }
   if (backend !== 'codex') throw new Error(`the compact arm runs Claude or Codex alone; ${backend}'s is \`own\``)
-  let thread = o.resume ?? null, child = null, prev = o.prev ?? {}, rollout
-  const rolled = () => {
+  let thread = o.resume ?? null, child = null, prev = o.prev ?? {}, rollout, asked = false
+  const where = () => {
     const root = `${ROLLOUTS || process.env.CODEX_HOME}/sessions`
     try { rollout ??= thread ? fs.readdirSync(root, { recursive: true }).find((x) => x.endsWith(`${thread}.jsonl`)) : undefined } catch {}
-    return rollout ? fs.readFileSync(`${root}/${rollout}`, 'utf8') : null
+    return rollout ? `${root}/${rollout}` : null
   }
+  const rolled = () => { const p = where(); return p ? fs.readFileSync(p, 'utf8') : null }
+  // What its rollout gained past a byte offset: this turn's lines.
+  const since = (from) => { const p = where(); if (!p) return ''; const fd = fs.openSync(p, 'r'); try { const b = Buffer.alloc(Math.max(0, fs.fstatSync(fd).size - from)); fs.readSync(fd, b, 0, b.length, from); return b.toString() } finally { fs.closeSync(fd) } }
+  // turn.completed's usage is the thread's running total, the same as its rollout's total_token_usage: count only this turn's growth.
+  const tally = (u) => { const d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0)); usages.push({ input_tokens: d('input_tokens'), cached_input_tokens: d('cached_input_tokens'), output_tokens: d('output_tokens') }); prev = u }
   return {
     events, usage: () => count(usages), session: () => thread,
     window: () => +([...(rolled() ?? '').matchAll(/"model_context_window":(\d+)/g)].at(-1)?.[1] ?? 0) || null,
@@ -3661,12 +3723,18 @@ function plain(backend, cwd, at, o = {}) {
     // Codex's items that aren't tools, as Brigadier's adapter lists them (codex/events.rs SAID), with exec's names for
     // a plan and an error.
     tools: () => events.filter((e) => e.type === 'item.completed' && !(even ? [...CODEX_SAID, 'todo_list', 'error'] : ['agent_message', 'reasoning']).includes(e.item?.type)).length,
-    prev: () => prev, failed: () => error,
+    prev: () => prev, failed: () => error, asked: () => asked,
     send: (text, ms = 20 * 60000) => new Promise((res) => {
       const args = ['exec', ...(thread ? ['resume', thread] : []), '--json', '-m', as, '-c', `model_reasoning_effort="${EFFORT}"`, '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', ...(at ? ['-c', `model_auto_compact_token_limit=${at}`] : []), text]
       child = spawn(agentPath('codex'), args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'ignore'] })
       let buf = '', said = ''
       const t = setTimeout(() => child.kill('SIGKILL'), ms)
+      // Its async question tool returns at once, its answer to come as a new user message, which exec can't deliver
+      // mid-turn: the model then waits in a sleep loop. A turn that calls it ends there, as a user would end it, and
+      // the answer goes as the next message. No turn.completed comes: its rollout's running total counts the turn.
+      const p0 = where(), from = p0 ? fs.statSync(p0).size : 0
+      asked = false
+      const poll = setInterval(() => { if (!since(from).includes('"name":"request_user_input_async"')) return; asked = true; clearInterval(poll); const k = child; k.kill('SIGTERM'); setTimeout(() => k.kill('SIGKILL'), 10000).unref() }, 2000)
       child.stdout.on('data', (d) => {
         buf += d
         for (let i; (i = buf.indexOf('\n')) >= 0;) {
@@ -3674,15 +3742,18 @@ function plain(backend, cwd, at, o = {}) {
           try {
             const e = JSON.parse(line); events.push(e)
             if (e.type === 'thread.started') thread = e.thread_id
-            // turn.completed carries the thread's running total: count only this turn's growth.
-            if (e.type === 'turn.completed') { const u = e.usage ?? {}; const d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0)); usages.push({ input_tokens: d('input_tokens'), cached_input_tokens: d('cached_input_tokens'), output_tokens: d('output_tokens') }); prev = u }
+            if (e.type === 'turn.completed') tally(e.usage ?? {})
             if (e.item?.type === 'agent_message') said = e.item.text
             if (e.type === 'turn.failed' || e.type === 'error') error ??= `${e.type}: ${String(e.error?.message ?? e.message ?? '').slice(0, 300)}`
           } catch {}
         }
       })
       child.on('error', (e) => { error ??= `codex could not run: ${e.message}` })
-      child.on('close', (code, sig) => { clearTimeout(t); if (code || sig) error ??= `codex exited (${code ?? sig})`; res(said) })
+      child.on('close', (code, sig) => {
+        clearTimeout(t); clearInterval(poll)
+        if (asked) { const u = [...since(from).matchAll(/"total_token_usage":(\{[^}]*\})/g)].at(-1)?.[1]; if (u) tally(JSON.parse(u)) } else if (code || sig) error ??= `codex exited (${code ?? sig})`
+        res(said)
+      })
     }),
     end: () => { try { child?.kill('SIGKILL') } catch {} },
   }
@@ -4293,11 +4364,12 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   // keeps back (claude/control.rs), at least its own floor of 100000.
   const AT = process.env.AT ?? null, LINE = +(AT ?? 85000)
   const CAP = backend === 'claude' ? String(Math.max(100000, LINE + 33000)) : String(LINE)
+  const CAP_SETTING = { claude: 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', codex: 'model_auto_compact_token_limit', antigravity: 'AGY_CLI_AUTO_COMPACT_OVERRIDE' }[backend]
   const name = `longhaul-${arm}-${backend}-${seed}`
   const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
     line: arm === 'plain' ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
     line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's lull line, 85000 for a window of 189k or more",
-    cli_setting: arm === 'capped' ? (backend === 'claude' ? `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${CAP}` : `model_auto_compact_token_limit=${CAP}`) : null }
+    cli_setting: arm === 'capped' ? `${CAP_SETTING}=${CAP}` : null }
   if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
 
   // The script: every fact, correction, event and question from the seed alone, the same for every arm.
@@ -4496,14 +4568,14 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       say: send,
       peer: async (e) => { events.peer.push({ from: e.from, via: 'message' }); return send(peerText(e)) },
       worker: async (e) => { events.worker.push({ title: e.title, via: 'message' }); return send(workerText(e)) },
-      card: async (e) => { await send(askText(e.text)); events.card.push({ q: e.text, via: 'message' }); return send(e.answer) },
+      card: async (e) => { await send(askText(e.text)); events.card.push({ q: e.text, via: cur().asked?.() ? 'question tool' : 'message' }); return send(e.answer) },
       // The switch: this process ends as a user quits, the same conversation goes on in a new one on the other model,
       // Codex's running total carried over.
-      swap: async () => { const old = cur(), sid = old.session(); if (!sid) throw new Error('no conversation id to resume'); await old.quit?.(); ps.push(plain(backend, dir, cap, { even: true, model: to, resume: sid, prev: old.prev?.() })); return { ok: true, how: backend === 'claude' ? 'claude --resume <id> --model' : 'codex exec resume -m', from: sid } },
+      swap: async () => { const old = cur(), sid = old.session(); if (!sid) throw new Error('no conversation id to resume'); await old.quit?.(); ps.push(plain(backend, dir, cap, { even: true, model: to, resume: sid, prev: old.prev?.() })); return { ok: true, how: { claude: 'claude --resume <id> --model', codex: 'codex exec resume -m', antigravity: 'agy --conversation <id> --model' }[backend], from: sid } },
       limited: () => dead ?? cur().failed(),
       ran: () => cur().ran(), tools: () => ps.reduce((a, p) => a + p.tools(), 0), window: () => cur().window(),
       usage: () => sum(ps.map((p) => p.usage())),
-      compactions: () => backend === 'codex' ? cur().seams() : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
+      compactions: () => backend === 'codex' ? cur().seams() : backend === 'antigravity' ? ps.reduce((a, p) => a + p.seams(), 0) : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
       rebirths: () => 0,
       end: () => { keep(`${name}.transcript.jsonl`, ps.flatMap((p) => p.events).map((e) => JSON.stringify(e)).join('\n')); ps.forEach((p) => p.end()); return [] },
     }

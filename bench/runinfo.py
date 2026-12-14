@@ -38,7 +38,7 @@ info = {
     'models': models, 'judges': dict(j.split('=', 1) for j in E['BENCH_JUDGES'].split(',')),
     'ceiling_tokens': int(E['BENCH_AT']), 'seeds': list(range(1, int(E['BENCH_SEEDS']) + 1)), 'l1_runs': int(E['BENCH_RUNS']),
     'settings': {k: v for k, v in sorted(E.items()) if k.startswith('BENCH_') and k not in ('BENCH_HOME', 'BENCH_SCRATCH')},
-    'cli_versions': {'claude': out('claude', '--version'), 'codex': out('codex', '--version'), 'opencode': out('opencode', '--version'),
+    'cli_versions': {'claude': out('claude', '--version'), 'codex': out('codex', '--version'), 'opencode': out('opencode', '--version'), 'agy': out('agy', '--version'),
                      'node': out('node', '--version'), 'python': platform.python_version(), 'cargo': out('cargo', '--version')},
     'os': {'system': platform.system(), 'release': platform.release(), 'platform': platform.platform()},
     'machine': {'arch': platform.machine(), 'cpu': cpu(), 'cores': os.cpu_count(), 'ram_gb': ram_gb()},

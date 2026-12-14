@@ -199,7 +199,7 @@ if m and not m.get('skipped'):
 lh = sorted({(c['arm'], c.get('line')) for c in ((m or {}).get('cells') or {}).values() if c.get('drill') == 'longhaul'}) if (m := load(f'{RUN}/session/metrics.json')) else []
 lines = ('; longhaul ' + ', '.join(f"{a} at {l or 'the CLI window'}" for a, l in lh)) if lh else ''
 say('')
-say(f"Spend at list price over the layers above: {usd(total)}. Base rates only: a long-context rate is not applied, and the Codex CLI reports no cache writes.")
+say(f"Spend at list price over the layers above: {usd(total)}. Base rates only: a long-context rate is not applied, and the Codex and Antigravity CLIs report no cache writes.")
 for k, v in TABLE.items():
     if isinstance(v, dict) and v.get('long_context_over_tokens'):
         say(f"WARNING: {k} charges its long-context rates (input {v.get('long_input')}, output {v.get('long_output')} per million) for a whole request over "
