@@ -3734,7 +3734,7 @@ function plain(backend, cwd, at, o = {}) {
       // the answer goes as the next message. No turn.completed comes: its rollout's running total counts the turn.
       const p0 = where(), from = p0 ? fs.statSync(p0).size : 0
       asked = false
-      const poll = setInterval(() => { if (!since(from).includes('"name":"request_user_input_async"')) return; asked = true; clearInterval(poll); child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 10000).unref() }, 2000)
+      const poll = setInterval(() => { if (!since(from).includes('"name":"request_user_input_async"')) return; asked = true; clearInterval(poll); const k = child; k.kill('SIGTERM'); setTimeout(() => k.kill('SIGKILL'), 10000).unref() }, 2000)
       child.stdout.on('data', (d) => {
         buf += d
         for (let i; (i = buf.indexOf('\n')) >= 0;) {
