@@ -19,6 +19,7 @@ import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeD
 import { prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf } from "./scheduled/route";
+import { morningPageOf } from "./overnight/route";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { Chat } from "./icons";
@@ -77,6 +78,7 @@ const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default:
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
 const ScheduledPage = lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage })));
+const MorningPage = lazy(() => import("./overnight/morning-page").then((m) => ({ default: m.MorningPage })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
@@ -99,7 +101,7 @@ function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
   // Pull Requests, Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
-  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
+  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null;
   const under = onSheet ? appPlace() : hash;
   const open = under.startsWith("#thread/") ? decodeURIComponent(under.slice("#thread/".length)) : null;
   // Its last page, held while it fades out.
@@ -174,12 +176,13 @@ function App() {
   const prs = prPageOf(sheetHash.current);
   const notes = notesPageOf(sheetHash.current);
   const scheduled = scheduledPageOf(sheetHash.current);
+  const morning = morningPageOf(sheetHash.current);
   // The PR picked with its review chat floating over it [D237].
   const chat = prs ? chats[prs] : undefined;
   // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
   const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
   const sheet = (
-    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : "Notes"} page>
+    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : morning !== null ? "Morning summary" : "Notes"} page>
       <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
           {prs !== null ? (
@@ -195,6 +198,8 @@ function App() {
             </PrCards>
           ) : notes !== null ? (
             <NotesPage open={notes || null} />
+          ) : morning !== null ? (
+            <MorningPage focused={morning} />
           ) : (
             scheduled !== null && <ScheduledPage picked={scheduled} />
           )}
@@ -302,7 +307,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
           rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null} />
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour opens and closes the Library. */}

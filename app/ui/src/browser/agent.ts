@@ -45,6 +45,7 @@ export function installBrowserAgent(): void {
     }
     // Offscreen thumbnail capture of an HTML mockup: main's, no tab and no hold.
     if (call.op.op === "check") return void window.brigadierShell.checkMockup(String(call.op.url), call.op.viewport === "mobile" ? "mobile" : "desktop").catch((error) => ({ ok: false, blank: true, errors: [messageOf(error)], png: null })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
+    if (call.op.op === "audit") return void window.brigadierShell.auditPage(call.op).catch((error) => ({ result: "failed", message: messageOf(error) })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
     cancelAgentTabCleanup(call.driver);
     const ran = before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call)));

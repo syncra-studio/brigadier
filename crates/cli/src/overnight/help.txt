@@ -7,7 +7,7 @@ Before the night (only the user starts it; asking for it or starting on your own
    push, open a PR, merge to main, deploy, message people, spend money, delete outside your
    worktree. Ask nothing you can find out yourself.
 2. brigadier overnight ready "<what you do alone, in two sentences>" --item "<one part>" …
-   [--may "<one thing they allowed>" …]
+   [--may "<one thing they allowed>" …] [--invariant "<the one thing that must not break>"]
    Each --item is one part in the words of its result, what is seen when it's run ("sh add.sh 2 3
    prints 5"); each --may is only what they said yes to. End your turn. If they change the job,
    run it again with the whole list. The list is fixed once the night starts.
@@ -21,6 +21,8 @@ The night: you decide everything, and nothing asks them.
    Commit and bring your workers' branches in, then have it attacked by another agent that runs it:
    brigadier start --reviewing session "<the part, and how to run it>"
    Fix what it finds, then prove the part (6).
+   For web/UI changes, run `brigadier browser audit <url>` after your final edit on the preview
+   server you started (`brigadier preview`) so screenshots and layout defects are tool-sealed.
 6. brigadier overnight proven <n> --by <reviewer id> --proof "<what it ran and saw>"
    Taken only from your own finished reviewer that began at the commit your branch is at now
    and found nothing (`Findings: 0`). One that found problems proves it with exceptions when each
@@ -29,8 +31,15 @@ The night: you decide everything, and nothing asks them.
    What can't be done: brigadier overnight left <n> --why "<why>" [--next "<what would>"]
    Built but not reviewed isn't left: start its reviewer, also when the user wanted the work done
    by you alone.
-7. Every part proven or left: brigadier overnight report "<how it went, two sentences>"
-   [--fact "<a few words>" …] [--url <where to try it>], then end your turn. The night ends.
+7. Run the single highest-risk invariant check without leaving test files in the repo:
+   brigadier overnight invariant "<what must never break>" --check "<live command>" --proves-broken "<command proving it fails on broken case>"
+   Rust runs both commands (broken case must exit non-zero; live check must exit 0; git status must stay unchanged).
+8. Every part proven or left: brigadier overnight report "<how it went, two sentences>"
+   [--fact "<a few words>" …] [--url <where to try it>] [--try "<exact first thing to try>" …]
+   Rust computes a tool-sealed receipt from real artifacts (non-blank PNGs, fresh audits/checks after
+   latest edit, URL match with started previews, real review counts, invariant check) and refuses stale,
+   blank, mismatched or failing proof unless `--accept-downgrade` is given. Use `brigadier overnight receipt`
+   to inspect your current receipt before reporting, then end your turn. The night ends.
 
 End a turn only to wait for workers or when you're done: otherwise Brigadier tells you what's left
 and you go on. The computer stays awake all night, but closing a laptop's lid still sleeps it

@@ -15,6 +15,7 @@ tempfile = "=3.27.0"
 base64 = "=0.23.1"
 getrandom = "=0.4.3"
 libc.workspace = true
+miniz_oxide = "=0.9.1"
 # `sim set route`: GPX and KML files.
 quick-xml = "=0.42.0"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }

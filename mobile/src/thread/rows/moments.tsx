@@ -7,9 +7,12 @@ import { openLink } from "../../browser/links";
 import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
+import { RECEIPT_WORDS } from "../../../../app/shared/overnight";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
+import { ReplyImages } from "../../powers/View";
+import { ReceiptPanel, VerdictPill } from "../../sheets/Morning";
 import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
 import { forMac, wordsInto } from "../../compose/state";
@@ -242,6 +245,7 @@ const reviewNight = (item: Report) => {
 function Morning({ item }: { item: Report }) {
   // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
   const { holds, flip } = useComposerWords();
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const changed = item.decided.filter((each) => holds(changeWords(each))).length;
   return (
     <View>
@@ -249,16 +253,21 @@ function Morning({ item }: { item: Report }) {
       <View style={st.card}>
         <View style={st.head}>
           <View style={{ gap: space(1) }}>
-            <Text style={[text["2xl"], { color: color.foreground }]} accessibilityRole="header">Good morning</Text>
+            <View style={st.facts}>
+              <Text style={[text["2xl"], { color: color.foreground }]} accessibilityRole="header">Good morning</Text>
+              {item.receipt ? <VerdictPill receipt={item.receipt} /> : null}
+            </View>
             <Text style={[text.sm, { color: color.timelineTitle }]}>{morningOutcome(item.summary)}</Text>
           </View>
           <View style={st.facts}>
             {/* The night's changes in Changes, as the desktop's Review tab on its night. */}
             <DialogButton title="Review changes" size="sm" onPress={() => reviewNight(item)} />
             {item.url ? <DialogButton title="Try it" variant="soft" size="sm" onPress={() => openLink(item.url!)} /> : null}
+            {owner ? <DialogButton title={RECEIPT_WORDS.compare} variant="soft" size="sm" onPress={() => sheet.set({ id: owner, kind: "morning" })} /> : null}
           </View>
           {item.facts.length > 0 ? <Text style={[text.xs, { color: color.mutedForeground }]}>{item.facts.join(" · ")}</Text> : null}
         </View>
+        {owner && item.receipt ? <ReceiptPanel owner={owner} receipt={item.receipt} /> : null}
         {item.left.length > 0 && (
           <View>
             <Heading title={MORNING_WORDS.left} count={item.left.length} />
@@ -293,7 +302,11 @@ function Morning({ item }: { item: Report }) {
             {item.done.map((each, at) => (
               <Row key={at} keep={`${item.id}:done:${at}`} mark={<RowIcon icon={Check} size={17} tint={color.success} />} title={each.title}>
                 <Quiet>{each.proof}</Quiet>
-                {each.more ? <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} style={{ ...text.label, color: color.mutedForeground }} /> : null}
+                {each.more ? (
+                  <ReplyImages keep={`${item.id}:done:${at}:more`}>
+                    <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} style={{ ...text.label, color: color.mutedForeground }} />
+                  </ReplyImages>
+                ) : null}
               </Row>
             ))}
           </View>

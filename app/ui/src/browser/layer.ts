@@ -50,6 +50,7 @@ declare global {
       agent(call: Record<string, unknown>): Promise<unknown>;
       /** Offscreen thumbnail capture for a lightweight HTML mockup (mockupCheck.ts). */
       checkMockup(url: string, viewport?: "desktop" | "mobile"): Promise<{ ok: boolean; blank: boolean; errors: string[]; png: string | null }>;
+      auditPage(req: Record<string, unknown>): Promise<Record<string, unknown>>;
       captureRect?(rect: { x: number; y: number; width: number; height: number }): Promise<string | null>;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;

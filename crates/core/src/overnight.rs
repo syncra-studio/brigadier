@@ -38,6 +38,8 @@ pub struct Overnight {
     pub head: Option<String>,
     /// The agent's own words for the morning: the night ends as its turn does.
     pub report: Option<Report>,
+    /// "The one thing that must not break" invariant check for this night.
+    pub invariant: Option<Invariant>,
     /// The user ended it: its agent and workers still to be stopped.
     pub stop: bool,
     /// What its thread isn't told yet.
@@ -87,6 +89,26 @@ pub struct Report {
     pub summary: String,
     pub facts: Vec<String>,
     pub url: Option<String>,
+    pub try_first: Vec<String>,
+}
+
+/// "The one thing that must not break": live invariant check executed and stamped by Rust.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Invariant {
+    pub statement: String,
+    pub command: Option<String>,
+    pub broken_command: Option<String>,
+    pub passed: bool,
+    pub positive_exit: Option<i32>,
+    pub negative_exit: Option<i32>,
+    pub positive_tail: String,
+    pub negative_tail: String,
+    pub repo_clean: bool,
+    pub at: u64,
+    pub duration_ms: u64,
+    pub head: Option<String>,
+    pub tree_hash: String,
 }
 
 /// How Brigadier's carrying on goes: messages sent, how many in a row with nothing new (`mark`)
@@ -101,12 +123,15 @@ pub struct Tries {
     pub mark: String,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
 pub struct Morning {
     pub since: u64,
     pub at: u64,
     /// None: the user ended it, so nothing tells them.
     pub summary: Option<String>,
+    /// Tool-sealed receipt computed from real artifacts at night end.
+    pub receipt: Option<Value>,
 }
 
 impl Overnight {

@@ -7,6 +7,7 @@ import { app, session } from "electron";
 import { handleFromApp, refuseUnsafeSwitches, setAppPage } from "./appPage";
 import { watchProfileCookies } from "./browserClearData";
 import { installBrowserAgent, watchGuest, watchNetwork } from "./browserAgent";
+import { installBrowserAudit } from "./browserAudit";
 import { installMockupCheck } from "./mockupCheck";
 import { watchDownloads } from "./browserDownloads";
 import { installBrowserImport } from "./browserImport";
@@ -37,6 +38,7 @@ export function installBrowserHost(origin: string): void {
   installBrowserDevtools();
   installProfileStore();
   installBrowserAgent();
+  installBrowserAudit();
   installMockupCheck();
   installBrowserImport();
   installLocalCerts();

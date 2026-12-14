@@ -16,6 +16,7 @@ import { startTour } from "../onboarding/tour";
 import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
 import { scheduledPageOf } from "../scheduled/route";
+import { morningPageOf } from "../overnight/route";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
@@ -41,7 +42,7 @@ export const inSettingsWindow = new URLSearchParams(location.search).has("settin
 const sheetHere = !inSettingsWindow && !new URLSearchParams(location.search).has("device");
 
 // The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
-const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null && scheduledPageOf(hash) === null;
+const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null && scheduledPageOf(hash) === null && morningPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
   if (inApp(window.location.hash)) app = window.location.hash;

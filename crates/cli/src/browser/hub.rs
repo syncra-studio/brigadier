@@ -6,6 +6,7 @@
 mod screen;
 pub use screen::screen;
 mod asks;
+mod audit;
 mod cards;
 mod handoff;
 mod keys;
@@ -183,13 +184,12 @@ fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> b
     let id = core::adapters::uuid();
     let (to, answer) = mpsc::channel();
     lock(&HUB.calls).insert(id.clone(), (conn, to));
-    let push =
-        json!({"browser": {"id": id, "owner": owner, "driver": driver, "label": label, "op": op}});
+    let push = json!({"browser": {"id": id, "owner": owner, "driver": driver, "label": label, "op": op}});
     if out.send(push.to_string()).is_err() {
         lock(&HUB.calls).remove(&id);
         return failed("Brigadier's window closed before it answered.");
     }
-    let until = Instant::now() + CALL_WAIT;
+    let until = Instant::now() + op["callWaitMs"].as_u64().map_or(CALL_WAIT, Duration::from_millis);
     loop {
         match answer.recv_timeout(Duration::from_millis(500)) {
             Ok(v) => return v,
@@ -242,7 +242,7 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
-    if let Some(reply) = secrets::handle(data, me, level, &w, here) {
+    if let Some(reply) = secrets::handle(data, me, level, &w, here).or_else(|| audit::handle(data, me, &w, here)) {
         lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
         return reply;
     }

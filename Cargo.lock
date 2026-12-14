@@ -216,6 +216,7 @@ dependencies = [
  "brigadier-frames",
  "getrandom 0.4.3",
  "libc",
+ "miniz_oxide",
  "quick-xml",
  "regex",
  "rusqlite",

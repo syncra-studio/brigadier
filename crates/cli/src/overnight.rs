@@ -3,7 +3,13 @@
 //! says is checked and kept here, and the card of the morning is built from that.
 
 pub(crate) mod agent;
+mod evidence;
+pub(crate) mod invariant;
 mod night;
+pub(crate) mod png;
+pub(crate) mod receipt;
+pub(crate) mod summary;
+pub(crate) mod tree;
 pub use night::pass;
 
 use crate::{arg, control, flag, owner, queue, workers};
@@ -18,9 +24,13 @@ fn no(why: &str) -> io::Error {
     io::Error::other(why)
 }
 
-/// `overnight <id> on|start|off [--op OP]`, the app's alone.
+/// `overnight summary` or `overnight <id> on|start|off [--op OP]`, the app's alone.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let (id, act, op) = (arg(args, 1)?, arg(args, 2)?, flag(args, "--op"));
+    let first = arg(args, 1)?;
+    if first == "summary" {
+        return summary::list(data);
+    }
+    let (id, act, op) = (first, arg(args, 2)?, flag(args, "--op"));
     let spec = core::load(data, id)?;
     match act {
         "on" => on(data, &spec, op)?,
@@ -29,7 +39,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             change(&spec.dir, |o| {
                 o.op = op.map(String::from);
                 match o.night() {
-                    true => end(o, true, None),
+                    true => end(data, id, o, true, None),
                     false => o.state.clear(),
                 }
                 Ok(())
@@ -171,10 +181,11 @@ fn give_back(data: &Path, id: &str) -> io::Result<()> {
     })
 }
 
-/// The night is over: what it did goes to its thread, and its level is still to give back. `user`:
-/// they ended it, so its agent stops and no notice tells them.
-fn end(o: &mut Overnight, user: bool, why: Option<&str>) {
+/// The night is over: Rust computes a tool-sealed receipt from real saved artifacts, writes the
+/// report to its thread, and marks its level to give back.
+fn end(data: &Path, id: &str, o: &mut Overnight, user: bool, why: Option<&str>) {
     let (now, since) = (log::now_ms(), o.since);
+    let receipt = receipt::compute(data, id, o, user, why);
     let said = o.report.take().unwrap_or_default();
     let of = match o.items.len() {
         0 => "It had no done list yet.".to_string(),
@@ -207,12 +218,13 @@ fn end(o: &mut Overnight, user: bool, why: Option<&str>) {
     o.notes.push(
         json!({"id": format!("report:{since}"), "row": {"moment": "report", "at": now,
         "ms": now.saturating_sub(since), "back": user, "summary": summary, "facts": said.facts, "url": said.url,
-        "done": done, "left": left, "decided": decided}}),
+        "done": done, "left": left, "decided": decided, "receipt": receipt}}),
     );
     o.morning = Some(core_night::Morning {
         since,
         at: now,
         summary: (!user).then_some(summary),
+        receipt: Some(receipt),
     });
     o.stop = user;
     o.state.clear();
@@ -284,7 +296,7 @@ pub(crate) fn archived(data: &Path, id: &str) -> io::Result<()> {
     }
     change(&dir, |o| {
         match o.night() {
-            true => end(o, true, None),
+            true => end(data, id, o, true, None),
             false => o.state.clear(),
         }
         Ok(())

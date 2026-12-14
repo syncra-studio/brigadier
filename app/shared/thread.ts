@@ -1,6 +1,7 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Mockup } from "./mockup";
+import type { OvernightReceipt } from "./overnight";
 import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
@@ -347,6 +348,8 @@ export type Item = Base &
         done: { title: string; proof: string; more?: string | null }[];
         left: { title: string; why: string; next?: string | null }[];
         decided: { title: string; why: string; /** What it could be instead. */ other?: string | null }[];
+        /** Tool-sealed receipt computed by Rust from real saved artifacts. */
+        receipt?: OvernightReceipt | null;
       }
     /**
      * An agent's browser tab handed to the user (a sign-in, a captcha, its ask, a takeover): waiting, then settled in

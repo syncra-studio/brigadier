@@ -445,6 +445,7 @@ fn run(
             cx.visible(a(1)?)?;
             plain(a(3)?)?;
         }
+        "overnight" if n == 2 && a(1)? == "summary" => {}
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
         "screen" | "tabs" if super::screen::ours(&args) => *need = super::screen::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,

@@ -16,6 +16,7 @@ import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { openFeedback } from "../feedback/state";
+import { openMorning } from "../overnight/route";
 import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
 import { openAddProject, showProject } from "../projects/store";
@@ -92,6 +93,7 @@ const COMMANDS: { id: string; title: string; page?: AppPagePinId; also?: string 
   { id: "tour", title: "Take the tour" },
   { id: "feedback", title: "Send feedback", also: "bug report issue problem idea" },
   { id: "summary", title: "Toggle summary" },
+  { id: "morning", title: "Morning summary", also: "overnight compare receipt verdict" },
   { id: "settings", title: "Settings" },
   { id: "add-project", title: "Add project…", also: "repo folder clone github" },
   ...APP_PAGES.map((each) => ({ id: `page:${each.page}`, title: each.label, page: each.page })),
@@ -433,7 +435,7 @@ export function GlobalSearch() {
         showProject(id, false);
       }}
       onCommand={(id) =>
-        runPrCommand(id) || runPinCommand(id) || (id === "feedback" ? void openFeedback() : id === "add-project" ? openAddProject() : id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
+        runPrCommand(id) || runPinCommand(id) || (id === "feedback" ? void openFeedback() : id === "morning" ? openMorning() : id === "add-project" ? openAddProject() : id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
       }
       onAdd={(candidate) => void addAndLand(candidate)}
     />
