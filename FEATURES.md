@@ -92,10 +92,21 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
   and PDFs in place.
 - Rich encrypted push notifications with project name and question, approval or reply previews when a
   session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
-- Pair with a QR code. On your Wi-Fi it connects directly; away from home, through the free relay or
-  your own Tailscale, end-to-end encrypted. The relay holds no session keys.
+- Run the night from your phone: start Overnight, see how far it is, and say you're back. Pause, resume
+  or end a worker, or all of them at once. Change a session's permission level; Full access asks first.
+- Set up from the phone: install, update and sign in to agents on the computer, with the one-time code
+  shown on the phone, and add, switch, rename or remove accounts. Add a project or clone a repository by
+  browsing the computer's folders. Create a pull request, with its branch, title and message shown first.
+- Read and edit a project's notes. Change project settings and most of Settings (General, Notifications,
+  Permissions, Git, Computer use, Browser, Vault). See the computer's usage and switch Keep awake.
+- Pair with a QR code or a 16-character code. On your Wi-Fi it connects directly; away from home, through
+  the free relay or your own Tailscale, end-to-end encrypted. The relay holds no session keys.
 - The phone's own key authenticates it and signs every risky command, such as a shell command or Full
   access. Face ID can lock the app, and revoking the phone takes it all away. Pair several computers and switch between them.
+- Away from home the phone also connects straight to your computer where the network allows, the relay
+  only introducing the two. The part of Brigadier that answers the phone runs confined by the system
+  (the macOS sandbox, Linux Landlock, a Windows AppContainer), and the relay logs nothing about who
+  connects.
 - Messages typed while the computer is out of reach wait and go in order once it's back. On iPad too.
 
 ## Sessions that never end
@@ -148,6 +159,8 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   from Safari (live and ZIP exports), Firefox, Chrome, Arc, Brave, Edge, Vivaldi, Opera and other Chromium
   browsers while they stay open. Each profile stays its own profile. (Current Chrome on Windows locks its
   cookies to itself, so an import from it brings few or none.)
+- From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
+  Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by
   macOS Keychain, Windows DPAPI or Linux Secret Service, with Touch ID, TOTP 2FA codes, in-page autofill,
   and CSV/JSON import from Apple Passwords, 1Password, Bitwarden, Proton Pass, NordPass, Dashlane, LastPass
@@ -284,6 +297,9 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
   switch), get the env files you pick, and run your setup script before the first turn in trusted
   projects. Switch your local checkout's branch directly from its branch pill on desktop or iPhone, and
   archived session branches tuck cleanly into `refs/brigadier/freed/` out of the default branch picker.
+- Commit and pull request messages are written by the session's own agent on its cheapest model, in the
+  repository's style, with no AI co-author lines unless you turn them on.
+- Each session has ten ports of its own (`BRIGADIER_PORT` to +9), so parallel dev servers never meet.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
 ## Extensions
@@ -301,6 +317,8 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   a failing server never hides healthy skills in its row.
 - Most servers that need a sign-in sign in once, in Brigadier, and every session uses it; servers like
   Slack also support single-click per-agent sign-in. Keys stay in your system's secret store.
+- Agents never see a remote server's token: a local proxy adds it to each request, so one sign-in fixes
+  every running session.
 - Brings in the skills and MCP servers your agents already have. Browse extensions, the MCP Registry and
   skills.sh in the app.
 
@@ -329,6 +347,11 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   chat alone, so one chat can change several services together. The diff and file tree show each repo
   under its name, and rewind and fork carry every repo the chat touched.
   [Git](https://brigadier.sh/docs/git)
+- **An Inbox you can clear.** Snooze a chat for an hour, until tonight, tomorrow or Monday, and it comes
+  back sooner if it needs you. U marks a chat unread, E archives it and opens the next.
+- **Storage.** Settings › Storage shows what each chat takes on disk, and Free up space takes only what
+  can be made again, never unmerged work or a chat. Archive, restore, delete and rewind finish or roll
+  back cleanly after a crash.
 
 ## The chat
 
