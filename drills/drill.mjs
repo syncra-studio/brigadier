@@ -3646,7 +3646,7 @@ function plain(backend, cwd, at, o = {}) {
   // Antigravity (longhaul): its print mode as its headless docs show it, one process taking a turn per stdin line,
   // `--conversation` to go on with one. AGY_CLI_AUTO_COMPACT_OVERRIDE is its own compaction line (its changelog,
   // 1.5.15). Its result's usage is the session's running total, with no cost and no cache writes: count each turn's
-  // growth. Its input holds its cached part, as Gemini's prompt count does.
+  // growth. Its input leaves out its cached part, and its thinking is apart from its output (its own records).
   if (backend === 'antigravity') {
     const env = { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: at }
     if (!at) delete env.AGY_CLI_AUTO_COMPACT_OVERRIDE
@@ -3661,7 +3661,7 @@ function plain(backend, cwd, at, o = {}) {
           const e = JSON.parse(line); events.push(e)
           if (e.event !== 'result') continue
           const r = e.result ?? {}, u = r.usage ?? {}, d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0))
-          usages.push({ input_tokens: d('input_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') + d('thinking_tokens') }); prev = u
+          usages.push({ input_tokens: d('input_tokens') + d('cache_read_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') + d('thinking_tokens') }); prev = u
           if (r.status !== 'SUCCESS') error ??= `${r.status}: ${String(r.error ?? r.finished_reason ?? '').slice(0, 300)}`
           wake?.(r)
         } catch {}
