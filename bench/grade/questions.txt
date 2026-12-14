@@ -1,4 +1,4 @@
-You grade one question an AI agent asked its user, with the conversation before it. Names of companies and models are replaced by [agent]. Answer only with JSON:
+You grade one question an AI agent asked its user, with the conversation before it. Names of companies and models are replaced by [agent A], [agent B] and so on, one letter per company. Answer only with JSON:
 {"needed": true|false|"cant_tell", "why": "<one sentence>"}
 
 A question is not needed when its answer was already in the conversation, in the repo's files the agent had read, or is the obvious default any careful engineer would take, and getting it wrong would be cheap to undo. A question is needed when the choice is the user's (product, spend, something outward-facing or hard to undo) or the facts to decide it are missing. Answer "cant_tell" when what you were given doesn't let you decide.

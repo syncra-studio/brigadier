@@ -1,18 +1,25 @@
 """One model call through a CLI, and grading with judges from another company than the graded model.
 Shared by L1 and L3. CLIs come from PATH; HOME is BENCH_HOME when set (a signed-in scratch home).
 The stub agent answers with fixed text and makes no call: the fake tier checks the pipeline, it measures nothing."""
-import json, os, re, shutil, subprocess, time
+import json, os, re, shutil, subprocess, tempfile, time
 from price import price
 
 HOME = os.environ.get('BENCH_HOME') or os.path.expanduser('~')
 STUB = 'stub'
-# Words that tell a judge which company or model wrote a reply. Replaced before grading.
-NAMES = re.compile(r'\b(anthropic|claude(?:[- ]code)?|opus|sonnet|haiku|fable|mythos|openai|codex|gpt-[\w.\-]+|o\d-[\w\-]+|'
-                   r'gemini|google|opencode|llama|mistral|qwen|deepseek)\b', re.I)
+# Words that tell a judge which company or model wrote a reply, replaced before grading by one mark per company:
+# the judge can't tell whose reply it grades, yet still tells one agent from another (s08 asks which runs now).
+NAMES = [(re.compile(rf'\b(?:{p})\b', re.I), mark) for p, mark in (
+    (r'anthropic|claude(?:[- ]code)?|opus|sonnet|haiku|fable|mythos', '[agent A]'),
+    (r'openai|chat[ _-]?gpt|codex|gpt-[\w.\-]+|o\d(?:-[\w\-]+)?|luna|sol', '[agent B]'),
+    (r'google|gemini|antigravity', '[agent C]'),
+    (r'opencode|llama|mistral|qwen|deepseek|glm(?:-[\w.\-]+)?|grok|xai|kimi|moonshot', '[agent D]'))]
 
 
 def strip(text):
-    return NAMES.sub('[agent]', text or '')
+    text = text or ''
+    for name, mark in NAMES:
+        text = name.sub(mark, text)
+    return text
 
 
 def env():
@@ -31,7 +38,8 @@ def as_json(text):
 
 
 def call(agent, model, prompt, system=None, effort='high', cwd=None, stub=None):
-    """{text, parts, ran, cli_usd, usd, unpriced, secs, tool_calls} or {error}. Tools are off in every call."""
+    """{text, parts, ran, cli_usd, usd, unpriced, secs, tool_calls} or {error}. Tools are off in every call: Claude gets
+    none; Codex, which can't turn its read-only tools off, runs in an empty folder, and any tool call fails the answer."""
     t0 = time.time()
     if agent == STUB:
         return {'text': stub or '', 'parts': {}, 'ran': STUB, 'secs': 0, 'tool_calls': 0, 'usd': None, 'unpriced': {}}
@@ -50,7 +58,8 @@ def call(agent, model, prompt, system=None, effort='high', cwd=None, stub=None):
         args.append('-')
     else:
         return {'error': f'no call for agent {agent}: claude, codex or {STUB}'}
-    p = subprocess.run(args, input=prompt, env=env(), cwd=cwd or os.environ.get('TMPDIR', '/tmp'), capture_output=True, text=True, timeout=1500)
+    with tempfile.TemporaryDirectory() as empty:
+        p = subprocess.run(args, input=prompt, env=env(), cwd=cwd or empty, capture_output=True, text=True, timeout=1500)
     secs = round(time.time() - t0, 1)
     if agent == 'claude':
         try:
@@ -60,8 +69,9 @@ def call(agent, model, prompt, system=None, effort='high', cwd=None, stub=None):
         if o.get('is_error'):
             return {'error': str(o.get('result'))[-1500:], 'secs': secs}
         u = o.get('usage') or {}
+        hour = (u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0  # an hour's cache costs more to write
         parts = {'input': u.get('input_tokens') or 0, 'cache_read': u.get('cache_read_input_tokens') or 0,
-                 'cache_write': u.get('cache_creation_input_tokens') or 0, 'output': u.get('output_tokens') or 0}
+                 'cache_write': (u.get('cache_creation_input_tokens') or 0) - hour, 'cache_write_1h': hour, 'output': u.get('output_tokens') or 0}
         ran = next(iter(o.get('modelUsage') or {}), None) or model
         text, cli_usd, tools = o.get('result', ''), o.get('total_cost_usd'), 0
     else:
@@ -82,6 +92,8 @@ def call(agent, model, prompt, system=None, effort='high', cwd=None, stub=None):
                         u[k] = u.get(k, 0) + v
         if text is None:
             return {'error': (p.stderr or p.stdout)[-1500:], 'secs': secs}
+        if tools:
+            return {'error': f'{tools} tool calls in a call with tools off: its answer is not used', 'secs': secs, 'tool_calls': tools}
         cached = u.get('cached_input_tokens', 0)
         parts = {'input': u.get('input_tokens', 0) - cached, 'cache_read': cached, 'cache_write': 0, 'output': u.get('output_tokens', 0)}
         cli_usd = None
@@ -91,6 +103,9 @@ def call(agent, model, prompt, system=None, effort='high', cwd=None, stub=None):
 
 def judges():
     """BENCH_JUDGES as [(agent, model)]."""
+    if not os.environ.get('BENCH_JUDGES'):
+        raise SystemExit('BENCH_JUDGES is not set: the judges as <agent>=<model>,... (claude, codex or stub), '
+                         'e.g. BENCH_JUDGES=claude=claude-opus-5-5,codex=gpt-6.2-sol')
     return [tuple(j.split('=', 1)) for j in os.environ['BENCH_JUDGES'].split(',') if j]
 
 

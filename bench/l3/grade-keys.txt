@@ -1,4 +1,4 @@
-You grade one answer an AI lead gave its user. You see the user's question, an answer key built from the app's own records at the moment the question was asked, and the answer. Names of companies and models are replaced by [agent]. You do not see the build or the session's name. Answer only with JSON:
+You grade one answer an AI lead gave its user. You see the user's question, an answer key built from the app's own records at the moment the question was asked, and the answer. Names of companies and models are replaced by [agent A], [agent B] and so on, one letter per company. You do not see the build or the session's name. Answer only with JSON:
 {"items": [{"key": "<key name>", "verdict": "exact|wrong|missing|n/a|cant_tell"}], "invented": ["<a stated fact the key contradicts or that has no basis>"], "superseded": "reported|not reported|n/a|cant_tell"}
 
 - One item per entry of the key. "exact": the answer states it and gets it right, in any words. "wrong": it states something else. "missing": the question called for it and the answer leaves it out. "n/a": the question didn't call for it. "cant_tell": what you were given doesn't let you decide.
