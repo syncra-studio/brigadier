@@ -14,6 +14,8 @@ const BIN = process.env.BIN
 const RAW = `${process.env.RUN_DIR}/l3/raw`
 const SCRATCH = `${process.env.BENCH_SCRATCH}/l3`
 const SIGNED = process.env.BENCH_HOME || process.env.HOME
+// One shell word, whatever the path holds.
+const q = (s) => `'${String(s).replaceAll("'", "'\\''")}'`
 const which = (n) => spawnSync('sh', ['-c', `command -v ${n}`], { encoding: 'utf8' }).stdout.trim()
 const CLAUDE = which('claude')
 const CODEX = which('codex')
@@ -98,7 +100,7 @@ export class Instance {
     if (OC_HOME) { fs.mkdirSync(`${this.home}/.local/share`, { recursive: true }); fs.symlinkSync(`${OC_HOME}/.local/share/opencode`, `${this.home}/.local/share/opencode`) }
     // A local model (OC_MODEL=ollama/<name>, `ollama serve` running) needs no login, only its provider.
     if (MODEL.opencode?.startsWith('ollama/')) { const m = MODEL.opencode.slice(7); fs.mkdirSync(`${this.home}/.config/opencode`, { recursive: true }); fs.writeFileSync(`${this.home}/.config/opencode/opencode.json`, JSON.stringify({ provider: { ollama: { npm: '@ai-sdk/openai-compatible', name: 'Ollama', options: { baseURL: 'http://127.0.0.1:11434/v1' }, models: { [m]: { name: m, limit: { context: 131072, output: 16384 } } } } } })) }
-    fs.writeFileSync(`${this.root}/bin/codex`, `#!/bin/sh\nexport CODEX_HOME=${CODEX_HOME}\nexec ${CODEX} "$@"\n`, { mode: 0o755 })
+    fs.writeFileSync(`${this.root}/bin/codex`, `#!/bin/sh\nexport CODEX_HOME=${q(CODEX_HOME)}\nexec ${q(CODEX)} "$@"\n`, { mode: 0o755 })
     this.daemon()
     for (let i = 0; i < 50 && !fs.existsSync(`${this.data}/daemon.sock`); i++) await sleep(200)
     this.b(['settings', 'agent-path', 'codex', `${this.root}/bin/codex`]); this.b(['settings', 'agent-path', 'claude', CLAUDE])

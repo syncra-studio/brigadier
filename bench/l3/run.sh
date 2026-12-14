@@ -15,3 +15,5 @@ SAMPLES=$([[ $TIER == full ]] && echo 3 || echo 1) PAR=2 node "$L3/live.mjs"
 python3 "$L3/measure.py" "$RUN_DIR"/l3/raw/*/
 python3 "$L3/grade.py" "$RUN_DIR"/l3/raw/*/
 python3 "$L3/metrics.py" "$RUN_DIR"
+# Any errored, timed-out or ungraded sample fails the layer, after its metrics are written.
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["samples"]; sys.exit(1 if s["errored"] or s["timed_out"] or s["ungraded"] else 0)' "$RUN_DIR/l3/metrics.json"
