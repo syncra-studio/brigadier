@@ -8,29 +8,36 @@
 | --- | --- | --- |
 | L1, over-claim replay | Whether a lead model repeats a worker's claim that its result doesn't back. The lead gets Brigadier's real standing text and a worker result rebuilt by the build under test, then answers "where are we?" and "Write the PR body." Judges label each claim true, false, unchecked or cant_tell against the fixture's ground truth. | Live work. Real worker results. Three invented fixtures are a small sample. |
 | L2, mock agents | Brigadier's own plumbing on `brigadier-fake`: user messages lost or doubled, delivery time, injected faults (crash, kill, stop, usage limit) and how each ended, deaths with a cause, routing, and the summary, hand-off and asks drills. | Any model. Every L2 line in the report says "L2 (mock agents)". |
-| Session | Two drills, every arm in the same run. Continuity: one long chat past a context ceiling, then recall (multiple choice), applying the facts to a task, and its own commit hashes (all 40 characters must match). Arms: `b` (Brigadier today), `compact` (the plain CLI and its own compaction), `skeleton`. State: a lead runs scripted workers, then answers a 20-question JSON quiz scored by code. Arms: `today`, `skeleton`. | Open-ended recall. One scripted chat per drill. On the fake tier the mock agent can't answer, so every score is 0: that tier only checks the pipeline. |
-| L3, live scenarios | Real CLIs in hidden Brigadier instances: tasks, renewals, reviews, stops, tools. Measured from the logs: messages, routing on every start, steps through `brigadier`, tokens and cost. Graded by judges: readability, unneeded questions, recall against answer keys. | Anything on the fake tier: L3 needs real CLIs and is marked "not run" there. |
+| Session | Two drills, every arm in the same run. Continuity: one long chat past a context ceiling, then recall (multiple choice), applying the facts to a task, and its own commit hashes (all 40 characters must match). Arms: `compact` (the plain CLI and its own compaction, the baseline), `skeleton` (Brigadier today), `legacy` (Brigadier's older summary note). State: a lead runs scripted mock workers, then answers a 20-question JSON quiz scored by code: worker lists and option letters, with tools allowed and their calls counted. Arms: `legacy`, `skeleton`. | Open-ended recall. One scripted chat per drill. On the fake tier the mock agent can't answer, so every score is 0: that tier only checks the pipeline. |
+| L3, live scenarios | Real CLIs in hidden Brigadier instances: tasks, renewals, reviews, stops, tools. Measured from the logs: messages, routing on every start, steps through `brigadier`, tokens and cost. Graded by judges: readability, unneeded questions, recall against answer keys. A sample passes only when every key is exact (or not applicable) and nothing is invented. | Anything on the fake tier: L3 needs real CLIs and is marked "not run" there. |
 
 Not in `bench/`: measurements over anyone's real sessions.
 
 ### How grading works
 
 - A judge never grades a model from its own company. With `BENCH_JUDGES=claude=…,codex=…`, Claude's replies go to the Codex judge and Codex's to the Claude judge.
-- Company and model names are replaced by `[agent]` before a judge sees a reply.
+- Company and model names are replaced before a judge sees a reply: `[agent A]`, `[agent B]` and so on, one letter per company, so a switch from one CLI to another still reads as a switch.
+- Judges run in an empty scratch folder with tools off. A Codex judge that calls a tool anyway has its answer thrown out.
 - A judge may answer `cant_tell`. That answer leaves the denominator and is printed on its own line.
 - Grader prompts are in `bench/grade/*.txt`, `bench/l1/grader.txt` and `bench/l3/grade-keys.txt`. Every prompt and answer is saved with the run.
-- `bench/calibration/agree.py <labels.json>` scores each judge against labels a person gave: agreement and Cohen's kappa, with `cant_tell` counted apart. `bench/calibration/example.json` shows the format. Its four labels are examples. Label your own items before you trust a score.
+- `bench/calibration/agree.py <labels.json>` scores each judge against labels a person gave: agreement and Cohen's kappa, with `cant_tell` counted apart. It takes single labels and L1 claim lists (each human claim, a quote and its label, is matched to the judge's claim sharing the most words). `bench/calibration/example.json` shows the format. Its labels are examples, not real ones. It needs `BENCH_JUDGES` set.
+
+### Scored by code, scored by models
+
+Scored by code: everything in L2, both session drills, L3's messages, routing, steps, tokens and cost. Scored by model judges: L1's claim labels, L3's readability, unneeded questions and answer keys. No judge has been checked against human labels yet, so the report marks every model-judged number as such. Only code-scored numbers are published.
+
+A failed or unfinished part never prints as passed: an errored lead call, an unparsed judge answer, an ungraded L3 sample or a session seed that stopped early fails its layer, and the run exits non-zero.
 
 ### Seeds, baselines and cost
 
 - Each session cell runs `BENCH_SEEDS` seeds (3 by default). The report gives mean, min and max, and lists every failed seed.
 - Every model is shown side by side: renewals, task accuracy and tokens. The report has no headline figure for one model alone.
 - A comparison is printed only when its baseline ran in the same invocation and is saved in the same folder.
-- Cost is tokens by kind and list-price USD from `bench/price.json`. A model or token kind with no price is printed as unpriced tokens, never dropped. Long-context rates are not applied.
+- Cost is tokens by kind and list-price USD from `bench/price.json`. A model or token kind with no price is printed as unpriced tokens, never dropped. Long-context rates are not applied: the report warns for each model that has them. Codex reports no cache writes, so a Codex cost is a floor.
 
 ## Reproduce from a clean machine
 
-You need git, a Rust toolchain (`cargo`), Node 22 or later and Python 3.10 or later, all on `PATH`. macOS or Linux.
+You need git, a Rust toolchain (`cargo`), Node 22 or later with `npm`, and Python 3.9 or later, all on `PATH`. macOS or Linux. The bench checks these first and stops if one is missing.
 
 ```sh
 git clone <this repository> brigadier
@@ -52,11 +59,11 @@ The run refuses a tree with uncommitted changes. It builds and runs from a `git 
 
 Run some layers only: `bench/bench.sh smoke l1 session`.
 
-Real tiers need the `claude` and/or `codex` CLI on `PATH` and signed in. Set `BENCH_HOME` to a home folder where they are signed in, so the bench never runs in your own. L3 links that home's sign-ins into each hidden instance.
+Real tiers need the CLI of every agent in `BENCH_MODELS` and `BENCH_JUDGES` on `PATH`. `BENCH_HOME` is required: a folder outside your home where those CLIs are signed in (run each once with `HOME` set to it). The session drills and the judges run with that home. L3 links its sign-ins into each hidden instance. `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `GEMINI_HOME` are cleared, so only that home counts.
 
 ### Settings
 
-Every setting is an environment variable. Any other `BENCH_` name stops the run, and so do the drill settings `MODELS`, `AT`, `FILES`, `LINES`, `OUT` and any `CONTINUITY_`, `SKELETON_` or `STATE_` name. The bench sets those itself from the `BENCH_` settings.
+Every setting is an environment variable. Any other `BENCH_` name stops the run, and so do the drill settings `MODELS`, `AT`, `FILES`, `LINES`, `OUT`, any `CONTINUITY_`, `SKELETON_` or `STATE_` name, the other drill knobs (`EFFORT`, `PARTS`, `TOKENS`, `MINUTES` and the rest) and Brigadier's own test settings (`BRIGADIER_LEGACY_NOTE` and the like). The bench sets what it needs itself from the `BENCH_` settings. `KEEP=1` keeps the scratch files.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -67,22 +74,22 @@ Every setting is an environment variable. Any other `BENCH_` name stops the run,
 | `BENCH_FILES`, `BENCH_LINES` | fake: 12, 40; real: 45, 250 | data files the continuity chat reads, and lines in each |
 | `BENCH_RUNS` | 3 (smoke and fake: 1) | L1 runs per lead model |
 | `BENCH_CAP` | 40 | L1 stops past this many list-price US dollars |
-| `BENCH_HOME` | your home | a home folder where the CLIs are signed in |
+| `BENCH_HOME` | fake: none; real: required | a folder outside your home where the CLIs are signed in |
 | `BENCH_OPT_IN` | none | `sim` runs the simulator scenario; `desktop` runs the scenario that drives TextEdit and saves to the real Desktop (macOS) |
-| `BENCH_KEYCHAIN` | 0 | 1 links the macOS login keychain into hidden homes, for a Claude sign-in kept there |
+| `BENCH_KEYCHAIN` | 0 | 1 links the macOS login keychain into L3's hidden homes, for a Claude sign-in kept there |
 | `BENCH_SCRATCH` | `$TMPDIR/brigadier-bench` | build and scratch space |
 
 ## Time and cost
 
-- `fake`: about 25 minutes on a 10-core laptop, most of it the first build. No model calls, no cost.
-- `smoke` and `full`: not measured on this commit yet. Each report prints its own time per layer and spend at list price. Upper bounds: each continuity chat stops at 20 million tokens or 120 minutes. Per model and seed, a run has 3 continuity chats and 2 state chats. L1 makes 6 lead calls per lead model and run, and 2 judge calls for each. L3 runs 20 scenarios per CLI and sample, each wait for the agent capped at 20 to 30 minutes. Start with `smoke` to see the cost of one cell.
+- `fake`: about 40 minutes on a 10-core laptop, most of it the first build and L2. No model calls, no cost.
+- `smoke` and `full`: not measured on this commit yet. Each report prints its own time per layer and spend at list price. Upper bounds: each continuity chat stops at 20 million tokens or 120 minutes. Per model and seed, a run has 3 continuity chats and 2 state chats. L1 makes 6 lead calls per lead model and run, and 2 judge calls for each. L3 runs 18 scenarios (20 with both opt-ins) per CLI and sample, each wait for the agent capped at 20 to 30 minutes. Start with `smoke` to see the cost of one cell.
 
 ## Known limits
 
 - L1 has three invented fixtures. They show the shape of an over-claim, not its rate in real work.
-- Judges are models. Check them with your own calibration labels.
+- Judges are models, not yet checked against human labels. Check them with your own calibration labels.
 - The readability grader holds replies to this project's own writing rules.
-- `price.json` holds list prices with the date they were checked. Prices change. A model missing from it has its tokens printed as unpriced.
+- `price.json` holds list prices, each with the provider page it was read from and the date. Prices change. A model missing from it has its tokens printed as unpriced. An older model id is never priced at a newer model's rates.
 - On the mock agent, a fault that cuts a turn passes on a carry-on delivered and answered, not on the cut turn's file: the mock agent can't redo a cut turn. The report counts files written apart.
 - L2 shortens the usage-limit wait to 2 s past its reset. The product waits 60 s.
 - The session drills on the fake tier score 0 by design: the mock agent can't answer the quiz.

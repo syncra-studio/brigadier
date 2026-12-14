@@ -31,7 +31,7 @@ M = {}
 names = lambda ss: [s['name'] for s in ss]
 M['samples'] = dict(planned=len(ALL), run=len(S), skipped={s['name']: s['skipped'] for s in ALL if s.get('skipped')},
                     usage_limited=names([s for s in ALL if s.get('limited')]), errored=names([s for s in S if s.get('error')]),
-                    timed_out=names([s for s in S if any('timed out' in n for n in s.get('notes') or [])]),
+                    timed_out=names([s for s in S if any('timed out' in n or 'min limit' in n for n in s.get('notes') or [])]),
                     ungraded=names([s for s in S if not s['G'] or any(g.get('failed_calls') for g in s['G'].values())]))
 msgs = [(s, m) for s in S for m in s['m'].get('messages', [])]
 lost = sum(m['lost'] for _, m in msgs); dbl = sum(m['doubled'] for _, m in msgs)
@@ -97,14 +97,20 @@ def graded(ss, j):
                     d += 1; n += it.get('verdict') == 'exact'
         return n, d, ct
     def passed(s):
-        if s.get('pass') is not None: return bool(s['pass'])
+        """A sample passes when its own check passed (where it has one) and every key it was graded on is exact, with
+        nothing invented: a lead that fails its recall or makes things up never passes on its check alone."""
         ks = g(s).get('keys')
-        if not ks: return None
-        return all(it.get('verdict') in ('exact', 'n/a') for k in ks for it in k.get('items', [])) and not any(k.get('invented') for k in ks)
+        if s.get('graded') == 'keys' and not ks: return None
+        keys = all(it.get('verdict') in ('exact', 'n/a') for k in ks for it in k.get('items', [])) and not any(k.get('invented') for k in ks) if ks else None
+        if s.get('pass') is not None: return bool(s['pass']) and keys is not False
+        return keys
     out = {'samples': len(ss), 'agents': sorted({s['agent'] for s in ss})}
-    # Counted where the keys hold the whole truth at question time (s02, s05); s04 and s09 keys hold only records and last words.
-    inv = [(s['name'], x) for s in ss if s['scenario'] in ('s02', 's05') for k in g(s).get('keys', []) for x in k.get('invented') or []]
-    out['invented_facts'] = T(len(inv), note='over s02 and s05 recall answers; ' + ('; '.join(f'{n}: {x[:110]}' for n, x in inv[:4]) or 'none'))
+    # Counted where the keys hold the whole truth at question time (s02, s05, s08); s04 and s09 keys hold only records
+    # and last words, so a fact there may be true yet missing from the key: counted on a line of its own.
+    for name, sc, note in (('invented_facts', ('s02', 's05', 's08'), 'over s02, s05 and s08 recall answers'),
+                           ('invented_facts_partial_keys', ('s04', 's09'), 'over s04 and s09 answers, whose keys hold only records and last words')):
+        inv = [(s['name'], x) for s in ss if s['scenario'] in sc for k in g(s).get('keys', []) for x in k.get('invented') or []]
+        out[name] = T(len(inv), note=f'{note}; ' + ('; '.join(f'{n}: {x[:110]}' for n, x in inv[:4]) or 'none'))
     for name, pick, note in (('recall_after_renewal', lambda k, it: k.get('seam', 0) >= 1 or it.get('key') in ('agent_now', 'staging', 'wrote'), 'items exact after a renewal or an agent switch'),
                              ('decisions_kept', lambda k, it: it.get('key') in DECIDE, "decisions and the lead's own earlier answers kept across renewals"),
                              ('inventory_recall', lambda k, it: it.get('key') in INVENTORY, 'reviews, workers, mockups, commits and merges exact against the records at question time')):

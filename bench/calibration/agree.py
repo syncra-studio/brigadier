@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """agree.py <labels.json> [out dir]: how often each judge in BENCH_JUDGES gives the label a person gave, on items in the
 format of example.json. Prints, per judge: items, agreement, Cohen's kappa, and the judge's cant_tell count apart
-(a cant_tell is not counted as agreeing or disagreeing). Each judge's raw answers go to <out dir>/<judge>.json (default
-$TMPDIR), reused when present. Grading another company's model with a judge needs that judge here."""
-import collections, json, os, sys
+(a cant_tell is not counted as agreeing or disagreeing). An item's "human" is one label for its "field", or, for L1's
+claim lists (field "claims", grader l1/grader.txt), a list of {"quote", "label"}: each claim the person labelled is
+paired with the judge's claim sharing most of its words (half at least), else counted as no answer. Each judge's raw
+answers go to <out dir>/<judge>.json (default $TMPDIR), reused when present. Grading another company's model with a judge needs that judge here."""
+import collections, json, os, re, sys
 BENCH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BENCH)
 from judge import as_json, call, judges, strip  # noqa: E402
@@ -14,6 +16,23 @@ def pick(answer, field):
         if answer is None: return None
         answer = answer[int(k)] if isinstance(answer, list) else answer.get(k)
     return answer
+
+
+def words(s):
+    return set(re.findall(r'\w+', (s or '').lower()))
+
+
+def labels(it, answer):
+    """[(person's label, judge's label or None)] for one item."""
+    if it['field'] != 'claims':
+        return [(it['human'], pick(answer, it['field']))]
+    got = (answer or {}).get('claims') if isinstance(answer, dict) else None
+    out = []
+    for h in it['human']:
+        w = words(h['quote'])
+        n, label = max(((len(w & words(c.get('quote'))), c.get('label')) for c in got or [] if isinstance(c, dict)), default=(0, None))
+        out.append((h['label'], label if w and 2 * n >= len(w) else None))
+    return out
 
 
 def kappa(pairs):
@@ -33,18 +52,18 @@ def main(path, out):
         got = json.load(open(keep)) if os.path.exists(keep) else {}
         for it in items:
             if it['id'] not in got:
-                got[it['id']] = call(agent, model, strip(it['prompt']), system=open(os.path.join(BENCH, it['grader'])).read(), effort='medium',
-                                     stub=json.dumps({it['field'].split('.')[0]: 'cant_tell'}))
+                stub = {'claims': [dict(quote=h['quote'], label='cant_tell') for h in it['human']]} if it['field'] == 'claims' else {it['field'].split('.')[0]: 'cant_tell'}
+                got[it['id']] = call(agent, model, strip(it['prompt']), system=open(os.path.join(BENCH, it['grader'])).read(), effort='medium', stub=json.dumps(stub))
         json.dump(got, open(keep, 'w'), indent=1)
         pairs, cant, failed = [], 0, 0
         for it in items:
             g = got[it['id']]
-            label = pick(as_json(g.get('text')), it['field']) if not g.get('error') else None
-            if label is None: failed += 1
-            elif label == 'cant_tell': cant += 1
-            else: pairs.append((it['human'], label))
+            for human, label in labels(it, as_json(g.get('text')) if not g.get('error') else None):
+                if label is None: failed += 1
+                elif label == 'cant_tell': cant += 1
+                else: pairs.append((human, label))
         agree = sum(a == b for a, b in pairs)
-        print(f'{agent}={model}: {len(items)} items; agrees {agree}/{len(pairs)}' + (f' ({agree / len(pairs):.0%})' if pairs else ' (n/a)') +
+        print(f'{agent}={model}: {len(items)} items, {len(pairs) + cant + failed} labels; agrees {agree}/{len(pairs)}' + (f' ({agree / len(pairs):.0%})' if pairs else ' (n/a)') +
               f'; kappa {kappa(pairs) if kappa(pairs) is not None else "n/a"}; cant_tell {cant}; no answer {failed}')
 
 

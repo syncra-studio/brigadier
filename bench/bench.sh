@@ -18,9 +18,18 @@ for k in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $k in
   BENCH_*) [[ $KNOWN == *" $k "* ]] || bad+=("$k") ;;
   MODELS | AT | FILES | LINES | OUT | CONTINUITY_* | SKELETON_* | STATE_*) bad+=("$k (set by the bench; use the BENCH_ setting)") ;;
+  # Knobs the drills and scenarios read that would change or skip work without run.json saying so.
+  N | EFFORT | CU_DIR | OLD_BIN | OLD_APP | BASE | AGENT_PATHS | SAMPLES | PLATFORMS | PLATFORM | MARKER | GROW | WORKERS | WORKER | \
+    TOKENS | SPEED_* | SIZES | SEED | SCALE_GB | KEEP_SCALE | REUSE_ROUNDS | REBIRTH_AT | REAL | QUOTE | PARTS | PAR | MINUTES | \
+    LOOK | KILLS | IOS_APP | FOLDER | FILL | ELECTRON | DRILL_ROOT | CYCLE | CASES | BUILDS | APP | AGENTS | BIN | CARGO_MANIFEST | \
+    BRIGADIER_LEGACY_NOTE | BRIGADIER_REBIRTH_AT | BRIGADIER_COMPACTIONS | BRIGADIER_IDLE_RENEW_MS | BRIGADIER_NO_TODO | \
+    BRIGADIER_DUMP_RENEWAL | BRIGADIER_CRASH_AT | BRIGADIER_LULL_AT | BRIGADIER_LIMIT_WAITS_MS | BRIGADIER_FAKE_ACCOUNTS)
+    bad+=("$k (a drill setting the bench doesn't record)") ;;
   esac
 done
 [[ ${#bad[@]} -eq 0 ]] || { echo "unknown setting: ${bad[*]}. Known:$KNOWN" >&2; exit 2; }
+# The CLIs' own homes come from BENCH_HOME alone: a config folder set elsewhere would sign them in as someone else.
+unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_HOME
 
 # Defaults per tier. The fake tier makes no model calls.
 if [[ $TIER == fake ]]; then
@@ -41,7 +50,17 @@ for m in ${BENCH_MODELS//,/ }; do
 done
 for o in ${BENCH_OPT_IN//,/ }; do [[ $o == sim || $o == desktop ]] || { echo "BENCH_OPT_IN entry \"$o\": sim or desktop" >&2; exit 2; }; done
 
-for t in git cargo node python3; do command -v $t >/dev/null || { echo "$t is not on PATH: see BENCHMARKS.md" >&2; exit 2; }; done
+for t in git cargo node npm python3; do command -v $t >/dev/null || { echo "$t is not on PATH: see BENCHMARKS.md" >&2; exit 2; }; done
+node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' || { echo "node $(node -v): the bench needs Node 22 or later" >&2; exit 2; }
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "$(python3 -V): the bench needs Python 3.9 or later" >&2; exit 2; }
+# Real CLIs run signed in from a home of their own: one inside your home would be swapped by the drills for an
+# empty one, signed out.
+if [[ $TIER != fake ]]; then
+  [[ -n ${BENCH_HOME:-} && -d ${BENCH_HOME:-} ]] || { echo "BENCH_HOME: set it to a folder outside your home where the CLIs are signed in: see BENCHMARKS.md" >&2; exit 2; }
+  BENCH_HOME=$(cd "$BENCH_HOME" && pwd -P)
+  OWNER=$(cd ~ && pwd -P)
+  [[ $BENCH_HOME != "$OWNER" && $BENCH_HOME != "$OWNER"/* ]] || { echo "BENCH_HOME=$BENCH_HOME is inside your home: use a folder outside it" >&2; exit 2; }
+fi
 
 # A run is one commit: the tree must be clean, and everything is built and run from that commit's own files.
 if [[ -n $(git -C "$SRC" status --porcelain --untracked-files=no) ]]; then

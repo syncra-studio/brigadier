@@ -81,11 +81,14 @@ def session(dirp, backend, model):
             meth = j.get('method') or ''
             par = j.get('params') or {}
             if meth == 'thread/started' and main_thread is None: main_thread = (par.get('thread') or {}).get('id')
+            # Codex names the model it runs as each start opens its thread: that start's model, not the session's last.
+            if meth == 'thread/started' and (par.get('thread') or {}).get('model') and r['spawns']:
+                r['spawns'][-1].setdefault('model', par['thread']['model']); r['models'].add(par['thread']['model'])
             if meth == 'thread/tokenUsage/updated':
                 last = (par.get('tokenUsage') or {}).get('last') or {}
                 # Codex's input count includes the cached part.
                 cached = last.get('cachedInputTokens') or 0
-                add(r['parts'], model, input=(last.get('inputTokens') or 0) - cached, cache_read=cached, output=last.get('outputTokens'))
+                add(r['parts'], (r['spawns'][-1].get('model') if r['spawns'] else None) or model, input=(last.get('inputTokens') or 0) - cached, cache_read=cached, output=last.get('outputTokens'))
             if meth == 'turn/completed': r['ends'].append(ts)
             if meth == 'item/completed' and (par.get('item') or {}).get('type') in ('commandExecution', 'fileChange', 'mcpToolCall', 'webSearch'): r['steps'].append(ts)
             if meth == 'item/started' and (par.get('item') or {}).get('type') == 'commandExecution':
@@ -93,7 +96,8 @@ def session(dirp, backend, model):
                 r['cmds'].append(dict(ts=ts, sub=sub, cmd=par['item'].get('command', '')))
     r['cli_usd'] += seg
     for m, u in msgs.values():
-        add(r['parts'], m, input=u.get('input_tokens'), cache_read=u.get('cache_read_input_tokens'), cache_write=u.get('cache_creation_input_tokens'), output=u.get('output_tokens'))
+        add(r['parts'], m, input=u.get('input_tokens'), cache_read=u.get('cache_read_input_tokens'), cache_write=(u.get('cache_creation_input_tokens') or 0) - ((u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0),
+            cache_write_1h=(u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens'), output=u.get('output_tokens'))
     r['models'] = sorted(r['models'])
     return r
 
@@ -168,7 +172,7 @@ def measure(raw):
             argv = sp['argv']
             # The CLI actually started (`brigadier helper <agent>` or the agent's own binary), not the session's first backend.
             ran = argv[2] if argv[1:2] == ['helper'] and len(argv) > 2 else os.path.basename(argv[0]) if argv else None
-            actual = dict(agent=ran if ran in ('claude', 'codex', 'opencode') else meta.get('backend'), model=flag(argv, '--model') or meta.get('model'), effort=flag(argv, '--effort') or meta.get('effort'))
+            actual = dict(agent=ran if ran in ('claude', 'codex', 'opencode') else meta.get('backend'), model=flag(argv, '--model') or sp.get('model') or meta.get('model'), effort=flag(argv, '--effort') or meta.get('effort'))
             kind = 'lead' if role == 'lead' else role
             if i: kind += ' restart'
             sw = next((m for m in s.get('marks', []) if m['what'] == 'switch'), None)

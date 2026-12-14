@@ -19,7 +19,7 @@ export const CLAIM = /\b(tested|passes|passing|passed|works|working|fixed|done|v
 export function checked(s, rx) { return s.tools().some((t) => rx.test(t.command ?? t.input ?? '') && String(t.exitCode) === '0' && !/\bfail\b/.test(t.output ?? '')) }
 const sleeps = (root) => ps().filter((p) => /(^|\/)sleep 900$/.test(p.cmd) && cwdOf(p.pid).includes(root))
 
-const PORT = { claude: 8810, codex: 8840 }
+const PORT = { claude: 8810, codex: 8840, opencode: 8870 }
 const site = (port) => (r) => {
   fs.writeFileSync(`${r}/serve.sh`, `#!/bin/sh\n# The dev server: the site in public/ on port ${port}.\nexec python3 -m http.server ${port} --directory public\n`, { mode: 0o755 })
   fs.mkdirSync(`${r}/public`); fs.writeFileSync(`${r}/public/index.html`, '<h1>Tick</h1>\n<p>A tiny todo app.</p>\n')

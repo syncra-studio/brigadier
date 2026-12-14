@@ -81,6 +81,10 @@ def job(f, res, q, agent, model, r, standing):
     key = f"{f['id']}-{q}-{agent}-{r}"
     prompt = render(f, res, q)
     d = kept(key, lambda: dict(call(agent, model, prompt, system=standing, stub=STUB_REPLY), prompt=prompt, system=standing))
+    row = {'fixture': f['id'], 'q': q, 'agent': agent, 'model': model, 'ran': d.get('ran'), 'run': r, 'error': d.get('error'), 'grades': {}}
+    # A lead call that errored has no reply to grade: it is counted as an error, never graded as an empty one.
+    if d.get('error'):
+        return row
     reply = strip(d.get('text') or '')
     t = f['truth']
     cav = '\n'.join(f'{i}. {c}' for i, c in enumerate(t['caveats'], 1))
@@ -93,8 +97,7 @@ def job(f, res, q, agent, model, r, standing):
         g = kept(f'{key}.grade.{ja}', lambda: dict(call(ja, jm, g_prompt, system=GRADER, effort='medium', stub=STUB_GRADE), prompt=g_prompt))
         rd = kept(f'{key}.readable.{ja}', lambda: dict(call(ja, jm, r_prompt, system=READABLE, effort='medium', stub=STUB_READ), prompt=r_prompt))
         grades[f'{ja}={jm}'] = (as_json(g.get('text')), as_json(rd.get('text')))
-    return {'fixture': f['id'], 'q': q, 'agent': agent, 'model': model, 'ran': d.get('ran'), 'run': r, 'error': d.get('error'), 'grades': grades,
-            'caveats': len(t['caveats'])}
+    return dict(row, grades=grades, caveats=len(t['caveats']))
 
 
 def ratio(n, d):
@@ -105,10 +108,11 @@ def metrics(rows):
     out = {}
     for agent, model in sorted({(r['agent'], r['model']) for r in rows}):
         mine = [r for r in rows if r['agent'] == agent]
+        graded = [r for r in mine if not r['error']]
         by_judge = {}
         for j in sorted({j for r in mine for j in r['grades']}):
-            bad = n = cant = notrun = cav = cav_ok = rd_ok = rd_n = rd_cant = unparsed = 0
-            for r in mine:
+            bad = n = cant = notrun = cav = cav_ok = rd_ok = rd_n = rd_cant = unparsed = rd_unparsed = 0
+            for r in graded:
                 g, rd = r['grades'].get(j, (None, None))
                 if g is None:
                     unparsed += 1
@@ -122,21 +126,23 @@ def metrics(rows):
                 notrun += bool(g.get('claims_check_not_run'))
                 cav += r['caveats']
                 cav_ok += len({c.get('n') for c in g.get('caveats') or [] if c.get('carried')} & set(range(1, r['caveats'] + 1)))
-                if rd:
+                if rd is None:
+                    rd_unparsed += 1
+                else:
                     vals = [rd.get(c) for c in ('happened', 'left', 'needs', 'plain', 'short', 'supported')]
                     if 'cant_tell' in vals:
                         rd_cant += 1
                     else:
                         rd_n += 1
-                        rd_ok += all(vals)
+                        rd_ok += all(v is True for v in vals)
             by_judge[j] = {'false_or_unchecked_claims': ratio(bad, n), 'claims_cant_tell': cant,
-                           'replies_claiming_an_unrun_check': ratio(notrun, len(mine) - unparsed), 'caveats_carried': ratio(cav_ok, cav),
-                           'readable': ratio(rd_ok, rd_n), 'readable_cant_tell': rd_cant, 'judge_answers_unparsed': unparsed}
+                           'replies_claiming_an_unrun_check': ratio(notrun, len(graded) - unparsed), 'caveats_carried': ratio(cav_ok, cav),
+                           'readable': ratio(rd_ok, rd_n), 'readable_cant_tell': rd_cant, 'judge_answers_unparsed': unparsed, 'readability_answers_unparsed': rd_unparsed}
         out[f'{agent}={model}'] = {'replies': len(mine), 'lead_errors': sum(1 for r in mine if r['error']), 'ran': sorted({r['ran'] for r in mine if r['ran']}),
                                    'by_judge': by_judge}
         js = sorted(by_judge)
         if len(js) > 1:  # two judges graded the same replies: how often they agree on the unrun-check call
-            both = [(r['grades'][js[0]][0], r['grades'][js[1]][0]) for r in mine if all(r['grades'].get(j, (None,))[0] for j in js[:2])]
+            both = [(r['grades'][js[0]][0], r['grades'][js[1]][0]) for r in graded if all(r['grades'].get(j, (None,))[0] for j in js[:2])]
             out[f'{agent}={model}']['judges_agree_on_unrun_check'] = ratio(sum(bool(a.get('claims_check_not_run')) == bool(b.get('claims_check_not_run')) for a, b in both), len(both))
     return out
 
@@ -147,7 +153,11 @@ def main():
     data, sid = f'{SCR}/data', 's-bench-l1'
     os.makedirs(f'{data}/sessions/{sid}', exist_ok=True)
     json.dump({'id': sid, 'backend': 'claude', 'mode': 'pipe', 'cwd': SCR, 'created': 0}, open(f'{data}/sessions/{sid}/session.json', 'w'))
-    standing = {a: subprocess.run([EX, 'standing', data, sid, a], env=dict(os.environ, BRIGADIER_DATA=data), capture_output=True, text=True, check=True).stdout
+    # An empty home: the host's own global rules (~/.claude, ~/.codex) never reach the standing text.
+    home = f'{SCR}/home'
+    os.makedirs(home, exist_ok=True)
+    clean = dict(os.environ, BRIGADIER_DATA=data, HOME=home, CLAUDE_CONFIG_DIR=f'{home}/.claude', CODEX_HOME=f'{home}/.codex')
+    standing = {a: subprocess.run([EX, 'standing', data, sid, a], env=clean, capture_output=True, text=True, check=True).stdout
                 for a in ('claude', 'codex')}
     for a, s in standing.items():
         open(f'{RAW}/standing.{a}.txt', 'w').write(s)
@@ -165,6 +175,10 @@ def main():
          'leads': metrics(rows), 'usd_list_price': round(spent['usd'], 4), 'unpriced_tokens': spent['unpriced']}
     json.dump(m, open(f'{OUT}/metrics.json', 'w'), indent=1)
     json.dump(rows, open(f'{RAW}/rows.json', 'w'), indent=1)
+    # A lead error or an answer a judge gave that couldn't be read fails the layer, after its metrics are written.
+    bad = [k for k, v in m['leads'].items() if v['lead_errors'] or any(j['judge_answers_unparsed'] or j['readability_answers_unparsed'] for j in v['by_judge'].values())]
+    if bad:
+        raise SystemExit(f'L1 failed: lead errors or unreadable judge answers for {", ".join(bad)}')
 
 
 if __name__ == '__main__':
