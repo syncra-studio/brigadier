@@ -19,7 +19,8 @@ const scriptBody = agentScript.trim().replace(/;$/, "");
 /** The agent's script, for what runs it elsewhere: the eval verb's answer and the picker's description. */
 export const agentScriptBody = scriptBody;
 const call = (op: object) => `(${scriptBody})(${JSON.stringify(op)}, ${shownUrl.toString()})`;
-const callCached = (op: object) => `globalThis.__ba ? { ok: true, v: globalThis.__ba(${JSON.stringify(op)}, ${shownUrl.toString()}) } : { ok: false }`;
+// Its answer first: a verb that waits answers a promise, and one inside an object can't be sent back.
+const callCached = (op: object) => `globalThis.__ba ? Promise.resolve(globalThis.__ba(${JSON.stringify(op)}, ${shownUrl.toString()})).then((v) => ({ ok: true, v })) : { ok: false }`;
 const installAndCall = (op: object) => `(globalThis.__ba = (${scriptBody}))(${JSON.stringify(op)}, ${shownUrl.toString()})`;
 
 /** The debugger's own getEventListeners sees delegated listeners too, without changing the page's input handlers. */
