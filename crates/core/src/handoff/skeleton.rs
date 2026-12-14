@@ -12,13 +12,15 @@ use crate::archive::Entry;
 use crate::{Spec, fold::Fold};
 
 /// Section character budgets.
-const RULES: usize = 12_000;
-const FACT_BANK: usize = 16_000;
+const RULES: usize = 32_000;
+const FACT_BANK: usize = 48_000;
 const HISTORY: usize = 60_000;
 const RECOVERY_HISTORY: usize = 20_000;
 const LIVE: usize = 8_000;
 /// Short Q&A threshold for deterministic depth-1 archiving when history overflows `HISTORY`.
 const SHORT_FACT: usize = 300;
+/// A user's or another session's message of any length gives its turn's fact, clipped to this.
+const LONG_FACT: usize = 5_000;
 
 /// Skeleton renewal is the default; `BRIGADIER_LEGACY_NOTE=1` opts back into the old summary note.
 pub fn on() -> bool {
@@ -177,8 +179,8 @@ fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             "user" | "peer" => words(&spec.dir, e),
             _ => e.text.clone(),
         };
-        if e.from == "user" && text.trim().chars().count() <= SHORT_FACT {
-            u_short = Some(clean(&text));
+        if matches!(e.from, "user" | "peer") {
+            u_short = Some(clean(&clip(id, e, &text, LONG_FACT)));
         }
         if e.from == "agent" && e.text.trim().chars().count() <= SHORT_FACT {
             let line = clean(&e.text);
@@ -249,7 +251,8 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
 
 /// Section 2: explicit kept lines plus deterministic depth-1 short Q&A facts from spilled turns.
 /// Kept lines go in first, whole (`keeps` caps them well under `FACT_BANK`); facts fill what's left,
-/// the newest first.
+/// the newest first, stated facts before routine ones: a line whose shape, numbers masked, repeats
+/// three times or more (a count, a status) carries no fact of its own.
 fn fact_bank(spec: &Spec, p: &Past, spilled: &[TurnBlock], cap: usize) -> String {
     let kept: Vec<String> = crate::keeps::list(&spec.dir)
         .into_iter()
@@ -258,17 +261,32 @@ fn fact_bank(spec: &Spec, p: &Past, spilled: &[TurnBlock], cap: usize) -> String
             ts => format!("- [kept {}] {}\n", clock(ts, p.end), l.text.trim()),
         })
         .collect();
-    let facts = spilled.iter().filter_map(|b| b.fact.clone());
+    let facts: Vec<String> = spilled.iter().filter_map(|b| b.fact.clone()).collect();
+    let digit = |c: char| c.is_ascii_digit();
+    let shapes: Vec<Vec<&str>> = (facts.iter())
+        .map(|l| l.split(digit).filter(|p| !p.is_empty()).collect())
+        .collect();
     let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
     let mut left = cap;
     let mut fit = |l: &String| (l.len() <= left).then(|| left -= l.len()).is_some();
     let kept: String = kept.into_iter().take_while(|l| fit(l)).collect();
-    let mut facts: Vec<String> = facts.rev().take_while(|l| fit(l)).collect();
-    facts.reverse();
+    let mut take = vec![false; facts.len()];
+    for routine in [false, true] {
+        let seen = |i: usize| shapes.iter().filter(|s| **s == shapes[i]).count();
+        let mine = (0..facts.len())
+            .rev()
+            .filter(|&i| (seen(i) >= 3) == routine);
+        for i in mine.take_while(|&i| fit(&facts[i])) {
+            take[i] = true;
+        }
+    }
+    let facts: String = (facts.iter().zip(take))
+        .filter_map(|(l, t)| t.then_some(l.as_str()))
+        .collect();
     if kept.is_empty() && facts.is_empty() {
         return out + "Empty.\n";
     }
-    out + &kept + &facts.concat()
+    out + &kept + &facts
 }
 
 /// Metadata describing why a renewal/switch/fork hand-off is being built.
