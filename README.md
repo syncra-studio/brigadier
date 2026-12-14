@@ -79,7 +79,7 @@ Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with liv
 | **Rich chat & UI** | A workers strip above the message box & summary and plan cards in the side panel; interactive A2UI replies (forms, tables, charts, sliders); inline HTML, localhost preview & image mockups with Annotate pins; Mermaid diagrams; offline 25-language voice dictation; queue & steer; fork, rewind & Redo; instant `⌘K` search across archived chats |
 | **Routing & extensions** | Quota-aware job routing & custom jobs; multi-account usage meters & opt-in limit failover; one **Extensions** sheet with built-in Voice, Computer Use, Simulators & Phone Connections + one shared library of Skills & MCP servers |
 | **Git, PRs & workspace** | Multi-account **GitHub, GitLab & Bitbucket** PR/MR inbox (review, comment, merge, 1-click *Fix*); fresh-base worktrees (with optional *Include uncommitted changes*) & local checkout branch switching; turn-by-turn diff comments; integrated agent-readable terminals, project notes (with image chips, in the Library) & PDF viewer; zero-trace chat delete |
-| **Mobile & privacy** | Free end-to-end encrypted iPhone & iPad app with live simulator streaming & Live Activities (Wi-Fi, free relay, Tailscale); 100% local execution; no account; no telemetry; MIT license; GPG-signed releases |
+| **Mobile & privacy** | Free end-to-end encrypted iPhone & iPad app with live simulator streaming & Live Activities (Wi-Fi, free relay up to 150 MB a month, Tailscale); 100% local execution; no account; no telemetry; MIT license; GPG-signed releases |
 
 **[Read the full breakdown in FEATURES.md →](FEATURES.md)**
 
