@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """The session layer's metrics.json: metrics.py <raw dir>. One cell per drill, agent and arm, its seeds as a
 list, every figure as mean, min and max over the seeds that finished; failed and unrun seeds are listed, never
-dropped. Renewals, task accuracy and tokens are per model, side by side."""
+dropped. Renewals, task accuracy and tokens are per model, side by side. A longhaul cell a cap stopped is listed as
+stopped, never scored; a planned cell with no file never ran."""
 import glob, json, os, sys
 
 raw = sys.argv[1]
 
 
 def last(path):
-    rec = None
+    rec = turn = None
     for l in open(path, errors='replace').read().splitlines():
         try:
             o = json.loads(l)
         except ValueError:
             continue
-        if o.get('drill') in ('continuity', 'state'):
+        if o.get('progress'):
+            turn = o
+        elif o.get('drill') in ('continuity', 'state', 'longhaul'):
             rec = o
+    # A longhaul cell killed mid-chat: its last turn says how far it got.
+    if rec is None and turn:
+        return {'drill': 'longhaul', 'result': 'failed', 'error': f"ended at turn {turn['turn']} of {turn['of']} with no result line", 'parts': turn.get('parts')}
     return rec
 
 
@@ -34,6 +40,20 @@ def figures(r):
             'renewals': w.get('seams'), 'rebirths': w.get('rebirths'), 'tokens': r.get('tokens'), 'cli_usd': r.get('usd'),
             'memory_turn_tool_calls': (r.get('tool_calls') or {}).get('memory'),
         }
+    if r['drill'] == 'longhaul':
+        m, k = r.get('memory') or {}, r.get('lookup') or {}
+        g = lambda x, n='num', d='den': frac(x, n, d)
+        return {
+            'recall_from_memory': g(m), 'recall_with_lookup': g(k), 'probes': g(r.get('probes')),
+            'probes_across_renewal': g((r.get('probes') or {}).get('across_seam')), 'hashes_right': g(r.get('hashes')), 'applied': g(r.get('applied')),
+            'corrected_from_memory': g((m.get('groups') or {}).get('corrected')), 'events_from_memory': g((m.get('groups') or {}).get('event')),
+            'passing_from_memory': g((m.get('groups') or {}).get('passing')), 'never_said_from_memory': g((m.get('groups') or {}).get('never')),
+            'contradicted': m.get('contradicted'), 'invented': m.get('invented'), 'lost': m.get('lost'),
+            'task_accuracy': g(r.get('work')), 'renewals': r.get('renewals'), 'rebirths': r.get('rebirths'), 'compactions': r.get('compactions'),
+            'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'minutes': r['ms'] / 60000 if r.get('ms') else None,
+            'window_before': (r.get('window') or {}).get('before'), 'window_after': (r.get('window') or {}).get('after'),
+            'memory_turn_tool_calls': (r.get('tool_calls') or {}).get('memory'),
+        }
     return {
         'state_score': r['score'] / r['of'] if r.get('of') else None, 'invented': r.get('invented'), 'unanswered': r.get('unanswered'),
         'renewals': r.get('seams'), 'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'quiz_tool_calls': (r.get('quiz') or {}).get('tool_calls'),
@@ -50,18 +70,25 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     name = os.path.basename(p)[:-6]
     kind, arm, agent, seed = name.split('-')
     r = last(p)
-    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'parts': {}})
+    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}})
     if r is None:
         c['failed'].append({'seed': int(seed), 'error': f'no result line: see raw/{name}.err'})
         continue
     c['model'] = r.get('model') or c['model']
-    if r.get('ran'):
-        c['ran'].add(r['ran'])
+    for k in ('ran', 'ran_before', 'ran_after'):
+        if r.get(k):
+            c['ran'].add(r[k])
+    for mod, parts in (r.get('by_model') or {}).items():
+        for k, v in parts.items():
+            c['by_model'].setdefault(mod, {})[k] = c['by_model'].get(mod, {}).get(k, 0) + v
     # Every seed's tokens count toward the cell's spend, failed ones too.
     for k, v in (r.get('parts') or {}).items():
         c['parts'][k] = c['parts'].get(k, 0) + v
     if r.get('result') in ('failed', 'not run'):
         c['failed'].append({'seed': int(seed), 'result': r['result'], 'error': r.get('error') or r.get('why')})
+        continue
+    if r.get('result') == 'stopped':
+        c['stopped'].append({'seed': int(seed), 'reason': r.get('stopped'), 'at_turn': r.get('at_turn'), 'minutes': (r.get('ms') or 0) / 60000})
         continue
     c['done'].append(int(seed))
     c['seeds'].append(figures(r))
@@ -69,14 +96,22 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
 out = {'cells': {}}
 for key, c in cells.items():
     names = sorted({k for s in c['seeds'] for k in s})
-    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'done', 'failed')}, 'ran': sorted(c['ran']),
-                         'tokens_by_kind': c['parts'], 'per_seed': c['seeds'],
+    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'done', 'failed', 'stopped')}, 'ran': sorted(c['ran']),
+                         'tokens_by_kind': c['parts'], 'tokens_by_model': c['by_model'], 'per_seed': c['seeds'],
                          'figures': {k: spread([s.get(k) for s in c['seeds']]) for k in names}}
+# Cells the run planned that never wrote a file: the layer stopped before them.
+try:
+    planned = json.load(open(os.path.join(os.path.dirname(raw.rstrip('/')), 'planned.json')))
+except (OSError, ValueError):
+    planned = []
+out['never_ran'] = [n for n in planned if not os.path.exists(os.path.join(raw, n + '.jsonl'))]
 # A comparison is printed only where both arms ran in this same invocation: the baseline is beside it.
 out['comparisons'] = []
 # Continuity: Brigadier today (skeleton) and its old note (legacy) against the plain CLI (compact). State has no plain-CLI
-# arm: Brigadier today against its old note.
-for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('state', 'legacy', ['skeleton'])):
+# arm: Brigadier today against its old note. Longhaul: Brigadier and the CLI held at its line against the CLI as shipped,
+# and Brigadier against that held CLI.
+for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('state', 'legacy', ['skeleton']),
+                         ('longhaul', 'plain', ['capped', 'skeleton']), ('longhaul', 'capped', ['skeleton'])):
     for agent in sorted({c['agent'] for c in cells.values()}):
         b = out['cells'].get(f'{kind}-{agent}-{base}')
         for arm in arms:

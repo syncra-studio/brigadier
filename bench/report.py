@@ -2,7 +2,7 @@
 """report.py <run dir>: the run's summary, written to <run dir>/report.txt from the saved JSON alone (run.json, each
 layer's exit.json and metrics.json). Nothing is typed by hand: a figure that isn't in the files isn't in the report.
 Failures and skips are printed, not dropped. Rates: num/den and a percent rounded half up; n/a when den is 0."""
-import json, os, sys
+import json, os, subprocess, sys
 from decimal import Decimal, ROUND_HALF_UP
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from price import TABLE, price  # noqa: E402
@@ -47,7 +47,7 @@ say('Layers')
 for layer in info.get('layers', []):
     e = load(f'{RUN}/{layer}/exit.json') or {}
     m = load(f'{RUN}/{layer}/metrics.json') or {}
-    state = 'not run: ' + m['skipped'] if m.get('skipped') else 'passed' if e.get('exit') == 0 else f"FAILED, exit {e.get('exit')}"
+    state = 'not run: ' + m['skipped'] if m.get('skipped') else 'STOPPED EARLY: it never finished (no exit.json)' if not e else 'passed' if e.get('exit') == 0 else f"FAILED, exit {e.get('exit')}"
     say(f"  {layer}: {state}; {e.get('seconds', 'n/a')} s; log {layer}/run.log")
 total, unpriced = 0.0, []
 
@@ -91,11 +91,19 @@ if m:
 
 # Session
 m = load(f'{RUN}/session/metrics.json')
+# A layer stopped before its metrics: computed here from the cells it saved, by the layer's own script.
+if m is None and os.path.isdir(f'{RUN}/session/raw'):
+    m = json.loads(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'session', 'metrics.py'), f'{RUN}/session/raw'],
+                                  capture_output=True, text=True, check=True).stdout)
+    json.dump(m, open(f'{RUN}/session/metrics.json', 'w'), indent=1)
+    say('')
+    say('  session/metrics.json was missing (the layer stopped early): written now from session/raw by session/metrics.py.')
 if m:
     say('')
-    say('== Session drills: continuity (recall is multiple choice; hashes must match all 40 characters) and state (a JSON quiz scored by code).')
-    say('   Every figure is mean [min, max] over the seeds that finished, n of them; failed seeds are listed under each table.')
-    for drill in ('continuity', 'state'):
+    say('== Session drills: continuity (recall is multiple choice; hashes must match all 40 characters), state (a JSON quiz scored by code)')
+    say('   and longhaul (a day-long chat, every answer an exact string scored by code; see BENCHMARKS.md).')
+    say('   Every figure is mean [min, max] over the seeds that finished, n of them; failed and stopped seeds are listed under each table.')
+    for drill in ('continuity', 'state', 'longhaul'):
         cells = sorted((c for c in m['cells'].values() if c['drill'] == drill), key=lambda c: (c['agent'], c['arm']))
         if not cells:
             continue
@@ -111,15 +119,28 @@ if m:
             say('    ' + fig.ljust(26) + ''.join(x.ljust(29) + ' ' for x in row))
         row = []
         for c in cells:
-            u, un, _ = price(c['tokens_by_kind'], *c['ran'], c['model'])
+            # Each model's own tokens at its own price where the cell says which model ran them (longhaul's switch).
+            us, un = [], {}
+            for parts, names in ([(p, [k]) for k, p in c['tokens_by_model'].items()] if c.get('tokens_by_model') else [(c['tokens_by_kind'], [*c['ran'], c['model']])]):
+                u, n_, _ = price(parts, *names)
+                us.append(u)
+                for k, v in n_.items(): un[k] = un.get(k, 0) + v
+            u = None if all(x is None for x in us) else round(sum(x or 0 for x in us), 4)
             total += u or 0
             if un: unpriced.append((f"session {drill} {c['agent']} {c['arm']}", un))
             row.append(f"{usd(u)}" + (f" +unpriced {un}" if un else ''))
         say('    ' + 'list USD, all seeds'.ljust(26) + ''.join(x.ljust(29) + ' ' for x in row))
         say('    ' + 'tokens by kind'.ljust(26) + ''.join(str(c['tokens_by_kind'] or 'n/a').ljust(29) + ' ' for c in cells))
+        if any(c.get('tokens_by_model') for c in cells):
+            say('    ' + 'tokens by model'.ljust(26) + ''.join(str({k: sum(v.values()) for k, v in (c.get('tokens_by_model') or {}).items()} or 'n/a').ljust(29) + ' ' for c in cells))
         for c in cells:
             for f in c['failed']:
                 say(f"    FAILED or not run: {c['agent']} {c['arm']} seed {f['seed']}: {f.get('result', 'failed')}, {f.get('error')}")
+            # Stopped by a cap: not scored, not a loss.
+            for f in c.get('stopped', []):
+                say(f"    STOPPED, not scored: {c['agent']} {c['arm']} seed {f['seed']}: {f['reason']} at turn {f['at_turn']} after {num(f['minutes'], '0.1')} min")
+    if m.get('never_ran'):
+        say(f"  never ran (the layer stopped before them): {', '.join(m['never_ran'])}")
     say('  comparisons (only where the baseline ran in this same invocation): arm mean minus baseline mean')
     if not m['comparisons']:
         say('    none: no arm and baseline both finished')

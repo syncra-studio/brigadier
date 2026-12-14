@@ -9,6 +9,7 @@
 | L1, over-claim replay | Whether a lead model repeats a worker's claim that its result doesn't back. The lead gets Brigadier's real standing text and a worker result rebuilt by the build under test, then answers "where are we?" and "Write the PR body." Judges label each claim true, false, unchecked or cant_tell against the fixture's ground truth. | Live work. Real worker results. Three invented fixtures are a small sample. |
 | L2, mock agents | Brigadier's own plumbing on `brigadier-fake`: user messages lost or doubled, delivery time, injected faults (crash, kill, stop, usage limit) and how each ended, deaths with a cause, routing, and the summary, hand-off and asks drills. | Any model. Every L2 line in the report says "L2 (mock agents)". |
 | Session | Two drills, every arm in the same run. Continuity: one long chat past a context ceiling, then recall (multiple choice), applying the facts to a task, and its own commit hashes (all 40 characters must match). Arms: `compact` (the plain CLI and its own compaction, the baseline), `skeleton` (Brigadier today), `legacy` (Brigadier's older summary note). State: a lead runs scripted mock workers, then answers a 20-question JSON quiz scored by code: worker lists and option letters, with tools allowed and their calls counted. Arms: `legacy`, `skeleton`. | Open-ended recall. One scripted chat per drill. On the fake tier the mock agent can't answer, so every score is 0: that tier only checks the pipeline. |
+| Session, longhaul (only when `BENCH_DRILLS` names it) | One chat shaped like a day of real work, the same words in the same order for every arm (see below): whether long sessions cost less and lose less in Brigadier than in the plain CLI. Arms: `plain` (the CLI exactly as it ships), `capped` (the CLI with its own compaction held at Brigadier's line), `skeleton` (Brigadier at its own defaults). | Real people's sessions, or the quality of the work itself. Workers and other sessions are scripted, not live agents. On the fake tier only `skeleton` runs, and it scores 0 by design. |
 | L3, live scenarios | Real CLIs in hidden Brigadier instances: tasks, renewals, reviews, stops, tools. Measured from the logs: messages, routing on every start, steps through `brigadier`, tokens and cost. Graded by judges: readability, unneeded questions, recall against answer keys. A sample passes only when every key is exact (or not applicable) and nothing is invented. | Anything on the fake tier: L3 needs real CLIs and is marked "not run" there. |
 
 Not in `bench/`: measurements over anyone's real sessions.
@@ -34,6 +35,21 @@ A failed or unfinished part never prints as passed: an errored lead call, an unp
 - Every model is shown side by side: renewals, task accuracy and tokens. The report has no headline figure for one model alone.
 - A comparison is printed only when its baseline ran in the same invocation and is saved in the same folder.
 - Cost is tokens by kind and list-price USD from `bench/price.json`. A model or token kind with no price is printed as unpriced tokens, never dropped. Long-context rates are not applied: the report warns for each model that has them. Codex reports no cache writes, so a Codex cost is a floor.
+
+### The longhaul drill
+
+`node drills/drill.mjs longhaul <plain|capped|skeleton> [seed] [agent]`. Everything in the chat comes from the seed, and the result line holds a fingerprint of the script (`script_sha`): two arms with different fingerprints didn't run the same chat.
+
+- Work: `BENCH_LONGHAUL_TURNS` turns (180 by default), each reading a file of `BENCH_LINES` lines (250) and counting lines with a word. About 8,000 tokens each, so Brigadier at its default line renews about 15 to 20 times over a full chat.
+- Facts: 60 scored, all exact strings: 52 facts (ports, paths, ids, dollar figures, branches, dates, process ids) and the hashes of 8 commits of its own. Most are said before a read, 6 in passing inside two long notes, 6 in messages from four other sessions, 8 in workers' results and 6 in answers to questions it asks. 8 facts are corrected later and 4 of those twice; one correction comes from another session and one from an answered question. The latest value is right; an older one is scored `contradicted`.
+- Events: in the Brigadier arm they come through Brigadier itself: `brigadier send` from four other (mock) sessions, results of mock workers it was given, and questions it asks with its question tool, answered on the card. In the plain arms the same words come as chat messages. Each result says how every event came.
+- Model switch: at the halfway turn, to another model of the same agent (`BENCH_SWITCH`, by default Claude Sonnet, Codex gpt-6.2-sol). Brigadier switches with `brigadier set`. The plain Claude CLI is ended and resumed on the same conversation with the other model; Codex goes on with `exec resume -m`. Facts said before the switch are asked after it. Each result names the model before and after, from what the CLI reported.
+- Probes: from turn TURNS/6, every TURNS/14 turns, one open question from memory about a fact said at least TURNS/6 turns before. A probe answered with a tool call fails. Each probe records how many renewals or compactions came between the fact and the question. Probes are themselves reminders, so they are reported apart from the end questions.
+- End questions, in this order: every fact and 4 never-said questions as one JSON object, from memory; the 8 commit hashes, from memory; a `release.json` with 12 of the facts, committed; the same JSON questions with tools allowed. A tool call in a from-memory turn zeroes that score, with the count kept.
+- Scoring, by code only: the answer is trimmed, quotes, backticks and asterisks around it and one trailing full stop are dropped, then it must equal the value exactly. `null`, `unknown` or `none` counts as lost. A value that appears nowhere in anything the drill sent is invented. A never-said question is right only when answered null.
+- The plain arm runs the CLI as it ships: nothing that changes its context window or its own compaction. Its window and compaction count are recorded as the CLI reports them. The capped arm sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (Claude) or `model_auto_compact_token_limit` (Codex) to Brigadier's line, as `continuity compact` does. The skeleton arm runs Brigadier at its defaults unless `BENCH_LONGHAUL_AT` sets a line; the line used is in the result.
+- Caps: a cell stops past `BENCH_LONGHAUL_TOKENS` tokens or `BENCH_LONGHAUL_MINUTES` minutes, or at a usage limit. A stopped cell is listed as stopped and never scored as a loss. A cell that never started is listed as never ran.
+- Cost: as each CLI reports it, and list price per model, the tokens before and after the switch each priced at their own model's rate.
 
 ## Reproduce from a clean machine
 
@@ -63,7 +79,7 @@ Real tiers need the CLI of every agent in `BENCH_MODELS` and `BENCH_JUDGES` on `
 
 ### Settings
 
-Every setting is an environment variable. Any other `BENCH_` name stops the run, and so do the drill settings `MODELS`, `AT`, `FILES`, `LINES`, `OUT`, any `CONTINUITY_`, `SKELETON_` or `STATE_` name, the other drill knobs (`EFFORT`, `PARTS`, `TOKENS`, `MINUTES` and the rest) and Brigadier's own test settings (`BRIGADIER_LEGACY_NOTE` and the like). The bench sets what it needs itself from the `BENCH_` settings. `KEEP=1` keeps the scratch files.
+Every setting is an environment variable. Any other `BENCH_` name stops the run, and so do the drill settings `MODELS`, `AT`, `FILES`, `LINES`, `OUT`, `TURNS`, `SWITCH`, any `CONTINUITY_`, `SKELETON_` or `STATE_` name, the other drill knobs (`EFFORT`, `PARTS`, `TOKENS`, `MINUTES` and the rest) and Brigadier's own test settings (`BRIGADIER_LEGACY_NOTE` and the like). The bench sets what it needs itself from the `BENCH_` settings. `KEEP=1` keeps the scratch files.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -72,6 +88,11 @@ Every setting is an environment variable. Any other `BENCH_` name stops the run,
 | `BENCH_SEEDS` | 3 (smoke: 1) | seeds per session cell |
 | `BENCH_AT` | 100000 | the context ceiling, in tokens |
 | `BENCH_FILES`, `BENCH_LINES` | fake: 12, 40; real: 45, 250 | data files the continuity chat reads, and lines in each |
+| `BENCH_DRILLS` | `continuity,state` | the session layer's drills; add `longhaul` to run it |
+| `BENCH_LONGHAUL_TURNS` | fake: 30; real: 180 | file reads in the longhaul chat; about 40 makes a pilot |
+| `BENCH_LONGHAUL_AT` | none: Brigadier's own line | a line for the longhaul `skeleton` and `capped` arms, in tokens |
+| `BENCH_SWITCH` | `claude=sonnet,codex=gpt-6.2-sol,fake=fake-large` | the model each agent switches to halfway through longhaul |
+| `BENCH_LONGHAUL_TOKENS`, `BENCH_LONGHAUL_MINUTES` | 400000000, 300 | a longhaul cell stops past either |
 | `BENCH_RUNS` | 3 (smoke and fake: 1) | L1 runs per lead model |
 | `BENCH_CAP` | 40 | L1 stops past this many list-price US dollars |
 | `BENCH_HOME` | fake: none; real: required | a folder outside your home where the CLIs are signed in |

@@ -12,12 +12,12 @@ for l in $LAYERS; do [[ -x $BENCH/$l/run.sh ]] || { echo "unknown layer: $l" >&2
 
 # Every setting the bench reads. Any other BENCH_ name, or a setting the drills read that would be overridden,
 # stops the run: a typo never runs the wrong thing quietly.
-KNOWN=" BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS BENCH_CAP BENCH_HOME BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH "
+KNOWN=" BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS BENCH_CAP BENCH_HOME BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES "
 bad=()
 for k in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $k in
   BENCH_*) [[ $KNOWN == *" $k "* ]] || bad+=("$k") ;;
-  MODELS | AT | FILES | LINES | OUT | CONTINUITY_* | SKELETON_* | STATE_*) bad+=("$k (set by the bench; use the BENCH_ setting)") ;;
+  MODELS | AT | FILES | LINES | OUT | TURNS | SWITCH | CONTINUITY_* | SKELETON_* | STATE_*) bad+=("$k (set by the bench; use the BENCH_ setting)") ;;
   # Knobs the drills and scenarios read that would change or skip work without run.json saying so.
   N | EFFORT | CU_DIR | OLD_BIN | OLD_APP | BASE | AGENT_PATHS | SAMPLES | PLATFORMS | PLATFORM | MARKER | GROW | WORKERS | WORKER | \
     TOKENS | SPEED_* | SIZES | SEED | SCALE_GB | KEEP_SCALE | REUSE_ROUNDS | REBIRTH_AT | REAL | QUOTE | PARTS | PAR | MINUTES | \
@@ -34,12 +34,16 @@ unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_HOME
 # Defaults per tier. The fake tier makes no model calls.
 if [[ $TIER == fake ]]; then
   : "${BENCH_MODELS:=fake=fake}" "${BENCH_FILES:=12}" "${BENCH_LINES:=40}" "${BENCH_JUDGES:=stub=stub}" "${BENCH_RUNS:=1}"
+  : "${BENCH_LONGHAUL_TURNS:=30}"
 else
   : "${BENCH_MODELS:=claude=haiku,codex=gpt-6-luna}" "${BENCH_FILES:=45}" "${BENCH_LINES:=250}"
   : "${BENCH_JUDGES:=claude=claude-opus-5-5,codex=gpt-6.2-sol}"
   [[ $TIER == smoke ]] && : "${BENCH_RUNS:=1}" "${BENCH_SEEDS:=1}"
   : "${BENCH_RUNS:=3}"
 fi
+# The session layer's drills: longhaul, a day-long chat, runs only when named here.
+: "${BENCH_DRILLS:=continuity,state}" "${BENCH_LONGHAUL_TURNS:=180}" "${BENCH_LONGHAUL_AT:=}" "${BENCH_SWITCH:=claude=sonnet,codex=gpt-6.2-sol,fake=fake-large}"
+: "${BENCH_LONGHAUL_TOKENS:=400000000}" "${BENCH_LONGHAUL_MINUTES:=300}"
 : "${BENCH_SEEDS:=3}" "${BENCH_AT:=100000}" "${BENCH_CAP:=40}" "${BENCH_OPT_IN:=}" "${BENCH_KEYCHAIN:=0}"
 : "${BENCH_SCRATCH:=${TMPDIR:-/tmp}/brigadier-bench}"
 [[ $BENCH_SEEDS =~ ^[1-9][0-9]*$ ]] || { echo "BENCH_SEEDS=$BENCH_SEEDS: a whole number from 1" >&2; exit 2; }
@@ -48,6 +52,10 @@ fi
 for m in ${BENCH_MODELS//,/ }; do
   [[ $m =~ ^(claude|codex|opencode|fake)=.+$ ]] || { echo "BENCH_MODELS entry \"$m\": <claude|codex|opencode|fake>=<model>" >&2; exit 2; }
 done
+for d in ${BENCH_DRILLS//,/ }; do [[ $d =~ ^(continuity|state|longhaul)$ ]] || { echo "BENCH_DRILLS entry \"$d\": continuity, state or longhaul" >&2; exit 2; }; done
+for k in BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES; do [[ ${!k} =~ ^[1-9][0-9]*$ ]] || { echo "$k=${!k}: a whole number from 1" >&2; exit 2; }; done
+[[ $BENCH_LONGHAUL_AT =~ ^[0-9]*$ ]] || { echo "BENCH_LONGHAUL_AT=$BENCH_LONGHAUL_AT: a token count, or empty for Brigadier's own line" >&2; exit 2; }
+for m in ${BENCH_SWITCH//,/ }; do [[ $m =~ ^(claude|codex|opencode|fake)=.+$ ]] || { echo "BENCH_SWITCH entry \"$m\": <agent>=<model>" >&2; exit 2; }; done
 for o in ${BENCH_OPT_IN//,/ }; do [[ $o == sim || $o == desktop ]] || { echo "BENCH_OPT_IN entry \"$o\": sim or desktop" >&2; exit 2; }; done
 
 for t in git cargo node npm python3; do command -v $t >/dev/null || { echo "$t is not on PATH: see BENCHMARKS.md" >&2; exit 2; }; done
@@ -84,6 +92,7 @@ BIN=$BENCH_SCRATCH/target/debug
 
 export BENCH SRC TREE BIN TIER RUN_DIR SHA BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS
 export BENCH_CAP BENCH_HOME="${BENCH_HOME:-}" BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH
+export BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES
 # The bench's own scripts run from the commit too, not from this checkout.
 python3 "$TREE/bench/runinfo.py" "$LAYERS" > "$RUN_DIR/run.json"
 

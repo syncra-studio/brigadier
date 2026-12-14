@@ -5,6 +5,8 @@
 #   legacy (Brigadier's old summary note)
 #   state: skeleton (Brigadier today), legacy (the old summary note); workers are scripted mock agents, the lead is the
 #   model under test
+#   longhaul (only when BENCH_DRILLS names it): plain (the CLI as shipped), capped (the CLI's own compaction at
+#   Brigadier's line), skeleton (Brigadier at its own defaults): one day-long chat with a model switch halfway
 # The model and the ceiling each run uses are the ones run.json names: MODELS=<agent>=<model> and AT, read by the
 # drill, which refuses any other spelling. Env from bench.sh. Writes raw/<cell>.jsonl, the transcripts and raw
 # answers under raw/<cell>/, and metrics.json.
@@ -24,24 +26,38 @@ cell() { # <kind> <arm> <agent> <model> <seed>
     echo "{\"drill\": \"continuity\", \"arm\": \"compact\", \"seed\": $5, \"backend\": \"fake\", \"result\": \"not run\", \"why\": \"the plain CLI's own compaction needs a real CLI\"}" > "$RAW/$name.jsonl"
     return
   fi
-  local t=$SECONDS
-  env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" AT="$BENCH_AT" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
+  local t=$SECONDS at=(AT="$BENCH_AT")
+  # longhaul's line is Brigadier's own unless the run sets one; its length, switch and caps are the run's.
+  [[ $1 == longhaul ]] && at=(${BENCH_LONGHAUL_AT:+AT="$BENCH_LONGHAUL_AT"} TURNS="$BENCH_LONGHAUL_TURNS" SWITCH="$BENCH_SWITCH"
+    TOKENS="$BENCH_LONGHAUL_TOKENS" MINUTES="$BENCH_LONGHAUL_MINUTES")
+  env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" "${at[@]}" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
     DRILL_ROOT="$SCR/$name/root" BIN="$bin" node "$TREE/drills/drill.mjs" "$1" "$2" "$5" "$3" > "$RAW/$name.jsonl" 2> "$RAW/$name.err"
   local c=$?
   echo "$name: exit $c in $((SECONDS - t)) s"
   ((c == 0)) || touch "$SCR/failed"
 }
 
+DRILLS=,${BENCH_DRILLS:-continuity,state},
+# Every cell this run means to run, so the report names any that never did.
+python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $(for m in ${BENCH_MODELS//,/ }; do for seed in $(seq 1 "$BENCH_SEEDS"); do
+  [[ $DRILLS == *,continuity,* ]] && echo continuity-{compact,skeleton,legacy}-${m%%=*}-$seed
+  [[ $DRILLS == *,state,* ]] && echo state-{legacy,skeleton}-${m%%=*}-$seed
+  [[ $DRILLS == *,longhaul,* ]] && echo longhaul-{plain,capped,skeleton}-${m%%=*}-$seed
+done; done) > "$OUT/planned.json"
 for m in ${BENCH_MODELS//,/ }; do
   agent=${m%%=*} model=${m#*=}
   for seed in $(seq 1 "$BENCH_SEEDS"); do
-    for arm in compact skeleton legacy; do
+    [[ $DRILLS == *,continuity,* ]] && for arm in compact skeleton legacy; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell continuity $arm "$agent" "$model" "$seed" &
     done
-    for arm in legacy skeleton; do
+    [[ $DRILLS == *,state,* ]] && for arm in legacy skeleton; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell state $arm "$agent" "$model" "$seed" &
+    done
+    [[ $DRILLS == *,longhaul,* ]] && for arm in plain capped skeleton; do
+      while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
+      cell longhaul $arm "$agent" "$model" "$seed" &
     done
   done
 done

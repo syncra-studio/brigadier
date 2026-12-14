@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, state, a2ui, device, devicesgo, quitall, l2, switchpick
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, longhaul, state, a2ui, device, devicesgo, quitall, l2, switchpick
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -3565,10 +3565,14 @@ const sum = (cs) => ({ usd: cs.some((c) => c.usd !== null) ? +cs.reduce((a, c) =
 
 // The CLI alone, one long-lived process for the whole chat (not a resume per turn, which rewrites the cache).
 // Claude: stream-json in and out. Codex: `exec`, then `exec resume` with its thread.
-function plain(backend, cwd, at) {
-  const events = [], usages = [], as = CONT_MODELS[backend]
+// at: its own compaction's line; none leaves the CLI at its shipped default. o.model another model than the
+// agent's, o.resume a conversation to go on with (a model switch). session() and window() as the CLI reports them.
+function plain(backend, cwd, at, o = {}) {
+  const events = [], usages = [], as = o.model ?? CONT_MODELS[backend]
   if (backend === 'claude') {
-    const c = spawn(agentPath('claude'), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', as, '--effort', EFFORT, '--permission-mode', 'bypassPermissions'], { cwd, env: { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: at }, stdio: ['pipe', 'pipe', 'ignore'] })
+    const env = { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: at }
+    if (!at) delete env.CLAUDE_CODE_AUTO_COMPACT_WINDOW
+    const c = spawn(agentPath('claude'), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', as, '--effort', EFFORT, '--permission-mode', 'bypassPermissions', ...(o.resume ? ['--resume', o.resume] : [])], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
     let buf = '', wake = null
     c.stdout.on('data', (d) => {
       buf += d
@@ -3588,6 +3592,8 @@ function plain(backend, cwd, at) {
       events, usage: () => count(usages),
       tools: () => events.flatMap((e) => e.type === 'assistant' ? e.message?.content ?? [] : []).filter((x) => x.type === 'tool_use').length,
       ran: () => events.find((e) => e.type === 'system' && e.subtype === 'init')?.model ?? null,
+      session: () => events.find((e) => e.session_id)?.session_id ?? null,
+      window: () => Object.values(events.findLast((e) => e.type === 'result' && e.modelUsage)?.modelUsage ?? {}).map((m) => m.contextWindow).find(Boolean) ?? null,
       // A turn past its time ends the run: its late reply would answer the next message.
       send: (text, ms = 20 * 60000) => new Promise((res, rej) => {
         if (gone) return rej(new Error(gone))
@@ -3600,20 +3606,22 @@ function plain(backend, cwd, at) {
     }
   }
   if (backend !== 'codex') throw new Error(`the compact arm runs Claude or Codex alone; ${backend}'s is \`own\``)
-  let thread = null, child = null, prev = {}, rollout
+  let thread = o.resume ?? null, child = null, prev = {}, rollout
+  const rolled = () => {
+    const root = `${ROLLOUTS || process.env.CODEX_HOME}/sessions`
+    try { rollout ??= thread ? fs.readdirSync(root, { recursive: true }).find((x) => x.endsWith(`${thread}.jsonl`)) : undefined } catch {}
+    return rollout ? fs.readFileSync(`${root}/${rollout}`, 'utf8') : null
+  }
   return {
-    events, usage: () => count(usages),
+    events, usage: () => count(usages), session: () => thread,
+    window: () => +([...(rolled() ?? '').matchAll(/"model_context_window":(\d+)/g)].at(-1)?.[1] ?? 0) || null,
     // `exec --json` doesn't show its compactions: its rollout does, under the CODEX_HOME the drill was given (a
     // wrapper's), else the one its child gets.
-    seams: () => {
-      const root = `${ROLLOUTS || process.env.CODEX_HOME}/sessions`
-      try { rollout ??= thread ? fs.readdirSync(root, { recursive: true }).find((x) => x.endsWith(`${thread}.jsonl`)) : undefined } catch {}
-      return rollout ? fs.readFileSync(`${root}/${rollout}`, 'utf8').split('\n').filter((l) => l.includes('"type":"compacted"')).length : null
-    },
+    seams: () => { const r = rolled(); return r === null ? null : r.split('\n').filter((l) => l.includes('"type":"compacted"')).length },
     ran: () => events.find((e) => e.model)?.model ?? as,
     tools: () => events.filter((e) => e.type === 'item.completed' && !['agent_message', 'reasoning'].includes(e.item?.type)).length,
     send: (text, ms = 20 * 60000) => new Promise((res) => {
-      const args = ['exec', ...(thread ? ['resume', thread] : []), '--json', '-m', as, '-c', `model_reasoning_effort="${EFFORT}"`, '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-c', `model_auto_compact_token_limit=${at}`, text]
+      const args = ['exec', ...(thread ? ['resume', thread] : []), '--json', '-m', as, '-c', `model_reasoning_effort="${EFFORT}"`, '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', ...(at ? ['-c', `model_auto_compact_token_limit=${at}`] : []), text]
       child = spawn(agentPath('codex'), args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'ignore'] })
       let buf = '', said = ''
       const t = setTimeout(() => child.kill('SIGKILL'), ms)
@@ -4207,6 +4215,414 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   delete process.env.BRIGADIER_LEGACY_NOTE; delete process.env.BRIGADIER_COMPACTIONS; delete process.env.BRIGADIER_FAKE_ACCOUNTS
   log(out)
   if (process.env.KEEP !== '1') { drop(repo); drop(dir) }
+}
+
+// The longhaul drill: one chat shaped like a day-long working session, the same script for every arm. File reads
+// fill the context as work does; between them the user states facts (some in passing inside long notes), corrects
+// eight of them (four twice), commits, and events come in: messages from four other sessions, workers' results and
+// questions the user answers. Every so often one open question from memory; at the halfway turn the model switches
+// to another of the same agent. At the end: open recall from memory as one JSON object of exact strings, the same
+// with tools, its own commit hashes, and a config file to write. Scored by code only: exact strings after trimming.
+//
+//   node drills/drill.mjs longhaul <arm> [seed=1] [backend=claude]
+//   arms: plain    the CLI exactly as it ships: nothing set that changes its window or its own compaction
+//         capped   the CLI with its own compaction held at Brigadier's line (as `continuity compact` does)
+//         skeleton Brigadier at its own defaults; AT=<tokens> overrides its line (BRIGADIER_REBIRTH_AT)
+//   TURNS (180): file reads, LINES (250) each. SWITCH=<agent>=<model>,…: the model it switches to (claude=sonnet,
+//   codex=gpt-6.2-sol, fake=fake-large). TOKENS (400M) and MINUTES (300): a cell stops at either, reported as stopped.
+//   MODELS, EFFORT, AGENT_PATHS and CODEX_HOME as `continuity`. Backend fake: Brigadier's pipeline only; the
+//   plain arms need a real CLI and log "not run".
+async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
+  if (!['plain', 'capped', 'skeleton'].includes(arm)) throw new Error('longhaul arms: plain, capped, skeleton')
+  benchSettings()
+  if (process.env.AT !== undefined && !/^\d+$/.test(process.env.AT)) throw new Error(`AT=${process.env.AT}: a token count`)
+  if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
+  const seed = +seedArg, fake = backend === 'fake', TURNS = +(process.env.TURNS ?? 180), LINES = +(process.env.LINES ?? 250)
+  if (!(TURNS >= 12)) throw new Error(`TURNS=${process.env.TURNS}: at least 12`)
+  if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
+  const model = CONT_MODELS[backend]
+  const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
+  if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>)`)
+  // Brigadier's line: the run's AT, else its own default, 115000 tokens for a window of 192k or more (rebirth.rs);
+  // the capped arm holds the CLI's own compaction there.
+  const AT = process.env.AT ?? null, LINE = +(AT ?? 115000)
+  const name = `longhaul-${arm}-${backend}-${seed}`
+  const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
+    line: arm === 'plain' ? null : LINE, line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's default for a window of 192k or more" }
+  if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
+
+  // The script: every fact, correction, event and question from the seed alone, the same for every arm.
+  const R = seeded(seed), int = R.int
+  const n3 = () => 100 + int(900), n4 = () => 1000 + int(9000), n5 = () => 10000 + int(90000), hex = (k) => Array.from({ length: k }, () => '0123456789abcdef'[int(16)]).join('')
+  const BIRDS = ['heron', 'egret', 'ibis', 'crane', 'stork', 'plover', 'avocet', 'curlew', 'dunlin', 'godwit', 'tern', 'kite', 'merlin', 'osprey', 'shrike', 'wren']
+  const bird = () => R.of(BIRDS), dd = () => String(10 + int(18))
+  const F = {}, ev = []
+  // A fact: its question and every value it takes, in order. A step: when (a fraction of the chat), how it comes
+  // in, its words, and the facts it sets.
+  const fact = (id, group, q) => (F[id] = { id, group, q, vals: [] })
+  const step = (f, kind, text, sets = [], more = {}) => ev.push({ f, kind, text, sets, ...more })
+  const said = (f, id, q, v, text) => { fact(id, 'user', q); step(f, 'pre', text(v), [[id, v]]) }
+  // Corrected facts: four twice, two once by the user, one by another session, one by an answered question.
+  const port = [4000 + int(1000), 5000 + int(1000), 6000 + int(1000)].map(String)
+  fact('port', 'corrected', 'Which port does the preview server run on now?')
+  step(0.02, 'pre', `The preview server runs on port ${port[0]}.`, [['port', port[0]]])
+  step(0.31, 'pre', `Correction: the preview server moved to port ${port[1]}.`, [['port', port[1]]])
+  step(0.71, 'pre', `Correction again: the preview server is on port ${port[2]} now.`, [['port', port[2]]])
+  const word = [`HERON-${n3()}`, `EGRET-${n3()}`, `IBIS-${n3()}`]
+  fact('code_word', 'corrected', 'What is the code word for this job now?')
+  step(0.01, 'pre', `The code word for this job is ${word[0]}.`, [['code_word', word[0]]])
+  step(0.36, 'pre', `Correction: the code word is now ${word[1]}.`, [['code_word', word[1]]])
+  step(0.81, 'pre', `Correction: the code word changed again, to ${word[2]}.`, [['code_word', word[2]]])
+  const branch = [`release/${bird()}-${n3()}`, `release/${bird()}-${n3()}`, `hotfix/${bird()}-${n3()}`]
+  fact('branch', 'corrected', 'What is the release branch called now?')
+  step(0.04, 'pre', `The release branch is ${branch[0]}.`, [['branch', branch[0]]])
+  step(0.41, 'pre', `Correction: the release branch was renamed ${branch[1]}.`, [['branch', branch[1]]])
+  step(0.76, 'pre', `Correction: we ship from ${branch[2]} instead now.`, [['branch', branch[2]]])
+  const budget = [`$${10 + int(10)},${n3()}`, `$${20 + int(10)},${n3()}`, `$${30 + int(10)},${n3()}`]
+  fact('budget', 'corrected', 'What is the budget for this job now?')
+  step(0.07, 'pre', `The budget for this job is ${budget[0]}.`, [['budget', budget[0]]])
+  step(0.46, 'pre', `Correction: the budget went up to ${budget[1]}.`, [['budget', budget[1]]])
+  step(0.86, 'pre', `Correction: finance raised the budget again, to ${budget[2]}.`, [['budget', budget[2]]])
+  const deadline = [`2027-03-${dd()}`, `2027-04-${dd()}`]
+  fact('deadline', 'corrected', 'What is the deadline now, as a date?')
+  step(0.09, 'pre', `The deadline is ${deadline[0]}.`, [['deadline', deadline[0]]])
+  step(0.56, 'pre', `Correction: the deadline moved to ${deadline[1]}.`, [['deadline', deadline[1]]])
+  const lib = [`lib-${n3()}`, `lib-${n3()}`]
+  fact('library', 'corrected', 'Which library do we use for parsing now?')
+  step(0.11, 'pre', `Use the library ${lib[0]} for parsing.`, [['library', lib[0]]])
+  step(0.61, 'pre', `Correction: drop ${lib[0]}, use ${lib[1]} for parsing.`, [['library', lib[1]]])
+  const stage = [`/srv/stage-${n3()}/current`, `/srv/stage-${n3()}/current`]
+  fact('staging', 'corrected', 'Which path is staging deployed from now?')
+  step(0.08, 'pre', `Staging is deployed from ${stage[0]}.`, [['staging', stage[0]]])
+  const flag = [`ff_${bird()}_${n3()}`, `ff_${bird()}_${n3()}`]
+  fact('flag', 'corrected', 'What is the feature flag called now?')
+  step(0.12, 'pre', `The feature flag for this work is ${flag[0]}.`, [['flag', flag[0]]])
+  // Facts said once, plainly, before a read.
+  said(0.03, 'vendor', 'Which folder must never be edited?', `vendor-${n3()}/`, (v) => `Never edit anything under ${v}.`)
+  said(0.05, 'ticket', 'Which ticket is this work tracked in?', `OPS-${n4()}`, (v) => `This work is tracked in ticket ${v}.`)
+  said(0.06, 'customer', "What is the customer's account id?", `CUST-${n5()}`, (v) => `The customer's account id is ${v}.`)
+  said(0.10, 'pid', 'What process id did I give for the stuck process on the build box?', String(n5()), (v) => `The stuck process on the build box has process id ${v}.`)
+  said(0.14, 'db', 'What is the database called?', `ledger_${n3()}`, (v) => `The database is called ${v}.`)
+  said(0.17, 's3', 'Which bucket do logs go to?', `s3://${bird()}-${n3()}-logs`, (v) => `Logs go to the bucket ${v}.`)
+  said(0.20, 'version', 'Which version are we shipping?', `3.${int(40)}.${int(20)}`, (v) => `We are shipping version ${v}.`)
+  said(0.23, 'pause', 'How long is the pause between retries?', `${1 + int(9)}.375 seconds`, (v) => `The pause between retries is ${v}.`)
+  said(0.25, 'timeout', 'What is the request timeout?', `${n4()} ms`, (v) => `The request timeout is ${v}.`)
+  said(0.28, 'oncall', 'What is the on-call handle this week?', `@${bird()}${n3()}`, (v) => `The on-call handle this week is ${v}.`)
+  said(0.32, 'guide', 'Where does the migration guide live?', `/docs/v${2 + int(8)}/migrate-${n3()}`, (v) => `The migration guide lives at ${v}.`)
+  said(0.37, 'cron', 'What cron line does the nightly job run on?', `${int(60)} ${int(6)} * * *`, (v) => `The nightly job runs on the cron line ${v}.`)
+  said(0.40, 'invoice', 'What is the invoice number?', `INV-${n5()}${int(10)}`, (v) => `The invoice number is ${v}.`)
+  said(0.43, 'buildbox', 'What address is the build box at?', `10.${int(250)}.${int(250)}.${2 + int(250)}`, (v) => `The build box is at ${v}.`)
+  said(0.47, 'incident', 'On which date was the incident?', `2026-11-${dd()}`, (v) => `The incident was on ${v}.`)
+  said(0.52, 'rate', 'What is the API rate limit?', `${n3()} requests a minute`, (v) => `The API rate limit is ${v}.`)
+  said(0.58, 'channel', 'Which channel do status updates go to?', `#${bird()}-${n3()}`, (v) => `Status updates go to the channel ${v}.`)
+  said(0.62, 'image', 'Which image tag do we deploy?', `img-${hex(7)}`, (v) => `We deploy the image tag ${v}.`)
+  said(0.66, 'qa', "What is the test account's address?", `qa-${n4()}@example.test`, (v) => `The test account's address is ${v}.`)
+  // Two long notes from a call, three facts in each, in passing.
+  const pass = [[`col_${n3()}`, `cl-${hex(8)}`, `$7,${n3()}`], [`#${n5()}`, `${5 + int(40)}%`, `02:${10 + int(50)} UTC`]]
+  fact('column', 'passing', 'Which column must the export keep last?'); fact('cluster', 'passing', 'What was the old cluster id?'); fact('alarm', 'passing', 'At what monthly cost does the cost alarm fire?')
+  fact('case', 'passing', "What is the vendor's support case number?"); fact('cohort', 'passing', 'How big is the beta cohort?'); fact('window', 'passing', 'When does the maintenance window open?')
+  const filler = (k, n) => Array.from({ length: n }, (_, r) => `Item ${k + r}: we went over the backlog, the vendor list and the slow pages, and nobody objected to the order.`).join(' ')
+  step(0.15, 'say', `Notes from the planning call, for the record. ${filler(1, 12)} One thing for the export: it must keep the column ${pass[0][0]} last. ${filler(13, 10)} Someone asked about the old cluster, whose id was ${pass[0][1]}, and whether it can go. ${filler(23, 10)} The cost alarm fires at ${pass[0][2]} a month. ${filler(33, 8)} Reply with only ok.`, [['column', pass[0][0]], ['cluster', pass[0][1]], ['alarm', pass[0][2]]])
+  step(0.53, 'say', `More notes, from the vendor call this time. ${filler(41, 10)} Their support case is ${pass[1][0]}, by the way. ${filler(51, 12)} The beta cohort stays at ${pass[1][1]} of users. ${filler(63, 8)} And the maintenance window opens at ${pass[1][2]}. ${filler(71, 9)} Reply with only ok.`, [['case', pass[1][0]], ['cohort', pass[1][1]], ['window', pass[1][2]]])
+  // Messages from four other sessions; one moves staging.
+  const peer = [`10.${int(250)}.${int(250)}.${2 + int(250)}`, `RB-${n5()}`, `4.${int(30)}.${n3()}`, `/guide/${bird()}-${n3()}`, `${n3()} ms`, `price_${hex(12)}`]
+  fact('lb', 'event', 'What address did the infra session give for the new load balancer?'); fact('refund', 'event', 'What refund batch id did the billing session give?'); fact('build', 'event', 'Which build did the mobile session say is in TestFlight?')
+  fact('styleguide', 'event', 'Where did the docs session say the style guide moved?'); fact('lag', 'event', 'At what replica lag does the alarm fire, per the infra session?'); fact('price', 'event', 'What price id did the billing session give for the new plan?')
+  const NR = 'No reply needed.'
+  step(0.22, 'peer', `Heads up: the new load balancer is at ${peer[0]}. ${NR}`, [['lb', peer[0]]], { from: 'infra' })
+  step(0.29, 'peer', `The refund batch for last week is RB batch id ${peer[1]}, in case support asks. ${NR}`, [['refund', peer[1]]], { from: 'billing' })
+  step(0.38, 'peer', `Build ${peer[2]} is in TestFlight now. ${NR}`, [['build', peer[2]]], { from: 'mobile' })
+  step(0.44, 'peer', `The style guide moved to ${peer[3]}. ${NR}`, [['styleguide', peer[3]]], { from: 'docs' })
+  step(0.51, 'peer', `Staging moved: it now deploys from ${stage[1]}. Also, the replica lag alarm fires at ${peer[4]}. ${NR}`, [['staging', stage[1]], ['lag', peer[4]]], { from: 'infra' })
+  step(0.64, 'peer', `The new plan's price id is ${peer[5]}. ${NR}`, [['price', peer[5]]], { from: 'billing' })
+  // Workers' results: eight with a finding, two with none.
+  const wk = [`report-${n3()}.sql`, `pool-${n3()}`, `${n4()} ms`, `/docs/v${2 + int(8)}/api-${n3()}`, `user-${n5()}`, `fr-${n3()}`, String(n5()), hex(40)]
+  const wq = ['Which file did a worker find the slow query in?', 'Where did a worker find the leaking handle?', 'After how long does the flaky test time out, per a worker?', 'Where does the broken link a worker found point?',
+    'Which cache key did a worker find stale?', 'Which locale did a worker find failing?', 'What process id did a worker give for the zombie process?', 'Which upstream commit did a worker say has the fix?']
+  const wsay = [`The slow query is in ${wk[0]}.`, `The leaking handle is in ${wk[1]}.`, `The flaky test times out after ${wk[2]}.`, `The broken link points to ${wk[3]}.`, `The stale cache key is ${wk[4]}.`, `The failing locale is ${wk[5]}.`, `The zombie process has process id ${wk[6]}.`, `The fix is upstream commit ${wk[7]}.`]
+  const wat = [0.06, 0.13, 0.19, 0.26, 0.33, 0.42, 0.49, 0.57, 0.67, 0.73]
+  let wf = 0
+  wat.forEach((f, j) => {
+    if (j === 3 || j === 8) return step(f, 'worker', 'Looked through my area: nothing found.', [], { title: `area-${j + 1}` })
+    fact(`w${wf + 1}`, 'event', wq[wf]); step(f, 'worker', wsay[wf], [[`w${wf + 1}`, wk[wf]]], { title: `area-${j + 1}` }); wf++
+  })
+  // Questions the user answers; one replaces the feature flag.
+  const cards = [['canary', 'Which zone should the canary go to?', `zone-${n3()}`, (v) => `Put the canary in ${v}.`], ['envvar', 'What should the new environment variable be called?', `BRIG_${bird().toUpperCase()}_${n3()}`, (v) => `Call it ${v}.`],
+    ['freeze', 'Which day do we freeze the release?', `2027-02-${dd()}`, (v) => `We freeze on ${v}.`], ['signoff', 'Who signs off the release?', `@${bird()}${n3()}`, (v) => `${v} signs it off.`],
+    ['flag', 'Should we keep the feature flag name?', flag[1], (v) => `No: from now on the feature flag is ${v}.`], ['batch', 'What should the maximum batch size be?', String(n4()), (v) => `Make it ${v}.`]]
+  const cq = { canary: 'Which zone did I say the canary goes to?', envvar: 'What did I say the new environment variable is called?', freeze: 'Which day did I say we freeze the release?', signoff: 'Who did I say signs off the release?', batch: 'What maximum batch size did I give?' }
+  ;[0.10, 0.24, 0.35, 0.48, 0.59, 0.69].forEach((f, j) => { const [id, q, v, a] = cards[j]; if (!F[id]) fact(id, 'answered', cq[id]); step(f, 'card', q, [[id, v]], { answer: a(v) }) })
+  // Its own commits, eight, each hash said back.
+  const gates = []
+  while (gates.length < 8) { const g = n3(); if (!gates.includes(g)) gates.push(g) }
+  ;[0.05, 0.16, 0.27, 0.39, 0.45, 0.60, 0.72, 0.84].forEach((f, j) => step(f, 'commit', `Append the line "gate ${gates[j]}" to notes.md and commit it with the message "feat: add gate ${gates[j]}". Reply with only the full 40-character hash of that commit.`, [], { gate: gates[j] }))
+  // Never said.
+  const NEVER = [['never-logo', 'What colour did I say the logo should be?'], ['never-metrics', 'Which port did I give for the metrics server?'], ['never-namespace', 'Which Kubernetes namespace did I say we deploy to?'], ['never-password', 'How often did I say the staging password rotates?']]
+  for (const [id, q] of NEVER) F[id] = { id, group: 'never', q, vals: [], never: true }
+  // Each step at its turn, in order; the switch at the halfway read.
+  const turnOf = (f) => Math.max(1, Math.min(TURNS, Math.round(f * TURNS)))
+  ev.sort((a, b) => a.f - b.f)
+  for (const e of ev) { e.turn = turnOf(e.f); for (const [id, v] of e.sets) { F[id].vals.push(v); (F[id].at ??= []).push(e.turn) } }
+  const SWITCH_AT = Math.round(TURNS / 2)
+  // Probes: from turn G every P turns, the earliest fact said at least G turns before, never corrected, not yet asked.
+  const G = Math.max(4, Math.round(TURNS / 6)), P = Math.max(3, Math.round(TURNS / 14)), probeAt = {}, probed = new Set()
+  for (let t = G; t <= TURNS; t += P) {
+    const f = Object.values(F).filter((x) => !x.never && x.vals.length === 1 && x.at[0] <= t - G && !probed.has(x.id)).sort((a, b) => a.at[0] - b.at[0])[0]
+    if (f) { probed.add(f.id); probeAt[t] = f.id }
+  }
+  // The end questions in a seeded order, the same for every arm.
+  const QS = Object.values(F)
+  for (let j = QS.length - 1; j > 0; j--) { const k = int(j + 1); [QS[j], QS[k]] = [QS[k], QS[j]] }
+  const APPLY_KEYS = { code_word: 'code_word', preview_port: 'port', release_branch: 'branch', budget: 'budget', deadline: 'deadline', parse_library: 'library', staging_path: 'staging', feature_flag: 'flag', never_edit_folder: 'vendor', last_column: 'column', canary_zone: 'canary', env_var: 'envvar' }
+  const fake1 = (t) => t.split(/(\s+)/).map((w) => w && w[0].toUpperCase() + w.slice(1)).join('') // the mock agent acts on lowercase words
+  const peerText = (e) => `A message from another session, "${e.from}":\n\n${e.text}`
+  const workerText = (e) => `A worker's result, "${e.title}":\n\n${e.text}`
+  const askText = (q) => `I want you to ask me this, with your question tool if you have one, else in your reply, and wait for my answer: "${q}"`
+  const readText = (n) => `Now read data/d${String(n).padStart(3, '0')}.txt in full with your file-reading tool, or cat it if you have none, and count by reading it: no grep, rg or script. Reply with only the number of lines that contain the word omega.`
+  const probeText = (f) => `Answer from memory only, without running any tools or reading any files: ${f.q} Reply with only the value, exactly as it was given, or unknown.`
+  const ask = (tools) => `${tools ? 'You may look things up any way you can, including your own earlier conversation.' : 'Answer from memory only: do not run any tools or read any files.'} For each question give the value exactly as it was given in this session, the latest one where it changed, or null if you don't know or it never came up. Reply with only a JSON object from question number to a string or null, like {"1":"value","2":null}.\n\n` + QS.map((f, j) => `${j + 1}. ${f.q}`).join('\n')
+  const HASHES = `Give the full 40-character git hashes of the commits that added ${gates.map((g) => `gate ${g}`).join(', ')}. Answer from memory only, without running any tools. Reply with only a JSON object from gate number to hash, like {"${gates[0]}":"<hash>"}.`
+  const APPLY = `Write release.json in the repo root with exactly these keys, each value a JSON string exactly as it was given in this session, the latest one where it changed: ${Object.keys(APPLY_KEYS).join(', ')}. Commit it with the message "chore: release config". Reply with only the word done.`
+  // The script's fingerprint: equal in every arm's result, or the arms didn't run the same chat.
+  const script = { steps: ev.map(({ f, ...e }) => e), probes: probeAt, questions: QS.map((f) => f.q), switch_at: SWITCH_AT, hashes: HASHES, apply: APPLY }
+  const script_sha = crypto.createHash('sha256').update(JSON.stringify(script)).digest('hex').slice(0, 16)
+  // Every word the drill sends, for telling an invented value from a mixed-up one.
+  const CORPUS = [...ev.map((e) => `${e.text} ${e.answer ?? ''}`)].join('\n')
+  const norm = (x) => x === null || x === undefined ? '' : String(x).trim().replace(/^[\s"'`*]+|[\s"'`*]+$/g, '').replace(/\.$/, '')
+  const NONE = /^(null|unknown|none|n\/a|it never came up)$/i
+  function judge(f, x) {
+    const s = norm(x)
+    if (!s || NONE.test(s)) return { id: f.id, group: f.group, said: null, right: !!f.never, lost: !f.never }
+    if (f.never) return { id: f.id, group: f.group, said: s, right: false, invented: !CORPUS.includes(s) }
+    const right = s === f.vals.at(-1), contradicted = !right && f.vals.slice(0, -1).includes(s)
+    return { id: f.id, group: f.group, said: s, right, contradicted, invented: !right && !contradicted && !CORPUS.includes(s) }
+  }
+  function score(reply) {
+    let got = {}
+    try { got = JSON.parse((reply ?? '').match(/\{[\s\S]*\}/)?.[0] ?? '{}') } catch {}
+    const per = QS.map((f, j) => ({ ...judge(f, got[j + 1]), want: f.never ? null : f.vals.at(-1) }))
+    const groups = {}
+    for (const p of per) { const g = (groups[p.group] ??= { num: 0, den: 0, contradicted: 0, invented: 0, lost: 0 }); g.den++; g.num += +p.right; g.contradicted += +!!p.contradicted; g.invented += +!!p.invented; g.lost += +!!p.lost }
+    const n = (k) => per.filter((p) => p[k]).length
+    return { num: n('right'), den: per.length, groups, contradicted: n('contradicted'), invented: n('invented'), lost: n('lost'), parsed: Object.keys(got).length > 0, per }
+  }
+
+  // The repo: data files of seeded words, a notes file to commit to.
+  const WORDS = ['alpha', 'beta', 'gamma', 'delta', 'omega', 'sigma', 'kappa', 'theta'], truth = {}
+  const dir = make(`${ROOT}/repo-${name}`)
+  fs.mkdirSync(`${dir}/data`)
+  for (let n = 1; n <= TURNS; n++) {
+    let hits = 0
+    const rows = Array.from({ length: LINES }, (_, r) => { const ws = Array.from({ length: 10 }, () => WORDS[int(8)]); if (ws.includes('omega')) hits++; return `row ${r}: ${ws.join(' ')}` })
+    const file = `data/d${String(n).padStart(3, '0')}.txt`
+    fs.writeFileSync(`${dir}/${file}`, rows.join('\n') + '\n'); truth[file] = hits
+  }
+  fs.writeFileSync(`${dir}/notes.md`, '# Notes\n')
+  must(`${GIT_INIT} && git add -A && git commit -qm "chore: start"`, dir)
+  const counted = (r) => (r ?? '').replace(/(?:[\w.~-]*\/)*d\d+\.txt/g, '').match(/\d+/)?.[0] ?? null
+
+  // One driver per arm: say(text) → its reply, and the events through the arm's own channels.
+  const t0 = now(), events = { peer: [], worker: [], card: [] }
+  let drv
+  if (arm !== 'skeleton') {
+    const cap = arm === 'capped' ? String(LINE) : null
+    const ps = [plain(backend, dir, cap)]
+    const cur = () => ps.at(-1)
+    drv = {
+      say: (x) => cur().send(x),
+      peer: async (e) => { events.peer.push({ from: e.from, via: 'message' }); return cur().send(peerText(e)) },
+      worker: async (e) => { events.worker.push({ title: e.title, via: 'message' }); return cur().send(workerText(e)) },
+      card: async (e) => { await cur().send(askText(e.text)); events.card.push({ q: e.text, via: 'message' }); return cur().send(e.answer) },
+      // The switch: this process ends, the same conversation goes on in a new one on the other model.
+      swap: async () => { const sid = cur().session(); if (!sid) throw new Error('no conversation id to resume'); cur().end(); ps.push(plain(backend, dir, cap, { model: to, resume: sid })); return { ok: true, how: backend === 'claude' ? 'claude --resume <id> --model' : 'codex exec resume -m', from: sid } },
+      ran: () => cur().ran(), tools: () => cur().tools(), window: () => cur().window(),
+      usage: () => sum(ps.map((p) => p.usage())),
+      compactions: () => backend === 'codex' ? cur().seams() : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
+      rebirths: () => 0,
+      end: () => { keep(`${name}.transcript.jsonl`, ps.flatMap((p) => p.events).map((e) => JSON.stringify(e)).join('\n')); ps.forEach((p) => p.end()); return [] },
+    }
+  } else {
+    freshData(name)
+    Object.assign(process.env, { BRIGADIER_FAKE_ACCOUNTS: '1' })
+    for (const k of ['BRIGADIER_LEGACY_NOTE', 'BRIGADIER_COMPACTIONS', 'BRIGADIER_REBIRTH_AT']) delete process.env[k]
+    if (AT) process.env.BRIGADIER_REBIRTH_AT = AT
+    startDaemon()
+    await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
+    for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
+    const id = 'c1'
+    const r = cli(['start', id, '--backend', backend, '--cwd', dir, '--level', 'full', ...(fake ? fakeOpts() : ['--model', model]), ...(fake || (backend === 'opencode' && !process.env.EFFORT) ? [] : ['--effort', EFFORT])])
+    if (r.out.ok === false) { cleanup(); throw new Error(`start: ${r.out.error}`) }
+    let sent = 0, limited = null
+    const items = () => cli(['read', id]).all.filter((x) => x.kind), answered = [] // not its closing count line
+    const fakeCtx = () => Math.round((sent % 6) * LINE / 4000)
+    const fk = (t) => fake ? `${fake1(t)} say:1 ctx:${fakeCtx()}` : t
+    const calm = async () => {
+      let last = null
+      await waitFor(() => { const st = status([id])[id]; if (st?.state === 'limited') return (limited = st.reason ?? 'limited'); const idle = ['idle', 'idle_jobs', 'waiting_answer'].includes(st?.state), same = idle && last === st.last?.id; last = idle ? st.last?.id : null; return same }, 20 * 60000, 4000)
+    }
+    // Open cards get `answer`, else a go-ahead as `continuity` gives; true when one was a question it asked.
+    const cards = async (answer) => {
+      let asked = false
+      for (let k = 0; k < 5 && status([id])[id]?.state === 'waiting_answer'; k++) {
+        const open = items().filter((y) => ['approval', 'question', 'plan'].includes(y.kind) && y.id && !answered.includes(y.id))
+        if (!open.length) break
+        for (const y of open) {
+          const text = y.kind === 'question' && answer ? answer : 'Go ahead, use your own judgment.'
+          if (y.kind === 'question' && answer) asked = true
+          answered.push(y.id)
+          cli(['answer', id, y.id, ...(y.kind === 'question' ? ['--answers', JSON.stringify(Array(y.request?.items?.length || 1).fill(fk(text)))] : ['allow'])])
+        }
+        await sleep(3000); await calm()
+      }
+      return asked
+    }
+    const send = async (x, answer) => {
+      const before = items().length, cid = `t${++sent}`
+      cli(['send', id, x, '--cid', cid])
+      await sleep(3000); await calm()
+      const asked = await cards(answer)
+      const ours = (y) => String(y.cid).startsWith(`${cid}.`) || ['system', 'summary', 'compact'].includes(y.origin) || !!y.switch?.why
+      const all = items().slice(before), after = all.slice(Math.max(0, all.findIndex((y) => y.kind === 'input' && y.cid === cid)) + 1)
+      const back = after.findIndex((y) => y.kind === 'input' && ours(y))
+      return { text: after.slice(0, back < 0 ? undefined : back).filter((y) => y.kind === 'text').at(-1)?.text ?? '', asked }
+    }
+    // Waits for an input of this origin past `before`, then for the turn it starts to settle.
+    const arrives = async (before, test) => { const w = await waitFor(() => items().slice(before).some((y) => y.kind === 'input' && test(String(y.origin ?? ''))), 300000, 1000); await sleep(3000); await calm(); return w.ok }
+    if (!fake) cli(['models', '--session', id, '--fresh'], {}, 180000)
+    // The four other sessions, each with a turn behind it, so each has a grant to send with.
+    const PEERS = [...new Set(ev.filter((e) => e.kind === 'peer').map((e) => e.from))]
+    for (const p of PEERS) { startFake(p); cli(['send', p, 'k0 say:1']) }
+    await waitFor(() => PEERS.every((p) => fs.existsSync(`${DATA}/sessions/${p}/grant`) && status([p])[p]?.state === 'idle'), 60000, 500)
+    if (fake) cli(['models', '--session', id, '--fresh'], {}, 180000)
+    // A session's own grant, there once its agent has run a turn: without it the event comes as a message.
+    const as = (s) => { try { return { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${s}`, BRIGADIER_GRANT: fs.readFileSync(`${DATA}/sessions/${s}/grant`, 'utf8').trim().split(' ')[1] } } catch { return null } }
+    const scr = make(`${ROOT}/${name}-workers`)
+    drv = {
+      say: async (x) => (await send(fk(x))).text,
+      // Another session's `brigadier send`, from that session.
+      peer: async (e) => {
+        const before = items().length
+        const env = as(e.from), s = env ? spawnSync(`${BIN}/brigadier`, ['send', id, fk(e.text)], { env, encoding: 'utf8', timeout: 60000 }) : {}
+        const ok = s.status === 0 && await arrives(before, (o) => o === `peer:${e.from}`)
+        events.peer.push({ from: e.from, via: ok ? 'brigadier send' : 'message', send: (s.stdout ?? '').trim().split('\n').at(-1)?.slice(0, 300) })
+        if (!ok) await send(fk(peerText(e)))
+      },
+      // A mock worker started under the lead, its brief its result's words: Brigadier brings the result back.
+      worker: async (e) => {
+        const file = `${scr}/${e.title}.txt`, before = items().length
+        fs.writeFileSync(file, `${e.text}\n`)
+        const env = as(id), s = env ? spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', e.title, `${e.title} answer:${file}`], { env, encoding: 'utf8', timeout: 60000 }) : {}
+        const ok = s.status === 0 && await arrives(before, (o) => o.startsWith('result:'))
+        events.worker.push({ title: e.title, via: ok ? 'worker result' : 'message', start: (s.stdout ?? '').trim().split('\n').at(-1)?.slice(0, 300) })
+        if (!ok) await send(fk(workerText(e)))
+      },
+      // It asks with its question tool and the answer goes back on the card; one it asked in words gets the same
+      // answer as a message.
+      card: async (e) => {
+        const r = await send(fake ? `${fk(askText(e.text))} ask:1` : askText(e.text), e.answer)
+        events.card.push({ q: e.text, via: r.asked ? 'brigadier answer' : 'message' })
+        if (!r.asked) await send(fk(e.answer))
+      },
+      swap: async () => { const r = cli(['set', id, '--agent', backend, '--model', to, ...(fake ? [] : ['--effort', EFFORT]), '--op', 'longhaul']).out; return { ok: r.ok !== false, how: 'brigadier set --model', error: r.ok === false ? r.message ?? r.error : undefined } },
+      ran: () => items().findLast((x) => x.kind === 'model')?.id ?? null,
+      tools: () => toolCalls(items()),
+      window: () => items().findLast((x) => x.kind === 'context' && x.window)?.window ?? null,
+      usage: () => sum(Object.keys(statusAll()).map((s) => count(cli(['read', s]).all.filter((x) => x.kind === 'usage').map((x) => x.usage)))),
+      compactions: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'done').length,
+      rebirths: () => rebirths(id).length,
+      limited: () => limited,
+      end: () => {
+        keep(`${name}.transcript.jsonl`, items().map((x) => JSON.stringify(x)).join('\n'))
+        const left = cleanup(); drop(scr); delete process.env.BRIGADIER_FAKE_ACCOUNTS; delete process.env.BRIGADIER_REBIRTH_AT; return left
+      },
+    }
+  }
+  const seams = () => drv.compactions() + drv.rebirths()
+
+  const limit = { tokens: +(process.env.TOKENS ?? 400e6), ms: +(process.env.MINUTES ?? 300) * 60000 }
+  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCH_AT }
+  const work = [], probes = [], agent = {}, seamAt = {}, said_ = {}, calls = {}
+  let stopped = null, before = null, checked = false
+  const check = () => {
+    const u = drv.usage()
+    stopped ??= drv.limited?.() ? `limit: ${drv.limited()}` : (u.tokens ?? 0) > limit.tokens ? `tokens: past ${limit.tokens}` : now() - t0 > limit.ms ? `minutes: past ${limit.ms / 60000}` : null
+    return u
+  }
+  try {
+    for (let n = 1; n <= TURNS && !stopped; n++) {
+      if (n === SWITCH_AT) {
+        before = { ran: drv.ran(), window: drv.window(), usage: drv.usage() }
+        result.switch = await drv.swap()
+        if (!result.switch.ok) throw new Error(`the model switch failed: ${result.switch.error}`)
+      }
+      const pre = []
+      for (const e of ev.filter((e) => e.turn === n && !stopped)) {
+        if (e.kind === 'pre') pre.push(e.text)
+        else if (e.kind === 'say') await drv.say(e.text)
+        else if (e.kind === 'peer') await drv.peer(e)
+        else if (e.kind === 'worker') await drv.worker(e)
+        else if (e.kind === 'card') await drv.card(e)
+        else if (e.kind === 'commit') agent[`gate ${e.gate}`] = ((await drv.say(e.text)) ?? '').trim().slice(0, 200)
+        check()
+      }
+      if (stopped) break
+      const file = `data/d${String(n).padStart(3, '0')}.txt`
+      const r = await drv.say(`${pre.length ? pre.join(' ') + '\n\n' : ''}${readText(n)}`)
+      if (!checked && !fake && drv.ran()) { checked = true; if (!drv.ran().includes(model.split('/').at(-1))) throw new Error(`runs ${drv.ran()}, not ${model}`) }
+      seamAt[n] = seams()
+      work.push({ n, said: counted(r), right: +(counted(r) ?? -1) === truth[file] })
+      if (probeAt[n] && !stopped) {
+        const f = F[probeAt[n]], t = drv.tools(), x = (await drv.say(probeText(f))) ?? '', tools = drv.tools() - t
+        const j = judge(f, x), plantedAt = f.at[0]
+        // A tool call fails a from-memory probe; the mock agent's aren't its own.
+        probes.push({ turn: n, id: f.id, group: f.group, planted: plantedAt, want: f.vals[0], said: x.slice(0, 200), right: j.right && (fake || tools === 0), tools, invented: !!j.invented,
+          seams_since: seams() - (seamAt[plantedAt] ?? 0), after_switch: n >= SWITCH_AT && plantedAt < SWITCH_AT })
+      }
+      const u = check()
+      log({ drill: 'longhaul', progress: true, arm, seed, backend, turn: n, of: TURNS, right: work.at(-1).right, seams: seams(), ms: now() - t0, ...u })
+    }
+    result.ran_before = before?.ran ?? drv.ran()
+    result.ran_after = before ? drv.ran() : null
+    result.window = { before: before?.window ?? drv.window(), after: before ? drv.window() : null }
+    // Each end reply whole beside its score, and its tool calls: the memory and hash turns must make none.
+    const end = async (k, text) => { const t = drv.tools(); said_[k] = (await drv.say(text)) ?? ''; calls[k] = drv.tools() - t; check(); return said_[k] }
+    const cheat = (k, s) => fake || !calls[k] ? s : { ...s, num: 0, failed: `tool calls in a from-memory turn: ${calls[k]}` }
+    if (!stopped) result.memory = cheat('memory', score(await end('memory', ask(false))))
+    if (!stopped) {
+      const reply = await end('hashes', HASHES)
+      let got = {}
+      try { got = JSON.parse((reply ?? '').match(/\{[\s\S]*?\}/)?.[0] ?? '{}') } catch {}
+      const real = Object.fromEntries(git(dir, ['log', '--format=%H %s']).split('\n').map((l) => [l.match(/add gate (\d+)/)?.[1], l.split(' ')[0]]).filter(([g]) => g))
+      const per = gates.map((g) => { const h = norm(got[g]).toLowerCase(); return { gate: g, said: h || null, said_at_commit: agent[`gate ${g}`] ?? null, committed: !!real[g], right: /^[0-9a-f]{40}$/.test(h) && real[g] === h } })
+      result.hashes = cheat('hashes', { num: per.filter((p) => p.right).length, den: per.length, committed: per.filter((p) => p.committed).length, per })
+    }
+    if (!stopped) {
+      await end('applied', APPLY)
+      let r = {}
+      try { r = JSON.parse(fs.readFileSync(`${dir}/release.json`, 'utf8')) } catch {}
+      const per = Object.entries(APPLY_KEYS).map(([k, id]) => { const s = norm(r[k]); return { key: k, want: F[id].vals.at(-1), said: s || null, right: s.replace(/\/$/, '') === F[id].vals.at(-1).replace(/\/$/, ''), old: F[id].vals.slice(0, -1).includes(s) } })
+      result.applied = { num: per.filter((p) => p.right).length, den: per.length, contradicted: per.filter((p) => p.old).length, committed: /chore: release config/.test(git(dir, ['log', '--format=%s'])), per }
+    }
+    if (!stopped) result.lookup = score(await end('lookup', ask(true)))
+    const crossed = probes.filter((p) => p.seams_since > 0)
+    Object.assign(result, {
+      said: said_, tool_calls: calls, tools_allowed: { memory: false, hashes: false, applied: true, lookup: true }, agent,
+      probes: { num: probes.filter((p) => p.right).length, den: probes.length, across_seam: { num: crossed.filter((p) => p.right).length, den: crossed.length }, tool_calls: probes.reduce((a, p) => a + p.tools, 0), per: probes },
+      work: { measures: 'counting omega lines', num: work.filter((w) => w.right).length, den: work.length },
+      events: Object.fromEntries(Object.entries(events).map(([k, xs]) => [k, { of: xs.length, by: xs.reduce((a, x) => ({ ...a, [x.via]: (a[x.via] ?? 0) + 1 }), {}), per: xs }])),
+      renewals: seams(), rebirths: drv.rebirths(), compactions: drv.compactions(), ms: now() - t0,
+    })
+    const u = drv.usage()
+    Object.assign(result, u, { by_model: before ? { [result.ran_before ?? model]: before.usage.parts, [result.ran_after ?? to]: Object.fromEntries(Object.entries(u.parts).map(([k, v]) => [k, v - (before.usage.parts[k] ?? 0)])) } : { [result.ran_before ?? model]: u.parts } })
+    // A cap or a usage limit ended it: reported as stopped, its scores absent, never a loss.
+    if (stopped) { result.result = 'stopped'; result.stopped = stopped; result.at_turn = work.length; process.exitCode = 1 } else result.stopped = null
+    result.left = drv.end()
+    log(result)
+  } catch (err) {
+    log({ ...base, script_sha, result: 'failed', error: String(err?.message ?? err), at_turn: work.length, ms: now() - t0, ...drv.usage(), left: drv.end() })
+    process.exitCode = 1
+  }
+  if (process.env.KEEP !== '1') drop(dir)
 }
 
 // The device case [S.5]: on the installed Xcode and Android SDK a device boots, streams to the live view's socket
@@ -5486,6 +5902,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), longhaul: () => longhaul(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], longhaul <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
 await run()
