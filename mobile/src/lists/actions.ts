@@ -10,6 +10,7 @@ import type { Frame } from "../../../app/shared/client";
 import type { Project, Row } from "../../../app/shared/rows";
 import { closed, deleteFailed, sessionActions } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
+import { snoozeTimes } from "../../../app/shared/snooze";
 import { store } from "../../../app/shared/store";
 import { plural } from "../../../app/shared/words";
 import { Branch, Chat } from "../../../app/ui/src/icons";
@@ -56,7 +57,7 @@ export type Choice = { label: string; icon?: string; run: () => void; sub?: Choi
 
 /** Rust's rows carry their labels' names [D3101]; a label lives while some session has it, so all in use are offered. */
 type Labeled = Row & { labels?: string[] };
-const labelsInUse = (mac: string) => [...new Set(((computers.get()[mac]?.rows ?? []) as Labeled[]).flatMap((each) => each.labels ?? []))].sort((a, b) => a.localeCompare(b));
+export const labelsInUse = (mac: string) => [...new Set(((computers.get()[mac]?.rows ?? []) as Labeled[]).flatMap((each) => each.labels ?? []))].sort((a, b) => a.localeCompare(b));
 /** A row or project of another connected computer puts it in front first: what is run or signed goes there [phone-polish D25]. */
 const front = (mac: string) => mac && linkOf(mac).streamNow() >= 0 && focus(mac);
 
@@ -64,7 +65,7 @@ const front = (mac: string) => mac && linkOf(mac).streamNow() >= 0 && focus(mac)
 export type Opens = { fork: () => void; projectSettings: () => void };
 
 /** A held row's actions, in the desktop's menu's order, Delete last; `mac`, the Mac its list came from. */
-export function rowChoices(row: Row, mac: string, opens?: Opens): Choice[] {
+export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: readonly string[]): Choice[] {
   const act = (f: (m: NonNullable<ReturnType<typeof onMac>>) => void) => () => {
     front(mac);
     const m = onMac(mac);
@@ -76,12 +77,17 @@ export function rowChoices(row: Row, mac: string, opens?: Opens): Choice[] {
   ];
   const mine = (row as Labeled).labels ?? [];
   const label = [
-    ...[...new Set([...labelsInUse(mac), ...mine])].map((name) => ({ label: name, on: mine.includes(name), run: act(({ actions }) => actions.label(row, name, !mine.includes(name))) })),
+    ...[...new Set([...(knownLabels ?? labelsInUse(mac)), ...mine])].map((name) => ({ label: name, on: mine.includes(name), run: act(({ actions }) => actions.label(row, name, !mine.includes(name))) })),
     { label: "New label…", run: act(() => newLabel(row, mac)), cut: true },
   ];
+  const snooze = row.snoozed
+    ? [{ label: "Unsnooze", icon: "Clock", run: act(({ actions }) => (haptic.select(), actions.snooze(row, null))) }]
+    : [{ label: "Snooze", icon: "Clock", run: () => {}, sub: snoozeTimes().map(({ words, until }) => ({ label: words, run: act(({ actions }) => (haptic.select(), actions.snooze(row, until))) })) }];
   return [
     // Pin is available in both phone list views [D66].
     ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => (haptic.select(), actions.pin(row, !row.pinned))) }] : []),
+    ...(!closed(row) && row.finished > 0 ? [{ label: row.mark === "unread" ? "Mark read" : "Mark unread", run: act(({ actions }) => (haptic.select(), actions.unread(row, row.mark !== "unread"))) }] : []),
+    ...(!closed(row) ? snooze : []),
     ...(!closed(row) && (row.reset?.held === "unbegun" || row.reset?.held === "unconfirmed") ? [{label: "Try starting again", icon: "Reload", run: act(() => void signed(["recover", row.id]).then((r) => r.ok || Alert.alert(failure(r))))}] : []),
     ...(closed(row) ? [] : [
       { label: "Rename", icon: "Pencil", run: act(() => rename(row, mac)) },
@@ -196,30 +202,34 @@ async function renamed(row: Row, mac: string, value: string) {
 const archive = (row: Row, mac: string) => archiveRows([row], mac);
 
 /** What was just archived, with Undo over the list a few seconds, as the desktop's toast [D198]. */
-export const archived = store<{ mac: string; rows: Row[] } | null>(null);
+export const archived = store<{ batches: { mac: string; rows: Row[] }[]; rows: Row[] } | null>(null);
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Archives at once with Undo, as the desktop: ignored files stay in the folder until delete. */
-export function archiveRows(rows: Row[], mac: string) {
+export function archiveRows(rows: Row[], mac: string, append = false) {
   front(mac);
   const m = onMac(mac);
   if (!m || rows.length === 0) return;
   haptic.medium();
   for (const row of rows) m.actions.archive(row);
   clearTimeout(undoTimer);
-  archived.set({ mac, rows });
+  const prev = append ? archived.get() : null;
+  const batches = prev ? [...prev.batches, { mac, rows }] : [{ mac, rows }];
+  archived.set({ batches, rows: batches.flatMap((b) => b.rows) });
   undoTimer = setTimeout(() => archived.set(null), 5000);
 }
 
-/** Undo: what was just archived comes back. */
+/** Undo: what was just archived comes back across every computer in the batch. */
 export function undoArchive() {
   const was = archived.get();
   archived.set(null);
   if (!was) return;
   haptic.soft();
-  front(was.mac);
-  const m = onMac(was.mac);
-  was.rows.forEach((row) => m?.actions.restore(row));
+  for (const batch of was.batches) {
+    front(batch.mac);
+    const m = onMac(batch.mac);
+    batch.rows.forEach((row) => m?.actions.restore(row));
+  }
 }
 
 /**

@@ -53,12 +53,12 @@ export function LiveWork({ id, workers }: { id: string; workers: readonly Worker
   return (
     <View accessibilityLabel="Live work">
       {lone ? (
-        <WorkerLine worker={lone} busy={busy} onOpen={open} onAct={(how) => act(how, [lone.id])} />
+        <WorkerLine compact worker={lone} busy={busy} onOpen={open} onAct={(how) => act(how, [lone.id])} />
       ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${stripWords(workers)}, show them`} onPress={open} style={st.row}>
-          <TeamGlyph className="size-icon-md" />
-          <Text style={st.words} numberOfLines={1}>{stripWords(workers)}</Text>
-          <ChevronRight width={16} height={16} color={color.mutedForeground} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`${stripWords(workers)}, show them`} onPress={open} style={({ pressed }) => [st.workersRow, pressed && { opacity: 0.7 }]}>
+          <TeamGlyph className="size-4" />
+          <Text style={st.workersWords} numberOfLines={1}>{stripWords(workers)}</Text>
+          <ChevronRight width={14} height={14} color={color.mutedForeground} />
         </Pressable>
       )}
       {error ? <View style={st.error}><ErrorLine error={error} /></View> : null}
@@ -93,12 +93,15 @@ export function useDown(id: string, pk: string, paired: { macs: Mac[]; status: R
  * retiring model, in the model pill). ✕ hides one for this view only.
  */
 export function useNotices(id: string, connected: boolean): (Notice & { dismiss: () => void })[] {
-  const session = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session : null));
+  // Subscribe only to the failed setup step kind so streaming text deltas never re-render the notice strip.
+  const failedKind = useSyncExternalStore(thread.subscribe, () => {
+    const s = thread.get()?.id === id ? thread.get()?.session : null;
+    return s?.setup?.steps.find((step) => step.state === "failed")?.kind ?? null;
+  });
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const standing = useSyncExternalStore(down.subscribe, down.get);
-  const failed = session?.setup?.steps.find((step) => step.state === "failed");
   const notices: Notice[] = [];
-  if (failed) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failed.kind]} failed. Its step above says why.` });
+  if (failedKind) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failedKind]} failed. Its step above says why.` });
   if (!connected) notices.push(standing?.id === id ? { id: "down", level: "info", text: standing.words, retry: standing.retry } : { id: "offline", level: "info", text: "Reconnecting to your computer…" });
   return notices.filter((notice) => !gone.has(notice.id)).map((notice) => ({ ...notice, dismiss: () => setGone(new Set(gone).add(notice.id)) }));
 }
@@ -121,5 +124,7 @@ export function NoticeRow({ notice }: { notice: Notice & { dismiss: () => void }
 const st = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(2), minHeight: touch },
   words: { flex: 1, fontSize: 15, color: color.foreground },
-  error: { paddingHorizontal: space(3.5), paddingBottom: space(2) },
+  workersRow: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingVertical: space(1.5), minHeight: 38 },
+  workersWords: { flex: 1, fontSize: 14, color: color.foreground },
+  error: { paddingHorizontal: space(3), paddingBottom: space(1.5) },
 });

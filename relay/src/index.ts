@@ -42,6 +42,7 @@ function parseActivity(p: Record<string, unknown>): ActivityPush | null {
   if (typeof cs.detail !== "string" || cs.detail.length < 1 || cs.detail.length > 64) return null;
   if (typeof cs.startedAt !== "number" || !Number.isFinite(cs.startedAt) || cs.startedAt < 0) return null;
   if (typeof cs.pendingCount !== "number" || !Number.isInteger(cs.pendingCount) || cs.pendingCount < 0 || cs.pendingCount > 999) return null;
+  if (cs.title !== undefined && (typeof cs.title !== "string" || cs.title.length > 120)) return null;
   return {
     event: p.event,
     ts: p.ts,
@@ -51,6 +52,7 @@ function parseActivity(p: Record<string, unknown>): ActivityPush | null {
       detail: cs.detail,
       startedAt: cs.startedAt,
       pendingCount: cs.pendingCount,
+      ...(typeof cs.title === "string" && cs.title ? { title: cs.title } : {}),
     },
   };
 }
@@ -72,9 +74,10 @@ async function pushed(env: Env, q: URLSearchParams, from: string, msg: unknown, 
     if (!activity) return ws.close(MALFORMED, "");
     status = await stub.activity(from, key, p.token as string, activity).catch(() => 502);
   } else {
-    const ok = p?.t === "push" && typeof p.token === "string" && /^[0-9a-f]{64,200}$/.test(p.token) && typeof p.e === "string" && /^[A-Za-z0-9+/=]{1,3000}$/.test(p.e);
+    const collapse = typeof p?.c === "string" && /^[0-9a-f]{1,64}$/.test(p.c) ? p.c : undefined;
+    const ok = p?.t === "push" && typeof p.token === "string" && /^[0-9a-f]{64,200}$/.test(p.token) && typeof p.e === "string" && /^[A-Za-z0-9+/=]{1,3000}$/.test(p.e) && (p.c === undefined || collapse !== undefined);
     if (!ok) return ws.close(MALFORMED, "");
-    status = await stub.push(from, key, p.token as string, p.e as string).catch(() => 502);
+    status = await stub.push(from, key, p.token as string, p.e as string, collapse).catch(() => 502);
   }
   ws.send(JSON.stringify({ t: "pushed", status }));
   ws.close(1000, "");
@@ -102,9 +105,28 @@ export default {
       const [client, server] = Object.values(new WebSocketPair());
       server.accept();
       let first = true;
+      const timer = setTimeout(() => {
+        if (first) {
+          first = false;
+          try {
+            server.close(MALFORMED, "");
+          } catch {
+            // already closed
+          }
+        }
+      }, 10_000);
+      server.addEventListener("close", () => clearTimeout(timer));
       server.addEventListener("message", (e) => {
-        if (first) void pushed(env, url.searchParams, from, e.data, server);
+        if (!first) return;
         first = false;
+        clearTimeout(timer);
+        void pushed(env, url.searchParams, from, e.data, server).catch(() => {
+          try {
+            server.close(1011, "");
+          } catch {
+            // already closed
+          }
+        });
       });
       return new Response(null, { status: 101, webSocket: client });
     }

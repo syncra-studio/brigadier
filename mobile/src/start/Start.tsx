@@ -22,7 +22,8 @@ import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
 import { macNow, shownStream } from "../link";
-import { ArrowUp, Bolt, Branch, Folder } from "../../../app/ui/src/icons";
+import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
+import { ProjectBadge } from "../lists/rows";
 import { Glass, useUnderSheet } from "../Glass";
 import { haptic } from "../haptics";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
@@ -42,6 +43,8 @@ import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
 import { computers, lists, showProject } from "../mac/mac";
+import { activeSpace, INBOX_SPACE, pageTint } from "../lists/ground";
+import { findSpaceFor } from "../lists/layout";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
 import { again, begin, discard, starts, textOf } from "./starting";
@@ -123,7 +126,6 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   useEffect(() => {
     if (connected && unsaved.delete(key)) drafts.resyncDraft(run, key);
   }, [conn]);
-  // Given back, its words go above what's typed since, never over it [D363].
   useEffect(() =>
     drafts.onGiven(key, (back) => {
       const typed = words$.current;
@@ -134,38 +136,36 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       if (back.error) setError(back.error);
       return draftNow();
     }),
-  );
+  [key]);
   const typed = (next: string, kept = files$.current) => {
     put(next, kept);
     drafts.keepDraft(run, key, draftNow());
   };
 
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
-  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows) as ModelRow[];
+  const allRows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  const rows = allRows as ModelRow[];
+  const record = projects.find((each) => each.id === project);
+  const isFolderProject = record?.kind === "folder";
   const { groups, choice, model, agent, account, blocked: accountBlocked, accounts, pick: pickChoice, logins, login, on, canPick } =
-    useStartAgent(run, connected, projects.find((each) => each.id === project), latestOf(rows, project ?? null));
+    useStartAgent(run, connected, record, latestOf(rows, project ?? null));
 
-  // The base branch, as the desktop's branch pill picks it: the project's branches, the checked-out one first; none
-  // picked, the Mac starts from the checked-out one.
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [base, setBase] = useState<string | null>(null);
-  // The checkout's branch being switched to, shown at once till the Mac's list says it's out.
   const [switching, setSwitching] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
   useEffect(() => {
-    if (connected && project) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
-  }, [connected]);
-  // Sessions' own branches only on a search; the upstreams a branch went apart from too, never to switch to.
+    if (connected && project && !isFolderProject) void run(["projects", "branches", project]).then((reply) => reply.ok && setRepo(reply.repo));
+  }, [connected, project, isFolderProject]);
   const listed = repo ? baseBranches(repo) : [];
   const more = repo ? baseBranches(repo, "*").filter((each) => !listed.includes(each)) : [];
   const local = listed.filter((each) => repo?.branches.includes(each));
-  // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
   const [carry, setCarry] = useState(false);
-  // Work in, as the desktop's pill: a new worktree off a base, the project's checkout, or one of its worktrees.
-  // The project's saved one first (an existing worktree that's gone: a new one); a pick here is saved as its own.
   const [picked, setPicked] = useState<{ workIn: WorkIn; worktree: string | null } | null>(null);
-  const record = projects.find((each) => each.id === project);
   const { workIn, worktree } = picked ?? savedWorkIn(record, repo?.worktrees);
+  const localHolder = project && !isFolderProject && workIn === "local"
+    ? allRows.find((r) => !r.archived && !r.worker && !r.noteChat && r.project === project && r.local)
+    : undefined;
   // Existing worktree with none to work in waits for one, never saved without it; a save signed as Settings' are,
   // and refused, the saved one shows again.
   const savePlace = (next: WorkIn, path?: string) => {
@@ -196,7 +196,14 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const [overnight, setOvernight] = useState(false);
   // The + sheet: attachments, then the level and Overnight, kept on this page and sent with the start [D50 D76].
   const [plusOpen, setPlusOpen] = useState(false);
-  const [focused, setFocused] = useState(true);
+  const [greeting] = useState(() => HOME_WORDS.greeting(new Date().getHours()));
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+  // Focus after the native push transition settles so the keyboard never fights the screen slide animation.
+  useEffect(() => {
+    const t = setTimeout(() => inputRef.current?.focus(), 280);
+    return () => clearTimeout(t);
+  }, []);
   const levelOf = useLevel("", undefined, { levels, level: shownLevel, held: agent?.held === true, set: setLevel });
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
   useImagePaste(focused, (picked) => add([picked]));
@@ -206,10 +213,9 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const documents = () => {
     void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
   };
-  // The desktop's project pill: the projects by name, then "Don't work in a project".
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
   const pickProject = () =>
-    picker({ title: "Project", options: [...byName.map((each) => each.name), "Don't work in a project"], selected: project ? byName.findIndex((each) => each.id === project) : folder ? -1 : byName.length }).then((at) => {
+    picker({ title: "Project", options: [...byName.map((each) => each.name), "No project"], selected: project ? byName.findIndex((each) => each.id === project) : folder ? -1 : byName.length }).then((at) => {
       if (at === null) return;
       if (at < byName.length) byName[at]!.id !== project && onProject({ id: byName[at]!.id, name: byName[at]!.name });
       else if (at === byName.length && (project || folder)) onProject(null);
@@ -230,21 +236,21 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     const lines = all.map((each) => (repo ? aheadBehind(repo, each) : undefined));
     void picker({ title: "Base branch", options: listed, more, lines, selected: all.indexOf(base ?? repo?.current ?? ""), Icon: Branch, note: "New work branches off the one you pick." }).then((at) => at !== null && all[at] && setBase(all[at]));
   };
-  const carryShown = !!project && workIn === "worktree" && carries(repo, base);
+  const carryShown = !!project && !isFolderProject && workIn === "worktree" && carries(repo, base);
 
   const start = () => {
     const message = words$.current.trim();
     const draft = draftNow();
     const withFiles = draft.attachmentIds.length > 0 || files$.current.chips.length > 0;
     const sentFiles = readyNow();
-    if ((!message && !withFiles) || !choice || accountBlocked) return;
+    if ((!message && !withFiles) || !choice || accountBlocked || localHolder) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
     haptic.light();
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
-    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
+    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project || isFolderProject ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     // With no connection it waits, kept, and goes in turn once the computer is back [D98].
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
@@ -260,7 +266,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   // Why Start waits, in the desktop's words for its Send.
   const uploading = home.tiles.some((each) => home.all.get(each)?.state !== "ready" && home.all.get(each)?.state !== "failed");
   // With no connection a chat starts from what the phone holds: a project's new or existing worktree needs the computer's branches.
-  const waits = !connected && project && workIn !== "local" ? COMPOSER_WORDS.reconnecting : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
+  const waits = !connected && project && !isFolderProject && workIn !== "local" ? COMPOSER_WORDS.reconnecting : localHolder ? `${localHolder.title || "Another chat"} works in the local checkout.` : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && !isFolderProject && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
   const off = blank || !choice || waits !== undefined;
   const inside = others.find((each) => each.path === worktree);
   const branch = workIn === "local" ? (switching ?? repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
@@ -272,9 +278,23 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     typed(next);
   };
   const under = useUnderSheet();
+  const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
+  const bg = useSyncExternalStore(computers.subscribe, () => {
+    const pk = macNow();
+    if (project) return pageTint(findSpaceFor(pk, project, null));
+    if (spaceKey !== INBOX_SPACE) {
+      const at = spaceKey.indexOf(":");
+      if (at > 0) {
+        const sp = computers.get()[spaceKey.slice(0, at)]?.spaces.find((s) => s.id === spaceKey.slice(at + 1));
+        if (sp) return pageTint(sp);
+      }
+    }
+    return pageTint(findSpaceFor(pk, null, null));
+  });
   const voice = useMic({ run, onText: dictated, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
   return (
-    <View style={{ flex: 1, backgroundColor: color.background }}>
+    <View style={{ flex: 1, backgroundColor: bg }}>
+      <View collapsable={false} style={{ height: 0 }} />
       {/* The composer at the bottom as the session's, the hero centred in the space above [D121]. */}
       {/* On the keyboard's own track as the session's [D48 D64]: the composer rides it, the hero half as far, staying centred above. */}
       {/* A tap on the space above puts the keyboard away, as the Claude app's. */}
@@ -282,12 +302,11 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         <Reanimated.View style={[st.hero, rise]}>
           <View style={st.heroBody} onLayout={({ nativeEvent: { layout } }) => (tall.value = layout.height)}>
             <BrigadierMark className="size-16 text-foreground" />
-            {/* The project's name opens the project picker, as the desktop hero's dotted name. */}
-            <Text style={st.heroText}>{name ? <>{HOME_WORDS.buildIn} <Text accessibilityRole="button" accessibilityLabel={`Project: ${name}`} onPress={() => (haptic.soft(), pickProject())} style={st.heroName}>{name}</Text>?</> : HOME_WORDS.build}</Text>
+            <Text style={st.heroText}>{greeting}</Text>
           </View>
         </Reanimated.View>
       </Pressable>
-      <TopFade top={top} head={head} />
+      <TopFade top={top} head={head} bg={bg} />
       <KeyboardStickyView offset={{ opened: lift }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={cs.column}>
         {held.map((entry) => (
@@ -316,20 +335,26 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             {canPick ? <View style={cs.actions}><Link title="Choose agent" onPress={() => setModelOpen(true)} /></View> : null}
           </View>
         ) : null}
+        {localHolder ? (
+          <View style={cs.going}>
+            <Text style={cs.error} accessibilityLiveRegion="polite">{`${localHolder.title || "Another chat"} works in the local checkout. Start this chat in a new worktree.`}</Text>
+            <View style={cs.actions}><Link title="New worktree" onPress={() => savePlace("worktree")} /></View>
+          </View>
+        ) : null}
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
         <Glass style={cs.rail}>
           {notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />)}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
-            <Pill label={`Project: ${name || "None"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
-              <Folder className="size-icon-md text-foreground" />
-              <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "Choose project")}</Text>
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
+            <Pill label={`Project: ${name || "No project"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
+              <ProjectBadge project={record} />
+              <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "No project")}</Text>
             </Pill>
-            {project ? (
+            {project && !isFolderProject ? (
               <Pill label={`Work in: ${WORK_IN_WORDS[workIn]}`} onPress={pickWorkIn} style={{ maxWidth: space(60) }}>
                 <Text style={st.pillText} numberOfLines={1}>{WORK_IN_WORDS[workIn]}</Text>
               </Pill>
             ) : null}
-            <View style={!repo && { display: project ? "flex" : "none", opacity: 0 }} pointerEvents={repo ? "auto" : "none"}>
+            <View style={!repo && { display: project && !isFolderProject ? "flex" : "none", opacity: 0 }} pointerEvents={repo && !isFolderProject ? "auto" : "none"}>
               <Pill label={`${workIn === "existing" ? "Worktree" : "Branch"}: ${branch}`} disabled={workIn === "existing" ? others.length === 0 : !!switching || (workIn === "local" && !connected) || listed.length === 0} onPress={workIn === "existing" ? pickWorktree : workIn === "local" ? switchBranch : pickBase} style={{ maxWidth: space(80) }}>
                 <Branch className="size-icon-md text-foreground" />
                 <Text style={st.pillText} numberOfLines={1}>{branch}</Text>
@@ -353,7 +378,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
               })}
             </View>
           ) : null}
-          <TextInput style={[cs.input, { maxHeight: height * 0.25 }, !words && { height: spacing.composer }, voice.up && { opacity: opacity.disabled }]} multiline autoFocus onFocus={() => (NativeLink.setImagePasteEnabled?.(true), setFocused(true))} onBlur={() => (NativeLink.setImagePasteEnabled?.(false), setFocused(false))} value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          <TextInput ref={inputRef} style={[cs.input, { maxHeight: height * 0.25 }, !words && { height: spacing.composer }, voice.up && { opacity: opacity.disabled }]} multiline onFocus={() => (NativeLink.setImagePasteEnabled?.(true), setFocused(true))} onBlur={() => (NativeLink.setImagePasteEnabled?.(false), setFocused(false))} value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
           {/* Why there's no model, over the footer, so the footer stays one row. */}
           {!error && !accountBlocked && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
           <View style={cs.footer}>

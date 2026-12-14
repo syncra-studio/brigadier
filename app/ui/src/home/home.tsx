@@ -4,7 +4,7 @@ import type { ModelChoice, ModelGroup } from "../components/composer/model-picke
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, accountId, nowOn } from "../../../shared/accounts";
+import { accountChoices, accountId, effectiveAccount, hasRoom, providerHasRoom } from "../../../shared/accounts";
 import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
@@ -68,7 +68,10 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   // The review only from its own prop: Home stays mounted under a PR's sheet and must not take the review's look [D162].
   const draft = mine ? mine.draft : { ...shared, review };
   const set = mine?.set ?? setHomeDraft;
-  const accounts = useAccounts().agents;
+  const { agents: accounts, switchAgents, switchAccounts } = useAccounts();
+  const allowAccountSwitch = switchAccounts !== false || switchAgents === true;
+  const allowAgentSwitch = switchAgents === true;
+  const now = Date.now();
   const starting = useStarting();
   const key = mine?.key ?? draftKey(draft);
   const ran: Ran[] = [
@@ -98,7 +101,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const placed = draft.place?.project === id ? draft.place : undefined;
   const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : placed ? placed.workIn : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
-  const globalPicks = (accounts ?? []).map((agent) => [agent.name, nowOn(agent)]);
+  const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
@@ -176,7 +179,13 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
 
   const last = latestOf(ran, id ?? null);
   const lastChoice = last ? choiceOf(last as ModelRow) : null;
-  const accountFor = (provider: string) => project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
+  const accountFor = (provider: string) => {
+    const raw = project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
+    if (raw === undefined || !allowAccountSwitch) return raw;
+    const own = accounts?.find((each) => each.name === provider);
+    const matched = own?.accounts?.list.find((each) => each.id === accountId(own, raw));
+    return matched && !hasRoom(matched, now) ? undefined : raw;
+  };
   const normAccount = (provider: string, acc: string | null | undefined) =>
     acc == null ? acc : accountId(accounts?.find((each) => each.name === provider), acc);
   const pinned = draft.pickedModel ?? null;
@@ -186,7 +195,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const gone = Boolean(pinned && pickedOn.has(pinned) && normAccount(pinned.provider, pickedOn.get(pinned)) !== normAccount(pinned.provider, pinnedGroup?.account) && freshOf(pinned.provider)
     && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
   const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
-  const projectDefault = picked ? undefined : project?.default_agent;
+  const availableProvider = allowAgentSwitch && accounts?.length ? (provider: string) => providerHasRoom(accounts.find((each) => each.name === provider), now) : undefined;
+  const projectDefault = picked || (availableProvider && project?.default_agent && !availableProvider(project.default_agent)) ? undefined : project?.default_agent;
   const preferred = projectDefault ?? picked?.provider ?? lastChoice?.provider;
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
@@ -197,7 +207,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const fresh = Boolean(offered?.length && offered.every((each) => freshOf(each.provider)));
   const selected = picked
     ? picked
-    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh, seenNames)
+    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh, seenNames, availableProvider)
       ?? (fixed ? candidate : null);
   const listedModel = groups?.find((group) => group.provider === selected?.provider)?.models.find((model) => model.id === selected?.model);
   const model = selected && freshOf(selected.provider) && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
@@ -225,7 +235,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   // Keep the provider rail mounted when an account changes. Models from the previous account can't be picked.
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
-      ?? nowOn(accounts?.find((each) => each.name === group.provider));
+      ?? effectiveAccount(accounts?.find((each) => each.name === group.provider), undefined, now, allowAccountSwitch);
     if (!freshOf(group.provider) && wanted !== undefined && (normAccount(group.provider, wanted) !== normAccount(group.provider, group.account) || (!group.unavailable && !group.models.length))) {
       return { ...group, models: [], loading: true };
     }
@@ -238,7 +248,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     const picked = draft.accounts?.[each];
     const fromProject = accountFor(each);
     const options = own ? accountChoices(own) : [];
-    const inherited = fromProject ?? nowOn(own, each === model?.provider ? model.model : undefined) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
+    const inherited = fromProject ?? effectiveAccount(own, each === model?.provider ? model.model : undefined, now, allowAccountSwitch) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
     const list = options.length > 1 || picked !== undefined || fromProject !== undefined;
     return {
       // The computer's own login ("") is drawn as its merged row, as the session picker does.

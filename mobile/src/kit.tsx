@@ -1,6 +1,6 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
-import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
 import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
@@ -106,8 +106,15 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
       {options.map((each) => {
         const on = each.value === value;
         return (
-          <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => !on && (haptic.select(), onChange(each.value))} style={[k.segment, on && k.segmentOn]}>
-            <Text style={[k.segmentText, on && { color: color.foreground }]} numberOfLines={1}>{each.label}</Text>
+          <Pressable
+            key={each.value}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on, disabled }}
+            disabled={disabled}
+            onPress={() => !on && (haptic.select(), onChange(each.value))}
+            style={({ pressed }) => [k.segment, on ? k.segmentOn : pressed && k.segmentPressed]}
+          >
+            <Text style={[k.segmentText, on && k.segmentTextOn]} numberOfLines={1}>{each.label}</Text>
           </Pressable>
         );
       })}
@@ -433,19 +440,21 @@ const k = StyleSheet.create({
   itemText: { fontSize: 16, color: color.foreground },
   hint: { fontSize: 13, color: color.mutedForeground },
   mark: { width: 36, alignItems: "center" },
-  segments: { flexDirection: "row", alignSelf: "stretch", gap: 2, padding: 2, borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
-  segment: { flex: 1, height: 32, alignItems: "center", justifyContent: "center", paddingHorizontal: space(2), borderRadius: radius.capsule, borderWidth: 1, borderColor: "transparent" },
+  segments: { flexDirection: "row", alignSelf: "stretch", gap: 2, padding: 3, borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
+  segment: { flex: 1, height: 34, alignItems: "center", justifyContent: "center", paddingHorizontal: space(2.5), borderRadius: radius.capsule },
   segmentOn: { backgroundColor: color.fillHover },
-  segmentText: { fontSize: 15, color: color.faintForeground },
+  segmentPressed: { backgroundColor: color.fill },
+  segmentText: { fontSize: 14, fontWeight: fontWeight.medium, color: color.mutedForeground },
+  segmentTextOn: { color: color.foreground },
   field: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 },
   fieldTall: { alignItems: "flex-start", minHeight: 100 },
   box: { paddingHorizontal: 16, borderRadius: radius.capsule, borderWidth: 1, borderColor: "transparent", backgroundColor: color.fill },
   text: { flex: 1, alignSelf: "stretch", fontSize: 17, color: color.foreground, paddingVertical: 10 },
   textTall: { textAlignVertical: "top", paddingTop: 12 },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: 16 },
-  card: { borderRadius: 26, backgroundColor: color.card, overflow: "hidden" },
+  card: { borderRadius: 22, backgroundColor: color.fillSubtle, overflow: "hidden" },
   hair: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
-  hero: { borderRadius: 26, backgroundColor: color.card, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 18, alignItems: "center", gap: 6 },
+  hero: { borderRadius: 22, backgroundColor: color.fillSubtle, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 18, alignItems: "center", gap: 6 },
   heroArt: { marginBottom: 6 },
   heroTitle: { fontSize: 22, lineHeight: 27, fontWeight: "700", color: color.foreground, textAlign: "center" },
   heroLine: { fontSize: 15, lineHeight: 20, color: color.mutedForeground, textAlign: "center" },
@@ -459,18 +468,22 @@ const k = StyleSheet.create({
  * The rows fading out under the status bar and the floating bar, so none shows sharp behind the clock or the glass
  * buttons [D143]: the page's colour, whole behind the clock, gone a little under the bar. It takes no touches.
  */
-export function TopFade({ top, head }: { top: number; head: number }) {
-  const tall = head + 16;
+export function TopFade({ top, head, bg = color.background }: { top: number; head: number; bg?: string }) {
+  const id = useId();
+  const fade = Math.max(16, head + 16 - top);
   return (
-    <Svg pointerEvents="none" width="100%" height={tall} style={k.fade}>
-      <Defs>
-        <LinearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset={0} stopColor={color.background} stopOpacity={1} />
-          <Stop offset={top / tall} stopColor={color.background} stopOpacity={0.95} />
-          <Stop offset={1} stopColor={color.background} stopOpacity={0} />
-        </LinearGradient>
-      </Defs>
-      <Rect width="100%" height={tall} fill="url(#veil)" />
-    </Svg>
+    <View pointerEvents="none" style={[k.fade, { height: top + fade }]}>
+      {top > 0 ? <View style={{ height: top, backgroundColor: bg }} /> : null}
+      <Svg width="100%" height={fade}>
+        <Defs>
+          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset={0} stopColor={bg} stopOpacity={1} />
+            <Stop offset={0.25} stopColor={bg} stopOpacity={0.92} />
+            <Stop offset={1} stopColor={bg} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height={fade} fill={`url(#${id})`} />
+      </Svg>
+    </View>
   );
 }

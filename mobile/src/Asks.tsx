@@ -1,6 +1,6 @@
 // What ask.ts asks (a prompt, a confirm), drawn in the sheet in front, as iOS shows a sheet only over the one in front:
 // each Sheet and the app's root hold a host, the newest draws it [D144 D150].
-import { type ComponentRef, createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentRef, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions } from "react-native";
 import { Check, MagnifyingGlassSmSearch } from "../../app/ui/src/icons";
 import { store } from "../../app/shared/store";
@@ -49,11 +49,17 @@ asks.Host = Asks;
 function Prompt({ title, initial = "", message, confirm = "Save", onDone }: { title: string; initial?: string; message?: string; confirm?: string; onDone: (value: string | null) => void }) {
   const [text, setText] = useState(initial);
   const [answer, setAnswer] = useState<string | null>(null);
-  // selectTextOnFocus misses the focus taken while the sheet is still coming up; this selects once it is up.
   const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const selected = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <Sheet fit title={title} description={message} shut={answer !== null} onClose={() => onDone(answer)} footer={<DialogButton title={confirm} size="lg" onPress={() => setAnswer(text)} />}>
-      <Input label={title} value={text} onChange={setText} ref={field} autoFocus onFocus={() => setTimeout(() => field.current?.setSelection(0, initial.length), 350)} returnKeyType="done" onSubmitEditing={() => setAnswer(text)} />
+      <Input label={title} value={text} onChange={setText} ref={field} autoFocus onFocus={() => {
+        if (selected.current || !initial.length) return;
+        selected.current = true;
+        timer.current = setTimeout(() => field.current?.setSelection(0, initial.length), 350);
+      }} returnKeyType="done" onSubmitEditing={() => setAnswer(text)} />
     </Sheet>
   );
 }

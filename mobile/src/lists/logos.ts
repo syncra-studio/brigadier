@@ -24,6 +24,15 @@ const tried = new Set<string>();
 /** Changes each time a logo is kept or forgotten, for `useSyncExternalStore` and the Live Activity. */
 const changed = store(0);
 export const subscribeLogos = changed.subscribe;
+let notifyQueued = false;
+function bumpChanged() {
+  if (notifyQueued) return;
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    changed.set(changed.get() + 1);
+  });
+}
 
 function indexOf(pk: string): Index {
   let index = indexes.get(pk);
@@ -96,7 +105,7 @@ function save(pk: string, id: string, logo: Logo | null, data?: string) {
       new File(dirOf(pk), was.file).delete();
     } catch {}
   }
-  changed.set(changed.get() + 1);
+  bumpChanged();
 }
 
 /**
@@ -142,7 +151,8 @@ export const keepLogos = () => computers.subscribe(() => {
     for (const project of list.projects) {
       const key = `${pk}\n${project.id}`;
       const pick = pickOf(project);
-      if (fresh || picks.get(key) !== pick) void ensureProjectLogo(pk, project, true);
+      const changedPick = picks.has(key) && picks.get(key) !== pick;
+      if (changedPick || (fresh && !getProjectLogo(pk, project))) void ensureProjectLogo(pk, project, changedPick);
       picks.set(key, pick);
     }
   }
@@ -158,5 +168,5 @@ onForget.add((pk) => {
   } catch (e) {
     console.warn("logos forget:", e);
   }
-  changed.set(changed.get() + 1);
+  bumpChanged();
 });

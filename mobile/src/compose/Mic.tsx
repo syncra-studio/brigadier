@@ -1,7 +1,7 @@
 // The composer's mic and, while it records, the row that takes the composer's bottom row's place [D151, D163]:
 // ✕ · a waveform scrolling in from the right · ■ (a spinner while the words are made) · ↑. It lies over that row, so
 // the box keeps its size and the keyboard stays as it was.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { type AudioRecorder, useAudioRecorderState } from "expo-audio";
 import { ArrowUp, X } from "../../../app/ui/src/icons";
@@ -10,7 +10,7 @@ import { VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/vo
 import { haptic } from "../haptics";
 import { color, opacity, radius, touch } from "../theme";
 import type { Runner } from "../../../app/shared/session/run";
-import { canDictateLocally, loudness, useVoice, VOICE_BARS } from "./voice";
+import { canDictateLocally, loudness, speechFeed, useVoice, VOICE_BARS } from "./voice";
 
 type Voice = ReturnType<typeof useVoice>;
 /** `text` into `now` at `at`, a space where it would touch a word on either side [D163]: the words, and the caret after it. */
@@ -72,8 +72,9 @@ function RecorderWave({ recorder, active, onLimit }: { recorder: AudioRecorder; 
   );
 }
 
-/** On-device live speech readout + reactive level bars (zero JS polling). */
-function NativeSpeechView({ text, level }: { text: string; level: number | null }) {
+/** On-device live speech readout + reactive level bars (subscribed directly to speechFeed so Composer never re-renders on audio ticks). */
+function NativeSpeechView() {
+  const { text, level } = useSyncExternalStore(speechFeed.subscribe, speechFeed.get);
   const [levels, setLevels] = useState<number[]>(() => Array(24).fill(0));
   useEffect(() => {
     if (level === null) return;
@@ -117,7 +118,7 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
       ) : (
         <>
           {voice.onDevice ? (
-            <NativeSpeechView text={voice.liveText} level={voice.liveLevel} />
+            <NativeSpeechView />
           ) : (
             <RecorderWave recorder={voice.recorder} active={voice.mode === "recording"} onLimit={() => void voice.finish()} />
           )}

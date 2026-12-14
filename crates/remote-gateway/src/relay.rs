@@ -23,14 +23,12 @@ pub const PUSH: u8 = 6;
 pub const TOP: u32 = 1 << 31;
 const PING: Duration = Duration::from_secs(30);
 /// How long a read waits before the queue of frames for the relay is looked at again.
-const POLL: Duration = Duration::from_millis(20);
+const POLL: Duration = Duration::from_millis(4);
 const DEADLINE: Duration = Duration::from_secs(10);
 /// The relay's opens limit is 10 a minute per address; a push it refuses waits out the minute,
 /// at most three times, inside the 300 s its signature holds.
-// shortcut: signed before the queue, so past about 50 queued at once the last outlive their 300 s
-// and are lost; have the daemon sign each as it goes out if that shows.
-const LIMITED: &str = r#"{"t":"pushed","code":4429}"#;
 const WAIT: Duration = Duration::from_secs(61);
+const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
 /// Frames waiting for a slow relay; past it they're dropped, and a stream missing one fails at
 /// Noise, which is the backpressure.
 const QUEUE: usize = 1024;
@@ -167,9 +165,15 @@ fn push(bytes: &[u8], daemon: &super::Daemon) {
     let Some((url, text)) = text.split_once('\n') else {
         return;
     };
+    let is_limited = |a: &str| a.contains("\"code\":4429") || a.contains("\"status\":4429");
+    let is_transient = |a: &str| a.contains("\"code\":0") || a.contains("\"status\":502");
     let mut answer = once(url, text);
+    if is_transient(&answer) {
+        thread::sleep(TRANSIENT_WAIT);
+        answer = once(url, text);
+    }
     for _ in 0..3 {
-        if answer != LIMITED {
+        if !is_limited(&answer) {
             break;
         }
         thread::sleep(WAIT);

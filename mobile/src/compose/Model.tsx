@@ -17,7 +17,7 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
 import { afterTurn, effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
-import { accountChoices, accountId, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountChoices, accountId, effectiveAccount, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
@@ -204,7 +204,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
             if (provider === row?.backend) return pending?.account !== undefined && pending.choice.provider === provider ? accountId(agent, pending.account) : loginOf(row, own);
             if (pending?.account !== undefined && pending.choice.provider === provider) return accountId(agent, pending.account);
             if (picked?.backend === provider && picked.account != null) return accountId(agent, picked.account);
-            return otherAccounts[provider];
+            return otherAccounts[provider] ?? (agent ? accountId(agent, effectiveAccount(agent) ?? "") : undefined);
           }}
           onLogin={pickLogin}
           onPick={change}

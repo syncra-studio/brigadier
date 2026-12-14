@@ -21,6 +21,7 @@ import { Round, ThreadImage } from "../thread/Image";
 import { sendBuild } from "../thread/rows/moments";
 import { ErrorLine } from "../thread/rows/parts";
 import { sheet } from "./open";
+import { useSheetHold } from "./Sheet";
 
 function attachmentId(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -31,6 +32,7 @@ function attachmentId(url: string | null | undefined): string | null {
 }
 
 export function Mockup({ target, onBack, onClose }: { target: string; onBack?: () => void; onClose: () => void }) {
+  useSheetHold();
   const owner = sheet.get()?.id ?? thread.get()?.id ?? "";
   const parsed = parseMockupTarget(target);
   const site = useRef<SiteViewHandle>(null);
@@ -140,7 +142,7 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
               <Round icon={EyeOff} label="Hide controls" onPress={() => setChrome(false)} />
             </View>
             {mockup && option && mockup.items.length > 1 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.pills}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={st.pills}>
                 {mockup.items.map((item) => {
                   const on = item.key === option.key;
                   return (

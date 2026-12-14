@@ -48,6 +48,10 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
         "sim_boot" => {
             check_project(cx, req, &mut out)?;
             check_device(req, &mut out, true)?;
+            if let Some(session) = req["session"].as_str() {
+                cx.visible(session)?;
+                out.insert("session".into(), Value::String(session.to_string()));
+            }
         }
         "sim_watch" => {
             if req["stop"] == true {

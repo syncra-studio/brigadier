@@ -112,9 +112,19 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
                 super::rows::found(&mut frame);
             }
         }
-        if link::reply(&mut s, id, &frame).is_err() {
+        let Ok((out, sealed)) = link::seal_frame(&mut s, id, &frame) else {
             return;
+        };
+        drop(s);
+        if let Some(out) = out {
+            for chunk in sealed {
+                super::gateway::send_out(&out, id, super::gateway::DATA, &chunk);
+            }
         }
+    }
+    let mut s = STATE.lock().unwrap();
+    if s.streams.get(&id).is_some_and(|st| st.bridge_n() == Some(n)) {
+        link::close(&mut s, id);
     }
 }
 

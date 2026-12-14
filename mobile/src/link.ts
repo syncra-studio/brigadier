@@ -233,7 +233,7 @@ function make(pk: string) {
         const r: Awaited<ReturnType<typeof Link.probe>> = await Promise.resolve()
           .then(() => Link.probe(pk, targets))
           .catch(() => ({ error: "unreachable" }));
-        if (probe === 0) probe = -1;
+        if (stream === was && probe === 0) probe = -1;
         if (r.stream === undefined) return null;
         const n = r.stream;
         // A connect or close since then has ended the candidate natively: still drop to prevent any leak.
@@ -356,10 +356,11 @@ export const macNow = () => focused;
 /** Puts computer `pk`'s screens in front: the module's functions act on it from now on, and what lived on the one before is told it ended. */
 export function focus(pk: string) {
   if (pk === focused) return;
+  const prev = focused;
   focused = pk;
   for (const f of closed) f();
-  // `way` reads the focused computer's.
-  ways.set({ ...ways.get() });
+  const all = ways.get();
+  if (all[pk] !== all[prev]) ways.set({ ...all });
 }
 
 const on = () => linkOf(focused);

@@ -205,7 +205,7 @@ function Recent({ onPick }: { onPick: (picked: Picked) => void }) {
   };
   if (shown.length === 0) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={st.stripIn}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={st.strip} contentContainerStyle={st.stripIn}>
       {shown.map((asset) => (
         <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={`Attach ${asset.filename}`} disabled={busyId !== null} onPress={() => pick(asset)} style={({ pressed }) => pressed && { opacity: 0.7 }}>
           <View style={st.thumb}>

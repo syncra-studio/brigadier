@@ -140,12 +140,18 @@ export function MorningSummary({
   const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => {
+    let live = true;
+    setError(null);
     void run(["overnight", "summary"]).then((reply) => {
+      if (!live) return;
       if (!reply.ok) return setError(failure(reply));
       const list = (reply.runs as MorningRun[] | undefined) ?? [];
       setRuns(list);
       setPicked(list.slice(0, 2).map((r) => r.id));
     });
+    return () => {
+      live = false;
+    };
   }, [id]);
 
   const toggle = (runId: string) =>

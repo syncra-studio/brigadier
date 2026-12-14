@@ -312,10 +312,13 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
 }
 
 /// `{"op": "sim_watch", "watch", "stop": true}`. The device's last view stops its helper stream.
-pub fn unwatch(id: &str) {
+pub fn unwatch(conn: u64, id: &str) {
     let _sizing = lock(&SIZING);
     let mut all = lock(&WATCHES);
     let map = all.get_or_insert_default();
+    if !map.get(id).is_some_and(|w| w.conn == conn) {
+        return;
+    }
     let was = map.get(id).map_or(0, |w| side(map, &w.stream));
     let had = (map.get(id)).map_or_else(Default::default, |w| shared(map, &w.stream));
     let Some(w) = map.remove(id) else { return };
@@ -349,7 +352,7 @@ pub fn leave(conn: u64) {
         .filter(|(_, w)| w.conn == conn)
         .map(|(id, _)| id.clone())
         .collect();
-    gone.iter().for_each(|id| unwatch(id));
+    gone.iter().for_each(|id| unwatch(conn, id));
     super::views::leave(conn);
 }
 

@@ -17,6 +17,7 @@ import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
 import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
+import { ActiveSpaceGround } from "../lists/ground";
 import { prPage } from "../prs/open";
 import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
 import { focus, macNow } from "../link";
@@ -53,48 +54,51 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   // The grown row's computer: the one in front, which its Usage and Keep awake read and change.
   const front = paired.macs.find((mac) => mac.pk === macNow() && paired.status[mac.pk] === "connected");
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={st.list}>
-        <Text accessibilityRole="header" style={st.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>Computers</Text>
-        <View style={st.rows}>
-          <ComputerCard name="All computers" kind="all" line={`${connected} of ${paired.macs.length} connected`} dot={connected ? color.success : color.faintForeground} width={w - 28} lit={pc === "all"} again={false} onPress={() => pick("all")} />
-          {paired.macs.map((mac) => {
-            const s = paired.status[mac.pk] ?? "cancelled";
-            // Connected, a tap shows only its sessions; not, a tap tries again; while it connects, nothing.
-            const again = s !== "connected" && s !== "connecting";
-            const lit = pc === mac.pk;
-            return (
-              <ComputerCard
-                key={mac.pk}
-                name={names[mac.pk]!}
-                line={line(s, mac)}
-                dot={s === "connected" ? color.success : s === "connecting" ? color.warning : color.faintForeground}
-                width={w - 28}
-                lit={lit}
-                again={again}
-                onPress={() => (s === "connected" ? pick(mac.pk) : again ? (haptic.light(), onConnect(mac)) : undefined)}
-                onConnect={() => (haptic.light(), onConnect(mac))}
-                onRename={() => renameComputer(mac.pk, names[mac.pk]!)}
-                onForget={() => onForget(mac)}
-                grown={mac.pk === front?.pk ? <Foot pk={mac.pk} open={open} away={away} /> : undefined}
-              />
-            );
-          })}
+    <View style={{ flex: 1, backgroundColor: color.ground }}>
+      <ActiveSpaceGround />
+      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={st.list}>
+          <Text accessibilityRole="header" style={st.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>Computers</Text>
+          <View style={st.rows}>
+            <ComputerCard name="All computers" kind="all" line={`${connected} of ${paired.macs.length} connected`} dot={connected ? color.success : color.faintForeground} width={w - 28} lit={pc === "all"} again={false} onPress={() => pick("all")} />
+            {paired.macs.map((mac) => {
+              const s = paired.status[mac.pk] ?? "cancelled";
+              // Connected, a tap shows only its sessions; not, a tap tries again; while it connects, nothing.
+              const again = s !== "connected" && s !== "connecting";
+              const lit = pc === mac.pk;
+              return (
+                <ComputerCard
+                  key={mac.pk}
+                  name={names[mac.pk]!}
+                  line={line(s, mac)}
+                  dot={s === "connected" ? color.success : s === "connecting" ? color.warning : color.faintForeground}
+                  width={w - 28}
+                  lit={lit}
+                  again={again}
+                  onPress={() => (s === "connected" ? pick(mac.pk) : again ? (haptic.light(), onConnect(mac)) : undefined)}
+                  onConnect={() => (haptic.light(), onConnect(mac))}
+                  onRename={() => renameComputer(mac.pk, names[mac.pk]!)}
+                  onForget={() => onForget(mac)}
+                  grown={mac.pk === front?.pk ? <Foot pk={mac.pk} open={open} away={away} /> : undefined}
+                />
+              );
+            })}
+          </View>
+          {/* The sheet opens over the drawer, which is still there once it shuts [D60]. */}
+          <Pressable accessibilityRole="button" onPress={() => (haptic.light(), onAdd())} style={({ pressed }) => [st.add, pressed && st.addOn]}>
+            <Plus width={20} height={20} color={color.link} />
+            <Text style={st.addText} maxFontSizeMultiplier={ROW_TEXT}>Add a computer</Text>
+          </Pressable>
+          <RelayUse macs={paired.macs} status={paired.status} />
+        </ScrollView>
+        <View style={st.dock}>
+          <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
+          <Dock icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
+          <Dock icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
+          <Dock icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
         </View>
-        {/* The sheet opens over the drawer, which is still there once it shuts [D60]. */}
-        <Pressable accessibilityRole="button" onPress={() => (haptic.light(), onAdd())} style={({ pressed }) => [st.add, pressed && st.addOn]}>
-          <Plus width={20} height={20} color={color.link} />
-          <Text style={st.addText} maxFontSizeMultiplier={ROW_TEXT}>Add a computer</Text>
-        </Pressable>
-        <RelayUse macs={paired.macs} status={paired.status} />
-      </ScrollView>
-      <View style={st.dock}>
-        <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
-        <Dock icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
-        <Dock icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
-        <Dock icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -124,5 +128,5 @@ const st = StyleSheet.create({
   dockItem: { alignItems: "center", gap: 6, width: 76 },
   dockRound: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
   dockLabel: { fontSize: 12, color: color.mutedForeground },
-  page: { flex: 1, overflow: "hidden", backgroundColor: color.background, borderColor: color.border },
+  page: { flex: 1, overflow: "hidden", backgroundColor: color.ground, borderColor: color.border },
 });

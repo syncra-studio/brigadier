@@ -304,7 +304,12 @@ pub(crate) fn kept(
         .as_ref()
         .is_some_and(|c| c["account"].as_str().is_some_and(|x| x != now))
     {
-        true => kept(Some(&now)).or(last),
+        true => kept(Some(&now)).or_else(|| {
+            last.map(|mut c| {
+                c["account"] = now.into();
+                c
+            })
+        }),
         false => last,
     }
 }

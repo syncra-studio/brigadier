@@ -101,6 +101,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
   useEffect(() => {
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
+  const hasStyledChips = !shell && chips.length > 0;
   return (
     <View>
       {shell ? (
@@ -115,6 +116,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
         multiline
         placeholder={placeholder}
         placeholderTextColor={color.placeholder}
+        value={hasStyledChips ? undefined : shownText}
         onChangeText={(next) => onChange(shell ? `!${next}` : next)}
         onKeyPress={(event) => shell && words === "!" && event.nativeEvent.key === "Backspace" && onChange("")}
         selection={caret === undefined ? undefined : { start: caret, end: caret }}
@@ -122,7 +124,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
         onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
         accessibilityLabel={shell ? "Shell command input" : "Message"}
       >
-        {shell ? words.slice(1) : segments(words, chips).map(([part, chip], at) => <Text key={at} style={chip && { color: chipTone(chip) }}>{part}</Text>)}
+        {hasStyledChips ? segments(words, chips).map(([part, chip], at) => <Text key={at} style={chip && { color: chipTone(chip) }}>{part}</Text>) : null}
       </TextInput>
       {scrolled ? <View pointerEvents="none" style={[st.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${color.composer}, transparent)` }]} /> : null}
     </View>
@@ -233,7 +235,7 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is in the
     // Mac's draft, which a device can't send or remove (attach.rs), so the pick is sent or removed there (send.ts).
     const title = chip.pick.note || "No note";
-    return <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · on your Mac</Text>} label={`${title} ${chip.pick.label}, on your Mac`} />;
+    return <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · on your computer</Text>} label={`${title} ${chip.pick.label}, on your computer`} />;
   }
   const words = agentChipWords(chip.chip);
   return (

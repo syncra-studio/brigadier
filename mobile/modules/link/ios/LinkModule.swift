@@ -17,8 +17,10 @@ public class LinkModule: Module {
     private var probing: [String: Int] = [:]
     private var serial = 0
     private let lock = NSLock()
+    private static let macsLock = NSLock()
+    private static let keyLock = NSLock()
     private let monitor = NWPathMonitor()
-    /// Meaningful path fingerprint (satisfied + primary interface types + expensive/constrained), ignoring AWDL/utun churn.
+    /// Meaningful primary-route fingerprint (satisfied + primary interface + gateways + expensive/constrained).
     private var pathSignature: String?
 
     public func definition() -> ModuleDefinition {
@@ -27,26 +29,28 @@ public class LinkModule: Module {
 
         // A network change (joining Wi-Fi, leaving it): JS then tries the Mac again, the direct path first.
         OnCreate {
-            self.monitor.pathUpdateHandler = { path in
-                let types = path.availableInterfaces
-                    .filter { $0.type != .loopback }
-                    .map { "\($0.type)" }
-                let unique = Set(types).sorted().joined(separator: ",")
-                let sig = path.status == .satisfied ? "\(unique)|\(path.isExpensive)|\(path.isConstrained)" : ""
+            self.monitor.pathUpdateHandler = { [weak self] path in
+                guard let self else { return }
+                let primary = path.availableInterfaces.first(where: { $0.type != .loopback }).map { "\($0.type):\($0.name)" } ?? ""
+                let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
+                let sig = path.status == .satisfied ? "\(primary)|\(gateways)|\(path.isExpensive)|\(path.isConstrained)" : ""
                 if let was = self.pathSignature, was != sig, !sig.isEmpty { self.sendEvent("path", [:]) }
                 self.pathSignature = sig
             }
             self.monitor.start(queue: DispatchQueue(label: "sh.brigadier.path"))
             Cover.watch()
             Away.watch()
-            Cover.onUnlock = { self.sendEvent("unlockTap", [:]) }
+            Cover.onUnlock = { [weak self] in self?.sendEvent("unlockTap", [:]) }
             SpeechEngine.shared.emit = { [weak self] name, body in self?.sendEvent(name, body) }
             ImagePaste.onImage = { [weak self] uri, mime, name, size in
                 self?.sendEvent("pastedImage", ["uri": uri, "mime": mime, "name": name, "size": size])
             }
             DispatchQueue.main.async { ImagePaste.install() }
         }
-        OnDestroy { self.monitor.cancel() }
+        OnDestroy {
+            self.monitor.cancel()
+            Cover.onUnlock = {}
+        }
 
         Constant("screen") { UserDefaults.standard.string(forKey: "screen") }
         Constant("build") { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
@@ -204,13 +208,26 @@ public class LinkModule: Module {
             guard let channel = self.current(mac) else { throw Exception(name: "Mac", description: "not connected") }
             let pk = Self.base64url(channel.mac)
             try Keys.put("psk:" + pk, Data(Derive.device(channel.noise.h)))
-            let mac: [String: Any] = ["pk": pk, "name": name, "device": device,
-                                      "addresses": ([channel.address].compactMap { $0 } + addresses).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }]
-            try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk } + [mac])
+            let entry: [String: Any] = ["pk": pk, "name": name, "device": device,
+                                        "addresses": ([channel.address].compactMap { $0 } + addresses).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }]
+            try Self.macsLock.withLock {
+                try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk } + [entry])
+            }
             return pk
         }
 
-        AsyncFunction("macs") { () -> [[String: Any]] in try Self.macs() }
+        AsyncFunction("macs") { () -> [[String: Any]] in
+            try Self.macsLock.withLock {
+                try Self.macs().map { mac in
+                    var out = mac
+                    if let pk = mac["pk"] as? String, let raw = Derive.base64url(pk) {
+                        let hash = SHA256.hash(data: Data(raw)).map { String(format: "%02x", $0) }.joined()
+                        out["id"] = String(hash.prefix(16))
+                    }
+                    return out
+                }
+            }
+        }
 
         AsyncFunction("find") { (relays: [String], code: String) in await Channel.find(relays, code: code) }
 
@@ -221,17 +238,30 @@ public class LinkModule: Module {
         AsyncFunction("addresses") { (pk: String, addresses: [String]) in try Self.keep(pk, "addresses", addresses) }
 
         AsyncFunction("forget") { (pk: String) in
-            try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk })
+            try Self.macsLock.withLock {
+                try Self.putMacs(try Self.macs().filter { $0["pk"] as? String != pk })
+            }
             Keys.drop("psk:" + pk)
         }
 
         // Simulator hardware video decoder (VideoToolbox AVSampleBufferDisplayLayer + PNG fallback).
+        // Base64 decoding runs off the JS thread on SimView's decodeQueue.
         Function("simFrame") { (watch: String, codec: String, b64: String, rot: Int, turn: Int) in
-            guard let data = Data(base64Encoded: b64) else { return }
-            SimRegistry.shared.push(watch: watch, codec: codec, data: data, rot: rot, turn: turn)
+            SimRegistry.shared.pushBase64(watch: watch, codec: codec, b64: b64, rot: rot, turn: turn)
         }
         Function("simReset") { (watch: String) in
             SimRegistry.shared.reset(watch: watch)
+        }
+
+        // Low-latency native PCM16 audio playback for live computer browser tabs.
+        Function("tabAudioFeed") { (b64: String, sampleRate: Int, channels: Int) in
+            TabAudio.shared.feed(b64: b64, sampleRate: sampleRate, channels: channels)
+        }
+        Function("tabAudioMute") { (muted: Bool) in
+            TabAudio.shared.setMuted(muted)
+        }
+        Function("tabAudioStop") { () in
+            TabAudio.shared.stop()
         }
 
         // Native on-device Apple Speech dictation.
@@ -330,10 +360,12 @@ public class LinkModule: Module {
 
     /// The phone's Noise static key, made once.
     private static func staticKey() throws -> Curve25519.KeyAgreement.PrivateKey {
-        if let raw = try Keys.get("x") { return try .init(rawRepresentation: raw) }
-        let key = Curve25519.KeyAgreement.PrivateKey()
-        try Keys.put("x", key.rawRepresentation)
-        return key
+        try keyLock.withLock {
+            if let raw = try Keys.get("x") { return try .init(rawRepresentation: raw) }
+            let key = Curve25519.KeyAgreement.PrivateKey()
+            try Keys.put("x", key.rawRepresentation)
+            return key
+        }
     }
 
     private static func macs() throws -> [[String: Any]] {
@@ -342,12 +374,14 @@ public class LinkModule: Module {
     }
 
     private static func keep(_ pk: String, _ key: String, _ value: Any?) throws {
-        try putMacs(try macs().map { mac in
-            guard mac["pk"] as? String == pk else { return mac }
-            var kept = mac
-            kept[key] = value
-            return kept
-        })
+        try macsLock.withLock {
+            try putMacs(try macs().map { mac in
+                guard mac["pk"] as? String == pk else { return mac }
+                var kept = mac
+                kept[key] = value
+                return kept
+            })
+        }
     }
 
     private static func putMacs(_ macs: [[String: Any]]) throws {

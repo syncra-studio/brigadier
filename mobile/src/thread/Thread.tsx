@@ -11,7 +11,9 @@ import { Glass } from "../Glass";
 import { haptic } from "../haptics";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
-import { lists, older, openThread, rememberThreadPlace, thread, threadPlace } from "../mac/mac";
+import { computers, lists, older, openThread, rememberThreadPlace, thread, threadMacNow, threadPlace } from "../mac/mac";
+import { pageTint } from "../lists/ground";
+import { findSpaceFor } from "../lists/layout";
 import { macNow, request, shownStream } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -35,40 +37,24 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const { id, mac } = route.params;
   const pk = mac ?? macNow();
   const key = `${pk}\n${id}`;
-  // The computer follows one thread: a page come back to (from a session it opened) asks for its own again [D60].
-  useEffect(() => navigation.addListener("focus", () => openThread(id, mac ?? macNow())), [id]);
+  useEffect(() => navigation.addListener("focus", () => openThread(id, pk)), [navigation, id, pk]);
   const now = useSyncExternalStore(thread.subscribe, thread.get);
   // Its rows as last held stay while the computer follows another thread over it (a worker's, in the Workers sheet).
   const held = useRef<typeof now>(null);
-  if (now?.id === id) held.current = now;
+  if (now?.id === id && threadMacNow() === pk) held.current = now;
   const open = held.current;
-  // iOS's band under the bar goes once the rows' list is there (and again when it's remade flat or inverted): react-native-
-  // screens hides a screen's edge effects only on the scroll view it finds when they change [D52 D91].
+  // Keep iOS 26/27 scrollEdgeEffects hidden synchronously before the push animation begins so UIKit never flashes an
+  // inverted-scrollview progressive blur across the thread.
   const flat = useReduceTransparency();
-  const listed = Boolean(open?.session);
-  useEffect(() => {
-    if (!listed) return;
-    let frame = 0;
-    const edgeless = () => {
-      navigation.setOptions({ scrollEdgeEffects: undefined });
-      frame = requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }));
-    };
-    edgeless();
-    // Pushed, the list isn't the one it finds until the slide is over.
-    const off = navigation.addListener("transitionEnd", edgeless);
-    return () => (off(), cancelAnimationFrame(frame));
-  }, [listed, flat]);
+  useLayoutEffect(() => {
+    navigation.setOptions({ scrollEdgeEffects: { top: "hidden", bottom: "hidden" } });
+  }, [flat, navigation]);
   useSeen(open?.status === "missing" ? undefined : open?.id);
-  // The composer's height, read by the list on the UI thread: no re-render as it grows [D48]. As it last was, so the
-  // rows open above it on the first frame instead of moving once it's measured.
-  const pad = useSharedValue(pads.get(key) ?? 0);
-  // Never measured yet: the rows wait for it, which the composer gives before the first frame is drawn.
-  const [padded, setPadded] = useState(() => pads.has(key));
+  const pad = useSharedValue(pads.get(key) ?? 84);
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
   const measured = useCallback((height: number) => {
     pad.value = height;
     if (!find) pads.set(key, height);
-    setPadded(true);
   }, [find, key, pad]);
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
@@ -83,10 +69,16 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const retry = status === "error" ? () => openThread(id, pk) : null;
   // Sent before the first rows came, it shows over the composer still.
   const over = useAnimatedStyle(() => ({ paddingBottom: pad.value }));
+  const bg = useSyncExternalStore(computers.subscribe, () => {
+    const row = computers.get()[pk]?.rows.find((each) => each.id === id);
+    return pageTint(findSpaceFor(pk, row?.project, row?.space));
+  });
   const again = retry && <DialogButton title="Try again" variant="soft" onPress={retry} />;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: bg }]}>
+      {/* Non-scroll first subview prevents UIKit from auto-attaching UIScrollEdgeEffect blur to the inverted FlatList during push. */}
+      <View collapsable={false} style={{ height: 0 }} />
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {session && problem && (
         <View style={[styles.banner, { paddingTop: head }]}>
@@ -95,10 +87,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </View>
       )}
       {session ? (
-        (padded || status === "missing") && <>
-          <Rows key={`${key}\n${flat}`} flat={flat} mac={pk} session={session} pad={pad} head={problem ? 0 : head} />
-          {problem ? null : <TopFade top={top} head={head} />}
-        </>
+        <Rows key={`${key}\n${flat}`} flat={flat} mac={pk} session={session} pad={pad} head={problem ? 0 : head} />
       ) : status === "loading" ? (
         <View style={[styles.fill, { paddingTop: head }]}>
           {start ? null : <Skeleton words="Opening chat" />}
@@ -109,14 +98,15 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
           <Trouble title={problem!}>{retry && <DialogButton title="Try again" size="lg" onPress={retry} />}</Trouble>
         </Centered>
       )}
+      {problem ? null : <TopFade top={top} head={head} bg={bg} />}
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
-      {status !== "missing" && !(start && !session) && (
+      {status !== "missing" && (
         <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
           {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
           {find && session && <FindBar id={id} session={session} />}
           <View style={find ? { display: "none" } : undefined}>
             <DrawBoundary summary="The composer couldn’t be shown">
-              <Composer key={id} id={id} onHeight={find ? undefined : measured} />
+              <Composer key={key} id={id} onHeight={find ? undefined : measured} />
             </DrawBoundary>
           </View>
         </Sticky>
@@ -126,8 +116,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         <Sheets
           id={id}
           onOpen={(to, title) => {
-            openThread(to);
-            navigation.push("thread", { id: to, title });
+            openThread(to, pk);
+            navigation.push("thread", { id: to, title, mac: pk });
           }}
         />
       </DrawBoundary>
@@ -189,12 +179,9 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   // The reader's distance from the end, and when the first row last changed (an older page came in above).
   const fromEnd = useRef(0);
   const top = useRef<{ id: string; at: number; session?: Session }>({ id: "", at: 0 });
-  // The content's height and the list's own.
   const height = useRef(0);
   const view = useRef(0);
-  // The list's inset at the newest end, the keyboard's and the composer's, as the list last set it.
   const inset = useRef(0);
-  // The reader's own scroll, the jump and Find can stop or start following the newest row.
   const follow = useRef(!back);
   const held = useRef(false);
   const from = useRef(back?.from ?? 0);
@@ -229,22 +216,14 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     follow.current = e.contentOffset.y + e.contentInset.top < 40;
   };
   const [opening] = useState(() => ({ x: 0, y: from.current }));
-  // Inverted, the composer's room is the newest end's own: as tall from the first frame (the list's inset is none till
-  // it's measured), and grown on the UI thread, the rows over it moving with it at the newest and held up the thread.
   const room = useAnimatedStyle(() => ({ height: pad.value }));
-  // Inverted, at the newest: it follows new rows by itself, so the list doesn't hold the row read in place.
   const [pinned, setPinned] = useState(!back);
-  // A flat list must measure its newest rows before their end can be placed.
   const [placed, setPlaced] = useState(!flat || Boolean(back && !back.anchor));
   const [scrolled, setScrolled] = useState(false);
-  // From the measured heights: scrollToEnd reckons from its rows' measurements, none yet as the list opens.
-  // The newest row's offset: flat, the end plus the inset; inverted, the inset before offset 0.
   const end = () => (flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current);
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
   const reveal = useReveal(list, flat, inset, from, follow);
-  // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
-  // At the newest row, new rows fade in gently; avoid 42-cell layout transitions that thrash during token streaming.
   const smooth = !flat && pinned;
   const target = useRef(back?.anchor);
   const targetOffset = useRef<number | null>(null);
@@ -273,13 +252,33 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
       }),
     [],
   );
+  const newestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(newestTimer.current), []);
+  const newest = useCallback(() => {
+    [follow.current, held.current] = [true, true];
+    clearTimeout(newestTimer.current);
+    newestTimer.current = setTimeout(() => (held.current = false), 600);
+    const offset = flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current;
+    list.current?.scrollToOffset({ offset, animated: true });
+  }, [flat]);
   const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
-  // What's sent shows at once where its row will be, as the desktop's; not in the composer, which would grow and shrink under the rows.
-  const sent = (
-    <>
-      <SentBubbles id={session.id} session={session} onSent={() => newest()} />
-      <RetryLine id={session.id} />
-    </>
+  const sent = useMemo(
+    () => (
+      <>
+        <SentBubbles id={session.id} session={session} onSent={newest} />
+        <RetryLine id={session.id} />
+      </>
+    ),
+    [session, newest],
+  );
+  const invertedHeader = useMemo(
+    () => (
+      <>
+        {sent}
+        <Reanimated.View style={room} />
+      </>
+    ),
+    [sent, room],
   );
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
@@ -332,49 +331,38 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     : {
         inverted: true,
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
-          // The inset as this offset saw it: the one held may not have come yet.
           const left = e.contentOffset.y + e.contentInset.top;
           from.current = left;
           setPinned(left < 40);
           setAway(left > AWAY);
-          // Following, the list moved by anything but the reader (its shift for the composer's height reckoned from an
-          // offset it hadn't seen yet, as one opens) goes back to the newest row.
-          if (follow.current && !held.current && Math.abs(left) > 1) list.current?.scrollToOffset({ offset: -e.contentInset.top, animated: false });
+          if (follow.current && !held.current && Math.abs(left) > 2 && left < 40) list.current?.scrollToOffset({ offset: -e.contentInset.top, animated: false });
         },
-        onScrollBeginDrag: () => void (held.current = true),
-        // A lift with no fling settles now; a fling once it stops.
+        onScrollBeginDrag: () => void (clearTimeout(newestTimer.current), (held.current = true)),
         onScrollEndDrag: (e: NativeSyntheticEvent<NativeScrollEvent>) => void (e.nativeEvent.velocity?.y ? undefined : settle(e)),
         onMomentumScrollEnd: settle,
         contentContainerStyle: [styles.content, { paddingBottom: head }],
-        // Rows coming in keep the one being read in place. Not at the newest: iOS's autoscroll there goes to offset 0, under the inset.
         maintainVisibleContentPosition: pinned ? undefined : { minIndexForVisible: 1 },
         onEndReached: () => void onOlder(),
         onEndReachedThreshold: 0.5,
-        // Inverted: the footer is at the top, over the oldest row; the header at the newest end.
         ListFooterComponent: loading,
-        ListHeaderComponent: (
-          <>
-            {sent}
-            <Reanimated.View style={room} />
-          </>
-        ),
+        ListHeaderComponent: invertedHeader,
       };
-  const newest = () => {
-    // Followed from here; held while it glides there.
-    [follow.current, held.current] = [true, true];
-    setTimeout(() => (held.current = false), 600);
-    list.current?.scrollToOffset({ offset: end(), animated: true });
-  };
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
-  const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} fresh={fresh.has(item.id)} session={session.id} mac={mac} />, [toggle, dated, fresh, session.id, mac]);
+  const datedRef = useRef(dated);
+  const freshRef = useRef(fresh);
+  datedRef.current = dated;
+  freshRef.current = fresh;
+  const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
   const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} extraContentPadding={flat ? pad : undefined} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, flat, lift, pad, frozen, onInset]);
   return (
     <View style={styles.fill}>
       <Reveal value={reveal}><FlatList
         ref={list}
         style={[styles.page, !placed && data.length > 0 && { opacity: 0 }]}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
         data={data}
         onViewableItemsChanged={viewed.current}
         initialNumToRender={back ? Math.max(10, back.rows + 2) : 12}

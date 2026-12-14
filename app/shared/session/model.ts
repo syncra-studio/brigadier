@@ -203,7 +203,7 @@ export function listedAs<T extends ModelChoice | null | undefined>(choice: T, gr
  * computer first. Only a fresh list can disprove a pick; cache may offer the first one, never replace it [D129].
  * `names` finds a pick or `last`'s model under the id another login lists it by.
  */
-export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>): ModelChoice | null {
+export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>, available?: (provider: string) => boolean): ModelChoice | null {
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
     Boolean(choice && groups?.some((group) => !group.unavailable && group.provider === choice.provider && group.models.some((each) => each.id === choice.model)));
   const lastUsed = last ? choiceOf(last as ModelRow) : null;
@@ -211,7 +211,14 @@ export function startModel(picked: ModelChoice | null | undefined, last: Pick<Mo
   picked = listedAs(picked, groups, names);
   // Older models last, so none is a new chat's first while a newer one is listed.
   const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each }))).sort((a, b) => Number(a.each.legacy ?? false) - Number(b.each.legacy ?? false));
-  const first = offered?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? offered?.[0];
-  const firstChoice = first && { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null };
-  return fresh ? ([picked, lastChoice, firstChoice].find(has) ?? null) : (picked ?? lastChoice ?? firstChoice ?? null);
+  const pickFirst = (list: typeof offered) => {
+    const first = list?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? list?.[0];
+    return first ? { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null } : null;
+  };
+  const healthy = available ? offered?.filter(({ group }) => available(group.provider)) : offered;
+  const firstChoice = pickFirst(healthy?.length ? healthy : offered);
+  // When provider auto-switching is allowed and the default/last provider has all quota burned, skip to a provider with room.
+  const keep = (choice: ModelChoice | null | undefined) => (choice && (!available || available(choice.provider) || !healthy?.length) ? choice : null);
+  const candidates = [keep(picked), keep(lastChoice), firstChoice, picked, lastChoice];
+  return fresh ? (candidates.find(has) ?? null) : (candidates.find(Boolean) ?? null);
 }

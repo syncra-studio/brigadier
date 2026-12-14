@@ -106,10 +106,22 @@ export function Diff({ id, path, before, after, hunks, patch, onComment }: { id:
     if (total > shown) built.push({ gap: total - shown });
     return { lines: built, digits: String(Math.max(old.length, now.length)).length };
   }, [before, after, hunks, patch]);
+  const commentsByLine = useMemo(() => {
+    const map = new Map<string, (typeof comments)[number][]>();
+    for (const c of comments) {
+      const k = `${c.side}:${c.end}`;
+      const list = map.get(k);
+      if (list) list.push(c);
+      else map.set(k, [c]);
+    }
+    return map;
+  }, [comments]);
+  const [limit, setLimit] = useState(1200);
+  const shownLines = lines.length > limit ? lines.slice(0, limit) : lines;
   return (
     <ScrollView horizontal style={st.surface} contentContainerStyle={st.diffScroll} keyboardShouldPersistTaps="handled">
       <View style={st.diff}>
-        {lines.map((each, at) => {
+        {shownLines.map((each, at) => {
           if ("gap" in each) {
             return (
               <View key={at} style={[st.separator, at === 0 && { marginTop: 0 }, at === lines.length - 1 && { marginBottom: 0 }]}>
@@ -119,6 +131,7 @@ export function Diff({ id, path, before, after, hunks, patch, onComment }: { id:
           }
           const side: Side = each.mark === "-" ? "deletions" : "additions";
           const picked = box?.side === side && each.number >= low && each.number <= high;
+          const lineComments = commentsByLine.get(`${side}:${each.number}`);
           return (
             <Fragment key={at}>
               <Pressable accessibilityRole="button" accessibilityHint={COMMENT_HINT} onPress={() => pick(side, each.number)} style={[st.line, each.mark !== " " && { backgroundColor: each.mark === "+" ? color.diffAdded : color.diffRemoved }, picked && { backgroundColor: color.fillActive }]}>
@@ -126,13 +139,18 @@ export function Diff({ id, path, before, after, hunks, patch, onComment }: { id:
                 <Text style={[st.code, st.number]}>{String(each.number).padStart(digits)}</Text>
                 <Text style={[st.code, st.content]}>{each.line}</Text>
               </Pressable>
-              {comments.filter((comment) => comment.side === side && comment.end === each.number).map((comment) => <CommentNote key={comment.id} comment={comment} onRemove={() => chips.drop(id, [comment.id])} />)}
+              {lineComments?.map((comment) => <CommentNote key={comment.id} comment={comment} onRemove={() => chips.drop(id, [comment.id])} />)}
               {box && box.side === side && high === each.number ? (
                 <CommentBox key={`${low}-${high}`} start={low} end={high} initial={kept?.path === path ? kept.text : ""} onText={(text) => !onComment && box && chips.writing.set(id, { path, range: box, text })} onCancel={() => setBox(null)} onSubmit={submit} />
               ) : null}
             </Fragment>
           );
         })}
+        {lines.length > limit ? (
+          <Pressable accessibilityRole="button" onPress={() => setLimit((n) => n + 1200)} style={st.separator}>
+            <Text style={[st.separatorText, { color: color.link }]}>Show {Math.min(1200, lines.length - limit)} more lines ({lines.length - limit} remaining)</Text>
+          </Pressable>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -156,8 +174,8 @@ const st = StyleSheet.create({
 
 /** A hunk's lines kept, removed or added: the longest run its two sides share, as git cut it from the same two. */
 export function lineDiff(old: string[], now: string[]): [" " | "-" | "+", string][] {
-  // shortcut: a hunk past a million line pairs shows its old lines, then its new ones; match them if one shows up.
-  if (old.length * now.length > 1e6) return [...old.map((line): ["-", string] => ["-", line]), ...now.map((line): ["+", string] => ["+", line])];
+  // Cap DP work so huge hunks never block the mobile JS thread past a frame.
+  if (old.length * now.length > 250_000) return [...old.map((line): ["-", string] => ["-", line]), ...now.map((line): ["+", string] => ["+", line])];
   const n = old.length;
   const m = now.length;
   const longest = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));

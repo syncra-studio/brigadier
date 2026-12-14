@@ -120,10 +120,15 @@ export function draftState(uncertain: Uncertain, blankHome = false) {
     const reply = await run(["draft", id, isEmpty(draft) ? "" : JSON.stringify(draft), ...revised]);
     if (typeof reply.rev === "number") revs.set(id, reply.rev);
     if (reply.ok) for (const cid of acked) took.get(id)?.delete(cid);
-    // Stale: what it missed comes in above, and it's saved again.
+    // Stale: what it missed comes in above, and it's saved again immediately.
     for (const back of reply.stale ? (reply.given as Given[]) : []) takeBack(run, id, back);
-    if (reply.stale || (drafts.get(id) ?? EMPTY_DRAFT) !== draft) return save(run, id);
+    if (reply.stale) return save(run, id);
     writing.delete(id);
+    // If more typing happened while this write was in flight, re-debounce the follow-up instead of spinning unthrottled RPCs.
+    const latest = drafts.get(id) ?? EMPTY_DRAFT;
+    if (reply.ok && latest !== draft && !timers.has(id)) {
+      timers.set(id, setTimeout(() => (timers.delete(id), void write(run, id)), isEmpty(latest) ? 0 : SAVE_MS));
+    }
     return Boolean(reply.ok);
   }
 

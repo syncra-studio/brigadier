@@ -279,7 +279,7 @@ function macState(pk: string) {
   const uncertain = uncertainState(`brigadier.uncertain.${pk}.`);
   const drafts = draftState(uncertain);
   const moving = sentRows(uncertain.goingOf);
-  const sends = sendState(uncertain, drafts, { connection: streamNow, sendFailed: moving.dropped });
+  const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: moving.dropped });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
   const edits = new Map<string, { qid: string; slot: number; text: string }>();
   /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */

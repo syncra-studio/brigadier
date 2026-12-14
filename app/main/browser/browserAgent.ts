@@ -350,6 +350,7 @@ type Call =
   | { call: "script"; guest: number; op: Record<string, unknown> }
   | { call: "screen"; guest: number; op: Record<string, unknown> }
   | { call: "screenInput"; guest: number; op: Record<string, any> }
+  | { call: "mediaSourceId"; guest: number }
   | { call: "attach"; guest: number }
   | { call: "release"; guest: number }
   | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
@@ -390,6 +391,8 @@ export function installBrowserAgent(): void {
         return screenCall(guest, call.op, () => held.has(guest.id));
       case "screenInput":
         return screenInput(guest, call.op.token, (send) => phoneInput(guest, call.op, send, (type) => sending.set(guest.id, type), keyEvents), call.op.kind === "dialog").finally(() => sending.delete(guest.id));
+      case "mediaSourceId":
+        return guest.getMediaSourceId(event.sender);
       case "script":
         if (call.op.kind === "sweep" || call.op.kind === "secretFill") throw new Error("Unknown agent call");
         if (call.op.kind === "eval") return evalOnPage(guest, String(call.op.script));

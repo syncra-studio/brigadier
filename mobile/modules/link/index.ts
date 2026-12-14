@@ -7,7 +7,7 @@ import type { Via } from "../../../app/shared/away";
 /** A pass to a Mac's room on its relay (relay-wire "A phone's socket"): `key` and `sig` base64url, `until` unix s. */
 export type Pass = { url: string; key: string; until: number; sig: string };
 /** A Mac this phone has paired with, and the pass its last `hello` gave. Its psk stays in the Keychain, on the Swift side. */
-export type Mac = { pk: string; name: string; device: string; addresses: string[]; relay?: Pass };
+export type Mac = { pk: string; id?: string; name: string; device: string; addresses: string[]; relay?: Pass };
 /** A Mac offering itself on this network: its Bonjour service name, its key, and "1" while it shows an offer. */
 export type Found = { name: string; pk: string; open: "0" | "1" };
 
@@ -96,6 +96,10 @@ declare class Link extends NativeModule<{
   /** Hardware-decoded H.264/PNG frame into native SimView (VideoToolbox AVSampleBufferDisplayLayer). */
   simFrame?(watch: string, codec: "h264" | "png", b64: string, rot: number, turn: number): void;
   simReset?(watch: string): void;
+  /** Low-latency native PCM16 audio playback for live computer browser tabs. */
+  tabAudioFeed?(b64: string, sampleRate: number, channels: number): void;
+  tabAudioMute?(muted: boolean): void;
+  tabAudioStop?(): void;
   /** On-device Apple Speech dictation. */
   speechSupported?(): boolean;
   speechStart?(): Promise<{ ok: boolean; onDevice?: boolean; error?: string }>;

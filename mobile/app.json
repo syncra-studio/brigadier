@@ -9,7 +9,7 @@
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#181818",
+    "backgroundColor": "#131314",
     "ios": {
       "bundleIdentifier": "sh.brigadier.mobile",
       "appleTeamId": "7JQSPMWT79",
@@ -37,7 +37,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#181818",
+          "backgroundColor": "#131314",
           "image": "./assets/splash.png",
           "imageWidth": 56
         }

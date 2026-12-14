@@ -196,7 +196,7 @@ const Note = ({ children }: { children: React.ReactNode }) => <Text style={group
 /** A choice, the desktop's Radio: a ring before its label and notes, filled when chosen. */
 function Choice({ on, label, onPress, children }: { on: boolean; label: string; onPress: () => void; children: React.ReactNode }) {
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress} style={({ pressed }) => [styles.choice, pressed && { backgroundColor: color.summaryRowHover }]}>
+    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress} style={({ pressed }) => [styles.choice, pressed && { backgroundColor: color.fill }]}>
       <View style={[styles.ring, on && styles.ringOn]}>{on ? <View style={styles.dot} /> : null}</View>
       <View style={{ flex: 1, gap: space(0.5) }}>
         <Text style={st.lineText}>{label}</Text>

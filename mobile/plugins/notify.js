@@ -57,22 +57,26 @@ module.exports = function withNotify(config) {
   ]);
   return withXcodeProject(config, (c) => {
     const project = c.modResults;
-    if (project.pbxTargetByName(NAME)) return c;
-    const objects = project.hash.project.objects;
-    // addTarget expects these sections, which a fresh prebuild doesn't have yet.
-    objects.PBXTargetDependency ??= {};
-    objects.PBXContainerItemProxy ??= {};
-    const group = project.addPbxGroup(FILES, NAME, NAME);
-    project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
-    const target = project.addTarget(NAME, "app_extension", NAME, `${c.ios.bundleIdentifier}.notify`);
-    project.addBuildPhase(["Sealed.swift", "NotificationService.swift"], "PBXSourcesBuildPhase", "Sources", target.uuid);
-    project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
-    project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+    let target = project.pbxTargetByName(NAME);
+    if (!target) {
+      const objects = project.hash.project.objects;
+      // addTarget expects these sections, which a fresh prebuild doesn't have yet.
+      objects.PBXTargetDependency ??= {};
+      objects.PBXContainerItemProxy ??= {};
+      const group = project.addPbxGroup(FILES, NAME, NAME);
+      project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
+      target = project.addTarget(NAME, "app_extension", NAME, `${c.ios.bundleIdentifier}.notify`);
+      project.addBuildPhase(["Sealed.swift", "NotificationService.swift"], "PBXSourcesBuildPhase", "Sources", target.uuid);
+      project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
+      project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+      project.addTargetAttribute("DevelopmentTeam", c.ios.appleTeamId, target);
+    }
     const configs = project.pbxXCBuildConfigurationSection();
     for (const key of Object.keys(configs)) {
       const settings = configs[key].buildSettings;
       if (!settings || settings.PRODUCT_NAME !== `"${NAME}"`) continue;
       Object.assign(settings, {
+        APPLICATION_EXTENSION_API_ONLY: "YES",
         CODE_SIGN_ENTITLEMENTS: `${NAME}/${NAME}.entitlements`,
         CODE_SIGN_STYLE: "Automatic",
         CURRENT_PROJECT_VERSION: c.ios.buildNumber,
@@ -81,12 +85,12 @@ module.exports = function withNotify(config) {
         INFOPLIST_FILE: `${NAME}/Info.plist`,
         IPHONEOS_DEPLOYMENT_TARGET: "16.4",
         MARKETING_VERSION: c.version,
+        SKIP_INSTALL: "YES",
         SWIFT_VERSION: "5.0",
         // The app's own devices: an iPhone-only extension in an iPad app fails validation [D168].
         TARGETED_DEVICE_FAMILY: c.ios.supportsTablet ? '"1,2"' : '"1"',
       });
     }
-    project.addTargetAttribute("DevelopmentTeam", c.ios.appleTeamId, target);
     return c;
   });
 };

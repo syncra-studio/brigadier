@@ -1,11 +1,6 @@
-//! What a phone may send (remote design §4.1, the one table): each request is rebuilt here from
-//! its allowed fields only, or refused with "Not from the phone". The result is a [`Checked`],
-//! which only this file can make and which is the only thing the bridge writes to a phone's
-//! `ops::serve` [beat-competitors D51]. Rows needing a fresh signature carry what it must
-//! name (`fresh`); `rows` holds those that start, fork, attach, read diffs or branches, set a
-//! model, act on a session as the sidebar does, write the Review tab's comments, or the notes;
-//! `terminal` the terminal tab's, power (a); `settings` Settings and accounts', power (d); `panel`
-//! a session's pull requests and mockup; `voice` the mic's.
+//! Phone allowlist: each request is rebuilt from allowed fields only, or refused with
+//! "Not from the phone". Only [`Checked`] reaches `ops::serve` (`bridge`). Rows needing a fresh
+//! signature carry `Need`; sub-tables live in `rows`, `terminal`, `settings`, `panel`, `voice`.
 
 use super::Host;
 use super::fresh::{self, Need};
@@ -116,7 +111,11 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     let num = |v: &Value| v.is_u64();
     let text = |v: &Value| v.is_string();
     let fields: &[&str] = match op {
-        "subscribe" => &[],
+        "subscribe" => {
+            copy("partial", &|v| v.is_boolean())?;
+            &["partial"]
+        }
+        "thread_unwatch" => &[],
         "thread" | "peek" => {
             copy("from", &num)?;
             copy("to", &num)?;
@@ -156,7 +155,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     };
     // The session a reading op names, visible to this device; `mention` names it `owner`.
     let session = match op {
-        "subscribe" | "run" | "search" => None,
+        "subscribe" | "thread_unwatch" | "run" | "search" => None,
         "mention" | "paths" => Some(("owner", &req["owner"])),
         _ => Some(("session", &req["session"])),
     };
@@ -251,13 +250,17 @@ fn run(
     let mut slot = false;
     match a(0)? {
         _ if super::settings::ours(&args) => *need = super::settings::row(cx, &args)?,
-        "seen" if n == 3 => {
+        "seen" if n == 3 || (n == 4 && a(3)? == "--unread") => {
             cx.visible(a(1)?)?;
             number(a(2)?)?;
+        }
+        "snooze" if n == 3 && (a(2)? == "--off" || number(a(2)?).is_ok()) => {
+            drop(cx.visible(a(1)?)?)
         }
         "stop" if n == 2 => drop(cx.visible(a(1)?)?),
         // The sidebar's own marks on one visible session (`sidebar/actions.ts`), a label's [D28].
         "pin" if n == 2 || n == 3 && a(2)? == "--off" => drop(cx.visible(a(1)?)?),
+        "space" | "folder" => super::projects::space_or_folder(cx, &args)?,
         "restore" if n == 2 => drop(cx.visible(a(1)?)?),
         "label" if (n == 3 || n == 4 && a(3)? == "--off") && words(a(2)?).is_ok() => {
             drop(cx.visible(a(1)?)?)

@@ -87,7 +87,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
   const navigation = useNavigation();
   // iOS's band under the bar goes once the page's rows are on screen: react-native-screens hides a screen's edge effects
   // only on the scroll view it finds when they change, and in the commit that mounts the rows it doesn't find it yet [D87 D91].
-  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: EDGELESS } as object))), [navigation]);
+  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: { ...EDGELESS } } as object))), [navigation]);
   // Mount pages after initialization so they read only the selected computer's settings [D61].
   if (!ready) return null;
   return (

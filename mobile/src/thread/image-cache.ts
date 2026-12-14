@@ -57,6 +57,23 @@ function diskFile(key: string, mime: string): File {
   return new File(cacheDir, `${hashKey(key)}.${extOf(mime)}`);
 }
 
+/** Synchronously checks the memory and disk cache for a ready `file://` URI so cached images paint on frame 1 with zero spinner flash. */
+export function peekImageUri(owner: string, attachment: string, mime = "image/png", rev = "", sentRaster = false): string | null {
+  const key = keyOf(owner, attachment, rev, sentRaster);
+  const hit = resolved.get(key);
+  if (hit) return hit;
+  if (!sentRaster) {
+    try {
+      const f = diskFile(key, mime);
+      if (f.exists && (f.size ?? 0) > 0) {
+        resolved.set(key, f.uri);
+        return f.uri;
+      }
+    } catch {}
+  }
+  return null;
+}
+
 /** Fetches and caches an image on disk, returning a native `file://` URI (or null on failure). */
 export function imageUri(owner: string, attachment: string, mime = "image/png", rev = "", sentRaster = false): Promise<string | null> {
   const key = keyOf(owner, attachment, rev, sentRaster);

@@ -13,6 +13,7 @@ const fileOf = (pk: string, key: string) => new File(dirOf(pk), `${encodeURIComp
 const idOf = (pk: string, key: string) => `${pk}\n${key}`;
 
 const memory = new Map<string, unknown>();
+const missing = new Set<string>();
 const dirty = new Map<string, [pk: string, key: string]>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -20,8 +21,11 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 export function hasCached(pk: string, key: string): boolean {
   const id = idOf(pk, key);
   if (memory.has(id)) return memory.get(id) !== null;
+  if (missing.has(id)) return false;
   try {
-    return fileOf(pk, key).exists;
+    const ok = fileOf(pk, key).exists;
+    if (!ok) missing.add(id);
+    return ok;
   } catch {
     return false;
   }
@@ -47,6 +51,7 @@ export function cached<T>(pk: string, key: string): T | null {
 export function keep(pk: string, key: string, value: unknown, delay = 500) {
   if (!pk) return;
   const id = idOf(pk, key);
+  missing.delete(id);
   memory.set(id, value);
   dirty.set(id, [pk, key]);
   if (key.startsWith(THREAD)) opened(pk, key);
@@ -60,7 +65,9 @@ export const onForget = new Set<(pk: string) => void>();
 /** Computer `pk` forgotten or refusing this phone: nothing of it stays on the device. */
 export function forgetCache(pk: string) {
   for (const forget of onForget) forget(pk);
-  for (const id of [...memory.keys()]) if (id.startsWith(idOf(pk, ""))) (memory.delete(id), dirty.delete(id));
+  const prefix = idOf(pk, "");
+  for (const id of [...memory.keys()]) if (id.startsWith(prefix)) (memory.delete(id), dirty.delete(id));
+  for (const id of [...missing]) if (id.startsWith(prefix)) missing.delete(id);
   try {
     if (dirOf(pk).exists) dirOf(pk).delete();
   } catch (e) {
@@ -104,7 +111,7 @@ function flush(sync: boolean) {
     }
   }
 }
-AppState.addEventListener("change", (state) => state !== "active" && flush(true));
+AppState.addEventListener("change", (state) => state === "background" && flush(true));
 
 // Threads, the newest 10 per computer and 20 MB at most, the least recently kept going first; their index, threads.json.
 const THREAD = "thread:";
