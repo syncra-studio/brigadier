@@ -328,7 +328,7 @@ fn sent(
     // Nothing goes into a summary turn: busy, it waits in the queue for the fresh one [rev 3 §2.2].
     let summarizing = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
     if running && !summarizing && !a.per_turn() && f.turn.is_none() {
-        let mut bytes = String::new();
+        let (mut bytes, mut dead) = (String::new(), false);
         // A change made mid-turn went to the child then (`relevel`); one since, before this message.
         if f.given.as_ref().map(unheld) != Some(setup.clone()) {
             let g = f.given.clone().unwrap_or_default();
@@ -355,8 +355,9 @@ fn sent(
                 Retune::InMessage => {}
                 Retune::Send(Delivery::Stdin(pre)) => bytes = pre,
                 Retune::Confirm(Delivery::Stdin(pre), ids) => {
-                    match retuned(spec, call, base, child, pre, &ids) {
-                        Ok(now) => base = now,
+                    match retuned(spec, call, &mut base, child, pre, &ids) {
+                        Ok(()) => {}
+                        Err(reply) if reply["error"] == "no_child" => dead = true,
                         Err(reply) => return reply,
                     }
                 }
@@ -370,7 +371,7 @@ fn sent(
                 },
             }
         }
-        if replace.is_none() {
+        if replace.is_none() && !dead {
             let mut req = base.clone();
             req["op"] = "input".into();
             let mut run = Spec {

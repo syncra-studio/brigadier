@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Agent, SwitchAgent } from "../../../app/shared/accounts";
+import { accountId, type Agent, type SwitchAgent } from "../../../app/shared/accounts";
 import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
@@ -87,7 +87,8 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     setPicked(null);
     setOverride({ provider, account: agentOptions.find((each) => each.provider === provider && (each.account ?? "") === account)?.account ?? null });
   };
-  const on = (provider: string) => (provider === agent?.provider ? actual ?? "" : undefined);
+  const on = (provider: string) =>
+    provider === agent?.provider ? accountId(accounts.find((each) => each.name === provider), actual ?? "") : undefined;
 
   return { groups, choice, agent, account, label, model, blocked, accounts, pick, logins, login, on, canPick: Boolean(groups?.some((each) => !each.unavailable)) };
 }

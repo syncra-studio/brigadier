@@ -33,7 +33,7 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
     if f.cids.contains_key(cid) {
         return json!({"ok": false, "error": "not_due"});
     }
-    let backend = due["backend"].as_str().filter(|b| !b.is_empty());
+    let backend = due["backend"].as_str().filter(|b| !b.is_empty() && f.picked.is_none());
     // Its cause in the record, as a Recover's is.
     let reason = f
         .last
@@ -46,29 +46,10 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
     {
         return json!({"ok": false, "error": e.to_string()});
     }
-    let mut reply = match due["died"] == true {
-        true => with_back(
-            spec,
-            f,
-            child,
-            call,
-            cid,
-            "system",
-            &Message::plain(DIED),
-            backend,
-            of,
-        ),
-        false => send(
-            spec,
-            f,
-            child,
-            call,
-            cid,
-            "system",
-            &Message::plain(RECONNECT),
-            backend,
-            of,
-        ),
+    let mut reply = if due["died"] == true {
+        with_back(spec, f, child, call, cid, "system", &Message::plain(DIED), backend, of)
+    } else {
+        send(spec, f, child, call, cid, "system", &Message::plain(RECONNECT), backend, of)
     };
     reply["recovered"] = "reconnected".into();
     reply
@@ -100,9 +81,12 @@ pub fn recover(
                 return json!({"ok": false, "error": format!("unknown backend {}", turn.backend)});
             };
             let cid = turn.cid.as_deref().unwrap_or("");
-            let Some(run) = first_run(spec, f, &turn.backend, Some(cid)) else {
-                return unavailable_login();
+            let run = if f.picked.is_some() {
+                Some(as_run(spec, f, &turn.backend, None))
+            } else {
+                first_run(spec, f, &turn.backend, Some(cid))
             };
+            let Some(run) = run else { return unavailable_login() };
             let resume = f.resume.get(&turn.backend);
             // Its own record proves it never took it: it goes again, once [D66].
             if !resume.is_some_and(|id| a.accepted(&run, id, cid))
@@ -125,9 +109,12 @@ pub fn recover(
             };
             // The agent is asked first: one its record shows it took never goes twice [D66].
             let cid = turn.cid.as_deref().unwrap_or("");
-            let Some(run) = first_run(spec, f, &turn.backend, Some(cid)) else {
-                return unavailable_login();
+            let run = if f.picked.is_some() {
+                Some(as_run(spec, f, &turn.backend, None))
+            } else {
+                first_run(spec, f, &turn.backend, Some(cid))
             };
+            let Some(run) = run else { return unavailable_login() };
             let a = adapters::get(&turn.backend);
             if a.is_some_and(|a| {
                 (f.resume.get(&turn.backend)).is_some_and(|id| a.accepted(&run, id, cid))
@@ -156,7 +143,7 @@ pub fn recover(
             if let Err(e) = note(json!({"event": "interrupted", "reason": status["reason"]})) {
                 return json!({"ok": false, "error": e.to_string()});
             }
-            if !f.resume.contains_key(&backend) {
+            if f.picked.is_none() && !f.resume.contains_key(&backend) {
                 return json!({"ok": false, "swept": swept, "error": "no resume id was announced, so there is nothing to continue; send a new message"});
             }
             // A question it asked went unanswered with it: it asks again, not the user [issue 12].
@@ -186,7 +173,7 @@ pub fn recover(
                 &cid,
                 "system",
                 &followed(Message::plain(&text), more),
-                Some(&backend),
+                Some(backend.as_str()).filter(|_| f.picked.is_none()),
                 Some(&root),
             );
             reply["recovered"] = "continued".into();
@@ -376,7 +363,7 @@ fn resend(
         &cid,
         &turn.origin,
         &msg,
-        Some(&turn.backend),
+        Some(turn.backend.as_str()).filter(|_| f.picked.is_none()),
         Some(&old),
     );
     (reply["recovered"], reply["cid"]) = ("resent".into(), cid.as_str().into());

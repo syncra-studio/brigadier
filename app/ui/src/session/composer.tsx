@@ -18,7 +18,7 @@ import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
 import { SessionLevel } from "./level";
-import { takesImages, useSessionModel } from "./model";
+import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
 import { SessionNotices, useRefusal } from "./notices";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
@@ -192,7 +192,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
    * meanwhile isn't sent, and only changed words come back [D363]. */
   const now = (message: string, steer: boolean, cid: string, parts: string | undefined, sub: Sub, pulled?: Pulled | null) => {
     onSent?.(cid);
-    const send = (args: string[]) => chipsWritten(id).then(() => run(args)).then((reply) => (reply.gone && pulled && wentElsewhere(pulled, cid, sub.draft, sub.chips), reply));
+    const send = (args: string[]) => Promise.all([chipsWritten(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (reply.gone && pulled && wentElsewhere(pulled, cid, sub.draft, sub.chips), reply));
     void go(send, id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips, edited: pulled?.qid }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
   // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].

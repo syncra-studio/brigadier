@@ -57,7 +57,9 @@ pub(crate) fn settle(
             let e = &u[usage::key(a.name(), x)];
             let cached_email = e["email"].as_str().map(str::to_lowercase);
             let cached_org = e.get("org").unwrap_or(&e["check"]["org"]);
-            cached_email.is_none() || (cached_email == me.0 && *cached_org == me.1)
+            x.is_empty()
+                || cached_email.is_none()
+                || (cached_email == me.0 && *cached_org == me.1)
         })
         .collect();
     let matched: Option<String> = if me.0.is_some() && !candidates.is_empty() {

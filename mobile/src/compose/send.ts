@@ -13,6 +13,7 @@ import type { Going } from "../../../app/shared/session/uncertain";
 import { lists } from "../mac/mac";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
+import { modelSetSettled } from "./Model";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, type ToLost } from "./state";
 
@@ -131,7 +132,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const older = (pulled: NonNullable<Pulled>) => (steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)), ({ ok: true, result: "queued" }) as Record<string, any>);
     const changed = plainText(sub.draft.parts) !== pulled?.text || sub.draft.attachmentIds.length > 0 || inlineFiles(sub.draft.parts).length > 0;
     const send = (args: string[]) =>
-      waitingChips.written(id).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
+      Promise.all([waitingChips.written(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
         if (reply.gone && pulled && changed) drafts.takeBack(run, id, { cid, ...sub.draft, chips: sub.chips });
         return reply;
       });

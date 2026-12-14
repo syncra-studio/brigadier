@@ -101,7 +101,7 @@ export const asGroups = (groups: Rust[]): ModelGroup[] =>
 /** A chat's own list: its agent's models on its login, which another login's may not match. */
 /** A login picked for the next turn has its own list [D226]. */
 export const modelScope = (id: string, row?: { backend?: string; account?: string | null; picked?: { backend: string; account?: string | null } | null }) =>
-  JSON.stringify([id, row?.backend, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : row?.account]);
+  JSON.stringify([id, row?.backend, row?.account, row?.picked?.backend, row?.picked?.account]);
 
 export function modelState() {
   let lastGroups: ModelGroup[] | null = null;

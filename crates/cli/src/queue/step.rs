@@ -124,7 +124,9 @@ fn picks_next(spec: &core::Spec) -> bool {
     let next = core::as_run(spec, &f, b, None).ruled(b).ok();
     let given = |k: &str| f.given.as_ref().and_then(|g| g[k].as_str());
     let differs = next.filter(|_| f.given.is_some()).is_some_and(|n| {
-        given("model") != n.model.as_deref() || given("effort") != n.effort.as_deref()
+        given("model") != n.model.as_deref()
+            || given("effort") != n.effort.as_deref()
+            || f.given.as_ref().is_some_and(|g| g["fast"] == true) != n.fast
     });
     f.picked.is_some() || differs
 }

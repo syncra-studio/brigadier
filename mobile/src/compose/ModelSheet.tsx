@@ -176,7 +176,7 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
           <Card>
             {switchable.length > 1
               ? switchable.map((each) => (
-                  <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === current, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== current && (haptic.select(), setAfter(() => () => onLogin?.(about.provider, each.value)))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                  <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === current, disabled: each.disabled }} disabled={each.disabled} onPress={() => (each.value !== current || about.provider !== value.provider) && (haptic.select(), setAfter(() => () => onLogin?.(about.provider, each.value)))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                     <View style={[st.grow, { paddingVertical: space(2), gap: space(1) }]}>
                       <Text style={[st.name, each.disabled && { color: color.placeholder }]} numberOfLines={1}>{each.label}</Text>
                       {quota.find((q) => q.account === each.value) ? <Limits limits={quota.find((q) => q.account === each.value)!.limits} /> : each.hint ? <Text style={g.detail}>{each.hint}</Text> : null}

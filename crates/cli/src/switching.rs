@@ -2,10 +2,12 @@
 //! first usable model, and a fixed window before a limited account is tried again), and the one
 //! transition `core::switch` makes through the host.
 
+mod pick;
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save, usable};
+use crate::accounts::{STORE, accounts_of, agent, load, save};
+use pick::{pick_account, pick_agent};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
@@ -249,7 +251,12 @@ fn attempt(
             }
         }
     } else if let Some(pick) = pick {
-        if (pick == cur && !left) || !accounts_of(&v, b).iter().any(|(x, _)| x == pick) {
+        let u = crate::usage::load(data);
+        let same = !left && (pick == cur || crate::usage::same_login(data, &u, b, pick, &cur));
+        if same
+            || core::gone(data, pick)
+            || !accounts_of(&v, b).iter().any(|(x, _)| x == pick)
+        {
             return Ok(
                 json!({"ok": false, "error": "bad_account", "message": "Pick another account of this agent."}),
             );
@@ -272,6 +279,22 @@ fn attempt(
         return Ok(
             json!({"ok": false, "error": "pick", "message": "Pick an account to switch to."}),
         );
+    } else if let Some(p) = f.picked.as_ref().filter(|p| {
+        let acc = p.account.as_deref().unwrap_or("");
+        agent(&p.backend).is_ok()
+            && !core::gone(data, acc)
+            && accounts_of(&v, &p.backend).iter().any(|(x, _)| x == acc)
+            && (p.backend != *b || acc != cur)
+    }) {
+        // The user already picked another agent or login mid-turn before this turn hit its limit.
+        let pa = agent(&p.backend)?;
+        kind = if p.backend == *b { "accounts" } else { "agents" };
+        target = Some((
+            pa,
+            p.account.clone().unwrap_or_default(),
+            Some(p.model.clone()),
+            p.effort.clone(),
+        ));
     } else {
         let now = f
             .models
@@ -421,63 +444,7 @@ fn fenced(
 
 /// Whether an account has room for a model by routing's rule [D343]: no limit lately, no window
 /// it runs under full. Asked again after its check, whose read is the newest.
-type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
-
-/// The next account of the same agent, in order, that isn't on the current one's login, has room
-/// for `model`, and is signed in with a kind its home keeps apart (proposed).
-fn pick_account(
-    data: &Path,
-    v: &Value,
-    a: &dyn Adapter,
-    cur: &str,
-    cwd: &str,
-    model: &str,
-    room: &mut Room,
-) -> Option<String> {
-    let same =
-        |id: &str| crate::usage::same_login(data, &crate::usage::load(data), a.name(), id, cur);
-    accounts_of(v, a.name())
-        .into_iter()
-        .map(|(id, _)| id)
-        .filter(|id| id != cur)
-        .find(|id| {
-            // One last seen on the current login is asked first: it may be on another by now.
-            (same(id) || room(a, id, model)) && {
-                let c = check(a, data, id, cwd);
-                let l = c["models"].as_array().filter(|_| !model.is_empty()); // it lists the model
-                let fits = l.is_none_or(|l| l.is_empty() || l.iter().any(|x| x == model));
-                usable(&c) && !same(id) && room(a, id, model) && fits
-            }
-        })
-}
-
-/// The next entry on another agent in the first job that holds the session's model, in the user's
-/// order, on the first of its accounts with room; none and it stays at its limit [D2028, D376];
-/// Routing naming no other agent, why, in words. Sign-in counts only where the model needs it,
-/// which the agent's own model list already says [D43, D89].
-fn pick_agent(
-    data: &Path,
-    v: &Value,
-    from: &str,
-    model: &str,
-    cwd: &str,
-    room: &mut Room,
-) -> Result<Option<To>, String> {
-    let entries = crate::routing::after(data, from, model)?;
-    Ok(entries.into_iter().find_map(|(a, m, e)| {
-        let a = agents().find(|x| x.name() == a && x.exe().is_some())?;
-        let mut ids = accounts_of(v, a.name()).into_iter().map(|(id, _)| id);
-        ids.find_map(|id| {
-            if !room(a, &id, &m) {
-                return None;
-            }
-            let c = check(a, data, &id, cwd);
-            let listed = (c["models"].as_array().into_iter().flatten()).any(|x| x == m.as_str());
-            (c["kept_apart"] == true && listed && room(a, &id, &m))
-                .then(|| (a, id, Some(m.clone()), e.clone()))
-        })
-    }))
-}
+pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 
 /// Whether the settings let the daemon act on a limit of `backend`: read once per limit, so off
 /// costs nothing [D51].

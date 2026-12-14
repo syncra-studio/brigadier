@@ -153,8 +153,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
       );
     }, failed);
   };
-  // Leaving Home ends the chat opened while typing there [D202].
-  useEffect(() => (mine ? undefined : dropWarm), []);
+  // Leaving Home or changing active accounts ends the chat opened while typing there [D202].
+  useEffect(() => (mine ? undefined : dropWarm), [listKey]);
   useEffect(() => {
     if (daemon) load();
     return () => { asked.current++; };
@@ -177,11 +177,13 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const last = latestOf(ran, id ?? null);
   const lastChoice = last ? choiceOf(last as ModelRow) : null;
   const accountFor = (provider: string) => project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
+  const normAccount = (provider: string, acc: string | null | undefined) =>
+    acc == null ? acc : accountId(accounts?.find((each) => each.name === provider), acc);
   const pinned = draft.pickedModel ?? null;
   const pinnedGroup = groups?.find((each) => each.provider === pinned?.provider);
   const asListed = listedAs(pinned, groups, seenNames);
   // A pick made on another login (switched here, or routed) that this one doesn't offer, even by name, gives way to its start model; one picked on this login stays and says so.
-  const gone = Boolean(pinned && pickedOn.has(pinned) && pickedOn.get(pinned) !== pinnedGroup?.account && freshOf(pinned.provider)
+  const gone = Boolean(pinned && pickedOn.has(pinned) && normAccount(pinned.provider, pickedOn.get(pinned)) !== normAccount(pinned.provider, pinnedGroup?.account) && freshOf(pinned.provider)
     && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
   const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
   const projectDefault = picked ? undefined : project?.default_agent;
@@ -224,7 +226,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
       ?? nowOn(accounts?.find((each) => each.name === group.provider));
-    if (!freshOf(group.provider) && wanted !== undefined && (wanted !== group.account || (!group.unavailable && !group.models.length))) {
+    if (!freshOf(group.provider) && wanted !== undefined && (normAccount(group.provider, wanted) !== normAccount(group.provider, group.account) || (!group.unavailable && !group.models.length))) {
       return { ...group, models: [], loading: true };
     }
     return group;

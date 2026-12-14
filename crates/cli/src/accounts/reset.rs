@@ -16,6 +16,7 @@ use std::path::Path;
 pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     let off = f.limit.is_none()
         || !f.turn.is_none()
+        || f.picked.is_some()
         || worker
         || core::session::retired(&spec.dir).is_some()
         || core::overnight::load(&spec.dir).night();

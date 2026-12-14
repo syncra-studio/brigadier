@@ -293,28 +293,26 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 true => a.latest(),
                 false => kept(),
             });
-            let (mut account, spec) =
+            let (mut account, mut spec) =
                 account.unwrap_or_else(|| accounts::check_as_cached(data, a, cwd));
             let mut checked = a.check(&spec, &exe, cwd);
-            if let Ok(c) = &checked {
+            let mut tried = vec![account.clone()];
+            while let Ok(c) = &checked {
                 let entry = accounts::check_json(a, &account, c);
                 crate::usage::record_check(data, a.name(), &account, c, Some(&entry));
-                // If an inferred `use` account turned out unusable, fall back to the default CLI login.
-                if chosen.is_none()
-                    && !account.is_empty()
-                    && !(c.signed_in == Some(true) && accounts::kept_apart(a, &account, &c.how))
+                if chosen.is_some()
+                    || a.accounts().is_none()
+                    || (c.signed_in == Some(true) && accounts::kept_apart(a, &account, &c.how))
                 {
-                    let fallback = Spec {
-                        cwd: cwd.display().to_string(),
-                        ..Default::default()
-                    };
-                    account = String::new();
-                    checked = a.check(&fallback, &exe, cwd);
-                    if let Ok(fc) = &checked {
-                        let entry = accounts::check_json(a, "", fc);
-                        crate::usage::record_check(data, a.name(), "", fc, Some(&entry));
-                    }
+                    break;
                 }
+                let (alt, alt_spec) = accounts::check_as_cached(data, a, cwd);
+                if tried.contains(&alt) {
+                    break;
+                }
+                tried.push(alt.clone());
+                (account, spec) = (alt, alt_spec);
+                checked = a.check(&spec, &exe, cwd);
             }
             (checked, latest.join().ok().flatten(), account)
         });

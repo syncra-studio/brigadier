@@ -39,6 +39,7 @@ pub struct Ask<'a> {
     pub place: Option<&'a str>,
     pub fingerprint: Option<&'a str>,
     pub to: Option<(&'a str, &'a str, Option<&'a str>, bool)>,
+    pub account: Option<&'a str>,
 }
 
 pub fn record(dir: &Path) -> Option<Value> {
@@ -398,6 +399,10 @@ fn build(
             opts: src.opts.clone(),
             created: now_ms(),
             fork_of: Some(src.id.clone()),
+            starts_on: other
+                .and(ask.account)
+                .filter(|id| !id.is_empty())
+                .map(String::from),
             ..Spec::default()
         },
     )?;

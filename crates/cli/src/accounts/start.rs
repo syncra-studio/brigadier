@@ -130,7 +130,11 @@ pub(crate) fn placed(
     });
     let to = (now != base).then_some(now.as_str());
     let note = fell_back(data, &spec, c.as_ref(), what, to)?;
-    let note = note.or_else(|| to.and_then(|to| moved(data, &spec, &base, to, what)));
+    let base_ok = !base.is_empty() || agent(&spec.backend).is_ok_and(|a| login_ok(data, a));
+    let note = note.or_else(|| {
+        to.filter(|_| base_ok)
+            .and_then(|to| moved(data, &spec, &base, to, what))
+    });
     let starts_on = Some(now).filter(|x| !x.is_empty());
     Ok((Spec { starts_on, ..spec }, note))
 }
@@ -179,7 +183,7 @@ pub(crate) fn fell_back(
         _ => return Ok(None),
     };
     if id.is_empty() {
-        return match login_ok(data, a) {
+        return match login_ok(data, a) || to.is_some() {
             true => Ok(None),
             false => Err(format!(
                 "This computer's login ({}) is signed out. Sign in to start this {what}.",
@@ -204,22 +208,28 @@ pub(crate) fn fell_back(
             "The linked profile {name} {why}. Sign in from your terminal or choose another account."
         ));
     }
-    match login_ok(data, a) {
-        false => Err(format!(
+    let own_ok = login_ok(data, a);
+    match (own_ok, to) {
+        (false, None) => Err(format!(
             "{name} {why}, and this computer's login is signed out. Sign in to start this {what}."
         )),
-        true => Ok(Some(match to {
-            None => format!("{name} {why}, so this {what} started on this computer's login."),
-            // Routing put it on another account from that login [D182].
-            Some(to) => {
-                let model = spec.model.as_deref().unwrap_or("");
-                let until = until(data, &v, a.name(), "", model);
-                let to = crate::out::mask_emails(&switching::label(data, &v, a, to));
-                format!(
-                    "{name} {why}, and this computer's login is full{until}, so this {what} started on {to}."
-                )
-            }
-        })),
+        (true, None) => Ok(Some(format!(
+            "{name} {why}, so this {what} started on this computer's login."
+        ))),
+        (_, Some(to)) => {
+            let model = spec.model.as_deref().unwrap_or("");
+            let full = own_ok && crate::routing::room(data, &v, a.name(), "", model, 0).is_err();
+            let to = crate::out::mask_emails(&switching::label(data, &v, a, to));
+            Ok(Some(match full {
+                true => {
+                    let until = until(data, &v, a.name(), "", model);
+                    format!(
+                        "{name} {why}, and this computer's login is full{until}, so this {what} started on {to}."
+                    )
+                }
+                false => format!("{name} {why}, so this {what} started on {to}."),
+            }))
+        }
     }
 }
 

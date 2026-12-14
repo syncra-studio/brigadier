@@ -85,7 +85,9 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
             return Ok(());
         }
     }
-    if let Err(e) = apply_settings(state, payload) {
+    if !is_steer
+        && let Err(e) = apply_settings(state, payload)
+    {
         reply(&cid, Some(e), None);
         return Ok(());
     }

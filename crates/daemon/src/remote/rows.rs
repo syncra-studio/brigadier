@@ -379,11 +379,16 @@ pub(super) fn row(
             let login = f.get("--account").filter(|a| !a.is_empty());
             login.map(plain).transpose()?;
             // Another agent or login ("Switch to X?") signed; its own only while still its as it
-            // runs; a look at a login's connections changes nothing [D225, D226].
+            // runs; a look at connections changes nothing [D225, D226].
             let look = f.has("--look");
-            match row["backend"] == agent && (look || f.get("--account").is_none()) {
-                true => args.push("--same".into()),
-                false => *need = fresh::signed(args),
+            if look {
+                if row["backend"] == agent {
+                    args.push("--same".into());
+                }
+            } else if row["backend"] == agent && f.get("--account").is_none() {
+                args.push("--same".into());
+            } else {
+                *need = fresh::signed(args);
             }
         }
         // The new chat's branch pick and the icon the desktop shows [D27], read only.
