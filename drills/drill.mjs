@@ -3674,7 +3674,8 @@ function plain(backend, cwd, at, o = {}) {
     return {
       events, usage: () => count(usages), prev: () => prev, failed: () => error,
       session: () => events.map((e) => e.conversation_id ?? e.result?.conversation_id ?? e.step_update?.conversation_id).find(Boolean) ?? null,
-      seams: () => null,
+      // Its own compaction leaves a checkpoint step, the step its headless stream names for it.
+      seams: () => steps('checkpoint'),
       // Its init names the model it was given; it reports no window.
       ran: () => events.find((e) => e.event === 'init')?.init?.model ?? null, window: () => null,
       // Its question tool is Brigadier's question card, not a tool call there: the same here.
