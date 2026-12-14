@@ -124,7 +124,11 @@ if m:
         for c in cells:
             # Each model's own tokens at its own price where the cell says which model ran them (longhaul's switch).
             us, un = [], {}
-            for parts, names in ([(p, [k]) for k, p in c['tokens_by_model'].items()] if c.get('tokens_by_model') else [(c['tokens_by_kind'], [*c['ran'], c['model']])]):
+            # Tokens of a kind the per-model counts don't hold (a seed that saved none) at the cell's own model.
+            by = c.get('tokens_by_model') or {}
+            rest = {k: v - sum((p.get(k) or 0) for p in by.values()) for k, v in (c['tokens_by_kind'] or {}).items()}
+            rest = {k: v for k, v in rest.items() if v > 0}
+            for parts, names in [(p, [k]) for k, p in by.items()] + ([(rest, [*c['ran'], c['model']])] if rest else []):
                 u, n_, _ = price(parts, *names)
                 us.append(u)
                 for k, v in n_.items(): un[k] = un.get(k, 0) + v
@@ -140,6 +144,8 @@ if m:
         for c in cells:
             for f in c['failed']:
                 say(f"    FAILED or not run: {c['agent']} {c['arm']} seed {f['seed']}: {f.get('result', 'failed')}, {f.get('error')}")
+            for f in c.get('low_renewals', []):
+                say(f"    WARNING, few renewals: {c['agent']} {c['arm']} seed {f['seed']}: {f['renewals']} renewals, under half the {f['expected']} its chat's size calls for")
             for f in c.get('untested', []):
                 say(f"    did not test renewal, left out of the means: {c['agent']} {c['arm']} seed {f['seed']}: {f['renewals']} renewals, under the floor of {f['floor']}")
             # Stopped by a cap: not scored, not a loss.
@@ -154,9 +160,10 @@ if m:
     if not m['comparisons']:
         say('    none: no arm and baseline both finished')
     for cp in m['comparisons']:
-        b, a = m['cells'][f"{cp['drill']}-{cp['agent']}-{cp['baseline']}"], m['cells'][f"{cp['drill']}-{cp['agent']}-{cp['arm']}"]
-        diffs = [f"{k} {num(a['figures'][k]['mean'] - b['figures'][k]['mean'])}" for k in sorted(a['figures']) if a['figures'].get(k) and b['figures'].get(k)]
-        say(f"    {cp['drill']} {cp['agent']}: {cp['arm']} vs {cp['baseline']} (seeds {cp['seeds_arm']} vs {cp['seeds_baseline']}): " + '; '.join(diffs))
+        # Over the seeds both arms finished; any other finished seed is named, not compared.
+        out_ = [f"{w} seeds {x} left out, unmatched" for w, x in ((cp['baseline'], cp.get('excluded_baseline')), (cp['arm'], cp.get('excluded_arm'))) if x]
+        say(f"    {cp['drill']} {cp['agent']}: {cp['arm']} vs {cp['baseline']} over seeds {cp['seeds']}" + (f" ({'; '.join(out_)})" if out_ else '') + ': '
+            + '; '.join(f"{k} {num(v)}" for k, v in cp['diffs'].items()))
 
 # L3
 m = load(f'{RUN}/l3/metrics.json')
@@ -188,12 +195,15 @@ if m and not m.get('skipped'):
     if c['unpriced_tokens']: unpriced.append(('l3', c['unpriced_tokens']))
     if c['grading_unpriced_tokens']: unpriced.append(('l3 grading', c['grading_unpriced_tokens']))
 
+# Longhaul's own lines: its plain arm has none but the CLI's window, so its requests can pass any ceiling above.
+lh = sorted({(c['arm'], c.get('line')) for c in ((m or {}).get('cells') or {}).values() if c.get('drill') == 'longhaul'}) if (m := load(f'{RUN}/session/metrics.json')) else []
+lines = ('; longhaul ' + ', '.join(f"{a} at {l or 'the CLI window'}" for a, l in lh)) if lh else ''
 say('')
 say(f"Spend at list price over the layers above: {usd(total)}. Base rates only: a long-context rate is not applied, and the Codex CLI reports no cache writes.")
 for k, v in TABLE.items():
     if isinstance(v, dict) and v.get('long_context_over_tokens'):
         say(f"WARNING: {k} charges its long-context rates (input {v.get('long_input')}, output {v.get('long_output')} per million) for a whole request over "
-            f"{v['long_context_over_tokens']} prompt tokens. This run's ceiling is {info.get('ceiling_tokens')} tokens: its spend on {k} is a floor.")
+            f"{v['long_context_over_tokens']} prompt tokens. This run's ceiling is {info.get('ceiling_tokens')} tokens{lines}: its spend on {k} is a floor.")
 say('Unpriced tokens: ' + ('; '.join(f'{w} {u}' for w, u in unpriced) if unpriced else 'none'))
 open(f'{RUN}/report.txt', 'w').write('\n'.join(OUT) + '\n')
 print('\n'.join(OUT))

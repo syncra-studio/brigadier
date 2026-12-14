@@ -30,6 +30,8 @@ done
 [[ ${#bad[@]} -eq 0 ]] || { echo "unknown setting: ${bad[*]}. Known:$KNOWN" >&2; exit 2; }
 # The CLIs' own homes come from BENCH_HOME alone: a config folder set elsewhere would sign them in as someone else.
 unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_HOME
+# Nothing from the caller moves a CLI's own compaction: each arm sets only what it says.
+unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_AUTO_COMPACT
 
 # Defaults per tier. The fake tier makes no model calls.
 if [[ $TIER == fake ]]; then

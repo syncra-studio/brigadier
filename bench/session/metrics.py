@@ -3,11 +3,15 @@
 list, every figure as mean, min and max over the seeds that finished; failed and unrun seeds are listed, never
 dropped. Renewals, task accuracy and tokens are per model, side by side. A longhaul cell a cap stopped is listed as
 stopped, never scored; a planned cell with no file never ran. A Brigadier seed (skeleton, legacy) that renewed fewer than
-FLOOR times didn't test renewal: it is listed, and left out of its cell's means."""
+FLOOR times didn't test renewal: it is listed, and left out of its cell's means; a longhaul one under half the renewals
+its chat's size calls for is flagged. A comparison of two arms is over the seeds both finished, the rest listed."""
 import glob, json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from price import price  # noqa: E402
 
 raw = sys.argv[1]
 FLOOR = 1
+CHANNELS = ('chat', 'passing', 'peer', 'worker', 'card')
 
 
 def last(path):
@@ -23,7 +27,7 @@ def last(path):
             rec = o
     # A longhaul cell killed mid-chat: its last turn says how far it got.
     if rec is None and turn:
-        return {'drill': 'longhaul', 'result': 'failed', 'error': f"ended at turn {turn['turn']} of {turn['of']} with no result line", 'parts': turn.get('parts')}
+        return {'drill': 'longhaul', 'result': 'failed', 'error': f"ended at turn {turn['turn']} of {turn['of']} with no result line", 'parts': turn.get('parts'), 'by_model': turn.get('by_model')}
     return rec
 
 
@@ -54,12 +58,29 @@ def figures(r):
             'task_accuracy': g(r.get('work')), 'renewals': r.get('renewals'), 'rebirths': r.get('rebirths'), 'compactions': r.get('compactions'),
             'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'minutes': r['ms'] / 60000 if r.get('ms') else None,
             'window_before': (r.get('window') or {}).get('before'), 'window_after': (r.get('window') or {}).get('after'),
-            'memory_turn_tool_calls': (r.get('tool_calls') or {}).get('memory'),
+            'memory_turn_tool_calls': (r.get('tool_calls') or {}).get('memory'), 'hashes_turn_tool_calls': (r.get('tool_calls') or {}).get('hashes'),
+            'probe_tool_calls': (r.get('probes') or {}).get('tool_calls'),
+            'probes_den': (r.get('probes') or {}).get('den'), 'probes_across_renewal_den': ((r.get('probes') or {}).get('across_seam') or {}).get('den'),
+            'applied_committed': None if not r.get('applied') else int(bool(r['applied'].get('committed'))),
+            'unanswered': m.get('unanswered'), 'probed_in_end_questions': m.get('probed'),
+            'switch_confirmed': None if r.get('switch_confirmed') is None else int(r['switch_confirmed']),
+            **{f'recall_{ch}_from_memory': g((m.get('channels') or {}).get(ch)) for ch in CHANNELS},
+            'list_usd': usd_of(r),
         }
     return {
         'state_score': r['score'] / r['of'] if r.get('of') else None, 'invented': r.get('invented'), 'unanswered': r.get('unanswered'),
         'renewals': r.get('seams'), 'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'quiz_tool_calls': (r.get('quiz') or {}).get('tool_calls'),
     }
+
+
+def usd_of(r):
+    """A seed's list price: each model's own tokens at its own rate; None where any of it has no price."""
+    us, un = [], {}
+    for mod, parts in (r.get('by_model') or {r.get('ran') or r.get('model'): r.get('parts')}).items():
+        u, n, _ = price(parts, mod, r.get('model'))
+        us.append(u)
+        un.update(n)
+    return None if un or all(u is None for u in us) else round(sum(u or 0 for u in us), 4)
 
 
 def spread(vals):
@@ -72,11 +93,12 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     name = os.path.basename(p)[:-6]
     kind, arm, agent, seed = name.split('-')
     r = last(p)
-    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': []})
+    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': [], 'low_renewals': [], 'line': None})
     if r is None:
         c['failed'].append({'seed': int(seed), 'error': f'no result line: see raw/{name}.err'})
         continue
     c['model'] = r.get('model') or c['model']
+    c['line'] = r.get('line', c['line'])
     for k in ('ran', 'ran_before', 'ran_after'):
         if r.get(k):
             c['ran'].add(r[k])
@@ -97,13 +119,15 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR:
         c['untested'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'floor': FLOOR})
         continue
+    if kind == 'longhaul' and arm == 'skeleton' and r.get('expect_renewals') and (f.get('renewals') or 0) < r['expect_renewals'] / 2:
+        c['low_renewals'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'expected': r['expect_renewals']})
     c['done'].append(int(seed))
     c['seeds'].append(f)
 
 out = {'cells': {}}
 for key, c in cells.items():
     names = sorted({k for s in c['seeds'] for k in s})
-    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'done', 'failed', 'stopped', 'untested', 'renewals_per_seed')}, 'ran': sorted(c['ran']),
+    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'line', 'done', 'failed', 'stopped', 'untested', 'low_renewals', 'renewals_per_seed')}, 'ran': sorted(c['ran']),
                          'tokens_by_kind': c['parts'], 'tokens_by_model': c['by_model'], 'per_seed': c['seeds'],
                          'figures': {k: spread([s.get(k) for s in c['seeds']]) for k in names}}
 # Cells the run planned that never wrote a file: the layer stopped before them.
@@ -123,7 +147,19 @@ for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('st
         b = out['cells'].get(f'{kind}-{agent}-{base}')
         for arm in arms:
             a = out['cells'].get(f'{kind}-{agent}-{arm}')
-            if b and a and b['per_seed'] and a['per_seed']:
-                out['comparisons'].append({'drill': kind, 'agent': agent, 'baseline': base, 'arm': arm, 'seeds_baseline': b['done'], 'seeds_arm': a['done']})
+            if not (b and a and b['per_seed'] and a['per_seed']):
+                continue
+            # Only the seeds both arms finished, so each difference is over the same chats.
+            both = sorted(set(a['done']) & set(b['done']))
+            if not both:
+                continue
+            mean = lambda cell, k: spread([f.get(k) for s_, f in zip(cell['done'], cell['per_seed']) if s_ in both])
+            diffs = {}
+            for k in sorted(set(a['figures']) & set(b['figures'])):
+                x, y = mean(a, k), mean(b, k)
+                if x and y and x['n'] == y['n']:
+                    diffs[k] = round(x['mean'] - y['mean'], 4)
+            out['comparisons'].append({'drill': kind, 'agent': agent, 'baseline': base, 'arm': arm, 'seeds': both,
+                                       'excluded_baseline': [s_ for s_ in b['done'] if s_ not in both], 'excluded_arm': [s_ for s_ in a['done'] if s_ not in both], 'diffs': diffs})
 json.dump(out, sys.stdout, indent=1)
 print()

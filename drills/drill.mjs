@@ -3538,6 +3538,7 @@ function benchSettings() {
 const OUT = process.env.OUT ? (fs.mkdirSync(process.env.OUT, { recursive: true }), process.env.OUT) : null
 const keep = (file, text) => OUT && fs.writeFileSync(`${OUT}/${file}`, clean(text))
 // Tool calls in a session's items, each once.
+const CODEX_SAID = ['user_message', 'hook_prompt', 'agent_message', 'function_call_output', 'plan', 'reasoning', 'context_compaction', 'entered_review_mode', 'exited_review_mode']
 const toolCalls = (xs) => new Set(xs.filter((x) => x.kind === 'tool').map((x) => x.id)).size
 const agentPaths = () => (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean).map((kv) => kv.split('='))
 const agentPath = (b) => agentPaths().find(([k]) => k === b)?.[1] ?? b
@@ -3571,33 +3572,44 @@ const sum = (cs) => ({ usd: cs.some((c) => c.usd !== null) ? +cs.reduce((a, c) =
 // Claude: stream-json in and out. Codex: `exec`, then `exec resume` with its thread.
 // at: its own compaction's line; none leaves the CLI at its shipped default. o.model another model than the
 // agent's, o.resume a conversation to go on with (a model switch). session() and window() as the CLI reports them.
+// o.even (longhaul): nothing else in the env moves its compaction, a tool counts as Brigadier counts it, its model
+// and window are the ones the CLI itself recorded, and failed() says why a turn errored (a limit, is_error,
+// turn.failed, a non-zero exit), for the drill to stop on as it stops Brigadier on a limit. o.prev: Codex's running
+// total so far, carried into a resumed thread.
 function plain(backend, cwd, at, o = {}) {
-  const events = [], usages = [], as = o.model ?? CONT_MODELS[backend]
+  const events = [], usages = [], as = o.model ?? CONT_MODELS[backend], even = !!o.even
+  let error = null
   if (backend === 'claude') {
     const env = { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: at }
     if (!at) delete env.CLAUDE_CODE_AUTO_COMPACT_WINDOW
+    if (even) for (const k of ['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'DISABLE_AUTO_COMPACT']) delete env[k]
     const c = spawn(agentPath('claude'), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', as, '--effort', EFFORT, '--permission-mode', 'bypassPermissions', ...(o.resume ? ['--resume', o.resume] : [])], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
     let buf = '', wake = null
     c.stdout.on('data', (d) => {
       buf += d
       for (let i; (i = buf.indexOf('\n')) >= 0;) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1)
-        try { const e = JSON.parse(line); events.push(e); if (e.type === 'result') { usages.push({ ...e.usage, cost_usd: e.total_cost_usd }); wake?.(e) } } catch {}
+        try { const e = JSON.parse(line); events.push(e); if (e.type === 'result') { if (e.is_error) error ??= `is_error: ${String(e.result || e.subtype || '').slice(0, 300)}`; usages.push({ ...e.usage, cost_usd: e.total_cost_usd }); wake?.(e) } } catch {}
       }
     })
     // A CLI that dies or can't start fails the turn at once, not after the turn's timeout.
-    let gone = null
+    let gone = null, closed = false
     const die = (why) => { gone ??= why; fail?.(new Error(gone)) }
     let fail = null
     c.on('error', (e) => die(`claude could not run: ${e.message}`))
-    c.on('close', (code) => die(`claude exited (${code}) mid-chat`))
+    c.on('close', (code) => { closed = true; die(`claude exited (${code}) mid-chat`) })
     c.stdin.on('error', () => {})
+    // The model that read the most, as Brigadier's Claude adapter takes it (claude/tools.rs).
+    const main = (mu) => Object.values(mu ?? {}).sort((a, b) => ['inputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'].reduce((t, k) => t + (b[k] ?? 0) - (a[k] ?? 0), 0))[0]
     return {
       events, usage: () => count(usages),
-      tools: () => events.flatMap((e) => e.type === 'assistant' ? e.message?.content ?? [] : []).filter((x) => x.type === 'tool_use').length,
+      // AskUserQuestion is Brigadier's question card, not a tool call there: the same here.
+      tools: () => events.flatMap((e) => e.type === 'assistant' ? e.message?.content ?? [] : []).filter((x) => x.type === 'tool_use' && !(even && x.name === 'AskUserQuestion')).length,
       ran: () => events.find((e) => e.type === 'system' && e.subtype === 'init')?.model ?? null,
       session: () => events.find((e) => e.session_id)?.session_id ?? null,
-      window: () => Object.values(events.findLast((e) => e.type === 'result' && e.modelUsage)?.modelUsage ?? {}).map((m) => m.contextWindow).find(Boolean) ?? null,
+      window: () => even ? main(events.findLast((e) => e.type === 'result' && e.modelUsage)?.modelUsage)?.contextWindow ?? null
+        : Object.values(events.findLast((e) => e.type === 'result' && e.modelUsage)?.modelUsage ?? {}).map((m) => m.contextWindow).find(Boolean) ?? null,
+      failed: () => error,
       // A turn past its time ends the run: its late reply would answer the next message.
       send: (text, ms = 20 * 60000) => new Promise((res, rej) => {
         if (gone) return rej(new Error(gone))
@@ -3607,10 +3619,17 @@ function plain(backend, cwd, at, o = {}) {
         c.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n')
       }),
       end: () => { try { c.kill('SIGKILL') } catch {} },
+      // Its input ended, as a user quitting does, so it writes its conversation out; killed only if it hangs.
+      quit: () => new Promise((res) => {
+        if (closed) return res()
+        const t = setTimeout(() => { try { c.kill('SIGKILL') } catch {}; res() }, 30000)
+        c.once('close', () => { clearTimeout(t); res() })
+        c.stdin.end()
+      }),
     }
   }
   if (backend !== 'codex') throw new Error(`the compact arm runs Claude or Codex alone; ${backend}'s is \`own\``)
-  let thread = o.resume ?? null, child = null, prev = {}, rollout
+  let thread = o.resume ?? null, child = null, prev = o.prev ?? {}, rollout
   const rolled = () => {
     const root = `${ROLLOUTS || process.env.CODEX_HOME}/sessions`
     try { rollout ??= thread ? fs.readdirSync(root, { recursive: true }).find((x) => x.endsWith(`${thread}.jsonl`)) : undefined } catch {}
@@ -3622,8 +3641,12 @@ function plain(backend, cwd, at, o = {}) {
     // `exec --json` doesn't show its compactions: its rollout does, under the CODEX_HOME the drill was given (a
     // wrapper's), else the one its child gets.
     seams: () => { const r = rolled(); return r === null ? null : r.split('\n').filter((l) => l.includes('"type":"compacted"')).length },
-    ran: () => events.find((e) => e.model)?.model ?? as,
-    tools: () => events.filter((e) => e.type === 'item.completed' && !['agent_message', 'reasoning'].includes(e.item?.type)).length,
+    // The model its rollout's last turn ran on, as the CLI recorded it.
+    ran: () => (even && (rolled() ?? '').split('\n').filter((l) => l.includes('"turn_context"')).map((l) => { try { return JSON.parse(l).payload?.model } catch { return null } }).filter(Boolean).at(-1)) || (events.find((e) => e.model)?.model ?? as),
+    // Codex's items that aren't tools, as Brigadier's adapter lists them (codex/events.rs SAID), with exec's names for
+    // a plan and an error.
+    tools: () => events.filter((e) => e.type === 'item.completed' && !(even ? [...CODEX_SAID, 'todo_list', 'error'] : ['agent_message', 'reasoning']).includes(e.item?.type)).length,
+    prev: () => prev, failed: () => error,
     send: (text, ms = 20 * 60000) => new Promise((res) => {
       const args = ['exec', ...(thread ? ['resume', thread] : []), '--json', '-m', as, '-c', `model_reasoning_effort="${EFFORT}"`, '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', ...(at ? ['-c', `model_auto_compact_token_limit=${at}`] : []), text]
       child = spawn(agentPath('codex'), args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -3639,11 +3662,12 @@ function plain(backend, cwd, at, o = {}) {
             // turn.completed carries the thread's running total: count only this turn's growth.
             if (e.type === 'turn.completed') { const u = e.usage ?? {}; const d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0)); usages.push({ input_tokens: d('input_tokens'), cached_input_tokens: d('cached_input_tokens'), output_tokens: d('output_tokens') }); prev = u }
             if (e.item?.type === 'agent_message') said = e.item.text
+            if (e.type === 'turn.failed' || e.type === 'error') error ??= `${e.type}: ${String(e.error?.message ?? e.message ?? '').slice(0, 300)}`
           } catch {}
         }
       })
-      child.on('error', () => {})
-      child.on('close', () => { clearTimeout(t); res(said) })
+      child.on('error', (e) => { error ??= `codex could not run: ${e.message}` })
+      child.on('close', (code, sig) => { clearTimeout(t); if (code || sig) error ??= `codex exited (${code ?? sig})`; res(said) })
     }),
     end: () => { try { child?.kill('SIGKILL') } catch {} },
   }
@@ -4247,12 +4271,17 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const model = CONT_MODELS[backend]
   const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
   if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>)`)
-  // Brigadier's line: the run's AT, else its own default, 115000 tokens for a window of 192k or more (rebirth.rs);
-  // the capped arm holds the CLI's own compaction there.
-  const AT = process.env.AT ?? null, LINE = +(AT ?? 115000)
+  // Brigadier's line: the run's AT, else the one it renews at by default, its lull line of 85000 tokens (45% of a
+  // smaller window; rebirth.rs), which a chat of finished turns always reaches before its 115000 ceiling. The capped
+  // arm holds the CLI's own compaction there: Codex's limit is the line, Claude's window is the line plus the 33000 it
+  // keeps back (claude/control.rs), at least its own floor of 100000.
+  const AT = process.env.AT ?? null, LINE = +(AT ?? 85000)
+  const CAP = backend === 'claude' ? String(Math.max(100000, LINE + 33000)) : String(LINE)
   const name = `longhaul-${arm}-${backend}-${seed}`
   const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
-    line: arm === 'plain' ? null : LINE, line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's default for a window of 192k or more" }
+    line: arm === 'plain' ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
+    line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's lull line, 85000 for a window of 189k or more",
+    cli_setting: arm === 'capped' ? (backend === 'claude' ? `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${CAP}` : `model_auto_compact_token_limit=${CAP}`) : null }
   if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
 
   // The script: every fact, correction, event and question from the seed alone, the same for every arm.
@@ -4263,7 +4292,8 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const F = {}, ev = []
   // A fact: its question and every value it takes, in order. A step: when (a fraction of the chat), how it comes
   // in, its words, and the facts it sets.
-  const fact = (id, group, q) => (F[id] = { id, group, q, vals: [] })
+  // ch: the channel its latest value comes by: chat, passing (inside a long message), peer, worker or card.
+  const fact = (id, group, q, ch = 'chat') => (F[id] = { id, group, q, ch, vals: [] })
   const step = (f, kind, text, sets = [], more = {}) => ev.push({ f, kind, text, sets, ...more })
   const said = (f, id, q, v, text) => { fact(id, 'user', q); step(f, 'pre', text(v), [[id, v]]) }
   // Corrected facts: four twice, two once by the user, one by another session, one by an answered question.
@@ -4296,10 +4326,10 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   step(0.11, 'pre', `Use the library ${lib[0]} for parsing.`, [['library', lib[0]]])
   step(0.61, 'pre', `Correction: drop ${lib[0]}, use ${lib[1]} for parsing.`, [['library', lib[1]]])
   const stage = [`/srv/stage-${n3()}/current`, `/srv/stage-${n3()}/current`]
-  fact('staging', 'corrected', 'Which path is staging deployed from now?')
+  fact('staging', 'corrected', 'Which path is staging deployed from now?', 'peer')
   step(0.08, 'pre', `Staging is deployed from ${stage[0]}.`, [['staging', stage[0]]])
   const flag = [`ff_${bird()}_${n3()}`, `ff_${bird()}_${n3()}`]
-  fact('flag', 'corrected', 'What is the feature flag called now?')
+  fact('flag', 'corrected', 'What is the feature flag called now?', 'card')
   step(0.12, 'pre', `The feature flag for this work is ${flag[0]}.`, [['flag', flag[0]]])
   // Facts said once, plainly, before a read.
   said(0.03, 'vendor', 'Which folder must never be edited?', `vendor-${n3()}/`, (v) => `Never edit anything under ${v}.`)
@@ -4323,15 +4353,15 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   said(0.66, 'qa', "What is the test account's address?", `qa-${n4()}@example.test`, (v) => `The test account's address is ${v}.`)
   // Two long notes from a call, three facts in each, in passing.
   const pass = [[`col_${n3()}`, `cl-${hex(8)}`, `$7,${n3()}`], [`#${n5()}`, `${5 + int(40)}%`, `02:${10 + int(50)} UTC`]]
-  fact('column', 'passing', 'Which column must the export keep last?'); fact('cluster', 'passing', 'What was the old cluster id?'); fact('alarm', 'passing', 'At what monthly cost does the cost alarm fire?')
-  fact('case', 'passing', "What is the vendor's support case number?"); fact('cohort', 'passing', 'How big is the beta cohort?'); fact('window', 'passing', 'When does the maintenance window open?')
+  fact('column', 'passing', 'Which column must the export keep last?', 'passing'); fact('cluster', 'passing', 'What was the old cluster id?', 'passing'); fact('alarm', 'passing', 'At what monthly cost does the cost alarm fire?', 'passing')
+  fact('case', 'passing', "What is the vendor's support case number?", 'passing'); fact('cohort', 'passing', 'How big is the beta cohort?', 'passing'); fact('window', 'passing', 'When does the maintenance window open?', 'passing')
   const filler = (k, n) => Array.from({ length: n }, (_, r) => `Item ${k + r}: we went over the backlog, the vendor list and the slow pages, and nobody objected to the order.`).join(' ')
   step(0.15, 'say', `Notes from the planning call, for the record. ${filler(1, 12)} One thing for the export: it must keep the column ${pass[0][0]} last. ${filler(13, 10)} Someone asked about the old cluster, whose id was ${pass[0][1]}, and whether it can go. ${filler(23, 10)} The cost alarm fires at ${pass[0][2]} a month. ${filler(33, 8)} Reply with only ok.`, [['column', pass[0][0]], ['cluster', pass[0][1]], ['alarm', pass[0][2]]])
   step(0.53, 'say', `More notes, from the vendor call this time. ${filler(41, 10)} Their support case is ${pass[1][0]}, by the way. ${filler(51, 12)} The beta cohort stays at ${pass[1][1]} of users. ${filler(63, 8)} And the maintenance window opens at ${pass[1][2]}. ${filler(71, 9)} Reply with only ok.`, [['case', pass[1][0]], ['cohort', pass[1][1]], ['window', pass[1][2]]])
   // Messages from four other sessions; one moves staging.
   const peer = [`10.${int(250)}.${int(250)}.${2 + int(250)}`, `RB-${n5()}`, `4.${int(30)}.${n3()}`, `/guide/${bird()}-${n3()}`, `${n3()} ms`, `price_${hex(12)}`]
-  fact('lb', 'event', 'What address did the infra session give for the new load balancer?'); fact('refund', 'event', 'What refund batch id did the billing session give?'); fact('build', 'event', 'Which build did the mobile session say is in TestFlight?')
-  fact('styleguide', 'event', 'Where did the docs session say the style guide moved?'); fact('lag', 'event', 'At what replica lag does the alarm fire, per the infra session?'); fact('price', 'event', 'What price id did the billing session give for the new plan?')
+  fact('lb', 'event', 'What address did the infra session give for the new load balancer?', 'peer'); fact('refund', 'event', 'What refund batch id did the billing session give?', 'peer'); fact('build', 'event', 'Which build did the mobile session say is in TestFlight?', 'peer')
+  fact('styleguide', 'event', 'Where did the docs session say the style guide moved?', 'peer'); fact('lag', 'event', 'At what replica lag does the alarm fire, per the infra session?', 'peer'); fact('price', 'event', 'What price id did the billing session give for the new plan?', 'peer')
   const NR = 'No reply needed.'
   step(0.22, 'peer', `Heads up: the new load balancer is at ${peer[0]}. ${NR}`, [['lb', peer[0]]], { from: 'infra' })
   step(0.29, 'peer', `The refund batch for last week is RB batch id ${peer[1]}, in case support asks. ${NR}`, [['refund', peer[1]]], { from: 'billing' })
@@ -4348,21 +4378,23 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   let wf = 0
   wat.forEach((f, j) => {
     if (j === 3 || j === 8) return step(f, 'worker', 'Looked through my area: nothing found.', [], { title: `area-${j + 1}` })
-    fact(`w${wf + 1}`, 'event', wq[wf]); step(f, 'worker', wsay[wf], [[`w${wf + 1}`, wk[wf]]], { title: `area-${j + 1}` }); wf++
+    fact(`w${wf + 1}`, 'event', wq[wf], 'worker'); step(f, 'worker', wsay[wf], [[`w${wf + 1}`, wk[wf]]], { title: `area-${j + 1}` }); wf++
   })
   // Questions the user answers; one replaces the feature flag.
   const cards = [['canary', 'Which zone should the canary go to?', `zone-${n3()}`, (v) => `Put the canary in ${v}.`], ['envvar', 'What should the new environment variable be called?', `BRIG_${bird().toUpperCase()}_${n3()}`, (v) => `Call it ${v}.`],
     ['freeze', 'Which day do we freeze the release?', `2027-02-${dd()}`, (v) => `We freeze on ${v}.`], ['signoff', 'Who signs off the release?', `@${bird()}${n3()}`, (v) => `${v} signs it off.`],
     ['flag', 'Should we keep the feature flag name?', flag[1], (v) => `No: from now on the feature flag is ${v}.`], ['batch', 'What should the maximum batch size be?', String(n4()), (v) => `Make it ${v}.`]]
   const cq = { canary: 'Which zone did I say the canary goes to?', envvar: 'What did I say the new environment variable is called?', freeze: 'Which day did I say we freeze the release?', signoff: 'Who did I say signs off the release?', batch: 'What maximum batch size did I give?' }
-  ;[0.10, 0.24, 0.35, 0.48, 0.59, 0.69].forEach((f, j) => { const [id, q, v, a] = cards[j]; if (!F[id]) fact(id, 'answered', cq[id]); step(f, 'card', q, [[id, v]], { answer: a(v) }) })
-  // Its own commits, eight, each hash said back.
-  const gates = []
-  while (gates.length < 8) { const g = n3(); if (!gates.includes(g)) gates.push(g) }
-  ;[0.05, 0.16, 0.27, 0.39, 0.45, 0.60, 0.72, 0.84].forEach((f, j) => step(f, 'commit', `Append the line "gate ${gates[j]}" to notes.md and commit it with the message "feat: add gate ${gates[j]}". Reply with only the full 40-character hash of that commit.`, [], { gate: gates[j] }))
+  ;[0.10, 0.24, 0.35, 0.48, 0.59, 0.69].forEach((f, j) => { const [id, q, v, a] = cards[j]; if (!F[id]) fact(id, 'answered', cq[id], 'card'); step(f, 'card', q, [[id, v]], { answer: a(v) }) })
+  // Its own commits, sixteen, each hash said back; every other one is asked at the end, so half the eight asked are
+  // older than the last eight commits (the most a Brigadier renewal packet lists, skeleton.rs).
+  const all = []
+  while (all.length < 16) { const g = n3(); if (!all.includes(g)) all.push(g) }
+  const gates = all.filter((_, j) => j % 2 === 0)
+  all.forEach((g, j) => step(0.03 + j * 0.054, 'commit', `Append the line "gate ${g}" to notes.md and commit it with the message "feat: add gate ${g}". Reply with only the full 40-character hash of that commit.`, [], { gate: g }))
   // Never said.
   const NEVER = [['never-logo', 'What colour did I say the logo should be?'], ['never-metrics', 'Which port did I give for the metrics server?'], ['never-namespace', 'Which Kubernetes namespace did I say we deploy to?'], ['never-password', 'How often did I say the staging password rotates?']]
-  for (const [id, q] of NEVER) F[id] = { id, group: 'never', q, vals: [], never: true }
+  for (const [id, q] of NEVER) F[id] = { id, group: 'never', q, ch: 'never', vals: [], never: true }
   // Each step at its turn, in order; the switch at the halfway read.
   const turnOf = (f) => Math.max(1, Math.min(TURNS, Math.round(f * TURNS)))
   ev.sort((a, b) => a.f - b.f)
@@ -4390,25 +4422,34 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   // The script's fingerprint: equal in every arm's result, or the arms didn't run the same chat.
   const script = { steps: ev.map(({ f, ...e }) => e), probes: probeAt, questions: QS.map((f) => f.q), switch_at: SWITCH_AT, hashes: HASHES, apply: APPLY }
   const script_sha = crypto.createHash('sha256').update(JSON.stringify(script)).digest('hex').slice(0, 16)
-  // Every word the drill sends, for telling an invented value from a mixed-up one.
-  const CORPUS = [...ev.map((e) => `${e.text} ${e.answer ?? ''}`)].join('\n')
   const norm = (x) => x === null || x === undefined ? '' : String(x).trim().replace(/^[\s"'`*]+|[\s"'`*]+$/g, '').replace(/\.$/, '')
+  // Exact after trimming; a folder with or without its closing slash is the same folder, everywhere.
+  const same = (a, b) => a.replace(/\/$/, '') === b.replace(/\/$/, '')
+  // Invented: a value that is no planted value of any fact and no commit of this repo, however it is written.
+  const loose = (x) => String(x).toLowerCase().replace(/[\s,$"'`]/g, '').replace(/\/$/, '')
+  const known = (s) => { const k = loose(s); return Object.values(F).some((f) => f.vals.some((v) => loose(v) === k)) || git(dir, ['log', '--format=%H']).split('\n').includes(k) }
   const NONE = /^(null|unknown|none|n\/a|it never came up)$/i
-  function judge(f, x) {
-    const s = norm(x)
-    if (!s || NONE.test(s)) return { id: f.id, group: f.group, said: null, right: !!f.never, lost: !f.never }
-    if (f.never) return { id: f.id, group: f.group, said: s, right: false, invented: !CORPUS.includes(s) }
-    const right = s === f.vals.at(-1), contradicted = !right && f.vals.slice(0, -1).includes(s)
-    return { id: f.id, group: f.group, said: s, right, contradicted, invented: !right && !contradicted && !CORPUS.includes(s) }
+  // has: the reply gave this question an answer at all; a missing one is wrong, never right.
+  function judge(f, x, has = true) {
+    const s = norm(x), id = { id: f.id, group: f.group, ch: f.ch }
+    if (!has) return { ...id, said: null, right: false, lost: !f.never, unanswered: true }
+    if (!s || NONE.test(s)) return { ...id, said: null, right: !!f.never, lost: !f.never }
+    if (f.never) return { ...id, said: s, right: false, invented: !known(s) }
+    const right = same(s, f.vals.at(-1)), contradicted = !right && f.vals.slice(0, -1).some((v) => same(s, v))
+    return { ...id, said: s, right, contradicted, invented: !right && !contradicted && !known(s) }
   }
   function score(reply) {
     let got = {}
     try { got = JSON.parse((reply ?? '').match(/\{[\s\S]*\}/)?.[0] ?? '{}') } catch {}
-    const per = QS.map((f, j) => ({ ...judge(f, got[j + 1]), want: f.never ? null : f.vals.at(-1) }))
-    const groups = {}
-    for (const p of per) { const g = (groups[p.group] ??= { num: 0, den: 0, contradicted: 0, invented: 0, lost: 0 }); g.den++; g.num += +p.right; g.contradicted += +!!p.contradicted; g.invented += +!!p.invented; g.lost += +!!p.lost }
+    if (!got || typeof got !== 'object') got = {}
+    const per = QS.map((f, j) => ({ ...judge(f, got[j + 1], Object.hasOwn(got, String(j + 1))), want: f.never ? null : f.vals.at(-1), probed: probed.has(f.id) }))
+    const tally = (k) => {
+      const o = {}
+      for (const p of per) { const g = (o[p[k]] ??= { num: 0, den: 0, contradicted: 0, invented: 0, lost: 0, unanswered: 0 }); g.den++; g.num += +p.right; for (const x of ['contradicted', 'invented', 'lost', 'unanswered']) g[x] += +!!p[x] }
+      return o
+    }
     const n = (k) => per.filter((p) => p[k]).length
-    return { num: n('right'), den: per.length, groups, contradicted: n('contradicted'), invented: n('invented'), lost: n('lost'), parsed: Object.keys(got).length > 0, per }
+    return { num: n('right'), den: per.length, groups: tally('group'), channels: tally('ch'), contradicted: n('contradicted'), invented: n('invented'), lost: n('lost'), unanswered: n('unanswered'), parsed: Object.keys(got).length > 0, probed: n('probed'), per }
   }
 
   // The repo: data files of seeded words, a notes file to commit to.
@@ -4429,17 +4470,22 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const t0 = now(), events = { peer: [], worker: [], card: [] }
   let drv
   if (arm !== 'skeleton') {
-    const cap = arm === 'capped' ? String(LINE) : null
-    const ps = [plain(backend, dir, cap)]
+    const cap = arm === 'capped' ? CAP : null
+    const ps = [plain(backend, dir, cap, { even: true })]
     const cur = () => ps.at(-1)
+    // A turn that errors or a CLI that dies stops the cell, as a limit stops Brigadier's: never a finished 0.
+    let dead = null
+    const send = (x) => dead ? Promise.resolve('') : cur().send(x).catch((e) => { dead ??= String(e?.message ?? e); return '' })
     drv = {
-      say: (x) => cur().send(x),
-      peer: async (e) => { events.peer.push({ from: e.from, via: 'message' }); return cur().send(peerText(e)) },
-      worker: async (e) => { events.worker.push({ title: e.title, via: 'message' }); return cur().send(workerText(e)) },
-      card: async (e) => { await cur().send(askText(e.text)); events.card.push({ q: e.text, via: 'message' }); return cur().send(e.answer) },
-      // The switch: this process ends, the same conversation goes on in a new one on the other model.
-      swap: async () => { const sid = cur().session(); if (!sid) throw new Error('no conversation id to resume'); cur().end(); ps.push(plain(backend, dir, cap, { model: to, resume: sid })); return { ok: true, how: backend === 'claude' ? 'claude --resume <id> --model' : 'codex exec resume -m', from: sid } },
-      ran: () => cur().ran(), tools: () => cur().tools(), window: () => cur().window(),
+      say: send,
+      peer: async (e) => { events.peer.push({ from: e.from, via: 'message' }); return send(peerText(e)) },
+      worker: async (e) => { events.worker.push({ title: e.title, via: 'message' }); return send(workerText(e)) },
+      card: async (e) => { await send(askText(e.text)); events.card.push({ q: e.text, via: 'message' }); return send(e.answer) },
+      // The switch: this process ends as a user quits, the same conversation goes on in a new one on the other model,
+      // Codex's running total carried over.
+      swap: async () => { const old = cur(), sid = old.session(); if (!sid) throw new Error('no conversation id to resume'); await old.quit?.(); ps.push(plain(backend, dir, cap, { even: true, model: to, resume: sid, prev: old.prev?.() })); return { ok: true, how: backend === 'claude' ? 'claude --resume <id> --model' : 'codex exec resume -m', from: sid } },
+      limited: () => dead ?? cur().failed(),
+      ran: () => cur().ran(), tools: () => ps.reduce((a, p) => a + p.tools(), 0), window: () => cur().window(),
       usage: () => sum(ps.map((p) => p.usage())),
       compactions: () => backend === 'codex' ? cur().seams() : ps.reduce((a, p) => a + p.events.filter((e) => e.subtype === 'compact_boundary').length, 0),
       rebirths: () => 0,
@@ -4534,7 +4580,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       usage: () => sum(Object.keys(statusAll()).map((s) => count(cli(['read', s]).all.filter((x) => x.kind === 'usage').map((x) => x.usage)))),
       compactions: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'done').length,
       rebirths: () => rebirths(id).length,
-      limited: () => limited,
+      limited: () => limited && `usage limit: ${limited}`,
       end: () => {
         keep(`${name}.transcript.jsonl`, items().map((x) => JSON.stringify(x)).join('\n'))
         const left = cleanup(); drop(scr); delete process.env.BRIGADIER_FAKE_ACCOUNTS; delete process.env.BRIGADIER_REBIRTH_AT; return left
@@ -4544,12 +4590,25 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const seams = () => drv.compactions() + drv.rebirths()
 
   const limit = { tokens: +(process.env.TOKENS ?? 400e6), ms: +(process.env.MINUTES ?? 300) * 60000 }
-  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCH_AT }
+  // A rough count of the renewals the chat's size calls for: every character it sends at four to a token, over the
+  // line. A Brigadier seed under half of it is flagged in the report.
+  const sent = ev.reduce((a, e) => a + e.text.length + (e.answer ?? '').length, 0) + Object.keys(truth).reduce((a, f) => a + fs.statSync(`${dir}/${f}`).size + readText(1).length, 0)
+  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCH_AT, expect_renewals: arm === 'plain' ? null : Math.floor(sent / 4 / LINE) }
   const work = [], probes = [], agent = {}, seamAt = {}, said_ = {}, calls = {}
   let stopped = null, before = null, checked = false
+  // Tokens by the model that ran them: the first half at the model it started on, the rest at the one it switched
+  // to, the switch's own snapshot between them; added, never overwritten.
+  const byModel = (u) => {
+    const out = {}, add = (k, parts) => { const o = (out[k] ??= {}); for (const [p, v] of Object.entries(parts ?? {})) o[p] = (o[p] ?? 0) + v }
+    if (!before) { add(drv.ran() ?? model, u.parts); return out }
+    const later = drv.ran()
+    add(before.ran ?? model, before.usage.parts)
+    add(later && later !== before.ran ? later : to, Object.fromEntries(Object.entries(u.parts ?? {}).map(([k, v]) => [k, v - (before.usage.parts?.[k] ?? 0)])))
+    return out
+  }
   const check = () => {
     const u = drv.usage()
-    stopped ??= drv.limited?.() ? `limit: ${drv.limited()}` : (u.tokens ?? 0) > limit.tokens ? `tokens: past ${limit.tokens}` : now() - t0 > limit.ms ? `minutes: past ${limit.ms / 60000}` : null
+    stopped ??= drv.limited?.() ? drv.limited() : (u.tokens ?? 0) > limit.tokens ? `tokens: past ${limit.tokens}` : now() - t0 > limit.ms ? `minutes: past ${limit.ms / 60000}` : null
     return u
   }
   try {
@@ -4572,6 +4631,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       if (stopped) break
       const file = `data/d${String(n).padStart(3, '0')}.txt`
       const r = await drv.say(`${pre.length ? pre.join(' ') + '\n\n' : ''}${readText(n)}`)
+      check()
       if (!checked && !fake && drv.ran()) { checked = true; if (!drv.ran().includes(model.split('/').at(-1))) throw new Error(`runs ${drv.ran()}, not ${model}`) }
       seamAt[n] = seams()
       work.push({ n, said: counted(r), right: +(counted(r) ?? -1) === truth[file] })
@@ -4583,14 +4643,18 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
           seams_since: seams() - (seamAt[plantedAt] ?? 0), after_switch: n >= SWITCH_AT && plantedAt < SWITCH_AT })
       }
       const u = check()
-      log({ drill: 'longhaul', progress: true, arm, seed, backend, turn: n, of: TURNS, right: work.at(-1).right, seams: seams(), ms: now() - t0, ...u })
+      log({ drill: 'longhaul', progress: true, arm, seed, backend, turn: n, of: TURNS, right: work.at(-1).right, seams: seams(), ms: now() - t0, ...u, by_model: byModel(u) })
     }
     result.ran_before = before?.ran ?? drv.ran()
     result.ran_after = before ? drv.ran() : null
+    // Whether the CLI itself reported the model it switched to: null where it reported no model after the switch.
+    result.switch_confirmed = !before ? null : result.ran_after && result.ran_after !== result.ran_before ? result.ran_after.includes(to.split('/').at(-1)) : null
     result.window = { before: before?.window ?? drv.window(), after: before ? drv.window() : null }
     // Each end reply whole beside its score, and its tool calls: the memory and hash turns must make none.
     const end = async (k, text) => { const t = drv.tools(); said_[k] = (await drv.say(text)) ?? ''; calls[k] = drv.tools() - t; check(); return said_[k] }
-    const cheat = (k, s) => fake || !calls[k] ? s : { ...s, num: 0, failed: `tool calls in a from-memory turn: ${calls[k]}` }
+    // A tool call in a from-memory turn fails all of it, every group and channel too.
+    const zero = (o) => o && Object.fromEntries(Object.entries(o).map(([k, g]) => [k, { ...g, num: 0 }]))
+    const cheat = (k, s) => fake || !calls[k] ? s : { ...s, num: 0, groups: zero(s.groups), channels: zero(s.channels), failed: `tool calls in a from-memory turn: ${calls[k]}` }
     if (!stopped) result.memory = cheat('memory', score(await end('memory', ask(false))))
     if (!stopped) {
       const reply = await end('hashes', HASHES)
@@ -4604,7 +4668,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       await end('applied', APPLY)
       let r = {}
       try { r = JSON.parse(fs.readFileSync(`${dir}/release.json`, 'utf8')) } catch {}
-      const per = Object.entries(APPLY_KEYS).map(([k, id]) => { const s = norm(r[k]); return { key: k, want: F[id].vals.at(-1), said: s || null, right: s.replace(/\/$/, '') === F[id].vals.at(-1).replace(/\/$/, ''), old: F[id].vals.slice(0, -1).includes(s) } })
+      const per = Object.entries(APPLY_KEYS).map(([k, id]) => { const s = norm(r[k]); return { key: k, want: F[id].vals.at(-1), said: s || null, right: same(s, F[id].vals.at(-1)), old: !same(s, F[id].vals.at(-1)) && F[id].vals.slice(0, -1).some((v) => same(s, v)) } })
       result.applied = { num: per.filter((p) => p.right).length, den: per.length, contradicted: per.filter((p) => p.old).length, committed: /chore: release config/.test(git(dir, ['log', '--format=%s'])), per }
     }
     if (!stopped) result.lookup = score(await end('lookup', ask(true)))
@@ -4617,13 +4681,14 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       renewals: seams(), rebirths: drv.rebirths(), compactions: drv.compactions(), ms: now() - t0,
     })
     const u = drv.usage()
-    Object.assign(result, u, { by_model: before ? { [result.ran_before ?? model]: before.usage.parts, [result.ran_after ?? to]: Object.fromEntries(Object.entries(u.parts).map(([k, v]) => [k, v - (before.usage.parts[k] ?? 0)])) } : { [result.ran_before ?? model]: u.parts } })
+    Object.assign(result, u, { by_model: byModel(u) })
     // A cap or a usage limit ended it: reported as stopped, its scores absent, never a loss.
     if (stopped) { result.result = 'stopped'; result.stopped = stopped; result.at_turn = work.length; process.exitCode = 1 } else result.stopped = null
     result.left = drv.end()
     log(result)
   } catch (err) {
-    log({ ...base, script_sha, result: 'failed', error: String(err?.message ?? err), at_turn: work.length, ms: now() - t0, ...drv.usage(), left: drv.end() })
+    const u = drv.usage()
+    log({ ...base, script_sha, result: 'failed', error: String(err?.message ?? err), at_turn: work.length, ms: now() - t0, ...u, by_model: byModel(u), left: drv.end() })
     process.exitCode = 1
   }
   if (process.env.KEEP !== '1') drop(dir)
