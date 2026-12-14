@@ -13,7 +13,7 @@ brigadier-frames = { path = "../frames" }
 libc.workspace = true
 miniz_oxide = "=0.9.1"
 base64 = "=0.23.1"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 hkdf = "=0.13.0"
 hpke = { version = "=0.15.2", default-features = false, features = ["x25519", "chacha", "getrandom", "alloc"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
