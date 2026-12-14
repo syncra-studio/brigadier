@@ -57,13 +57,14 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     c['model'] = r.get('model') or c['model']
     if r.get('ran'):
         c['ran'].add(r['ran'])
+    # Every seed's tokens count toward the cell's spend, failed ones too.
+    for k, v in (r.get('parts') or {}).items():
+        c['parts'][k] = c['parts'].get(k, 0) + v
     if r.get('result') in ('failed', 'not run'):
         c['failed'].append({'seed': int(seed), 'result': r['result'], 'error': r.get('error') or r.get('why')})
         continue
     c['done'].append(int(seed))
     c['seeds'].append(figures(r))
-    for k, v in (r.get('parts') or {}).items():
-        c['parts'][k] = c['parts'].get(k, 0) + v
 
 out = {'cells': {}}
 for key, c in cells.items():
@@ -73,7 +74,9 @@ for key, c in cells.items():
                          'figures': {k: spread([s.get(k) for s in c['seeds']]) for k in names}}
 # A comparison is printed only where both arms ran in this same invocation: the baseline is beside it.
 out['comparisons'] = []
-for kind, base, arms in (('continuity', 'b', ['compact', 'skeleton']), ('state', 'today', ['skeleton'])):
+# Continuity: Brigadier today (skeleton) and its old note (legacy) against the plain CLI (compact). State has no plain-CLI
+# arm: Brigadier today against its old note.
+for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('state', 'legacy', ['skeleton'])):
     for agent in sorted({c['agent'] for c in cells.values()}):
         b = out['cells'].get(f'{kind}-{agent}-{base}')
         for arm in arms:

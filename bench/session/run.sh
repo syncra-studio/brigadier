@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Session layer: drills/drill.mjs's continuity and state drills, every arm, every model, every seed, in this one
 # invocation at this one commit, so each comparison has its baseline saved beside it.
-#   continuity: b (Brigadier today), compact (the plain CLI and its own compaction), skeleton
-#   state: today, skeleton (workers are scripted mock agents; the lead is the model under test)
+#   continuity: compact (the plain CLI and its own compaction: the baseline), skeleton (Brigadier today),
+#   legacy (Brigadier's old summary note)
+#   state: skeleton (Brigadier today), legacy (the old summary note); workers are scripted mock agents, the lead is the
+#   model under test
 # The model and the ceiling each run uses are the ones run.json names: MODELS=<agent>=<model> and AT, read by the
 # drill, which refuses any other spelling. Env from bench.sh. Writes raw/<cell>.jsonl, the transcripts and raw
 # answers under raw/<cell>/, and metrics.json.
@@ -33,11 +35,11 @@ cell() { # <kind> <arm> <agent> <model> <seed>
 for m in ${BENCH_MODELS//,/ }; do
   agent=${m%%=*} model=${m#*=}
   for seed in $(seq 1 "$BENCH_SEEDS"); do
-    for arm in b compact skeleton; do
+    for arm in compact skeleton legacy; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell continuity $arm "$agent" "$model" "$seed" &
     done
-    for arm in today skeleton; do
+    for arm in legacy skeleton; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell state $arm "$agent" "$model" "$seed" &
     done

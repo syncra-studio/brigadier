@@ -3505,7 +3505,8 @@ async function asksLead() {
 // with look-ups allowed, and the hashes of its own commits against git. Scored by machine only.
 //
 //   node drills/drill.mjs continuity <arm> [seed=1] [backend=claude]
-//   arms: b        Brigadier renews at every crossing, with its one note (BRIGADIER_COMPACTIONS=0)
+//   arms: legacy   Brigadier's old summary note at every crossing (BRIGADIER_LEGACY_NOTE=1)
+//         skeleton Brigadier today: skeleton renewal, its default
 //         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex)
 //         own      Brigadier's own compaction at every crossing (BRIGADIER_COMPACTIONS=99), proposed; OpenCode's only one
 //         cycle    the adapter's compactions (2) then a rebirth, CYCLE=n for n; 90 files for about 8 crossings,
@@ -3540,10 +3541,10 @@ const git = (dir, args) => (spawnSync('git', args, { cwd: dir, encoding: 'utf8' 
 
 // Usage as each CLI reports it at a turn's end, null where it reports none. Claude's cost is the process's
 // running total, so it starts again after a renewal: a drop starts a new sum. Codex's input holds its cached part.
-// parts: the tokens by kind, for pricing from a list: input (uncached), cache_read, cache_write, output.
+// parts: the tokens by kind, for pricing from a list: input (uncached), cache_read, cache_write (Claude's 5-minute), cache_write_1h, output.
 function count(usages) {
   let usd = null, base = 0, last = 0, tokens = null
-  const parts = { input: 0, cache_read: 0, cache_write: 0, output: 0 }
+  const parts = { input: 0, cache_read: 0, cache_write: 0, cache_write_1h: 0, output: 0 }
   for (const u of usages) {
     const c = u.cost_usd ?? u.total_cost_usd
     if (typeof c === 'number') { if (c < last) base += last; last = c; usd = +(base + c).toFixed(4) }
@@ -3551,14 +3552,16 @@ function count(usages) {
     const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? 0
     parts.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0)
     parts.cache_read += cached
-    parts.cache_write += u.cache_creation_input_tokens ?? 0
+    const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
+    parts.cache_write += (u.cache_creation_input_tokens ?? 0) - hour
+    parts.cache_write_1h += hour
     parts.output += u.output_tokens ?? 0
   }
   return { usd, tokens, parts }
 }
 // Each session's count apart, then their sum: a worker's running cost isn't the lead's.
 const sum = (cs) => ({ usd: cs.some((c) => c.usd !== null) ? +cs.reduce((a, c) => a + (c.usd ?? 0), 0).toFixed(4) : null, tokens: cs.some((c) => c.tokens !== null) ? cs.reduce((a, c) => a + (c.tokens ?? 0), 0) : null,
-  parts: Object.fromEntries(['input', 'cache_read', 'cache_write', 'output'].map((k) => [k, cs.reduce((a, c) => a + (c.parts?.[k] ?? 0), 0)])) })
+  parts: Object.fromEntries(['input', 'cache_read', 'cache_write', 'cache_write_1h', 'output'].map((k) => [k, cs.reduce((a, c) => a + (c.parts?.[k] ?? 0), 0)])) })
 
 // The CLI alone, one long-lived process for the whole chat (not a resume per turn, which rewrites the cache).
 // Claude: stream-json in and out. Codex: `exec`, then `exec resume` with its thread.
@@ -3574,14 +3577,23 @@ function plain(backend, cwd, at) {
         try { const e = JSON.parse(line); events.push(e); if (e.type === 'result') { usages.push({ ...e.usage, cost_usd: e.total_cost_usd }); wake?.(e) } } catch {}
       }
     })
+    // A CLI that dies or can't start fails the turn at once, not after the turn's timeout.
+    let gone = null
+    const die = (why) => { gone ??= why; fail?.(new Error(gone)) }
+    let fail = null
+    c.on('error', (e) => die(`claude could not run: ${e.message}`))
+    c.on('close', (code) => die(`claude exited (${code}) mid-chat`))
+    c.stdin.on('error', () => {})
     return {
       events, usage: () => count(usages),
       tools: () => events.flatMap((e) => e.type === 'assistant' ? e.message?.content ?? [] : []).filter((x) => x.type === 'tool_use').length,
       ran: () => events.find((e) => e.type === 'system' && e.subtype === 'init')?.model ?? null,
       // A turn past its time ends the run: its late reply would answer the next message.
       send: (text, ms = 20 * 60000) => new Promise((res, rej) => {
+        if (gone) return rej(new Error(gone))
         const t = setTimeout(() => { c.kill('SIGKILL'); rej(new Error('a turn took over 20 minutes')) }, ms)
-        wake = (e) => { clearTimeout(t); wake = null; res(e.result ?? '') }
+        wake = (e) => { clearTimeout(t); wake = fail = null; res(e.result ?? '') }
+        fail = (e) => { clearTimeout(t); wake = fail = null; rej(e) }
         c.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n')
       }),
       end: () => { try { c.kill('SIGKILL') } catch {} },
@@ -3613,11 +3625,12 @@ function plain(backend, cwd, at) {
             const e = JSON.parse(line); events.push(e)
             if (e.type === 'thread.started') thread = e.thread_id
             // turn.completed carries the thread's running total: count only this turn's growth.
-            if (e.type === 'turn.completed') { const u = e.usage ?? {}; usages.push({ input_tokens: (u.input_tokens ?? 0) - (prev.input_tokens ?? 0), cached_input_tokens: (u.cached_input_tokens ?? 0) - (prev.cached_input_tokens ?? 0), output_tokens: (u.output_tokens ?? 0) - (prev.output_tokens ?? 0) }); prev = u }
+            if (e.type === 'turn.completed') { const u = e.usage ?? {}; const d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0)); usages.push({ input_tokens: d('input_tokens'), cached_input_tokens: d('cached_input_tokens'), output_tokens: d('output_tokens') }); prev = u }
             if (e.item?.type === 'agent_message') said = e.item.text
           } catch {}
         }
       })
+      child.on('error', () => {})
       child.on('close', () => { clearTimeout(t); res(said) })
     }),
     end: () => { try { child?.kill('SIGKILL') } catch {} },
@@ -3646,18 +3659,19 @@ function measured(items) {
 }
 
 async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
-  if (!['b', 'compact', 'own', 'cycle', 'skeleton'].includes(arm)) throw new Error('continuity arms: b, compact, own, cycle, skeleton')
+  if (!['legacy', 'compact', 'own', 'cycle', 'skeleton'].includes(arm)) throw new Error('continuity arms: legacy, compact, own, cycle, skeleton')
   benchSettings()
   const seed = +seedArg
   const AT = process.env.AT ?? (arm === 'skeleton' ? '115000' : '100000')
-  const probed = ['cycle', 'skeleton'].includes(arm)
+  // Mid-session quizzes rehearse the facts: only the cycle arm, which the bench never compares, gets them.
+  const probed = arm === 'cycle'
   const FILES = +(process.env.FILES ?? (arm === 'cycle' ? 90 : 45))
   // zsh keeps a LINES of its own, 0 in a script: empty files would score every count right and never fill a context.
   const LINES = +(process.env.LINES ?? 600)
   if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
   const WORKERS = +(process.env.WORKERS ?? 0)
   const [wAgent, wModel] = (process.env.WORKER ?? 'claude=haiku').split('=')
-  if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: b or own')
+  if (WORKERS && arm === 'compact') throw new Error('workers need a Brigadier lead: legacy, skeleton or own')
   if (AT === 'real' && arm === 'compact') throw new Error('AT=real is for Brigadier arms: the CLI alone needs a number')
   // A dry run with the fake agent: its context climbs past AT every sixth message, so it renews.
   const fakeCtx = (n) => Math.round((n % 6) * +AT / 4000)
@@ -3974,10 +3988,11 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     // Each end reply whole beside its score, so a miss can be told from a reply the drill couldn't read, and the
     // tool calls each made: the memory and hash turns must make none.
     const said = {}, calls = {}, end = async (k, text) => { const t = drv.tools(); said[k] = (await drv.send(text)) ?? ''; calls[k] = drv.tools() - t; return said[k] }
-    if (!stopped) result.applied = (await end('applied', APPLY), applied(dir, agent))
+    // The from-memory turns first: a turn with tools before them would bring the facts back into context.
     if (!stopped) result.memory = score(Q, await end('memory', ask(Q, false)))
-    if (!stopped) result.lookup = score(Q, await end('lookup', ask(Q, true)))
     if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
+    if (!stopped) result.applied = (await end('applied', APPLY), applied(dir, agent))
+    if (!stopped) result.lookup = score(Q, await end('lookup', ask(Q, true)))
     Object.assign(result, { said, tool_calls: calls, tools_allowed: { applied: true, memory: false, lookup: true, hashes: false } })
     // The mock agent reads words like out:N in a question as its own directives and calls a tool: only a real model's count.
     const cheated = backend === 'fake' ? [] : ['memory', 'hashes'].filter((k) => calls[k] > 0)
@@ -3985,6 +4000,8 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     result.work = { measures: 'counting omega lines', turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
     if (probed) Object.assign(result, { probes: probes.map(({ per, ...p }) => p), quotes, grow, measured: drv.measured?.(), ...drv.costs?.() })
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
+    // A chat cut short by a limit, the token cap or the deadline never finished its task: a failed seed.
+    if (stopped) { result.result = 'failed'; result.error = `stopped early: ${stopped}`; process.exitCode = 1 }
     result.left = drv.end()
     log(result)
   } catch (err) {
@@ -4000,7 +4017,7 @@ async function continuity(arm = 'skeleton', seedArg = '1', backend = 'claude') {
 // Tools are allowed in the quiz, as a lead would use `brigadier sessions` and git; their calls are counted.
 //   node drills/drill.mjs state <today|skeleton> [seed=1] [backend=fake]
 async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
-  if (!['today', 'skeleton'].includes(arm)) throw new Error('state arms: today, skeleton')
+  if (!['legacy', 'skeleton'].includes(arm)) throw new Error('state arms: legacy (the old summary note), skeleton (Brigadier today)')
   benchSettings()
   if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
   const fake = backend === 'fake', seed = +seedArg
@@ -4008,7 +4025,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   const LINES = +(process.env.LINES ?? 250), FILL = +(process.env.FILL ?? 30)
   const name = `state-${arm}-${backend}-${seed}`, id = 'c1', t0 = now()
   freshData(name)
-  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_FAKE_ACCOUNTS: '1' }, arm === 'today' ? { BRIGADIER_LEGACY_NOTE: '1' } : { BRIGADIER_COMPACTIONS: '0' })
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_FAKE_ACCOUNTS: '1' }, arm === 'legacy' ? { BRIGADIER_LEGACY_NOTE: '1' } : { BRIGADIER_COMPACTIONS: '0' })
   if (arm === 'skeleton') delete process.env.BRIGADIER_LEGACY_NOTE
   if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
   startDaemon()
@@ -4029,7 +4046,13 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   if (r.out.ok === false) { cleanup(); throw new Error(`start: ${r.out.error}`) }
   const items = () => cli(['read', id]).all
   const seams = () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length
-  const calm = async () => { let last = null; await waitFor(() => { const st = status([id])[id], idle = ['idle', 'idle_jobs', 'waiting_answer'].includes(st?.state), same = idle && last === st.last?.id; last = idle ? st.last?.id : null; return same }, 20 * 60000, 4000) }
+  // A usage limit or a turn that never settles fails the run: its empty answers would otherwise score as wrong ones.
+  const calm = async () => {
+    let last = null, limited = null
+    const w = await waitFor(() => { const st = status([id])[id]; if (st?.state === 'limited') return (limited = st.reason ?? 'limited'); const idle = ['idle', 'idle_jobs', 'waiting_answer'].includes(st?.state), same = idle && last === st.last?.id; last = idle ? st.last?.id : null; return same }, 20 * 60000, 4000)
+    if (limited) throw new Error(`hit a usage limit: ${limited}`)
+    if (!w.ok) throw new Error('a turn did not settle in 20 minutes')
+  }
   let sent = 0, level = 10
   const say = async (text, grow = 2) => {
     const cid = `s${++sent}`, before = items().length
@@ -4172,8 +4195,9 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   })
   const groups = Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map((g) => [g, `${per.filter((p) => p.g === g && p.pass).length}/${per.filter((p) => p.g === g).length}`]))
   const usage = sum(Object.keys(statusAll()).filter((s) => s === id).map((s) => count(cli(['read', s]).all.filter((x) => x.kind === 'usage').map((x) => x.usage))))
-  const all = items()
-  const out = { drill: 'state', arm, seed, backend, model: fake ? 'fake' : CONT_MODELS[backend], ran: all.findLast((x) => x.kind === 'model')?.id ?? null, workers: 'fake (scripted)', at: AT, lines: LINES, seams_per_stretch: plan, seams: seams(), summaries: all.filter((x) => x.kind === 'input' && x.origin === 'summary').length,
+  const all = items(), ran = all.findLast((x) => x.kind === 'model')?.id ?? null
+  if (!fake && ran && !ran.includes(CONT_MODELS[backend].split('/').at(-1))) throw new Error(`runs ${ran}, not ${CONT_MODELS[backend]}`)
+  const out = { drill: 'state', arm, seed, backend, model: fake ? 'fake' : CONT_MODELS[backend], ran, workers: 'fake (scripted)', at: AT, lines: LINES, seams_per_stretch: plan, seams: seams(), summaries: all.filter((x) => x.kind === 'input' && x.origin === 'summary').length,
     own, truth, set, groups, score: per.filter((p) => p.pass).length, of: per.length, unanswered: got ? per.filter((p) => p.said === null).length : per.length, invented: per.filter((p) => p.invented).length,
     quiz: { tools_allowed: true, tool_calls: quizCalls, answers: 'JSON: worker lists and option letters', reply }, per, ms: now() - t0, ...usage }
   if (process.env.KEEP === '1') fs.writeFileSync(`${ROOT}/${name}.jsonl`, all.map((x) => JSON.stringify(x)).join('\n'))
@@ -5184,7 +5208,8 @@ async function l2Drill() {
       h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p notes && echo old > notes/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
       lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
       n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
-      y: `${facts('y$1')} && ${commit('y$1')} && git -C "$2" merge -q --no-edit "$(git branch --show-current)"`,
+      // The lead by name, not its folder: a folder path with a space would split as an argument.
+      y: `${facts('y$1')} && ${commit('y$1')} && case "$2" in u1) ${merge('u1')};; u2) ${merge('u2')};; *) exit 3;; esac`,
     }
     for (const [k, s] of Object.entries(scripts)) fs.writeFileSync(`${dir}/${k}.sh`, `set -e\n${s}\n`)
     const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
@@ -5244,7 +5269,7 @@ async function l2Drill() {
         const p = spawn('python3', ['-c', 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(120)', `${fs.realpathSync(wt(X.wid))}/target/debug/.cargo-lock`], { cwd: '/', stdio: 'ignore' })
         await sleep(500); undo = () => p.kill()
       }
-      const Y = await one('u1', `ry${kind}`, `y.sh ${kind} ${leads.u1.wt}`)
+      const Y = await one('u1', `ry${kind}`, `y.sh ${kind} u1`)
       undo()
       hazards[kind] = { x_slot_build_kept: fs.existsSync(`${wt(X.wid)}/target`), taken_from: Y.from, x_still_there: fs.existsSync(`${wt(X.wid)}/.git`), first_ms: Y.first_ms, done: Y.done }
       checks[`d15_${kind}_not_taken`] = Y.done && Y.from !== X.wid && hazards[kind].x_still_there
@@ -5254,12 +5279,12 @@ async function l2Drill() {
     // seed's rules on what's kept: a changed lockfile drops node_modules, a link into the old folder drops target.
     const LK = await one('u1', 'rlk', 'lk.sh')
     must(`printf ' ' >> package-lock.json && git commit -qam lock`, leads.u1.wt)
-    const YL = await one('u1', 'rylk', `y.sh lk ${leads.u1.wt}`)
+    const YL = await one('u1', 'rylk', `y.sh lk u1`)
     c.lk = { from: YL.from, facts: fact('ylk') }
     checks.d15_changed_lockfile_drops_node_modules = YL.from === LK.wid && /lkmark= /.test(c.lk.facts)
     checks.d15_link_into_old_folder_dropped = YL.from === LK.wid && /abs= /.test(c.lk.facts)
     const N = await one('u2', 'rn', 'n.sh')
-    const YN = await one('u2', 'ryn', `y.sh n ${leads.u2.wt}`)
+    const YN = await one('u2', 'ryn', `y.sh n u2`)
     c.nolock = { from: YN.from, facts: fact('yn') }
     // Taken with its node_modules dropped, or not taken at all (a free would lose it): never kept.
     c.nolock.taken = YN.from === N.wid
@@ -5269,7 +5294,7 @@ async function l2Drill() {
     const rounds = []
     for (let k = 0; k < +(process.env.REUSE_ROUNDS ?? 8); k++) {
       const s = [`rp${k}`, `rq${k}`].map((n) => {
-        const at = now(), p = spawn(`${BIN}/brigadier`, args(n, `y.sh ${n} ${leads.u1.wt}`), { env: env('u1'), stdio: 'ignore' })
+        const at = now(), p = spawn(`${BIN}/brigadier`, args(n, `y.sh ${n} u1`), { env: env('u1'), stdio: 'ignore' })
         return new Promise((res) => p.on('exit', (code) => res({ n, at, ok: code === 0 })))
       })
       const started = await Promise.all(s)
@@ -5461,6 +5486,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
 if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
 await run()
