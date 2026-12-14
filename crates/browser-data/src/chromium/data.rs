@@ -129,9 +129,31 @@ fn collect_bookmarks(node: &Value, folder: &str, out: &mut Vec<Bookmark>) {
     }
 }
 
-/// Reads and decrypts saved logins from Chromium's `Login Data` SQLite database.
+/// Reads and decrypts saved logins from Chromium's `Login Data` and `Login Data For Account` stores.
 pub(crate) fn read_passwords(dir: &Path, keys: &ChromiumKeys) -> Result<Passwords, Error> {
-    let conn = open_copy(&dir.join("Login Data"))?;
+    let mut out = Passwords::default();
+    let mut read_any = false;
+    let mut last_err: Option<Error> = None;
+    for filename in ["Login Data", "Login Data For Account"] {
+        let path = dir.join(filename);
+        match read_passwords_file(&path, keys) {
+            Ok(pw) => {
+                read_any = true;
+                out.logins.extend(pw.logins);
+                out.unreadable += pw.unreadable;
+            }
+            Err(Error::NotFound(_)) => {}
+            Err(err) => last_err = Some(err),
+        }
+    }
+    if !read_any && let Some(err) = last_err {
+        return Err(err);
+    }
+    Ok(out)
+}
+
+fn read_passwords_file(path: &Path, keys: &ChromiumKeys) -> Result<Passwords, Error> {
+    let conn = open_copy(path)?;
     let cols = columns(&conn, "logins")?;
     if !cols.contains("origin_url") || !cols.contains("password_value") {
         return Err(Error::Format("no Chromium logins table".to_owned()));

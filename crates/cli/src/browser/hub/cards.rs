@@ -150,10 +150,11 @@ pub(crate) fn answered(
     }
     let site = (card.site.as_deref()).filter(|_| control["decision"] == "allowSession");
     if let Some(s) = site {
-        lock(&HUB.grants).insert(site_key(id, s), born(data, id));
         if let Some(cred_id) = card.approved["credId"].as_str() {
             let label = card.approved["label"].as_str().unwrap_or(cred_id);
             let _ = crate::browser::vault::add_site_grant(data, cred_id, label, s);
+        } else {
+            lock(&HUB.grants).insert(site_key(id, s), born(data, id));
         }
     }
     if let Some(waiter) = &card.waiter
@@ -162,6 +163,16 @@ pub(crate) fn answered(
         return Ok(json!({"ok": true}));
     }
     let text = match allow {
+        true if card.approved["secureForm"] == true => {
+            let cred_id = reason.trim();
+            if cred_id.is_empty() {
+                "[decision] The user dismissed the secure form without saving a secret.".to_owned()
+            } else {
+                format!(
+                    "[decision] The user saved the secret privately as `{cred_id}`. Fill it on the page with `brigadier browser fill --credential {cred_id}`."
+                )
+            }
+        }
         true => format!(
             "[decision] {who} said yes: {} Make the same browser call on {} again now; the yes holds on that page, for {}.",
             card.question,

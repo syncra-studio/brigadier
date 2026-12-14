@@ -1,22 +1,25 @@
 import { useRef } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { DotsHorizontal, Minus, Pin, Plus, Reload, Unpin } from "../icons";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { DotsHorizontal, Minus, Pin, Plus, Reload, Search, Terminal, Unpin } from "../icons";
 import { openBrowserSettings, openVaultSettings } from "../settings/browser-parts";
 import { findWebPin, toggleWebPin, usePins } from "../sidebar/pins";
 import { PIN_WORDS } from "../../../shared/pins";
 import { shownAddress } from "./address";
+import { changeDev, useBrowserDev } from "./dev";
+import { toggleDevice } from "./device-sizes";
 import { stepZoom, ZOOM_LEAST, ZOOM_MOST, zoomLabel } from "./keys";
 
 /** The zoom stepper's buttons: faint while they can't act. */
-const STEP = "flex size-6 items-center justify-center hover:bg-fill disabled:opacity-disabled disabled:hover:bg-transparent";
+const STEP = "flex size-6 cursor-pointer items-center justify-center hover:bg-fill focus-visible:focus-ring disabled:cursor-default disabled:opacity-disabled disabled:hover:bg-transparent";
 
 /**
- * The ⋯ menu: the page's own actions (Find, Print and Zoom, once there is a page), then where
+ * The ⋯ menu: the page's own actions (Find, Print, DevTools and Zoom, once there is a page), then where
  * the browser's data lives in Settings.
  */
 export function BrowserOptions({
+  id,
   ready,
   url,
   title,
@@ -26,6 +29,7 @@ export function BrowserOptions({
   onPrint,
   onZoom,
 }: {
+  id: string;
   /** A page is open to act on. */
   ready: boolean;
   url?: string;
@@ -37,6 +41,7 @@ export function BrowserOptions({
   onZoom: (zoom: number) => void;
 }) {
   const pins = usePins();
+  const dev = useBrowserDev(id);
   const pinnable = Boolean(url && /^https?:\/\//i.test(url));
   const pinned = pinnable ? findWebPin(pins, url!) : undefined;
   // Find in page puts the keyboard in its field: the menu doesn't take it back to its button.
@@ -64,7 +69,8 @@ export function BrowserOptions({
             onFind();
           }}
         >
-          Find
+          <Search aria-hidden />
+          Find in page
         </DropdownMenuItem>
         <DropdownMenuItem disabled={!ready} className="h-browser-menu-item" onClick={onPrint}>
           Print
@@ -78,7 +84,15 @@ export function BrowserOptions({
             {pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
           </DropdownMenuItem>
         )}
-        <DropdownMenuSeparator className="mx-2" />
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem disabled={!ready} checked={dev.devtools} onCheckedChange={() => changeDev(id, { devtools: !dev.devtools })}>
+          <Terminal aria-hidden />
+          DevTools
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem disabled={!ready} checked={dev.device !== null} onCheckedChange={() => toggleDevice(id)}>
+          Device sizes
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
         <div role="group" aria-label="Zoom" className="flex h-browser-menu-item items-center gap-1 ps-2 pe-1 text-sm">
           <span className="flex-1">Zoom</span>
           <div className="flex h-browser-zoom items-center rounded-control border border-border bg-fill-subtle text-xs">
@@ -96,7 +110,7 @@ export function BrowserOptions({
             <Reload className="size-icon-sm" />
           </button>
         </div>
-        <DropdownMenuSeparator className="mx-2" />
+        <DropdownMenuSeparator />
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => openVaultSettings("explorer")}>
           Brigadier Vault
         </DropdownMenuItem>
@@ -106,7 +120,7 @@ export function BrowserOptions({
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings("clear")}>
           Clear browsing data
         </DropdownMenuItem>
-        <DropdownMenuSeparator className="mx-2" />
+        <DropdownMenuSeparator />
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings()}>
           Settings
         </DropdownMenuItem>

@@ -15,7 +15,7 @@ function words(code: number, host: string, local: boolean): { title: string; bod
   if (local) return { title: "This local site's certificate isn't trusted", body: "Open it anyway? Brigadier won't ask again for this site in this profile." };
   if (code === -105 || code === -137) return { title: "Can't find this site", body: `No server was found for ${site}. Check the address for a typo.` };
   if (code === -102) return { title: "This site refused to connect", body: `${site} isn't accepting connections right now. It may be down, or on another port.` };
-  if (code === -106) return { title: "You're offline", body: "This Mac isn't connected to the internet." };
+  if (code === -106) return { title: "You're offline", body: "This computer isn't connected to the internet." };
   if (code === -7 || code === -118) return { title: "This site took too long to answer", body: `${site} didn't respond in time.` };
   if (code === -100 || code === -101 || code === -21) return { title: "The connection was lost", body: `The connection to ${site} ended before the page arrived.` };
   if (code === -109 || code === -104) return { title: "Can't reach this site", body: `The way to ${site} couldn't be found from this network.` };
@@ -25,9 +25,10 @@ function words(code: number, host: string, local: boolean): { title: string; bod
 
 // The app's surfaces and control, copied from its theme (as main.ts reads it): a guest can't read the app's stylesheet.
 const theme = readFileSync(path.join(__dirname, "../../../ui/src/theme.css"), "utf8");
-const TOKENS = ["color-background", "color-foreground", "color-muted-foreground", "color-primary", "color-primary-fg", "color-primary-hover", "color-ring", "radius-control"];
+const TOKENS = ["color-background", "color-foreground", "color-muted-foreground", "color-primary", "color-primary-fg", "color-primary-hover", "color-ring", "radius-capsule"];
+const tokenOf = (name: string): string => new RegExp(`--${name}:\\s*([^;]+);`).exec(theme)?.[1] ?? "";
 const STYLE = `
-  :root { ${TOKENS.map((name) => `--${name}: ${new RegExp(`--${name}:\\s*([^;]+);`).exec(theme)![1]};`).join(" ")} }
+  :root { ${TOKENS.map((name) => `--${name}: ${tokenOf(name)};`).join(" ")} }
   html, body { height: 100%; margin: 0; }
   body { display: flex; align-items: center; justify-content: center; background: var(--color-background); color: var(--color-foreground); color-scheme: dark;
     font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
@@ -35,7 +36,7 @@ const STYLE = `
   h1 { margin: 0 0 .5rem; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
   p { margin: 0; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
   code { display: block; margin-top: .75rem; color: var(--color-muted-foreground); font: 11px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-  button { margin-top: 1.25rem; height: 2rem; padding: 0 .75rem; border: 0; border-radius: var(--radius-control); background: var(--color-primary); color: var(--color-primary-fg); font: inherit; font-weight: 500; cursor: default; }
+  button { margin-top: 1.25rem; height: 2rem; padding: 0 1rem; border: 0; border-radius: var(--radius-capsule); background: var(--color-primary); color: var(--color-primary-fg); font: inherit; font-weight: 500; cursor: pointer; }
   button:hover { background: var(--color-primary-hover); }
   button:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
 `;

@@ -142,15 +142,153 @@ fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
     Ok(json!({"ok": true, "bookmarks": bookmarks, "history": history}))
 }
 
-/// `history suggest <query> | record <url> [title] | stats | clear`
+fn read_pins(store: &Store) -> io::Result<Vec<Value>> {
+    let sql = io::Error::other;
+    let mut stmt = store
+        .db
+        .prepare(
+            "SELECT url, COALESCE(NULLIF(title, ''), url)
+             FROM pinned_sites
+             ORDER BY at_ms ASC",
+        )
+        .map_err(sql)?;
+    let pins: Vec<Value> = stmt
+        .query_map([], |row| {
+            Ok(json!({
+                "url": row.get::<_, String>(0)?,
+                "title": row.get::<_, String>(1)?,
+            }))
+        })
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(sql)?;
+    Ok(pins)
+}
+
+/// Top pinned sites, frequent sites, recent visits, and bookmarks for the New Tab page.
+fn top(store: &Store) -> io::Result<Value> {
+    let sql = io::Error::other;
+    let db = &store.db;
+    let pins = read_pins(store)?;
+    let mut freq_stmt = db
+        .prepare(
+            "SELECT url, COALESCE(NULLIF(title, ''), NULLIF(MAX(title), ''), url) AS title, COUNT(*) AS hits, MAX(at_ms) AS recent
+             FROM visits
+             WHERE url LIKE 'http://%' OR url LIKE 'https://%'
+             GROUP BY url
+             ORDER BY hits DESC, recent DESC
+             LIMIT 120",
+        )
+        .map_err(sql)?;
+    let mut seen_hosts = HashSet::new();
+    let mut frequent = Vec::new();
+    let freq_rows = freq_stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })
+        .map_err(sql)?;
+    for (url, title, hits, at_ms) in freq_rows.flatten() {
+        let host = url
+            .split_once("://")
+            .map_or(url.as_str(), |(_, rest)| rest)
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !host.is_empty() && seen_hosts.insert(host) {
+            frequent.push(json!({"url": url, "title": title, "hits": hits, "at": at_ms}));
+            if frequent.len() >= 8 {
+                break;
+            }
+        }
+    }
+
+    let mut rec_stmt = db
+        .prepare(
+            "SELECT url, COALESCE(NULLIF(title, ''), NULLIF(MAX(title), ''), url), MAX(at_ms) AS recent
+             FROM visits
+             WHERE url LIKE 'http://%' OR url LIKE 'https://%'
+             GROUP BY url
+             ORDER BY recent DESC
+             LIMIT 10",
+        )
+        .map_err(sql)?;
+    let recent: Vec<Value> = rec_stmt
+        .query_map([], |row| {
+            Ok(json!({
+                "url": row.get::<_, String>(0)?,
+                "title": row.get::<_, String>(1)?,
+                "at": row.get::<_, i64>(2)?,
+            }))
+        })
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(sql)?;
+
+    let mut b_stmt = db
+        .prepare(
+            "SELECT url, COALESCE(NULLIF(title, ''), url), folder
+             FROM bookmarks
+             ORDER BY added_ms DESC
+             LIMIT 12",
+        )
+        .map_err(sql)?;
+    let bookmarks: Vec<Value> = b_stmt
+        .query_map([], |row| {
+            Ok(json!({
+                "url": row.get::<_, String>(0)?,
+                "title": row.get::<_, String>(1)?,
+                "folder": row.get::<_, String>(2)?,
+            }))
+        })
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(sql)?;
+
+    Ok(json!({"ok": true, "pins": pins, "frequent": frequent, "recent": recent, "bookmarks": bookmarks}))
+}
+
+/// `history suggest <query> | top | pin <url> [title] | unpin <url> | record <url> [title] | stats | clear`
 pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
     let sql = io::Error::other;
     match crate::arg(args, 0)? {
         "suggest" => suggest(store, args.get(1).map_or("", String::as_str), 6),
+        "top" => top(store),
+        "pin" => {
+            let url = crate::arg(args, 1)?;
+            super::web_address(url)?;
+            let title = args
+                .get(2)
+                .filter(|s| !s.starts_with("--"))
+                .map_or("", String::as_str)
+                .trim();
+            store
+                .db
+                .execute(
+                    "INSERT INTO pinned_sites (url, title, at_ms) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (url) DO UPDATE SET title = CASE WHEN excluded.title != '' THEN excluded.title ELSE pinned_sites.title END",
+                    rusqlite::params![url, title, now()],
+                )
+                .map_err(sql)?;
+            Ok(json!({"ok": true, "pins": read_pins(store)?}))
+        }
+        "unpin" => {
+            let url = crate::arg(args, 1)?;
+            store
+                .db
+                .execute("DELETE FROM pinned_sites WHERE url = ?1", rusqlite::params![url])
+                .map_err(sql)?;
+            Ok(json!({"ok": true, "pins": read_pins(store)?}))
+        }
         "record" => {
             let url = crate::arg(args, 1)?;
             super::web_address(url)?;
-            let title = args.get(2).map_or("", String::as_str);
+            let title = args
+                .get(2)
+                .filter(|s| !s.starts_with("--"))
+                .map_or("", String::as_str);
             store
                 .db
                 .execute(
@@ -172,14 +310,24 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true, "history": history, "bookmarks": bookmarks}))
         }
         "clear" => {
-            store
-                .db
-                .execute_batch("DELETE FROM visits; DELETE FROM bookmarks;")
-                .map_err(sql)?;
+            let since = crate::flag(args, "--since")
+                .and_then(|v| v.parse::<i64>().ok())
+                .filter(|&v| v > 0);
+            if let Some(ms) = since {
+                store
+                    .db
+                    .execute("DELETE FROM visits WHERE at_ms >= ?1", rusqlite::params![ms])
+                    .map_err(sql)?;
+            } else {
+                store.db.execute("DELETE FROM visits", []).map_err(sql)?;
+            }
+            if args.iter().any(|a| a == "--bookmarks") {
+                store.db.execute("DELETE FROM bookmarks", []).map_err(sql)?;
+            }
             Ok(json!({"ok": true}))
         }
         _ => Err(io::Error::other(
-            "usage: history suggest QUERY | record URL [TITLE] | stats | clear",
+            "usage: history suggest QUERY | top | record URL [TITLE] | stats | clear [--since MS] [--bookmarks]",
         )),
     }
 }

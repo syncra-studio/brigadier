@@ -5,7 +5,7 @@ import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, u
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
-import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, messageOf, runFillSecret, sameAddress, scheduleAgentTabCleanup } from "./agent-extras";
+import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, sameAddress, scheduleAgentTabCleanup, waited, withPopups } from "./agent-extras";
 import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
@@ -40,6 +40,8 @@ export function installBrowserAgent(): void {
     }
     const before = ending.get(call.driver) ?? Promise.resolve();
     if (call.op.op === "gone") {
+      ending.delete(call.driver);
+      begun.delete(call.driver);
       unseenOf(call.driver).forEach(closeUnseen);
       return closeGoneAgentTabs(call.driver);
     }
@@ -57,7 +59,7 @@ export function installBrowserAgent(): void {
   // it back as it was, except that refs from before the user's turn are void.
   onPauseChanged(({ paused }, before) => {
     for (const tab of Object.keys(paused)) {
-      if (!(tab in before.paused)) agentDrive(tab, false).catch(holdChangeFailed);
+      if (!(tab in before.paused)) agentDrive(tab, false, false, () => !isPaused(tab)).catch(holdChangeFailed);
     }
     for (const tab of Object.keys(before.paused)) {
       if (!(tab in paused) && driverOf(tab)) agentDrive(tab, true, true).catch(holdChangeFailed);
@@ -149,8 +151,10 @@ function pausedAnswer(answer: unknown, tab: string): Result | null {
 const PAUSED_DEVTOOLS = "Paused: DevTools open. The user has this tab; nothing was done. Calls on it answer devtools_open until they close DevTools and press Continue; `events` still works. Your refs on it are void then: read it again.";
 const DEVTOOLS_OPEN = "devtools_open: DevTools is open on this tab, so nothing was done, and it stays open. `events` still works. It goes on when the user closes DevTools and presses Continue.";
 
-const READ_MOST = 15_000;
 const notCancelled = () => {};
+
+/** Reference-counted active calls per tab so a fast read/events call doesn't clear another call's doing label. */
+const activeCalls = new Map<string, number>();
 
 /** What `call` comes to on its tab. */
 async function runCall(call: Call): Promise<Result> {
@@ -161,13 +165,20 @@ async function runCall(call: Call): Promise<Result> {
   const cancelled = new Promise<Result>((resolve) => { end = resolve; });
   // A close that makes the tab the user's cancels the other calls on it.
   if (tab !== null && !closes) underWay.set(tab, (underWay.get(tab) ?? new Set()).add(end));
+  if (tab !== null) activeCalls.set(tab, (activeCalls.get(tab) ?? 0) + 1);
   try {
     return await Promise.race([perform(call), cancelled]);
   } catch (error) {
     return failed(messageOf(error));
   } finally {
     if (tab !== null) underWay.get(tab)?.delete(end);
-    if (tab !== null) agentDoing(tab, null);
+    if (tab !== null) {
+      const left = (activeCalls.get(tab) ?? 1) - 1;
+      if (left <= 0) {
+        activeCalls.delete(tab);
+        agentDoing(tab, null);
+      } else activeCalls.set(tab, left);
+    }
   }
 }
 
@@ -177,11 +188,14 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   await tabsRead(owner);
   if (op.op === "open" && op.hidden) return openUnseen(op, owner, driver, label);
   if (op.op === "open") {
-    // A tab an agent works on that page goes on, not another one of it, unless the user took it over; else its own tab,
-    // the one it used last, goes there, not one the user gave: one tab per agent, a second only with --new.
-    const there = op.new ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
+    // Explicit --tab always targets that tab; --subprofile always opens a fresh isolated tab.
+    const wantSub = typeof op.subprofile === "string";
+    if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
+    const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
+    if (pausedMine) return { result: "paused", tab: pausedMine.id };
+    const there = op.new || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
-    const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? (op.named ? { id: op.tab } : mine.at(-1));
+    const current = there || op.new || wantSub ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
     const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     cancelTabCleanup(tab);
@@ -228,7 +242,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     const stop = askedOf(tab.id);
     if (stop && tab.driver === stop.driver && (driver === stop.driver || driver === owner)) {
       const leaves = tab.given && !stop.used ? unapproved(tab.id, op, "leave") : null;
-      return leaves ?? closeAskedTab(owner, tab.id, stop.used === true);
+      return leaves ?? closeAskedTab(owner, tab.id, stop.used === true || tab.given === true);
     }
     if (isPaused(tab.id) && !devToolsOpen(tab.id)) return { result: "paused", tab: tab.id };
   }
@@ -281,32 +295,6 @@ async function openUnseen(op: Op, owner: string, driver: string, label: string):
 const READ_ONLY = new Set(["read", "screenshot", "events", "wait"]);
 /** The calls a window a page opened doesn't take. */
 const TABS_ONLY = new Set(["navigate", "go", "eval", "ask", "show", "close"]);
-/** The longest an agent's `wait` waits. */
-const WAIT_MOST_MS = 20_000;
-
-/** The page after a `wait` for `op.text` to show, or `op.gone` to go; said so when it didn't. */
-async function waited(tab: string, op: Op, owner: string, driver: string): Promise<Result> {
-  const ms = Math.min(Number(op.ms) || WAIT_MOST_MS, WAIT_MOST_MS);
-  const wanted = String(op.text ?? op.gone ?? "");
-  if (!wanted) {
-    if (op.ms) await wait(ms);
-    else await loaded(tab);
-    return page(tab, owner, driver);
-  }
-  const deadline = Date.now() + ms;
-  const needle = wanted.toLowerCase();
-  for (;;) {
-    if (isPaused(tabOf(tab))) return { result: "paused", tab };
-    const answer = await agentRun(tab, { kind: "read", max: READ_MOST });
-    const there = String((answer as { text?: unknown } | null)?.text ?? "").toLowerCase().includes(needle);
-    if (there === Boolean(op.text)) return page(tab, owner, driver);
-    if (Date.now() >= deadline) {
-      const note = `Waited ${Math.round(ms / 1000)} s: ${JSON.stringify(wanted)} ${op.text ? "didn't show" : "is still there"}.`;
-      return { ...(await page(tab, owner, driver)), note };
-    }
-    await wait(250);
-  }
-}
 
 async function act(tab: string, op: Op, owner: string, label: string, driver: string): Promise<Result> {
   switch (op.op) {
@@ -334,7 +322,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     case "read":
       return page(tab, owner, driver);
     case "wait":
-      return waited(tab, op, owner, driver);
+      return waited(tab, op, (id) => page(id, owner, driver));
     case "hover":
     case "scroll": {
       const started = Date.now();
@@ -394,9 +382,14 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       // At Ask a run asks: a yes goes with one call, on the page it was given on [D70].
       const shown = browserPage(tab), asked = unapproved(tab, op, "script");
       if (asked) return asked;
+      const started = Date.now();
       const answer = await agentRun(tab, { kind: "eval", script: op.script });
+      const overtaken = pausedAnswer(answer, tab);
+      if (overtaken) return overtaken;
+      if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
       const error = errorOf(answer);
       if (error) return failed(error);
+      await settled(tab, started, false);
       const { url } = await agentShown(tab, urlOf(answer) ?? shown?.url ?? "");
       return { result: "evaluated", tab, url, text: String((answer as { text?: unknown }).text ?? "") };
     }
@@ -406,9 +399,11 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return { result: "shot", tab, url, png: shot.png };
     }
     case "ask": {
-      // The tab is the user's until Done, in front within its session only: no window moves and no focus goes.
+      // The tab is the user's until Done; surface it unless the user is actively typing in an input.
       pausedFor(tab, { kind: "ask", what: String(op.what), site: "", key: `ask:${Date.now()}` });
-      selectTab(owner, tab);
+      const focused = document.activeElement;
+      const typing = focused instanceof HTMLElement && (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable);
+      if (!typing) selectTab(owner, tab);
       return { result: "asked", tab };
     }
     case "fillSecret":
@@ -423,22 +418,6 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
   }
 }
 
-/** The session's browser tabs and the windows their pages opened. */
-const idsNow = (owner: string) => new Set(browserTabs(owner).flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]));
-
-/** The page after an action, naming the tabs and windows it opened: the agent goes on in them by their ids. */
-async function withPopups(result: Result, owner: string, before: Set<string>): Promise<Result> {
-  const opened = [...idsNow(owner)].filter((id) => !before.has(id));
-  if (result.result !== "page" || !opened.length) return result;
-  const read = result.page as { text: string };
-  const lines = await Promise.all(opened.map(async (id) => {
-    const { url } = await agentShown(id, windowOf(id)?.url ?? browserTabs(owner).find((each) => each.id === id)?.target ?? "");
-    return `(This opened a new ${isWindow(id) ? "window" : "tab"}: ${id} at ${url}. Use it with --tab.)`;
-  }));
-  return { ...result, page: { ...read, text: `${read.text}\n\n${lines.join("\n")}` } };
-}
-
-/** What the page asked in a box while the agent acted or waited to (main's browserAgentDialogs.ts), as a note above the page or in the refusal [D781]. */
 /** The user's yes, while the tab is still on the page it was given on: its address, and what it was for, or that it is one for the session. */
 function approvedHere(tab: string, approved: { generation: number; url: string; for?: string[]; covered?: boolean } | undefined): { url: string; for?: string[]; covered?: boolean } | null {
   return approved && approved.generation === agentPage(tab).generation ? approved : null;

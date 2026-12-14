@@ -69,24 +69,32 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return Err(io::Error::other(USAGE));
     }
     let root = data.join("browser");
-    let _one = core::projects::lock(&root, "profiles.lock")?;
-    #[cfg(unix)]
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
     if area == "credentials" {
+        fs::create_dir_all(&root)?;
+        #[cfg(unix)]
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
         return vault::run(data, session, &args[3..]);
     }
-    let mut places = profiles::Places::read(data)?;
-    if area == "profiles" {
-        return places.run(data, session, &args[3..]);
-    }
-    let profile = match crate::flag(args, "--profile") {
-        Some(id) => {
-            places.known(id)?;
-            id.to_string()
+    // Hold profiles.lock only for browser-profiles.json mutations and brief profile resolution;
+    // never block history, imports, Keychain prompts, site-storage copies, certs or dates.
+    let profile = {
+        let _one = core::projects::lock(&root, "profiles.lock")?;
+        #[cfg(unix)]
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
+        let mut places = profiles::Places::read(data)?;
+        if area == "profiles" {
+            return places.run(data, session, &args[3..]);
         }
-        None => places.resolve(data, session, crate::flag(args, "--tab"))?,
+        let profile = match crate::flag(args, "--profile") {
+            Some(id) => {
+                places.known(id)?;
+                id.to_string()
+            }
+            None => places.resolve(data, session, crate::flag(args, "--tab"))?,
+        };
+        places.known(&profile)?;
+        profile
     };
-    places.known(&profile)?;
     let folder = root.join(&profile);
     fs::create_dir_all(&folder)?;
     let args = &args[3..];

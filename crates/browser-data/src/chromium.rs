@@ -34,9 +34,14 @@ const GCM_NONCE: usize = 12;
 const DOMAIN_HASH_VERSION: i64 = 24;
 
 /// Newer Chromium keeps cookies in `Network/Cookies`; older builds in the profile root.
+/// Counts `PermissionDenied` on `Network/Cookies` as existing so macOS TCC isn't masked as NotFound.
 fn cookies_path(dir: &Path) -> PathBuf {
     let network = dir.join("Network/Cookies");
-    if network.exists() {
+    let has_network = match std::fs::metadata(&network) {
+        Ok(_) => true,
+        Err(err) => err.kind() == std::io::ErrorKind::PermissionDenied,
+    };
+    if has_network {
         network
     } else {
         dir.join("Cookies")
@@ -180,6 +185,10 @@ pub(crate) fn read_cookies(
             out.partitioned += 1;
         }
         let name: String = row.get(1)?;
+        if crate::is_bound_auth_cookie(&host, &name) {
+            out.skipped_bound += 1;
+            continue;
+        }
         let plain: Option<String> = row.get(2).ok().flatten();
         let encrypted: Option<Vec<u8>> = row.get(3)?;
         let value = match cookie_value(

@@ -14,7 +14,7 @@ export function PickTile({ pick, number, url, error, onRemove }: { pick: PagePic
       icon={
         <span className="relative size-full">
           {url && <img src={url} alt="" draggable={false} className="size-full rounded-icon-button object-cover" />}
-          <span className="absolute -start-1 -top-1 flex size-4 items-center justify-center rounded-capsule bg-mockup-pin text-2xs font-bold text-foreground">{number}</span>
+          <span className="absolute -start-1 -top-1 flex size-4 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-primary shadow-mockup-pin">{number}</span>
         </span>
       }
       title={pick.note || <span className="text-muted-foreground">No note</span>}

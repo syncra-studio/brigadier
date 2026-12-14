@@ -6,6 +6,7 @@ import type { Session, WebContents } from "electron";
 import { handleFromApp, isAppPage } from "./appPage";
 import { openOsSettings, type OsDevice, refusedByOs } from "./browserPermissionsOs";
 import { answerFromOs, cardAllows, type CardAnswer, checkAllows, decideRequest, type LocationWhy } from "./browserPermissionsRules";
+import { openerTab } from "./guestPopups";
 import { profileOfStorage, type SiteAsk, type SiteChoice } from "./profiles";
 
 const ALLOWED = new Set<string>(["fullscreen", "clipboard-sanitized-write", "pointerLock"]);
@@ -69,7 +70,8 @@ function watchGuest(guest: WebContents): void {
 
 function request(permission: string, profileId: string, guest: WebContents, requestingUrl: string, asked: SiteAsk, answer: (allowed: boolean) => void): void {
   const origin = originOf(requestingUrl);
-  const host = guest.hostWebContents;
+  const tab = openerTab(guest) ?? guest;
+  const host = tab.hostWebContents;
   const site = origin ? siteChoice(profileId, origin) : undefined;
   const decided = decideRequest({ origin, top: originOf(guest.getURL()), hasTab: !!host, asked, site, platform: process.platform });
   if (decided === "not-the-tabs-site" || !origin || !host) {
@@ -79,12 +81,12 @@ function request(permission: string, profileId: string, guest: WebContents, requ
   }
   watchGuest(guest);
   if (decided === "no-location") {
-    tell(guest, origin, ["location"], undefined, false);
+    tell(tab, origin, ["location"], undefined, false);
     answer(false);
     return;
   }
   if (decided === "grant") {
-    grant(guest, origin, asked, answer, false);
+    grant(tab, origin, asked, answer, false);
     return;
   }
   if (decided === "deny") {
@@ -92,8 +94,8 @@ function request(permission: string, profileId: string, guest: WebContents, requ
     return;
   }
   const number = nextQuestion++;
-  questions.set(number, { profileId, guest, origin, asked, answer });
-  host.send("brigadier:guest-permission", { from: guest.id, request: number, origin, ...asked });
+  questions.set(number, { profileId, guest: tab, origin, asked, answer });
+  host.send("brigadier:guest-permission", { from: tab.id, request: number, origin, ...asked });
 }
 
 export function installPermissionAnswers(): void {
@@ -127,6 +129,12 @@ export function applyPermissionPolicy(session: Session): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (permission === "media" && profileId) {
       const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? [];
+      if (types.length === 0) {
+        const origin = originOf(details.requestingUrl);
+        const choice = origin ? siteChoice(profileId, origin) : undefined;
+        callback(choice?.camera === "allow" || choice?.microphone === "allow");
+        return;
+      }
       request(permission, profileId, contents, details.requestingUrl, { camera: types.includes("video"), microphone: types.includes("audio"), location: false }, callback);
       return;
     }
@@ -141,7 +149,7 @@ export function applyPermissionPolicy(session: Session): void {
       const origin = originOf(requestingOrigin);
       const device: SiteAsk = permission === "geolocation"
         ? { camera: false, microphone: false, location: true }
-        : { camera: details.mediaType === "video", microphone: details.mediaType !== "video", location: false };
+        : { camera: details.mediaType === "video", microphone: details.mediaType === "audio", location: false };
       return checkAllows(origin, device, origin ? siteChoice(profileId, origin) : undefined, process.platform);
     }
     return ALLOWED.has(permission);

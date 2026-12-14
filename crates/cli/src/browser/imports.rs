@@ -66,6 +66,26 @@ fn change_saved(data: &Path, change: impl FnOnce(&mut Saved)) -> io::Result<()> 
     core::write_atomic(&saved_file(data), &serde_json::to_vec(&saved)?)
 }
 
+/// Removes import records targeting a deleted Brigadier profile so browser cards stay accurate.
+pub(super) fn forget_profile(data: &Path, profile: &str) {
+    let _ = change_saved(data, |saved| {
+        let gone: Vec<String> = saved
+            .sources
+            .iter()
+            .filter(|(_, place)| place.into == profile)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in &gone {
+            saved.sources.remove(key);
+        }
+        for browser in saved.browsers.values_mut() {
+            for key in &gone {
+                browser.records.remove(key);
+            }
+        }
+    });
+}
+
 /// A browser's row: its source profiles' last imports summed up, naming each. None with none.
 fn merged(records: &[&Record]) -> Option<Record> {
     Some(Record {
@@ -128,10 +148,6 @@ fn listed(source: Source, saved: &Saved) -> Value {
     let (mut profiles, mut empty) = (vec![], vec![]);
     if state == "ready" || state == "needsKeychainAccess" {
         for profile in &source.profiles {
-            if reader::profile_is_empty(profile) && !profile.has_history && !profile.has_bookmarks {
-                empty.push(profile.name.clone());
-                continue;
-            }
             let cookies = if profile.has_cookies {
                 match reader::count_cookies(profile) {
                     Ok(n) => Some(n),
@@ -145,6 +161,14 @@ fn listed(source: Source, saved: &Saved) -> Value {
             } else {
                 Some(0)
             };
+            let is_empty = cookies == Some(0)
+                && !profile.has_history
+                && !profile.has_bookmarks
+                && !profile.has_passwords;
+            if is_empty {
+                empty.push(profile.name.clone());
+                continue;
+            }
             profiles.push(json!({
                 "id": profile.id,
                 "name": profile.name,
@@ -296,14 +320,24 @@ fn safari_zip(
     data: &Path,
     profile: &str,
     zip_path: &str,
+    include_history: bool,
+    include_bookmarks: bool,
     include_passwords: bool,
 ) -> io::Result<Value> {
     let archive = reader::read_safari_zip(Path::new(zip_path)).map_err(io::Error::other)?;
     let folder = data.join("browser").join(profile);
     fs::create_dir_all(&folder)?;
     let store = Store::open(&folder.join("browser.sqlite"))?;
-    let history_count = history::import_history(&store, &archive.history)?;
-    let bookmarks_count = history::import_bookmarks(&store, &archive.bookmarks)?;
+    let history_count = if include_history {
+        history::import_history(&store, &archive.history)?
+    } else {
+        0
+    };
+    let bookmarks_count = if include_bookmarks {
+        history::import_bookmarks(&store, &archive.bookmarks)?
+    } else {
+        0
+    };
     let passwords_count = if include_passwords {
         vault::import_logins(data, "Safari", &archive.logins)
             .map(|(n, _)| n)
@@ -404,12 +438,16 @@ pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Val
             data,
             profile,
             get(1)?,
+            !args.iter().any(|a| a == "--no-history"),
+            !args.iter().any(|a| a == "--no-bookmarks"),
             !args.iter().any(|a| a == "--no-passwords"),
         ),
         "passwords-file" => passwords_file(
             data,
             get(1)?,
-            args.get(2).map_or("Apple Passwords", String::as_str),
+            args.get(2)
+                .filter(|a| !a.starts_with("--"))
+                .map_or("Apple Passwords", String::as_str),
         ),
         _ => Err(io::Error::other("Unknown browser imports operation")),
     }

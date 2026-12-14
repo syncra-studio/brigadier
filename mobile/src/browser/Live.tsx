@@ -27,6 +27,7 @@ import { type Mode, Pad, type PadHandle } from "./Trackpad";
 
 const EXTRA_KEYS = ["Esc", "Tab", "↑", "↓", "Enter"] as const;
 const KEY_NAME: Record<(typeof EXTRA_KEYS)[number], string> = { Esc: "Escape", Tab: "Tab", "↑": "ArrowUp", "↓": "ArrowDown", Enter: "Enter" };
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[^/:]+\.(local|localhost))(:\d+)?(\/|$)/i;
 
 /** Isolated JPEG frame viewer so 10-30 fps screen frames never re-render the Live HUD, URL pill, or dock. */
 const LiveFrame = memo(function LiveFrame({
@@ -260,7 +261,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const go = async () => {
     const typed = (await askText("Open address", address.current, { confirm: "Go" }))?.trim();
     if (!typed) return;
-    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (scheme) => scheme.toLowerCase()) : `https://${typed}`;
+    const scheme = LOCAL_HOST.test(typed) ? "http://" : "https://";
+    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (s) => s.toLowerCase()) : `${scheme}${typed}`;
     if (/\s/.test(url)) return void setError("That isn't a web address.");
     void input("navigate", url);
   };
@@ -297,7 +299,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
                   </View>
                 </Pressable>
                 <Round icon={muted ? VolumeOff : Volume} label={muted ? "Unmute tab sound" : "Mute tab sound"} onPress={toggleMute} />
-                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setHud(false); }} />
+                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setKeys(false); setHud(false); }} />
                 <Round icon={X} label="Close live view" onPress={() => { Keyboard.dismiss(); leave(onClose); }} />
               </View>
             ) : null}

@@ -64,7 +64,7 @@ function ListingCards() {
   return (
     <div role="status" aria-label="Looking for browsers" data-slot="import-listing" className="grid grid-cols-3 gap-3">
       {[0, 1, 2].map((card) => (
-        <Skeleton key={card} className="min-h-40 rounded-settings" />
+        <Skeleton key={card} className="min-h-40 rounded-menu" />
       ))}
     </div>
   );
@@ -171,7 +171,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
             <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="No supported browser is installed on this computer." />
           ) : (
             <div className="flex flex-col gap-3">
-              <BrowserCardGrid sources={list.sources} selectedKey={selected?.key ?? null} nowMs={list.atMs} onSelect={setSelectedKey} onConfirm={openFor} />
+              <BrowserCardGrid glass sources={list.sources} selectedKey={selected?.key ?? null} nowMs={list.atMs} onSelect={setSelectedKey} onConfirm={openFor} />
               {selected && <SelectedLine source={selected} alreadyIn={already(selected)} skipped={emptyLine(selected)} />}
             </div>
           )}

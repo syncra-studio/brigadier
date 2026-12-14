@@ -57,12 +57,28 @@ fn login(
     notes: &str,
     otpauth: &str,
 ) -> Option<SavedLogin> {
-    let origin = origin.split(',').next().unwrap_or("").trim();
+    let origin = origin
+        .split(',')
+        .map(str::trim)
+        .find(|candidate| {
+            !candidate.is_empty()
+                && match candidate.split_once("://") {
+                    Some((scheme, _)) => {
+                        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+                    }
+                    None => !candidate.contains(' '),
+                }
+        })
+        .unwrap_or("");
     if origin.is_empty() || password.is_empty() {
         return None;
     }
     let origin = match origin.split_once("://") {
-        Some(("http" | "https", _)) => origin.to_owned(),
+        Some((scheme, rest))
+            if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") =>
+        {
+            format!("{}://{rest}", scheme.to_ascii_lowercase())
+        }
         Some(_) => return None,
         None => format!("https://{origin}"),
     };
@@ -180,7 +196,10 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
         .chain(list(val.get("items")));
     for item in items {
         if let Some(l) = item.get("login") {
-            let url = text(list(l.get("uris")).next().and_then(|u| u.get("uri")));
+            let url = list(l.get("uris"))
+                .map(|u| text(u.get("uri")))
+                .find(|u| !u.is_empty() && !u.starts_with("android://") && !u.starts_with("ios://"))
+                .unwrap_or("");
             let (user, pass) = (text(l.get("username")), text(l.get("password")));
             out.extend(login(
                 url,
@@ -191,6 +210,18 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
             ));
             continue;
         }
+        // Brigadier Vault's own JSON export format (`url`, `username`, `password`, `notes`, `otpauth`).
+        if item.get("credentials").is_none() && item.get("password").is_some() {
+            let url = text(item.get("url"));
+            out.extend(login(
+                url,
+                text(item.get("username")),
+                text(item.get("password")),
+                text(item.get("notes")),
+                text(item.get("otpauth")),
+            ));
+            continue;
+        }
         let creds = list(item.get("credentials"));
         let of = |kind: &str| {
             creds
@@ -198,30 +229,29 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
                 .find(|c| c.get("type").and_then(Value::as_str) == Some(kind))
         };
         let note = of("note").map_or("", |n| text(n.get("content")));
-        let otp = of("totp").map(|t| {
+        let otp = of("totp").and_then(|t| {
+            let secret = text(t.get("secret"));
+            if secret.is_empty() {
+                return None;
+            }
             let num = |k: &str, d: u64| t.get(k).and_then(Value::as_u64).unwrap_or(d);
             let alg = t.get("algorithm").and_then(Value::as_str).unwrap_or("sha1");
-            format!(
-                "otpauth://totp/?secret={}&period={}&digits={}&algorithm={}",
-                text(t.get("secret")),
+            Some(format!(
+                "otpauth://totp/?secret={secret}&period={}&digits={}&algorithm={}",
                 num("period", 30),
                 num("digits", 6),
                 alg.to_ascii_uppercase()
-            )
+            ))
         });
         let url = text(item.pointer("/scope/urls/0"));
         for cred in creds
             .clone()
             .filter(|c| c.get("type").and_then(Value::as_str) == Some("basic-auth"))
         {
-            let origin = [
-                text(list(cred.get("urls")).next()),
-                url,
-                text(item.get("title")),
-            ]
-            .into_iter()
-            .find(|o| !o.is_empty())
-            .unwrap_or("");
+            let origin = [text(list(cred.get("urls")).next()), url]
+                .into_iter()
+                .find(|o| !o.is_empty())
+                .unwrap_or("");
             let (user, pass) = (text(cred.get("username")), text(cred.get("password")));
             out.extend(login(
                 origin,
@@ -275,15 +305,18 @@ fn parse_safari_history_json(text: &str) -> Vec<HistoryEntry> {
 /// Minimal Netscape Bookmarks HTML parser (`<H3>Folder</H3>`, `<A HREF="..." ADD_DATE="...">Title</A>`).
 fn parse_bookmarks_html(html: &str) -> Vec<Bookmark> {
     let mut out = Vec::new();
-    let mut folder = String::new();
+    let mut folders: Vec<String> = Vec::new();
     for line in html.lines() {
         let trimmed = line.trim();
         let upper = trimmed.to_ascii_uppercase();
+        if upper.contains("</DL>") {
+            folders.pop();
+        }
         if let Some(h3) = upper.find("<H3")
             && let Some(gt) = trimmed[h3..].find('>')
             && let Some(end) = upper[h3 + gt + 1..].find("</H3>")
         {
-            folder = decode_html(&trimmed[h3 + gt + 1..h3 + gt + 1 + end]);
+            folders.push(decode_html(&trimmed[h3 + gt + 1..h3 + gt + 1 + end]));
         }
         if let Some(a) = upper.find("<A ")
             && let Some(gt) = trimmed[a..].find('>')
@@ -303,7 +336,7 @@ fn parse_bookmarks_html(html: &str) -> Vec<Bookmark> {
             out.push(Bookmark {
                 title,
                 url: href,
-                folder: folder.clone(),
+                folder: folders.last().cloned().unwrap_or_default(),
                 added_ms,
             });
         }

@@ -97,9 +97,29 @@ function keep(guest: number, values: readonly string[]): void {
   }
 }
 
+/** Lightweight subframe password sweep: avoids re-parsing the full 53 KB agent script in every iframe. */
+const FRAME_SWEEP = `(() => {
+  const fields = [], values = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("input")) {
+      const ac = el.getAttribute("autocomplete") || "";
+      const sec = (getComputedStyle(el).webkitTextSecurity || "none") !== "none";
+      if (el.type === "password" || /\\b(current|new)-password\\b/i.test(ac) || sec) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) fields.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+        if (el.value) values.push(el.value);
+      }
+    }
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+  };
+  walk(document);
+  return { fields, values };
+})()`;
+
 /** A subframe's sweep runs in its own main world, the one way into it from here: it only reads. Answers null if it can't. */
-function sweepFrame(frame: WebFrameMain): Promise<Sweep | null> {
-  const asked = frame.executeJavaScript(call({ kind: "sweep" })).then((answer) => answer as Sweep, () => null);
+function sweepFrame(frame: WebFrameMain): Promise<Pick<Sweep, "fields" | "values"> | null> {
+  if (frame.isDestroyed()) return Promise.resolve(null);
+  const asked = frame.executeJavaScript(FRAME_SWEEP).then((answer) => answer as Pick<Sweep, "fields" | "values">, () => null);
   return Promise.race([asked, new Promise<null>((resolve) => setTimeout(() => resolve(null), FRAME_WAIT_MS))]);
 }
 
@@ -202,11 +222,11 @@ export async function sweptAndScrubbed<T>(guest: WebContents, answer: () => T | 
   return scrubbed(guest.id, await answer());
 }
 
-function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number): Buffer {
+function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number, keepRetina = false): Buffer {
   if (image.isEmpty()) throw new Error("The page drew nothing to take a picture of.");
   const scaleFactor = image.getScaleFactors()[0] ?? 1;
   const { width, height } = image.getSize(scaleFactor);
-  if (rects.length === 0 && width === pageWidth && scaleFactor === 1) return image.toPNG();
+  if (rects.length === 0 && (keepRetina || (width === pageWidth && scaleFactor === 1))) return image.toPNG();
   const bitmap = image.toBitmap({ scaleFactor });
   const scale = width / pageWidth;
   for (const rect of rects) {
@@ -226,7 +246,8 @@ function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number): B
     }
   }
   const painted = nativeImage.createFromBitmap(bitmap, { width, height });
-  // In CSS pixels, as Playwright's `scale: "css"`: a Retina picture is four times the bytes and no more use to a model.
+  if (keepRetina) return painted.toPNG();
+  // In CSS pixels for agent models: a Retina picture is four times the bytes and no more use to a model.
   return (width === pageWidth ? painted : painted.resize({ width: pageWidth, quality: "good" })).toPNG();
 }
 
@@ -247,18 +268,18 @@ const AWAKE_MS = 5000;
 const awake = new Map<WebContents, NodeJS.Timeout>();
 
 /**
- * Keeps a page's window from being throttled while its agent acts. One that is hidden, covered or on another Space draws
- * nothing, its timers run once a second, and the first input after a picture waits 5 s for a frame.
+ * Keeps a page and its host window from being throttled while its agent acts or captures a picture.
  */
 export function keepAwake(guest: WebContents): void {
-  const host = guest.hostWebContents ?? guest;
-  const last = awake.get(host);
-  if (last) clearTimeout(last);
-  else host.setBackgroundThrottling(false);
-  awake.set(host, setTimeout(() => {
-    awake.delete(host);
-    if (!host.isDestroyed()) host.setBackgroundThrottling(true);
-  }, AWAKE_MS));
+  for (const target of new Set([guest, guest.hostWebContents].filter((c): c is WebContents => Boolean(c && !c.isDestroyed())))) {
+    const last = awake.get(target);
+    if (last) clearTimeout(last);
+    else target.setBackgroundThrottling(false);
+    awake.set(target, setTimeout(() => {
+      awake.delete(target);
+      if (!target.isDestroyed()) target.setBackgroundThrottling(true);
+    }, AWAKE_MS));
+  }
 }
 
 /**
@@ -308,7 +329,9 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   const { width, height } = clip;
   if (width * height > 64 * 1024 * 1024) throw new Error("The page is too large to take in one picture.");
   const scrolled = async () => {
-    const [x, y, wide, tall] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[scrollX, scrollY, document.documentElement.scrollWidth, document.documentElement.scrollHeight]" }]) as number[];
+    const [x, y, wide, tall] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{
+      code: "[scrollX, scrollY, Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0), Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0)]",
+    }]) as number[];
     return { x, y, wide, tall };
   };
   const scroll = async (x: number, y: number) => {
@@ -344,7 +367,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     // contents button), and before its password fields are looked for, as a sticky one put in its place moves.
     const restyled = restyles && pieces++ > 0;
     if (restyled) await restyle(marks.unstuck);
-    if (scrolls || restyled) {
+    if (restyles || scrolls) {
       const look = await sweep(guest);
       fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
     }
@@ -382,12 +405,12 @@ function shotMarks() {
   const name = `data-brigadier-shot-${randomUUID().slice(0, 8)}`;
   const marking = `const mark = (element, what) => { const was = (element.getAttribute("${name}") ?? "").split(" ").filter(Boolean); if (was.includes(what)) return; if (!was.length) window.__brigadierMarked.push(element); element.setAttribute("${name}", [...was, what].join(" ")); };`;
   return {
-    sheet: `:root[${name}~="bar"] { scrollbar-width: none !important; } [${name}~="fixed"] { opacity: 0 !important; } [${name}~="sticky"] { position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }`,
+    sheet: `:root[${name}~="bar"] { scrollbar-width: none !important; } [${name}~="fixed"] { visibility: hidden !important; } [${name}~="sticky"] { position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }`,
     // An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding
     // it would widen the page past the clip.
     started: `{ window.__brigadierMarked = []; ${marking} if (innerWidth === document.documentElement.clientWidth) mark(document.documentElement, "bar"); }`,
-    // A sticky part is held where it is by relative, so what it places inside it stays there.
-    unstuck: `{ if (!window.__brigadierMarked) throw new Error("The page went to another while its picture was taken."); ${marking} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") mark(element, "fixed"); else if (position === "sticky") mark(element, "sticky"); } }`,
+    // A sticky part is held where it is by relative, so what it places inside it stays there. Walk open shadow roots too.
+    unstuck: `{ if (!window.__brigadierMarked) throw new Error("The page went to another while its picture was taken."); ${marking} const walk = (root) => { for (const element of root.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") mark(element, "fixed"); else if (position === "sticky") mark(element, "sticky"); if (element.shadowRoot) walk(element.shadowRoot); } }; walk(document); }`,
     back: `for (const element of (window.__brigadierMarked ?? []).splice(0)) element.removeAttribute("${name}");`,
   };
 }
@@ -418,7 +441,7 @@ async function captureInPieces(clip: Rect & { scale: number }, viewport: { width
 const TAKES = 3;
 
 /** A viewport picture, or a clipped one with its origin and the password fields its pieces showed, in document coordinates. */
-type Picture = { image: NativeImage; width: number; origin?: { x: number; y: number }; fields?: Rect[] };
+type Picture = { image: NativeImage; width: number; origin?: { x: number; y: number }; fields?: Rect[]; keepRetina?: boolean };
 
 /**
  * The page's picture for an agent and the address it is of, its password fields painted out, by looks before and after
@@ -445,10 +468,14 @@ export async function pictureForAgent(guest: WebContents, take: (width: number) 
       if ("error" in taken) throw taken.error;
       const { shot } = taken;
       const origin = shot.origin;
-      const rects = [before, after].flatMap(({ rects, x, y }) =>
-        origin ? rects.map((rect) => ({ ...rect, x: rect.x + x - origin.x, y: rect.y + y - origin.y })) : rects);
-      if (origin) rects.push(...(shot.fields ?? []).map((rect) => ({ ...rect, x: rect.x - origin.x, y: rect.y - origin.y })));
-      return { png: paint(shot.image, rects, shot.width), url };
+      // When full-page capture stitched per-tile sweeps (origin + fields), rely on per-tile fields so fixed/scrolled
+      // password inputs don't cast phantom black boxes at the initial scroll offset.
+      const rects = origin && shot.fields && shot.fields.length > 0
+        ? shot.fields.map((rect) => ({ ...rect, x: rect.x - origin.x, y: rect.y - origin.y }))
+        : [before, after].flatMap(({ rects, x, y }) =>
+            origin ? rects.map((rect) => ({ ...rect, x: rect.x + x - origin.x, y: rect.y + y - origin.y })) : rects)
+            .concat(origin ? (shot.fields ?? []).map((rect) => ({ ...rect, x: rect.x - origin.x, y: rect.y - origin.y })) : []);
+      return { png: paint(shot.image, rects, shot.width, shot.keepRetina === true), url };
     }
     throw new Error("The page changed while its picture was taken, so none was kept. Try again in a moment.");
   } finally {

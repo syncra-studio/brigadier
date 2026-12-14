@@ -6,6 +6,9 @@ use crate::agent::{cap, refuse};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SHOT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: Brigadier's browser, in tabs the user can watch and take over.
 
@@ -120,12 +123,13 @@ fn page_text(me: &str, tab: &str, page: &Value, whole: bool) -> String {
     // No owner now: its turn ended during the call, so its next read is whole.
     let at = lock(&HUB.owners).get(me).map(|(_, at)| *at);
     let mut reads = lock(&HUB.reads);
+    let key = (me.to_string(), tab.to_string());
     let last = match at {
-        Some(at) => reads.insert(tab.into(), (generation, text.into(), me.into(), at)),
-        None => reads.remove(tab),
+        Some(at) => reads.insert(key, (generation, text.into(), at)),
+        None => reads.remove(&key),
     };
     match last.filter(|(g, ..)| !whole && *g == generation) {
-        Some((_, before, ..)) => format!("{head}\n\n{}", changes(&before, text)),
+        Some((_, before, _)) => format!("{head}\n\n{}", changes(&before, text)),
         None => format!("{head}\n\n{text}"),
     }
 }
@@ -191,8 +195,10 @@ fn saved(data: &Path, me: &str, url: &str, png_b64: &str) -> Result<String, Stri
     let bytes = brigadier_frames::unbase64(png_b64)
         .ok_or("The browser's picture of the page was unreadable.")?;
     let now = brigadier_frames::log::now_ms();
+    let seq = SHOT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let stem = format!("shot-{now}-{seq}");
     let dir = core::session_dir(data, me).join("browser");
-    let path = dir.join(format!("shot-{now}.png"));
+    let path = dir.join(format!("{stem}.png"));
     std::fs::create_dir_all(&dir)
         .and_then(|()| std::fs::write(&path, &bytes))
         .map_err(|e| format!("The picture couldn't be saved: {e}."))?;
@@ -222,7 +228,7 @@ fn saved(data: &Path, me: &str, url: &str, png_b64: &str) -> Result<String, Stri
         "reason": check.reason,
     });
     let _ = core::write_atomic(
-        &own_dir.join(format!("shot-{now}.json")),
+        &own_dir.join(format!("{stem}.json")),
         &serde_json::to_vec_pretty(&meta).unwrap_or_default(),
     );
     Ok(path.display().to_string())

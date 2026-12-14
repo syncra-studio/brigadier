@@ -35,8 +35,12 @@ export async function stopOf(guest: WebContents): Promise<SignInStop | null> {
   const frames = guest.mainFrame.framesInSubtree.filter((frame) => frame !== guest.mainFrame && !frame.isDestroyed());
   for (const frame of frames) {
     if (!isCaptchaFrame(frame.url) || !(await inFrame<boolean>(frame, HAS_ROOM))) continue;
-    const address = new URL(url);
-    return { kind: "captcha", site: address.host, key: `captcha ${address.origin}${address.pathname}` };
+    try {
+      const address = new URL(url);
+      return { kind: "captcha", site: address.host, key: `captcha ${address.origin}${address.pathname}` };
+    } catch {
+      return { kind: "captcha", site: "", key: "captcha" };
+    }
   }
   const here = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: FIELDS }]).catch(() => false) as boolean;
   if (here) return signInStop(url);
@@ -77,5 +81,8 @@ export function watchSignIn(contents: WebContents, tab: WebContents): void {
   contents.on("did-stop-loading", lookSoon);
   contents.on("did-frame-finish-load", lookSoon);
   contents.on("did-navigate-in-page", lookSoon);
-  contents.once("destroyed", () => { if (due) clearTimeout(due); });
+  contents.once("destroyed", () => {
+    if (due) clearTimeout(due);
+    if (rejected) tell({ rejected: false });
+  });
 }

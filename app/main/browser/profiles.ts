@@ -2,10 +2,16 @@
 // carries its profile id from the moment it's made.
 const PREFIX = "persist:browser-profile-";
 const STORAGE_NAME = "browser-profile-";
+const EPHEMERAL_PREFIX = "browser-subprofile-";
+
+export function isEphemeralProfile(profileId: string): boolean {
+  return profileId.startsWith(EPHEMERAL_PREFIX);
+}
 
 export function profilePartition(profileId: string): string {
   if (!/^[a-z0-9-]{1,64}$/.test(profileId)) throw new Error(`Bad profile id: ${profileId}`);
-  return `${PREFIX}${profileId}`;
+  // Ephemeral agent sub-profiles use an in-memory partition (no `persist:` prefix) so they never leak folders on disk.
+  return isEphemeralProfile(profileId) ? profileId : `${PREFIX}${profileId}`;
 }
 
 /** Whether a session's storage path belongs to a browser profile rather than the app's own pages. */

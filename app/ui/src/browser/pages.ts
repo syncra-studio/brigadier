@@ -3,12 +3,15 @@ import { useSyncExternalStore } from "react";
 import { newId } from "../session/store";
 import { closeTab, driveTab, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
 import { unseenBy } from "./agent-load";
+import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
 import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
 import { agentShields } from "./overlay";
-import { devToolsOpen, driverOf, isPaused } from "./pause";
+import { devToolsOpen, isPaused } from "./pause";
+import { togglePick } from "./pick";
 import { pinTab } from "./profiles";
 import { isScreenWatched } from "./screen";
+import { forgetSignIn } from "./sign-in";
 
 /**
  * The Browser tabs' pages as the app knows them, one per tab: what each shows, heard from its
@@ -27,6 +30,8 @@ type BrowserPage = {
   blocked: string | null;
   /** A web page that didn't load, till the next load starts: a mockup tab's frames show their own failed state. */
   failed?: string | null;
+  /** True if Chromium's renderer process crashed (`render-process-gone`). */
+  crashed?: boolean;
   /** The page's first console error since its load started. */
   error?: string | null;
   /** What the page's history allows, once the page has said. */
@@ -136,7 +141,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
         update(id, {
           url: event.url,
           loading: event.loading,
-          ...(event.loading ? { failed: null, error: null } : {}),
+          ...(event.loading ? { failed: null, error: null, crashed: false } : {}),
           // Another site's. A pushState looks like any other load here and nothing sends its icon again;
           // a new page of this site keeps the old icon until its own arrives, as in a browser.
           ...(originOf(event.url) !== originOf(shown?.url ?? "") ? { favicon: null } : {}),
@@ -168,6 +173,11 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       } else if (event.type === "permissionRefused") update(id, { osRefused: { origin: event.origin, refused: event.refused as OsRefused[], ...(event.why ? { why: event.why as LocationWhy } : {}) } });
       else if (event.type === "blocked") update(id, { blocked: event.url, loading: false });
       else if (event.type === "failed") update(id, { failed: event.url });
+      else if (event.type === "crashed") update(id, { loading: false, crashed: true });
+      else if (event.type === "action") {
+        if (event.action === "inspect") changeDev(id, { devtools: true });
+        else if (event.action === "pick") togglePick(id);
+      }
       else if (event.type === "console" && !pages.get(id)?.error) update(id, { error: event.message });
     }, canvas);
     // Closed while it was coming.
@@ -228,6 +238,8 @@ export function reopenPage(id: string, focus: boolean): void {
 /** The tab closed: the page goes. */
 export function closeBrowserPage(id: string): void {
   forgetFind(id);
+  forgetDev(id);
+  forgetSignIn(id);
   owners.delete(id);
   if (!pages.get(id)) return;
   made.delete(id);
@@ -237,14 +249,15 @@ export function closeBrowserPage(id: string): void {
 
 const MAX_LIVE_TABS = 6;
 const HARD_LIVE_CAP = 10;
-const KEEP_WARM_TABS = 3;
+const KEEP_WARM_TABS = 2;
 const MIN_HIDDEN_MS = 15_000;
-const IDLE_SUSPEND_MS = 5 * 60_000;
+const IDLE_SUSPEND_MS = 3 * 60_000;
 
 function canSuspend(id: string): boolean {
   const page = pages.get(id);
   if (!page || !made.has(id) || page.asking) return false;
-  if (unseenBy(id) || driverOf(id) !== null || isPaused(id) || devToolsOpen(id) || agentShields(id) || isScreenWatched(id)) return false;
+  // Allow idle agent-owned tabs to suspend once the agent is NOT actively holding them (agentShields).
+  if (unseenBy(id) || isPaused(id) || devToolsOpen(id) || agentShields(id) || isScreenWatched(id)) return false;
   return true;
 }
 

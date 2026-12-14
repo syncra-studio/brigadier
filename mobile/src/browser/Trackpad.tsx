@@ -56,7 +56,7 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
   const ringTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const now = useRef({ held, send, onBlocked });
   now.current = { held, send, onBlocked };
-  const net = useRef({ cx: -1, cy: -1, sdx: 0, sdy: 0, moveDirty: false, moveBusy: false, scrollBusy: false }).current;
+  const net = useRef({ cx: -1, cy: -1, sx: -1, sy: -1, sdx: 0, sdy: 0, moveDirty: false, moveBusy: false, scrollBusy: false }).current;
 
   useEffect(() => () => clearTimeout(ringTimer.current), []);
 
@@ -78,7 +78,10 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
     const dx = net.sdx, dy = net.sdy;
     net.sdx = net.sdy = 0;
     net.scrollBusy = true;
-    void now.current.send("scroll", String(dx), String(dy)).finally(() => { net.scrollBusy = false; flushScroll(); });
+    const atX = net.sx >= 0 ? net.sx : net.cx;
+    const atY = net.sy >= 0 ? net.sy : net.cy;
+    const args = atX >= 0 && atY >= 0 ? [String(dx), String(dy), String(atX), String(atY)] : [String(dx), String(dy)];
+    void now.current.send("scroll", ...args).finally(() => { net.scrollBusy = false; flushScroll(); });
   }, [net]);
 
   const queueMove = useCallback((x: number, y: number) => {
@@ -88,9 +91,11 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
     flushMove();
   }, [net, flushMove]);
 
-  const queueScroll = useCallback((dx: number, dy: number) => {
+  const queueScroll = useCallback((dx: number, dy: number, sx = -1, sy = -1) => {
     net.sdx += dx;
     net.sdy += dy;
+    net.sx = sx;
+    net.sy = sy;
     flushScroll();
   }, [net, flushScroll]);
 
@@ -217,7 +222,11 @@ export function Pad({ size, width, height, mode, held, send, onBlocked, ref, chi
         ly.value = e.translationY;
         if (zooming.value || sw.value <= 0 || sh.value <= 0 || vw.value <= 0 || vh.value <= 0) return;
         const k = Math.min(vw.value / sw.value, vh.value / sh.value);
-        runOnJS(queueScroll)(-dx / (k * z.value), -dy / (k * z.value));
+        const ox = (vw.value - sw.value * k) / 2;
+        const oy = (vh.value - sh.value * k) / 2;
+        const pageX = clamp((vw.value / 2 + (e.x - vw.value / 2 - tx.value) / z.value - ox) / k, 0, sw.value - 1);
+        const pageY = clamp((vh.value / 2 + (e.y - vh.value / 2 - ty.value) / z.value - oy) / k, 0, sh.value - 1);
+        runOnJS(queueScroll)(-dx / (k * z.value), -dy / (k * z.value), pageX, pageY);
       });
 
     const drag = Gesture.Pan().maxPointers(1).minDistance(2)

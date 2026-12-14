@@ -1,6 +1,6 @@
 // What counts as the app's own page, the one thing that gets the shell's IPC. A guest has no preload to reach
 // it with; these checks hold if that ever stops being so, or if a window of ours is sent somewhere else.
-import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, webContents } from "electron";
+import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, webContents } from "electron";
 
 let page: URL | null = null;
 
@@ -23,6 +23,21 @@ export function isAppPage(url: string): boolean {
 export function fromAppPage(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   return event.sender.getType() === "window" && frame !== null && frame.parent === null && isAppPage(frame.url);
+}
+
+/** Sends to one app window (the focused one if it's ours, else the first), avoiding duplicate Rust writes across windows. */
+export function toOneAppPage(channel: string, payload: unknown): void {
+  const focused = BrowserWindow.getFocusedWindow()?.webContents;
+  if (focused && !focused.isDestroyed() && focused.getType() === "window" && isAppPage(focused.getURL())) {
+    focused.send(channel, payload);
+    return;
+  }
+  for (const contents of webContents.getAllWebContents()) {
+    if (contents.getType() === "window" && isAppPage(contents.getURL())) {
+      contents.send(channel, payload);
+      return;
+    }
+  }
 }
 
 /** Sends to the app's own windows, for what no one page owns (a profile's cookies). */

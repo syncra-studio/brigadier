@@ -234,7 +234,12 @@ pub(super) fn born(data: &Path, me: &str) -> Value {
 fn question(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
     let site = site(url);
     // `what` is the control as the page names it: its role, then its name in quotes.
-    let name = what.trim().split_once(' ').map_or("", |(_, n)| n.trim());
+    let raw_name = what.trim().split_once(' ').map_or("", |(_, n)| n.trim());
+    let name = if raw_name.starts_with("\"\", ") {
+        raw_name.trim_start_matches("\"\", ").trim()
+    } else {
+        raw_name
+    };
     let named = !name.is_empty() && name != "\"\"";
     let (click, submit) = (
         op["op"] == "click",
@@ -293,6 +298,9 @@ fn details(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
         Some("navigate") => format!("Opens {} in the tab you gave it.", s("url")),
         Some("go") => format!("Goes {} in the tab you gave it.", s("action")),
         Some("close") => "Closes the tab you gave it.".into(),
+        Some("press") if what.is_empty() || what == "body \"\"" => {
+            format!("Presses {} on the page.", keys(op))
+        }
         Some("press") => format!("Presses {} in {what}.", keys(op)),
         Some("type") => {
             let then = if op["submit"] == true {

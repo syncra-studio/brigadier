@@ -2,9 +2,9 @@ import { Button } from "../components/button";
 import { RailItem } from "../components/composer/rail";
 import { Globe, HandRaised } from "../icons";
 import { shownAddress } from "../browser/address";
-import { stopDriving, useAgentDoing, useAgentHoldsAny } from "../browser/overlay";
+import { stopDriving, takeOver, useAgentDoing, useAgentHoldsAny } from "../browser/overlay";
 import { useBrowserPage } from "../browser/pages";
-import { type SignInStop, useAgentPause } from "../browser/pause";
+import { handBack, type SignInStop, useAgentPause } from "../browser/pause";
 import { useDriverName } from "../browser/tab-icon";
 import { selectTab, type Tab, useTabs } from "../shell/tab-store";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
@@ -33,7 +33,16 @@ export function BrowserActivityRail({ session }: { session: string }) {
   const waits = (tab: Tab) => tab.id in pause.paused || tab.id in pause.asked;
   return (
     <>
-      {tabs.filter(waits).map((tab) => <WaitingTab key={tab.id} session={session} tab={tab} reason={reasonOf(pause.asked[tab.id], tab.id in pause.devtools)} />)}
+      {tabs.filter(waits).map((tab) => (
+        <WaitingTab
+          key={tab.id}
+          session={session}
+          tab={tab}
+          reason={reasonOf(pause.asked[tab.id], tab.id in pause.devtools)}
+          devtools={tab.id in pause.devtools}
+          asked={Boolean(pause.asked[tab.id])}
+        />
+      ))}
       {tabs.filter((tab) => !waits(tab)).map((tab) => <DrivenTab key={tab.id} session={session} tab={tab} />)}
     </>
   );
@@ -44,7 +53,7 @@ function useSite(tab: Tab): { site: string; title?: string } {
   return { site: shownAddress(page?.url || tab.target || "", false) || "a page", title: page?.title || undefined };
 }
 
-function WaitingTab({ session, tab, reason }: { session: string; tab: Tab; reason: string }) {
+function WaitingTab({ session, tab, reason, devtools, asked }: { session: string; tab: Tab; reason: string; devtools: boolean; asked: boolean }) {
   const driver = useDriverName(tab.driver) ?? "The agent";
   const { site, title } = useSite(tab);
   return (
@@ -54,6 +63,11 @@ function WaitingTab({ session, tab, reason }: { session: string; tab: Tab; reaso
         <span className="min-w-0 flex-1 truncate" title={title}>
           <span className="font-medium text-foreground">{driver}</span> waits in {site}: {reason}
         </span>
+        {!devtools && (
+          <Button size="xs" variant="ghost" onClick={() => handBack(tab.id, true)}>
+            {asked ? "Hand back" : "Continue"}
+          </Button>
+        )}
         <Button size="xs" onClick={() => selectTab(session, tab.id)}>
           Open tab
         </Button>
@@ -77,6 +91,9 @@ function DrivenTab({ session, tab }: { session: string; tab: Tab }) {
         </span>
         <Button size="xs" variant="ghost" onClick={() => selectTab(session, tab.id)}>
           Watch
+        </Button>
+        <Button size="xs" variant="ghost" onClick={() => { takeOver(tab.id); selectTab(session, tab.id); }}>
+          Take over
         </Button>
         <Button size="xs" variant="ghost" onClick={() => stopDriving(tab.id)}>
           Stop
