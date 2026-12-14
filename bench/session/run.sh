@@ -42,7 +42,7 @@ DRILLS=,${BENCH_DRILLS:-continuity,state},
 python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $(for m in ${BENCH_MODELS//,/ }; do for seed in $(seq 1 "$BENCH_SEEDS"); do
   [[ $DRILLS == *,continuity,* ]] && echo continuity-{compact,skeleton,legacy}-${m%%=*}-$seed
   [[ $DRILLS == *,state,* ]] && echo state-{legacy,skeleton}-${m%%=*}-$seed
-  [[ $DRILLS == *,longhaul,* ]] && echo longhaul-{plain,capped,skeleton}-${m%%=*}-$seed
+  [[ $DRILLS == *,longhaul,* ]] && for arm in ${BENCH_LONGHAUL_ARMS//,/ }; do echo longhaul-$arm-${m%%=*}-$seed; done
 done; done) > "$OUT/planned.json"
 for m in ${BENCH_MODELS//,/ }; do
   agent=${m%%=*} model=${m#*=}
@@ -55,7 +55,7 @@ for m in ${BENCH_MODELS//,/ }; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell state $arm "$agent" "$model" "$seed" &
     done
-    [[ $DRILLS == *,longhaul,* ]] && for arm in plain capped skeleton; do
+    [[ $DRILLS == *,longhaul,* ]] && for arm in ${BENCH_LONGHAUL_ARMS//,/ }; do
       while (($(jobs -rp | wc -l) >= JOBS)); do sleep 2; done
       cell longhaul $arm "$agent" "$model" "$seed" &
     done
