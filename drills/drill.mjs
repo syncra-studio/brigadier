@@ -4422,7 +4422,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   // The script's fingerprint: equal in every arm's result, or the arms didn't run the same chat.
   const script = { steps: ev.map(({ f, ...e }) => e), probes: probeAt, questions: QS.map((f) => f.q), switch_at: SWITCH_AT, hashes: HASHES, apply: APPLY }
   const script_sha = crypto.createHash('sha256').update(JSON.stringify(script)).digest('hex').slice(0, 16)
-  const norm = (x) => x === null || x === undefined ? '' : String(x).trim().replace(/^[\s"'`*]+|[\s"'`*]+$/g, '').replace(/\.$/, '')
+  const norm = (x) => x === null || x === undefined ? '' : String(x).trim().replace(/^[\s"'`]+|[\s"'`]+$/g, '').replace(/^(\*{1,2})(.+)\1$/, '$2').trim().replace(/\.$/, '')
   // Exact after trimming; a folder with or without its closing slash is the same folder, everywhere.
   const same = (a, b) => a.replace(/\/$/, '') === b.replace(/\/$/, '')
   // Invented: a value that is no planted value of any fact and no commit of this repo, however it is written.
