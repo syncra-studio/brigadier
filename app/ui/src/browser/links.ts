@@ -1,3 +1,4 @@
+import { onboarding } from "../onboarding/api";
 import { liveReviewChat, openPrPage, pastedRef, prPageOf } from "../pull-requests/route";
 import { getSettings } from "../settings/api";
 import { HOME, openTab } from "../shell/tab-store";
@@ -24,8 +25,10 @@ function localUrl(url: string): boolean {
 /** The click asked for the other place: ⌘ on a Mac, Ctrl elsewhere. */
 export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean => (MAC ? event.metaKey : event.ctrlKey);
 
-/** What's in front to hold a Browser tab: the open session, or Home, whose tabs (Pull requests…) are its own [D656]. */
+/** What's in front to hold a Browser tab: the open session, or Home, whose tabs (Pull requests…) are its own [D656].
+ *  Onboarding has neither, so its links and sign-in pages open in the default browser. */
 function sessionInFront(): string | null {
+  if (onboarding()) return null;
   const { hash } = window.location;
   if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
   // A PR open on the Pull Requests page shows its review chat's tabs once there is one [D162]; the page's own tabs are PRs,
