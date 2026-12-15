@@ -11,6 +11,7 @@ import { ProjectBadge } from "../sidebar/row";
 import { useSpaces } from "../sidebar/spaces";
 import { useDaemon } from "../daemon";
 import { BranchList, branchLabel, type RepoState } from "./branch";
+import { WORK_IN_WORDS } from "../../../shared/projects";
 import { HOME_WORDS } from "../../../shared/words";
 import { type DraftProject, ProjectList, RepoCount, type WorkIn, WorkInList } from "./pills";
 
@@ -24,20 +25,20 @@ function Column({ title, className, children }: { title: string; className: stri
   );
 }
 
-/** Focus the user didn't move: nowhere, or the field or the bar that took it as Home drew again. */
-const grabbed = (to: EventTarget | null) => !(to instanceof Element) || to.matches("[contenteditable], [data-slot=dialog-content]");
+/** Focus the user didn't move: nowhere, or the field or the bar that took it as Home drew again, not under a press. */
+const grabbed = (to: EventTarget | null) => !(to instanceof Element) || to.matches(":is([contenteditable], [data-slot=dialog-content]):not(:active)");
 
 /** Which picker's sheet is open: kept outside it, as picking a project draws Home again for that project. */
 const opened = store<string | null>(null);
 const shown = new Map<string, number>();
 
 /**
- * Where the session works, one pick under Home's field: "[badge] project / branch", plain as the level and model beside
- * it. It opens one sheet of three columns, Project, Work in and Branch, the three pickers' own lists, open while each is
- * picked, so one visit sets all three.
+ * Where the session works, one pick under Home's field: "[badge] project / work in / branch", plain as the level and model
+ * beside it. It opens one sheet of three columns, Project, Work in and Branch, the three pickers' own lists, open while
+ * each is picked, so one visit sets all three; No project, which leaves nothing more to set, shuts it.
  */
 export function WherePicker(props: {
-  /** Home's, the bar's or a form's: the one whose sheet stays open while Home redraws. */
+  /** Home's or the bar's: the one whose sheet stays open while Home redraws. */
   place: string;
   projects: readonly DraftProject[];
   value: DraftProject | null;
@@ -61,7 +62,7 @@ export function WherePicker(props: {
   const here = useSpaceHere();
   const seen = useSpaces();
   const { projects: listed } = useDaemon();
-  const space = props.place !== "form" && here !== ALL ? seen.list.find((each) => each.id === here) : undefined;
+  const space = here !== ALL ? seen.list.find((each) => each.id === here) : undefined;
   const ofSpace = (each: DraftProject) => {
     const full = listed?.find((one) => one.id === each.id);
     return !full || seen.ofProject(full) === space!.id;
@@ -86,23 +87,31 @@ export function WherePicker(props: {
   const { value: project, repo } = props;
   const inRepo = project && project.kind !== "folder";
   const branch = inRepo ? branchLabel(props) : undefined;
+  const mode = inRepo ? WORK_IN_WORDS[props.workIn].toLowerCase() : undefined;
   const name = project?.name ?? "Choose project";
   return (
     <Popover
       open={open}
-      onOpenChange={(next, { reason, event }) => {
-        // Not shut as a pick's redraw puts the focus on the field or the bar: the keep above brings it back.
-        if (reason === "focus-out" && grabbed((event as FocusEvent).relatedTarget)) return;
+      onOpenChange={(next, { reason, event, cancel }) => {
+        // Not shut as a pick's redraw puts the focus on the field or the bar: the keep above brings it back. Cancelled, or
+        // the popover takes it as shut and misses the click there that should shut it.
+        if (reason === "focus-out" && grabbed((event as FocusEvent).relatedTarget)) return cancel();
         setOpen(next);
         if (next && inRepo) repo.refresh();
       }}
     >
-      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" className="max-w-80" />}>
+      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, mode, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" className="max-w-96" />}>
         {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Folder />}
         <span className="truncate text-foreground">{name}</span>
         {branch && (
           <>
             <span aria-hidden className="text-faint-foreground">/</span>
+            {mode && (
+              <>
+                <span className="shrink-0">{mode}</span>
+                <span aria-hidden className="text-faint-foreground">/</span>
+              </>
+            )}
             {/* Never a placeholder for the branch: held unseen, in its place, until the first read. */}
             <span className={cx("truncate", repo.loading && "invisible")}>{branch}</span>
           </>
@@ -112,7 +121,7 @@ export function WherePicker(props: {
       </PopoverTrigger>
       <PopoverContent initialFocus={() => document.querySelector<HTMLElement>("[data-where] input") ?? true} data-where side="bottom" align="start" padded={false} className="flex max-w-full divide-x divide-divider">
         <Column title={space ? `Project in ${space.name}` : "Project"} className="w-64">
-          <ProjectList projects={space ? props.projects.filter(ofSpace) : props.projects} value={project} onChange={props.onProject} onAdd={(path) => (setOpen(false), props.onAdd(path))} onNone={props.onNone} />
+          <ProjectList projects={space ? props.projects.filter(ofSpace) : props.projects} value={project} onChange={props.onProject} onAdd={(path) => (setOpen(false), props.onAdd(path))} onNone={props.onNone && (() => (setOpen(false), props.onNone!()))} />
         </Column>
         {inRepo && (
           <>

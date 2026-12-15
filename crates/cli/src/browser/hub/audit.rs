@@ -1,11 +1,11 @@
 //! One-command multi-viewport layout and runtime audit (`brigadier browser audit`).
-//! Drives Electron's offscreen auditor across responsive viewports, verifies every PNG in Rust,
-//! stamps screenshots and a structured audit record usable by Overnight receipts.
+//! Drives Electron's offscreen auditor across responsive viewports, checks every PNG in Rust,
+//! and saves the screenshots and a structured audit record.
 
 use super::keys::web_address;
 use super::{Words, call, owner, who};
 use crate::agent::{cap, refuse};
-use crate::overnight::{png, tree};
+use crate::overnight::png;
 use brigadier_core as core;
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -159,12 +159,6 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
     let now = log::now_ms();
     let own_dir = core::session_dir(data, &own);
     let my_dir = core::session_dir(data, me);
-    let cwd = core::load(data, &own).map(|s| s.cwd).unwrap_or_default();
-    let wm = if cwd.is_empty() {
-        tree::Watermark::default()
-    } else {
-        tree::watermark(&cwd)
-    };
     let shot_dir = my_dir.join("browser");
     let _ = fs::create_dir_all(&shot_dir);
 
@@ -256,9 +250,6 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
         "at": now,
         "by": me,
         "url": url,
-        "head": wm.head,
-        "tree_hash": wm.tree_hash,
-        "dirty": wm.dirty,
         "broken": total_broken,
         "weak": total_weak,
         "hero": hero_path,
@@ -317,6 +308,6 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
             ));
         }
     }
-    lines.push(format!("Stamped audit record: {}", record_path.display()));
+    lines.push(format!("Audit record: {}", record_path.display()));
     json!({"ok": true, "text": cap(&lines.join("\n"))})
 }

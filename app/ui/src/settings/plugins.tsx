@@ -348,7 +348,22 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** What Extensions' page reads and does, for the Settings window and the main window's sheet. */
+/** Every extension, server and skill by name, for ⌘K: as last read, and read again as it opens. */
+export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
+  const online = Boolean(useDaemon().daemon);
+  const [, reread] = useState(0);
+  useEffect(() => {
+    if (!online) return;
+    const again = () => reread((count) => count + 1);
+    // What can't be read keeps its last names; Extensions' page says why.
+    send().then(again, () => {});
+    run(["mods"]).then((page) => ((lastMods = page as ModsPageData), again()), () => {});
+  }, [online]);
+  const mods = lastMods ? [...lastMods.installed, ...lastMods.catalog] : [];
+  return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], items: last?.items ?? [] };
+}
+
+/** What Extensions' page reads and does, for its sheet and the Library's pane. */
 export function usePlugins() {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;

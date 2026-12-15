@@ -91,6 +91,7 @@ pub(crate) fn publish(
         }
     }
     let spaces_moved = saved.spaces != s.spaces.spaces;
+    let inbox_moved = saved.inbox != s.spaces.inbox;
     let folders_moved = saved.folders != s.spaces.folders;
     // A turn's start or end reads its session's checkout again [D48]: `running` is whether the fold
     // has a turn open, and `finished` moves at each end, so a turn begun and ended within one pass
@@ -121,6 +122,7 @@ pub(crate) fn publish(
         || !projects.is_empty()
         || !projects_gone.is_empty()
         || spaces_moved
+        || inbox_moved
         || folders_moved
         || lid.as_ref().is_some_and(|lid| s.lid != *lid)
         || usage != s.usage
@@ -145,6 +147,9 @@ pub(crate) fn publish(
     // Each whole when it changed (spaces.ts).
     if spaces_moved {
         update["spaces"] = json!(saved.spaces);
+    }
+    if inbox_moved {
+        update["inbox"] = json!(saved.inbox());
     }
     if folders_moved {
         update["folders"] = json!(saved.folders);
@@ -176,7 +181,7 @@ pub(crate) fn publish(
 pub(crate) fn snapshot(re: &Value, s: &State) -> String {
     let (rows, projects) = (s.rows.values(), s.projects.values());
     json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
-        "spaces": s.spaces.spaces, "folders": s.spaces.folders, "lid": s.lid, "indexing": s.indexing,
-        "usage": s.usage, "routing": s.routing})
+        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox(), "folders": s.spaces.folders, "lid": s.lid,
+        "indexing": s.indexing, "usage": s.usage, "routing": s.routing})
     .to_string()
 }

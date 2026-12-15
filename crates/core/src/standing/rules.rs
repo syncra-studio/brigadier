@@ -15,6 +15,18 @@ pub struct Rule {
     pub native: bool,
 }
 
+/// The folder a session's project rules and skills are read from, and whether its CLI works there,
+/// so loads its own itself: in a scratch folder of its own, the project's folder, which it doesn't.
+pub fn home(spec: &crate::Spec) -> (PathBuf, bool) {
+    let project = (spec.project.as_deref())
+        .filter(|_| crate::share::apart(spec))
+        .and_then(|id| crate::projects::get(&crate::data_of(spec), id).ok());
+    match project {
+        Some(p) => (p.folder.into(), false),
+        None => ((&spec.cwd).into(), true),
+    }
+}
+
 /// Each folder's first file of `names` that is there, from the repo root holding `cwd` down to it.
 pub fn project(cwd: &Path, names: &[&str]) -> Vec<PathBuf> {
     let mut dirs: Vec<&Path> = cwd.ancestors().collect();

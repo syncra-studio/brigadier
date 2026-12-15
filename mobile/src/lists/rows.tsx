@@ -35,11 +35,20 @@ function asImage(xml: string) {
  * A project's logo, as the desktop's `/project-icon/` gives it: a picked image, else one its folder has [D27]. Read from
  * the device's kept logos on the first frame (`logos.ts`), which asks the computer again once it is in.
  */
-function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
+export function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
   // A project of All's carries its computer; else the one in front's, or whichever has it.
   const mac = useSyncExternalStore(computers.subscribe, () => project && macOf(project));
   const logo = useSyncExternalStore(subscribeLogos, () => (project && mac ? getProjectLogo(mac, project) : null));
-  return logo && mac ? { kind: logo.kind, uri: logoUri(mac, logo), svg: logo.kind === "svg" ? logoSvg(mac, logo) : null } : null;
+  const svg = logo && mac && logo.kind === "svg" ? logoSvg(mac, logo) : null;
+  return logo && mac && (svg || logo.kind !== "svg") ? { uri: logoUri(mac, logo), svg } : null;
+}
+
+/** A kept logo at `size`, a project's or a space's. */
+export function LogoImage({ logo, size = spacing.iconMd }: { logo: NonNullable<ReturnType<typeof useLogo>>; size?: number }) {
+  const svg = useMemo(() => (logo.svg ? asImage(logo.svg) : null), [logo.svg]);
+  const box = [st.badge, { width: size, height: size, borderRadius: size * (radius.badge / spacing.iconMd) }];
+  if (svg) return <View style={box}><SvgCss {...svg} width={size} height={size} /></View>;
+  return <Image accessibilityIgnoresInvertColors source={{ uri: logo.uri }} style={box} resizeMode="cover" />;
 }
 
 /**
@@ -48,10 +57,8 @@ function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | unde
  */
 export const ProjectBadge = memo(function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon" | "colour"> & { mac?: string } | undefined }) {
   const logo = useLogo(project);
-  const svg = useMemo(() => (logo?.svg ? asImage(logo.svg) : null), [logo?.svg]);
   if (!project) return <Chat className="size-icon-md" />;
-  if (svg) return <View style={st.badge}><SvgCss {...svg} width={spacing.iconMd} height={spacing.iconMd} /></View>;
-  if (logo && logo.kind !== "svg") return <Image accessibilityIgnoresInvertColors source={{ uri: logo.uri }} style={st.badge} resizeMode="cover" />;
+  if (logo) return <LogoImage logo={logo} />;
   const at = project.icon?.indexOf(":") ?? -1;
   const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
   if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;

@@ -16,6 +16,7 @@ import { ChevronRight } from "../icons";
 import { stateOf, useAgentSetup } from "../onboarding/agents";
 import { type Agent, setEnabled, useAgents } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
+import { openSettings } from "../settings/shell";
 import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, readAccounts, refreshProviders, removeAccount, setAtLimit, useAccounts, useNow } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
@@ -297,7 +298,7 @@ function AgentRow({
   const limited = Boolean(inUse?.limited_until && now < inUse.limited_until && !main);
   const open = (event: MouseEvent) => {
     if (event.target instanceof Element && event.target.closest('[data-slot="switch"]')) return;
-    window.location.hash = agentHref(agent.name);
+    openSettings("providers", undefined, agent.name);
   };
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the button over it is the keyboard's and a screen reader's

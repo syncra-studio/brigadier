@@ -197,7 +197,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     if (!offline && !starting) load();
     return () => { asked.current++; };
   }, [scope, offline, starting]);
-  // An agent or its models changed in the Settings window: listed again at once.
+  // An agent or its models changed in Settings: listed again at once.
   useEffect(() => {
     if (offline || starting) return;
     const changed = (event: StorageEvent) => event.key === "agentChanged" && load();

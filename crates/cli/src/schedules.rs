@@ -1,7 +1,7 @@
 //! `schedule [list | add <json> | edit <id> <json> | on <id> | off <id> | run <id> | delete <id>]`:
 //! scheduled chats, each a saved New chat and a time, kept in `schedules.json` in the data folder
-//! across every project. The daemon's pass starts each one due as an ordinary new session, through
-//! `start`'s own path, so every agent works. Times are the computer's local time. Every change
+//! across every project. The daemon's pass starts each one due as an ordinary new session, or as
+//! the next message of the one chat its runs share, so every agent works. Times are the computer's local time. Every change
 //! answers the whole list with a `rev` that only grows, so the app reconciles by id.
 
 use crate::arg;
@@ -14,7 +14,13 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{fs, io};
+
+mod runs;
+mod tidy;
+pub use runs::runs_of;
+use runs::{Run, launch, launch_all, settle};
+pub use tidy::tidy;
 
 const MIN: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MIN;
@@ -37,19 +43,6 @@ enum When {
     Weekly { days: Vec<u8>, time: String },
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct Run {
-    due: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    ran: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    session: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    note: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Schedule {
     id: String,
@@ -58,6 +51,11 @@ struct Schedule {
     when: When,
     next: Option<u64>,
     start: Vec<String>,
+    /// Its runs go on in one chat, `chat` since the first made it.
+    #[serde(default)]
+    same: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chat: Option<String>,
     #[serde(default)]
     runs: Vec<Run>,
 }
@@ -94,6 +92,7 @@ struct Given {
     name: Option<String>,
     when: Option<When>,
     start: Option<Vec<String>>,
+    same: Option<bool>,
 }
 
 fn local(ms: u64) -> libc::tm {
@@ -213,6 +212,15 @@ fn check_start(start: Vec<String>) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
+/// `start`'s options without what each run is told: the chat they make.
+fn setup(start: &[String]) -> Vec<&String> {
+    let told = |a: &String| a == "--text" || a == "--parts";
+    (start.iter().enumerate())
+        .filter(|(i, a)| !told(a) && (*i == 0 || !told(&start[i - 1])))
+        .map(|(_, a)| a)
+        .collect()
+}
+
 fn named(name: Option<String>, start: &[String]) -> String {
     let name: String = (name.unwrap_or_default().split_whitespace())
         .collect::<Vec<_>>()
@@ -263,55 +271,6 @@ fn find<'a>(saved: &'a mut Saved, id: &str) -> io::Result<&'a mut Schedule> {
     (saved.schedules.iter_mut())
         .find(|s| s.id == id)
         .ok_or_else(|| io::Error::other("That schedule is gone."))
-}
-
-fn new_session(data: &Path) -> String {
-    loop {
-        let id = format!("s-{}", &adapters::uuid()[..8]);
-        if !core::session_dir(data, &id).exists() {
-            return id;
-        }
-    }
-}
-
-/// Starts run `sid` of schedule `id` through `start`'s own path, and records on the run why it
-/// couldn't. Says the error.
-fn launch(data: &Path, id: &str, sid: &str, due: u64, start: &[String]) -> Option<String> {
-    let args: Vec<String> = ["start".into(), sid.into()]
-        .into_iter()
-        .chain(start.iter().cloned())
-        .collect();
-    let error = match crate::run(data, &args) {
-        Ok(r) if r["ok"] == false => Some(
-            (r["message"].as_str().or(r["error"].as_str()))
-                .unwrap_or("It couldn't start.")
-                .to_string(),
-        ),
-        Ok(_) => None,
-        Err(e) => Some(e.to_string()),
-    };
-    crate::queue::wake::now();
-    if error.is_none() {
-        let _ = core::spaces::land(data, sid, id);
-    }
-    let error = error?;
-    let made = core::session_dir(data, sid).join("session.json").exists();
-    let _ = change(data, |saved| {
-        let run = (saved.schedules.iter_mut())
-            .find(|s| s.id == id)
-            .and_then(|s| {
-                (s.runs.iter_mut()).find(|r| r.due == due && r.session.as_deref() == Some(sid))
-            });
-        let Some(run) = run else {
-            return Ok((false, ()));
-        };
-        run.error = Some(error.clone());
-        if !made {
-            run.session = None;
-        }
-        Ok((true, ()))
-    });
-    Some(error)
 }
 
 /// The daemon's pass: each schedule due starts its run off the daemon's loop, recorded first so it
@@ -366,35 +325,14 @@ pub fn pass(data: &Path) {
             }
             let late = now.saturating_sub(due) > LATE;
             let note = late.then_some(if due < started { "closed" } else { "asleep" });
-            let sid = new_session(data);
-            s.record(Run {
-                due,
-                ran: Some(now),
-                session: Some(sid.clone()),
-                note: note.map(String::from),
-                error: None,
-            });
-            starts.push((s.id.clone(), sid, due, s.start.clone()));
+            starts.push(s.begin(data, due, now, note));
         }
         Ok((changed, starts))
     });
     match due {
-        Ok(due) => {
-            for (id, sid, due, start) in due {
-                let data = data.to_path_buf();
-                thread::spawn(move || launch(&data, &id, &sid, due, &start));
-            }
-        }
+        Ok(due) => launch_all(data, due),
         Err(e) => eprintln!("brigadierd: schedules: {e}"),
     }
-}
-
-/// Schedule `id`'s project and its runs' chats, for a folder made to keep them.
-pub fn runs_of(data: &Path, id: &str) -> io::Result<(Option<String>, Vec<String>)> {
-    let mut saved = read(data)?;
-    let s = find(&mut saved, id)?;
-    let runs = s.runs.iter().filter_map(|r| r.session.clone()).collect();
-    Ok((opt(&s.start, "--project").map(String::from), runs))
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -413,21 +351,21 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 });
                 return Ok((true, None));
             }
-            let sid = new_session(data);
-            s.record(Run {
-                due: now,
-                ran: Some(now),
-                session: Some(sid.clone()),
-                ..Default::default()
-            });
-            Ok((true, Some((sid, s.start.clone()))))
+            let busy = |sid: &String| crate::sessions::working(data, sid, &procs::all());
+            if s.same && s.chat.as_ref().is_some_and(busy) {
+                return Err(io::Error::other(
+                    "Its chat is still working on the last run.",
+                ));
+            }
+            Ok((true, Some(s.begin(data, now, now, None))))
         })?;
-        if let Some((sid, start)) = ready {
-            launch(data, id, &sid, now, &start);
+        if let Some(ready) = ready {
+            launch(data, &ready);
         }
         return Ok(reply(&read(data)?));
     }
     if cmd == "list" {
+        settle(data)?;
         return Ok(reply(&read(data)?));
     }
     change(data, |saved| {
@@ -444,6 +382,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     next: next_after(&when, now),
                     when,
                     start,
+                    same: given.same.unwrap_or_default(),
+                    chat: None,
                     runs: vec![],
                 });
             }
@@ -452,7 +392,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     .map_err(|e| io::Error::other(format!("bad schedule: {e}")))?;
                 let s = find(saved, arg(args, 2)?)?;
                 if let Some(start) = given.start {
-                    s.start = check_start(start)?;
+                    let start = check_start(start)?;
+                    // Its one chat was made with the old setup: the next run makes another.
+                    if setup(&start) != setup(&s.start) {
+                        s.chat = None;
+                    }
+                    s.start = start;
                 }
                 if let Some(when) = given.when {
                     s.when = check_when(when)?;
@@ -460,6 +405,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         s.next = next_after(&s.when, now);
                     }
                 }
+                s.same = given.same.unwrap_or(s.same);
                 if given.name.is_some() {
                     s.name = named(given.name, &s.start);
                 }
@@ -487,4 +433,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         Ok((true, ()))
     })?;
     Ok(reply(&read(data)?))
+}
+
+/// Whether schedule `id` is still there; a list that can't be read says yes.
+pub fn kept(data: &Path, id: &str) -> bool {
+    read(data).map_or(true, |saved| saved.schedules.iter().any(|s| s.id == id))
 }

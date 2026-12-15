@@ -2,7 +2,7 @@
 //! doesn't load itself, printed whole for it to follow [D58, D64]. It runs in the caller's own
 //! shell: its folder, and its CLI's home as its launch set it (an added account's) [D51].
 
-use brigadier_core::adapters::home_path;
+use brigadier_core::{self as core, adapters::home_path};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,12 @@ pub fn run(args: &[String]) -> Value {
         return json!({"ok": true, "text": super::spec("instructions").map_or("", |s| s.0)});
     }
     let cwd = std::env::current_dir().unwrap_or_default();
+    // A project's session in a scratch folder of its own has its project's.
+    let apart = std::env::var_os(core::agent::SESSION)
+        .and_then(|dir| core::load(&core::data_dir(), Path::new(&dir).file_name()?.to_str()?).ok())
+        .map(|spec| core::standing::rules::home(&spec))
+        .filter(|(_, native)| !native);
+    let cwd = apart.map_or(cwd, |(folder, _)| folder);
     let mut seen: Vec<(PathBuf, String)> = vec![];
     let mut text = String::new();
     // Each as its Configuration switch says, as at launch [D26].

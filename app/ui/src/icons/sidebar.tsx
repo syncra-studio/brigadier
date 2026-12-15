@@ -43,7 +43,7 @@ export function ComposeEditSquare(props: IconProps) {
   );
 }
 
-/** A sidebar row's error mark: an exclamation in a ring (16-unit grid); turned over, the amber ring. */
+/** A sidebar row's error mark: an i in a ring (16-unit grid); turned over, an exclamation. */
 export function SidebarError(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" aria-hidden {...props}>
@@ -61,6 +61,16 @@ export function SidebarQuestion(props: IconProps) {
       <path fillRule="evenodd" clipRule="evenodd" d="M8 1.48633C11.5972 1.48633 14.5137 4.40279 14.5137 8C14.5137 11.5972 11.5972 14.5137 8 14.5137C4.40279 14.5137 1.48633 11.5972 1.48633 8C1.48633 4.40279 4.40279 1.48633 8 1.48633ZM8 2.51367C4.9698 2.51367 2.51367 4.9698 2.51367 8C2.51367 11.0302 4.9698 13.4863 8 13.4863C11.0302 13.4863 13.4863 11.0302 13.4863 8C13.4863 4.9698 11.0302 2.51367 8 2.51367Z" />
       <path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" d="M6.3 6.25C6.42 5.42 7.12 4.87 8 4.87C8.95 4.87 9.7 5.5 9.7 6.36C9.7 7.05 9.27 7.42 8.72 7.77C8.27 8.06 8 8.36 8 8.92" />
       <circle cx="8" cy="10.72" r="0.68" />
+    </svg>
+  );
+}
+
+/** A sidebar row's usage limit mark: a clock's hands in the error mark's ring (16-unit grid). */
+export function SidebarClock(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" clipRule="evenodd" d="M8 1.48633C11.5972 1.48633 14.5137 4.40279 14.5137 8C14.5137 11.5972 11.5972 14.5137 8 14.5137C4.40279 14.5137 1.48633 11.5972 1.48633 8C1.48633 4.40279 4.40279 1.48633 8 1.48633ZM8 2.51367C4.9698 2.51367 2.51367 4.9698 2.51367 8C2.51367 11.0302 4.9698 13.4863 8 13.4863C11.0302 13.4863 13.4863 11.0302 13.4863 8C13.4863 4.9698 11.0302 2.51367 8 2.51367Z" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.03" strokeLinecap="round" strokeLinejoin="round" d="M8 4.9V8.1L10 9.4" />
     </svg>
   );
 }

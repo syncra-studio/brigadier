@@ -74,9 +74,10 @@ pub fn left(data: &Path, spec: &Spec) -> bool {
 /// Marks a worktree a finished worker gave up: its next message, terminal or review brings it back.
 pub const FREED: &str = "freed-done";
 
-/// Frees a finished worker's worktree when that loses nothing and commits nothing for it: its work
-/// merged, its folder as git has it, no session but it in there. Its branch is tucked away, best
-/// effort, and comes back with the folder; the record stays. Whether it went. The caller holds `lock`.
+/// Frees a finished worker's or scheduled run's worktree when that loses nothing and commits nothing
+/// for it: its work merged, its folder as git has it, no session but it in there. Its branch is
+/// tucked away, best effort (a run's with no commit of its own goes outright), and comes back with
+/// the folder; the record stays. Whether it went. The caller holds `lock`.
 pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
     if !freeable(data, spec) {
         return Ok(false);
@@ -84,7 +85,7 @@ pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
     fs::write(spec.dir.join(FREED), b"")?;
     match worktrees::free(&spec.dir) {
         Ok(()) => {
-            if let Err(e) = worktrees::shed(&spec.dir) {
+            if let Err(e) = worktrees::shed(&spec.dir, spec.opts.contains_key("schedule")) {
                 eprintln!("{}: {e}", spec.dir.display());
             }
             Ok(true)
@@ -140,7 +141,7 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
         }
     }
     let mut shed = |rec: &Path| {
-        if let Err(e) = worktrees::shed(rec) {
+        if let Err(e) = worktrees::shed(rec, false) {
             eprintln!("{}: {e}", rec.display());
         }
     };

@@ -1,5 +1,6 @@
 import { view } from "../daemon";
 import { store } from "../onboarding/api";
+import { openInPlace } from "../sidebar/in-place";
 
 /*
  * The Pull Requests page [D159 D194]: `#pull-requests`, and `#pull-requests/<ref>` with a PR open, its
@@ -19,6 +20,17 @@ export const prPageHash = (ref = "") => (ref ? `${PREFIX}/${encodeURIComponent(r
 
 import type { PrRow } from "../../../shared/pull-requests";
 export type { PrRow } from "../../../shared/pull-requests";
+
+/** The PR open in the Library's pane, "" with none; null while that page isn't showing there. */
+export const prInPane = store<string | null>(null);
+/** The same of the page wherever it's in front: its sheet, else the Library's pane. */
+export const prInFront = (): string | null => prPageOf(window.location.hash) ?? prInPane.get();
+
+/** Shows PR `ref`, or the list alone: in the Library's pane where it shows, else on the sheet. */
+export function showPr(ref = ""): void {
+  if (prPageOf(window.location.hash) === null && openInPlace("pulls", ref)) return;
+  window.location.hash = prPageHash(ref);
+}
 
 /** `owner/name #n` from a ref. */
 export function prName(ref: string): string {
@@ -63,7 +75,7 @@ export function openPrPage(row: PrRow | string): void {
   const now = prTabs.get();
   if (!open) prTabs.set([...now, tab]);
   else if (typeof row !== "string") prTabs.set(now.with(now.indexOf(open), tab));
-  window.location.hash = prPageHash(tab.ref);
+  showPr(tab.ref);
 }
 
 export function togglePin(row: PrRow): void {

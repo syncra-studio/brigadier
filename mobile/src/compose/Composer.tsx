@@ -373,7 +373,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       />
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
-  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, asked, queue });
+  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue });
   // A send given back while a card hides the field: why shows on the rail, its words wait under the card.
   const railed = cards && error && items.length === 0 ? [...rail, <Problem key="error" error={error} onDismiss={() => setError(null)} style={st.problem} />] : rail;
   const look = shell ? st.shell : null;

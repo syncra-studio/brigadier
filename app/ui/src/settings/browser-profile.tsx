@@ -12,9 +12,9 @@ import { plural } from "../panel/words";
 import { ClearBrowsingDataDialog } from "./browser-clear";
 import { ProfileDeleteDialog, useSessionIds } from "./browser-profile-dialogs";
 import { SettingsPage, SettingsSection } from "./parts";
+import { openSettings } from "./shell";
 
-const BACK = "#settings/browser";
-const back = () => void (window.location.hash = BACK);
+const back = () => openSettings("browser");
 
 /** Settings › Browser › one profile: its name and colour, what it holds, delete. */
 export function ProfileDetailPage({ id }: { id: string }) {

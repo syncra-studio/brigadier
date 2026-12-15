@@ -29,7 +29,7 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
     let project = spec
         .as_ref()
         .and_then(|s| core::library::scope(s).map(String::from));
-    let cwd = PathBuf::from(spec.map(|s| s.cwd).unwrap_or_default());
+    let cwd = spec.map_or_else(PathBuf::new, |s| core::standing::rules::home(&s).0);
     let hidden = core::library::hidden(data, project.as_deref());
     // shortcut: the test agent is no agent to run a skill on; drop this if it ever needs one.
     let agents = adapters::all().into_iter().filter(|a| a.name() != "fake");

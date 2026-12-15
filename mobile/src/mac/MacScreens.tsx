@@ -6,11 +6,11 @@ import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
-import { Archive, ChevronDown, TrayFilled } from "../../../app/ui/src/icons";
-import { activeSpace, INBOX_SPACE } from "../lists/ground";
+import { Archive, ChevronDown } from "../../../app/ui/src/icons";
+import { activeSpace, INBOX_SPACE, useInboxLook } from "../lists/ground";
 import { SpaceMark } from "../lists/SpaceMark";
 import { spaceSheetAsk } from "../lists/spaces";
-import { Sessions, showing } from "../lists/Sessions";
+import { Sessions } from "../lists/Sessions";
 import { ProjectBadge, SidebarMark } from "../lists/rows";
 import { useNames } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
@@ -25,7 +25,7 @@ import { Glass } from "../Glass";
 import { haptic } from "../haptics";
 import { barIcon } from "../desk";
 import { focus, macNow } from "../link";
-import { closeThread, computers, openThread, thread, threadMacNow } from "./mac";
+import { closeThread, computers, openThread, showing, thread, threadMacNow } from "./mac";
 import { hasCached } from "../cache";
 import { onSessionOpen, type PushTarget } from "../push";
 import { PrInbox } from "../prs/Inbox";
@@ -214,19 +214,20 @@ function ListTitle({ named }: { named: string }) {
         const base = picked ?? (sid === "main" ? { id: "main", name: "Default", colour: 4, intensity: 100 } : null);
         return base ? { ...base, mac: mk } : null;
       })();
-  const label = resolved ? resolved.name : "Inbox";
+  const inbox = useInboxLook();
+  const label = (resolved ?? inbox).name;
   const showComputer = computerCount > 1 && named && named !== label;
   // Keep a single stable <Pressable><Glass> tree so switching Inbox <-> Space never unmounts or rebuilds iOS Liquid Glass.
   return (
     <Pressable
       accessibilityRole={resolved ? "button" : "header"}
-      accessibilityLabel={resolved ? `${resolved.name} space options` : "Inbox"}
+      accessibilityLabel={resolved ? `${resolved.name} space options` : label}
       disabled={!resolved}
       onPress={() => resolved && (haptic.soft(), spaceSheetAsk.set({ mode: "menu", space: resolved }))}
       style={({ pressed }) => pressed && resolved && { opacity: 0.8 }}
     >
       <Glass interactive style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", alignItems: "center", gap: space(2) }}>
-        {resolved ? <SpaceMark space={resolved} size={18} /> : <TrayFilled width={15} height={15} color={color.foreground} />}
+        <SpaceMark space={resolved ?? inbox} size={18} filled bare={15} />
         <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
           {showComputer ? `${label} · ${named}` : label}
         </Text>

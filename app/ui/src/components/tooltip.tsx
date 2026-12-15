@@ -54,13 +54,13 @@ export function tokenMs(name: string): number {
 }
 
 type TooltipContentProps = Omit<BaseTooltip.Popup.Props, "className"> &
-  Pick<BaseTooltip.Positioner.Props, "side" | "align" | "collisionAvoidance" | "sideOffset"> & {
+  Pick<BaseTooltip.Positioner.Props, "side" | "align" | "collisionAvoidance" | "sideOffset" | "anchor"> & {
     className?: string;
     /** Where the tip is placed in the page; the body by default. */
     container?: BaseTooltip.Portal.Props["container"];
   };
 
-export function TooltipContent({ className, side = "top", align, collisionAvoidance, sideOffset = spacingPx, container, ...props }: TooltipContentProps) {
+export function TooltipContent({ className, side = "top", align, collisionAvoidance, sideOffset = spacingPx, anchor, container, ...props }: TooltipContentProps) {
   return (
     <BaseTooltip.Portal container={container}>
       <BaseTooltip.Positioner
@@ -68,6 +68,7 @@ export function TooltipContent({ className, side = "top", align, collisionAvoida
         align={align}
         collisionAvoidance={collisionAvoidance}
         sideOffset={sideOffset}
+        anchor={anchor}
         className="z-popup"
       >
         <BaseTooltip.Popup

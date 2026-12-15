@@ -26,7 +26,7 @@ import { PrFiles } from "../prs/Files";
 import type { PrRow } from "../../../app/shared/pull-requests";
 import { Segmented, Select } from "../kit";
 
-/** What Changes compares, as the desktop's Review: a night's only when Good morning opens it. */
+/** What Changes compares, as the desktop's Review: a night's only when its morning opens it. */
 export type Scope = "last" | "uncommitted" | "branch" | `night:${number}-${number}`;
 export type File = { path: string; from: string | null; status: string; insertions: number; deletions: number; binary?: boolean };
 type Review = { files: File[]; insertions: number; deletions: number; base?: string | null; none?: string; turn?: { before: string; after: string } };
@@ -40,7 +40,7 @@ const captured = (scope: Scope) => scope === "last" || scope.startsWith("night:"
 
 /**
  * `file`: the file to open on, as the desktop's Review tab opens on one: in Last turn (or `scope`), else once in
- * Uncommitted, where older turns' changes are, else the list. `scope`: a night, from Good morning.
+ * Uncommitted, where older turns' changes are, else the list. `scope`: a night, from its morning.
  */
 export function Changes({ id, file: opened, scope: first, onClose }: { id: string; file?: File; scope?: Scope; onClose: () => void }) {
   const { run, chips } = forMac();

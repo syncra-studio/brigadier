@@ -21,8 +21,6 @@ pub(crate) fn start_cwd(
     let worktree = project.is_some() && !has_opt(args, "--local");
     opt(args, "--cwd")
         .map(String::from)
-        .or_else(|| worktree.then(|| core::worktrees::path(data, id).display().to_string()))
-        .or_else(|| project.map(|p| p.folder.clone()))
         .or_else(|| {
             has_opt(args, "--scratch").then(|| {
                 core::session_dir(data, id)
@@ -31,6 +29,8 @@ pub(crate) fn start_cwd(
                     .to_string()
             })
         })
+        .or_else(|| worktree.then(|| core::worktrees::path(data, id).display().to_string()))
+        .or_else(|| project.map(|p| p.folder.clone()))
         .unwrap_or_else(|| env::current_dir().unwrap_or_default().display().to_string())
 }
 

@@ -37,6 +37,11 @@ export const DropdownMenu = Menu.Root;
 export const DropdownMenuTrigger = Menu.Trigger;
 export const DropdownMenuRadioGroup = Menu.RadioGroup;
 export const DropdownMenuSub = Menu.SubmenuRoot;
+/** Around a DropdownMenu whose rows a field filters: DropdownMenuInput over a DropdownMenuList. */
+export const DropdownMenuFilter = Menu.FilterProvider;
+export const DropdownMenuInput = Menu.Input;
+export const DropdownMenuList = Menu.List;
+export const DropdownMenuEmpty = Menu.Empty;
 
 export function DropdownMenuContent({
   className,

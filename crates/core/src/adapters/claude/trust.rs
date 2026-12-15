@@ -29,8 +29,9 @@ pub fn rules(spec: &crate::Spec) -> String {
         .into_iter()
         .collect();
     if on("project_rules") {
-        let own = rules::project(cwd, &["CLAUDE.md", "AGENTS.md"]);
-        picks.extend(own.into_iter().map(|p| (p, true)));
+        let (folder, native) = rules::home(spec);
+        let own = rules::project(&folder, &["CLAUDE.md", "AGENTS.md"]);
+        picks.extend(own.into_iter().map(|p| (p, native)));
     }
     let file = match &spec.account {
         Some((_, home)) => home.join(TRUST.file),

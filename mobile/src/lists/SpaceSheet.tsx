@@ -14,7 +14,7 @@ import { Card, Input, Segmented, Slider } from "../kit";
 import type { ListedProject, ListedSpace } from "../mac/mac";
 import { Sheet } from "../sheets/Sheet";
 import { color, fontWeight, space as sp, touch } from "../theme";
-import { hashName, TAG_COLORS } from "./ground";
+import { TAG_COLORS, tintOf } from "./ground";
 import { ProjectBadge } from "./rows";
 import { SPACE_GLYPHS, SpaceMark } from "./SpaceMark";
 import { addFolder, addSpace, deleteSpace, editSpace, nextSpaceColour, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
@@ -30,12 +30,12 @@ function LookEditor({
   space,
   onChange,
 }: {
-  space: Pick<Space, "name" | "icon" | "colour" | "intensity">;
+  space: Pick<Space, "name" | "icon" | "colour" | "intensity"> & { id?: string; mac?: string };
   onChange: (patch: Partial<Pick<Space, "icon" | "colour" | "intensity">>) => void;
 }) {
   const kind = space.icon?.startsWith("glyph:") ? "icons" : "emoji";
   const [tab, setTab] = useState<LookTab>(kind);
-  const activeColour = typeof space.colour === "number" && space.colour >= 0 && space.colour < TAG_COLORS.length ? space.colour : hashName(space.name);
+  const activeColour = tintOf(space);
   const intensity = space.intensity ?? 100;
 
   return (

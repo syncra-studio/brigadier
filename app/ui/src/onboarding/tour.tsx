@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSidebar } from "../components/sidebar";
+import { CHAT, HOME, selectTab, useTabs } from "../shell/tab-store";
 import { holdShortcuts, keysOf } from "../shortcuts";
 import { openLibrary } from "../sidebar/library";
 import { spaceHere } from "../sidebar/here";
@@ -124,6 +125,14 @@ export function TourHost({ home }: { home: boolean }) {
     if (!open) setOpen(true);
     setLibrary(false);
   }, [now === null]);
+
+  // It opens on Home's own page, whatever page or tab was in front; Home's tabs can be read after it starts.
+  const front = useTabs(HOME).active;
+  useEffect(() => {
+    if (now !== "film" && now !== 0) return;
+    window.location.hash = "";
+    if (front !== CHAT) selectTab(HOME, CHAT);
+  }, [now, front]);
 
   // Leaving the Library's stop, it slides out once its light is out, so no ring sits on a moving page.
   const leaveLibrary = () => setTimeout(() => sidebarRef.current.setLibrary(false), 220);

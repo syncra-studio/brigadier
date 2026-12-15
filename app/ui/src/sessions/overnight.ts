@@ -12,18 +12,12 @@ import { nightActs as asked, type NightAct as Act, nightShown, OVERNIGHT_WORDS, 
 
 export const OVERNIGHT: SlashCommand = { id: "overnight", kind: "command", ...OVERNIGHT_WORDS, instant: true };
 
-/** Turns it on or off, or starts the night; shown at once, Rust's refusal in a toast [D30]. `first`: what goes before it; refused, this isn't asked. */
-export function overnight(id: string, act: Act, first: Promise<boolean> = Promise.resolve(true)): void {
+/** Turns it on or off; shown at once, Rust's refusal in a toast [D30]. */
+export function overnight(id: string, act: Act): void {
   const op = newId();
   put(id, { op, act, at: Date.now() });
-  const ask = async () => {
-    const went = await first;
+  run(["overnight", id, act, "--op", op]).catch((cause) => {
     // Another act took its place meanwhile.
-    if (asked.get().get(id)?.op !== op) return;
-    if (went) return run(["overnight", id, act, "--op", op]);
-    put(id, null);
-  };
-  ask().catch((cause) => {
     if (asked.get().get(id)?.op !== op) return;
     put(id, null);
     showToast(errorText(cause), { tone: "error" });

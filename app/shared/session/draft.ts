@@ -38,7 +38,7 @@ export function draftState(uncertain: Uncertain, blankHome = false) {
   const { keptOf, forget, fromBook, tellDrops, keptChipsBack } = uncertain;
 
   const draftOf = (id: string) => drafts.get(id);
-  /** Called as a composer's words change, for what shows them elsewhere (the morning card's Changing). */
+  /** Called as a composer's words change, for what shows them elsewhere (a morning's choice being changed). */
   const watchers = new Set<() => void>();
   const onDraft = (watch: () => void) => (watchers.add(watch), () => void watchers.delete(watch));
   /** The revision of session `id`'s draft this view last saw: a message sent now carries it. */

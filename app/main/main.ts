@@ -17,7 +17,6 @@ import { connect } from "./connect";
 import { captureFile, captureResponse, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
-import { isSettingsWindow, openSettingsWindow, serveSettingsWindow, toMain } from "./settings-window";
 import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
@@ -316,28 +315,25 @@ ipcMain.on("haptic", (_event, pattern: "generic" | "alignment" | "level") => pan
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
 
-// Settings' own window (settings-window.ts), with its lights and caption buttons on the tab bar's line, as the main window's.
-const settingsKit = {
-  behind,
-  origin: ORIGIN,
-  background: themeBackground,
-  clear: introColours.clear,
-  foreground: themeForeground,
-  platform,
-  lights: { x: 16, y: LIGHTS_Y },
-  bar: TAB_BAR - 1,
-  wire: (window: BrowserWindow) => connect(window, socketPath),
-  openLink,
-  main: () => frontMain()?.webContents ?? null,
-  openMain: (route: string) => openWindow(route),
-};
-const openSettings = () => openSettingsWindow(settingsKit, { route: "general" });
+/** What a menu or a device's window asks of the app: the front main window comes forward and does it; with none, a new one does. */
+function toMain(command: string, args?: string[]): void {
+  const main = frontMain();
+  if (main) {
+    bringForward(main);
+    return main.webContents.send("menu", command, args);
+  }
+  // Made inside openWindow; its page hears menu commands from its first script on.
+  app.once("browser-window-created", (_event, made) => made.webContents.once("did-finish-load", () => made.webContents.send("menu", command, args)));
+  openWindow();
+}
+ipcMain.on("to-main", (_event, command: string, args?: string[]) => toMain(command, args));
+// The first launch's window waits for its intro.
+const openSettings = () => introSeen(dataDir) && toMain("settings", ["general"]);
 
 // The standard menus plus File › New Chat (⌘N) [D184 D282] and Add project's: File › Open Folder… (⇧⌘O, the
 // picker, several at once) and View › Add project…, each told to the page, which does the rest [D165].
 function setMenu(): void {
-  const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) =>
-    isSettingsWindow(window) && command !== "undo" ? toMain(settingsKit, command, paths) : window?.webContents.send("menu", command, paths);
+  const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) => window?.webContents.send("menu", command, paths);
   // The page asks for it with its space (windows.ts); one closed to the menu bar comes back instead, and the first launch's waits for its intro.
   const newWindow = (window: BrowserWindow | undefined) => {
     const main = isMain(window) ? window : frontMain();
@@ -425,7 +421,7 @@ function setMenu(): void {
           { label: "Forward", accelerator: keysOf("forward"), click: (_item, window) => tell(window as BrowserWindow | undefined, "forward") },
         ],
       },
-      { role: "help", submenu: [{ label: "Send Feedback…", click: (_item, window) => tell(window as BrowserWindow | undefined, "feedback") }] },
+      { role: "help", submenu: [{ label: "Keyboard Shortcuts", accelerator: keysOf("shortcuts"), click: () => introSeen(dataDir) && toMain("settings", ["shortcuts"]) }, { label: "Send Feedback…", click: (_item, window) => tell(window as BrowserWindow | undefined, "feedback") }] },
       // macOS's own lists every window by its title, the page's "space · chat", the front one ticked; elsewhere the
       // main windows are listed here. Off macOS the stock Window menu has its own Close on the same key.
       process.platform === "darwin"
@@ -464,7 +460,6 @@ void app.whenReady().then(() => {
   serveTray();
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
-  serveSettingsWindow(settingsKit);
   serveCaptures();
   serveUpdates();
   serveUi();
