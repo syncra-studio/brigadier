@@ -15,7 +15,7 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "../components/menu";
 import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
 import { MAC } from "../device/menus";
 import { Grid } from "../icons/tab";
@@ -239,13 +239,23 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         <span className="flex-1" />
 
         {activeOption?.warnings && activeOption.warnings.length > 0 && (
-          <span
-            className="flex shrink-0 items-center gap-1 text-xs text-warning-foreground"
-            title={activeOption.warnings.join("\n")}
-          >
-            <Warning className="size-icon-xs" />
-            {activeOption.warnings.length}
-          </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={activeOption.warnings.length === 1 ? "1 warning" : `${activeOption.warnings.length} warnings`}
+              render={<Button variant="ghost" size="xs" className="shrink-0" />}
+            >
+              <Warning className="size-icon-xs text-warning" />
+              {activeOption.warnings.length}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-96 max-w-available">
+              <DropdownMenuLabel variant="heading">Warnings from this preview</DropdownMenuLabel>
+              <ul className="flex flex-col gap-2 px-2 pb-1.5 text-xs text-foreground select-text">
+                {activeOption.warnings.map((warning, index) => (
+                  <li key={index} className="whitespace-pre-wrap wrap-anywhere">{warning}</li>
+                ))}
+              </ul>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
 
         <Button
