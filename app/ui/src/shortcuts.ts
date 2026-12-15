@@ -102,6 +102,16 @@ export function matches(event: KeyboardEvent, id: string): boolean {
   return press !== null && firesOn(id, press);
 }
 
+/** Presses the shortcut `id` in the app, by its first key here: what ⌘K's commands and a web page's keys run. */
+export function pressShortcut(id: string): void {
+  const shortcut = SHORTCUTS.find((each) => each.id === id);
+  if (!shortcut) return;
+  const { ctrl, alt, shift, cmd, key } = parse(((!MAC && shortcut.other) || shortcut.keys)[0]!);
+  const code = /^[A-Z]$/.test(key) ? `Key${key}` : (Object.keys(CODES).find((each) => CODES[each] === key) ?? key);
+  // On the body, so the field or terminal with the keyboard doesn't take it as typed.
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code, key, metaKey: MAC && cmd, ctrlKey: ctrl || (!MAC && cmd), altKey: alt, shiftKey: shift }));
+}
+
 /**
  * Records one press, for Settings › Keyboard shortcuts' search by keystrokes: until it comes no shortcut fires, and
  * the page never sees the key. `onPress` gets it, or null for Esc, which cancels. Returns a function that stops.

@@ -9,6 +9,7 @@ import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
 import { Dock } from "../icons";
 import { own } from "../shell/tab-store";
+import { matches } from "../shortcuts";
 import { ask, termHandlers, useDaemon } from "../daemon";
 
 /** The pane's states: the stream loading, the run not started yet, live, ended, failed. */
@@ -75,10 +76,15 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
         }
         return mac;
       }
-      if (mac && event.metaKey && event.key === "k") {
+      if (mac && event.metaKey && event.key === "k" && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+        // The clear is all it does here: the search it opens elsewhere never hears it.
+        event.preventDefault();
+        event.stopPropagation();
         xterm.clear();
         return false;
       }
+      // xterm sends ⌃3 to ⌃8, and Alt with an arrow, to the shell: they show a space, as everywhere.
+      if (["show-space", "previous-space", "next-space"].some((id) => matches(event, id))) return false;
       return true;
     });
     const keys = xterm.onData((bytes) => {

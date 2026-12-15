@@ -143,7 +143,7 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
               ))}
               {snoozed.length > 0 && (
                 <section>
-                  <button type="button" aria-expanded={snoozeOpen} onClick={() => snoozedOpen.set(!snoozeOpen)} className="flex w-full">
+                  <button type="button" data-nav-row aria-expanded={snoozeOpen} onClick={() => snoozedOpen.set(!snoozeOpen)} className="flex w-full rounded-row focus-visible:focus-ring">
                     <SectionLabel>
                       <span className="flex items-center gap-1">
                         Snoozed

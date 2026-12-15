@@ -1,19 +1,21 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { SidebarPanel } from "../components/sidebar";
+import { SidebarPanel, useSidebar } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
+import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
-import { askRename, pin, rename, unread, useShown } from "./actions";
+import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { placeOf, useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
+import { spaceToAdd } from "./here";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
@@ -27,6 +29,7 @@ import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
+import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
 import { nextProjectTint, useWarmProjects } from "../projects/adding";
 import { CreateSpace } from "./create-space";
@@ -227,6 +230,9 @@ export function AppSidebar({
     spots.current = { id: current.id, tops };
   });
 
+  const { setOpen, setLibrary } = useSidebar();
+  const { focusRows, walk } = useWalk(pickedList.length > 0);
+
   // Holding ⌘: the first nine rows' ⌘1–9.
   const commandHeld = useCommandHeld();
   const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
@@ -275,10 +281,14 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
         // Focus follows, so the next E or U lands on it.
-        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > div > button`)?.focus());
+        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > [data-nav-row]`)?.focus());
       };
       // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
-      const digit = Number(event.key);
+      const digit = Number(event.code.slice(-1));
+      const stepSpace = (by: number) => {
+        const to = cur.slides[cur.slides.indexOf(cur.current) + by];
+        if (to) pickSpace(to.id);
+      };
       const nth = cur.order[digit - 1];
       const action = Object.entries({
         "next-waiting": nextNeedingYou,
@@ -286,8 +296,12 @@ export function AppSidebar({
         "previous-session": () => step(-1),
         "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
+        "previous-space": () => stepSpace(-1),
+        "next-space": () => stepSpace(1),
         clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
+        "focus-sidebar": () => focusRows(),
+        "copy-current": copyCurrent,
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
         "mark-unread": triage && targets.length > 0 && markUnread,
         "archive-next": triage && targets.length > 0 && archiveNext,
@@ -298,7 +312,7 @@ export function AppSidebar({
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [reveal, pickSpace]);
+  }, [reveal, pickSpace, focusRows]);
 
   // The open chat's /rename opens its form [D54].
   useEffect(() => {
@@ -306,6 +320,20 @@ export function AppSidebar({
     askRename.addEventListener("ask", open);
     return () => askRename.removeEventListener("ask", open);
   }, []);
+
+  // ⌘K's New folder: the sidebar shown, and from the Inbox the space its adds go to.
+  useEffect(() => {
+    const add = () => {
+      const { current, slides } = latestRef.current;
+      const to = current.space ? current.id : (slides.find((each) => each.id === spaceToAdd()) ?? slides[1])!.id;
+      setLibrary(false);
+      setOpen(true);
+      onSpace(to);
+      void newFolder({ space: to, project: null, parent: null, place: Date.now() }, []);
+    };
+    askFolder.addEventListener("ask", add);
+    return () => askFolder.removeEventListener("ask", add);
+  }, [setOpen, setLibrary, onSpace]);
 
   useNewChatInFolder(active);
   // New Folder from a chat's menu: where the chat is, holding it.
@@ -350,6 +378,7 @@ export function AppSidebar({
           {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], onRename: setRenaming })}
         </div>
       }
+      onKeyDown={walk}
       // A tile or a row's Pin or Archive gives as it's pressed, springing back.
       onPointerDown={(event) => {
         const target = event.target as Element;
