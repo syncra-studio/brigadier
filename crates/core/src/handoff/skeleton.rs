@@ -111,7 +111,7 @@ fn receipt(id: &str, e: &Entry) -> String {
     }
 }
 
-/// A rendered history chunk tied to its turn number and whether it holds a short Q&A fact.
+/// A rendered history chunk tied to its turn number and its fact: the message, the short reply, or both.
 struct TurnBlock {
     turn: usize,
     text: String,
@@ -142,6 +142,7 @@ fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
         let a = (!a.is_empty()).then(|| head(&a.join(" | "), SHORT_FACT * 2));
         let fact = match (u_short.take(), a) {
             (Some(q), Some(a)) => Some(format!("- [T{turn}] Q: {q} | A: {a}\n")),
+            (Some(q), None) => Some(format!("- [T{turn}] Q: {q}\n")),
             (None, Some(a)) => Some(format!("- [T{turn}] A: {a}\n")),
             _ => None,
         };
