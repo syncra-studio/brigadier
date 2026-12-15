@@ -343,7 +343,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                     {/* On the phone picture's own box, not the space beside it. */}
                     <div
                       data-ratio={ratioOf(picture)}
-                      className={isMobile ? "device-point-plane absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" : "contents"}
+                      className={isMobile ? "pointer-events-none device-point-plane absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" : "contents"}
                     >
                       <PinLayer
                         variant={option.key}
