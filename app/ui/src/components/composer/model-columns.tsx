@@ -21,6 +21,8 @@ import { SwitchAgentDialog } from "./switch-agent";
 type Row = { group: ModelGroup; model: Model };
 const keyOf = ({ group, model }: Row) => `${group.provider}/${model.id}`;
 const FAVORITES = "favorites";
+/** The tab last browsed, in any of these menus, kept across launches. */
+const TAB = "model-tab";
 /** The cursor on the account row under the models. */
 const FOOT = "foot";
 
@@ -32,8 +34,11 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
   const inUseKey = `${value.provider}/${value.model}`;
   const used = all.find((row) => keyOf(row) === inUseKey) ?? null;
-  // It opens on the chat's agent, its model marked [D134]; a value no agent lists (Add model's nothing yet) browses the first agent.
-  const [tab, setTab] = useState(() => (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider);
+  // It opens on the tab last browsed, else the chat's agent, its model marked [D134]; a value no agent lists (Add model's nothing yet) browses the first agent.
+  const [tab, setTab] = useState(() => {
+    const last = localStorage.getItem(TAB);
+    return last === FAVORITES ? last : (groups.find((each) => each.provider === last) ?? groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider;
+  });
   const [query, setQuery] = useState("");
   // An older model in use opens its agent's Older models, so it shows among them.
   const [opened, setOpened] = useState<readonly string[]>(() => (used?.model.legacy ? [value.provider] : []));
@@ -84,6 +89,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   });
   const browse = (next: string) => {
     setTab(next);
+    localStorage.setItem(TAB, next);
     setQuery("");
     setCursor(inUseKey);
   };

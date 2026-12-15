@@ -29,6 +29,7 @@ import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry
 import { scheduleDraft } from "../scheduled/chip";
 import { useRepo } from "./branch";
 import { barOpen, HomeView, InBar } from "./view";
+import { HOME_WORDS } from "../../../shared/words";
 import { dropWarm, warmFor } from "./warm";
 import { prName } from "../pull-requests/route";
 import { useReviewProject } from "../pull-requests/review";
@@ -275,6 +276,10 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     : (verify && (!agent || agent.unavailable || !listedModel)) || badPick
       ? agent?.error ?? "Choose an available agent and account to start this chat."
       : undefined;
+  // What the agent or model says of Send, as it last stood while a pick's list is read again: Send never flashes grey as one settles.
+  const lastSaid = useRef<string | undefined>(HOME_WORDS.pickModel);
+  const checking = !listError && (verify ? !freshOf(provider) : !model && !fresh && offered?.length !== 0);
+  if (!checking) lastSaid.current = accountBlocked ?? (model ? undefined : HOME_WORDS.pickModel);
   const levels = agent ? levelsOf(agent.levels, agent.provider, model?.model, groups) : [];
   const other = agent?.level && !levels.includes(agent.level) ? levels[0] : undefined;
   const pick = !agent || agent.held ? undefined : levels.includes(draft.level!) ? draft.level : other;
@@ -311,6 +316,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         usageFor={usageFor}
         pickerProvider={provider}
         accountBlocked={mine?.held ?? accountBlocked}
+        sendHeld={mine?.held ?? lastSaid.current}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
         level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} />}

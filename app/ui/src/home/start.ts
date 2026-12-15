@@ -125,7 +125,8 @@ const anywhere = (tab: Tab, project: string | null) => tab.kind === "new" || tab
 
 /**
  * A draft's own project picker: another project's draft, or Chats'. What's typed here goes along when that one is
- * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left.
+ * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left,
+ * but for the model picked here, which always goes along.
  */
 export async function pickHomeProject(project: string | null): Promise<void> {
   const [from, to] = [draftKey(), keyOf(project)];
@@ -134,16 +135,15 @@ export async function pickHomeProject(project: string | null): Promise<void> {
   const theirs = draftOf(to);
   // Moved on meanwhile, or Rust hasn't said what's in that one.
   if (draftKey() !== from || !theirs) return;
+  const now = draft.get();
   if (isEmpty(theirs) && there.tabs.length === 0) {
-    const now = draft.get();
     // Its model and the like go along; a chat's worktree is this project's only.
-    const own = { ...now, once: undefined };
-    kept.set(to, own);
+    kept.set(to, { ...now, once: undefined });
     moveWords(from, to);
     takeTabs(from, to, here.tabs.filter((tab) => anywhere(tab, now.project)).map((tab) => tab.id));
     draft.set({ ...now, pickedModel: undefined, accounts: undefined, once: undefined });
   }
-  setHomeDraft({ project });
+  setHomeDraft({ project, ...(now.pickedModel && { pickedModel: now.pickedModel, model: now.pickedModel }) });
 }
 
 /**
