@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { openFeedback } from "../feedback/state";
-import { newChat } from "../home/start";
+import { spaceProject } from "../home/start";
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
@@ -22,7 +22,7 @@ import { ALL, spaceHere } from "../sidebar/here";
 import { pinCommands, runPinCommand } from "../sidebar/pins";
 import { newSpace, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
-import { showSidebar } from "./places";
+import { openHome, showSidebar } from "./places";
 
 /** `also`: other words that find it; `keys`: its shortcut, written; `place`: what a place is or is in, at its row's end; `typed`: listed only once something is typed. */
 export type Command = { id: string; title: string; also?: string; icon: ReactNode; keys?: string | undefined; place?: string; typed?: boolean; run: () => void };
@@ -45,12 +45,14 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
   const here = spaceHere();
+  // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
+  const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
   const tab = (kind: "background" | "mockups" | "pr" | "review" | "workers", title: string, also: string, run: () => void): Command => {
     const Icon = TAB_KINDS[kind].icon;
     return { id: `open:${kind}`, title, also, icon: <Icon />, run };
   };
   return [
-    { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: newChat },
+    { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
     ...(chat
       ? [
           press("archive", "Archive chat", <Archive />),
@@ -86,7 +88,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
           }),
           press("right-panel", "Toggle side panel", <Sidebar className="-scale-x-100" />, "show hide right"),
           ...(thread && front === CHAT ? [press("find", "Find in chat", <MagnifyingGlassSearch />, "search")] : []),
-          ...(archived ? [] : [press("model", "Choose model", <RobotHead />, "agent provider effort"), press("dictate", "Dictate", <Mic />, "voice speak microphone")]),
+          ...(archived || !composing ? [] : [press("model", "Choose model", <RobotHead />, "agent provider effort"), press("dictate", "Dictate", <Mic />, "voice speak microphone")]),
         ]
       : []),
     press("copy-current", "Copy link, path or branch", <Copy />, "url address file pr"),

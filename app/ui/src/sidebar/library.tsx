@@ -109,7 +109,8 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "library")) return;
       event.preventDefault();
-      if (library) setLibrary(false);
+      // Hidden with the sidebar, it comes back.
+      if (library && sidebar.open) setLibrary(false);
       else openLibrary(sidebar);
     };
     addEventListener("keydown", onKeyDown);

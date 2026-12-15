@@ -25,7 +25,7 @@ import { type SessionRow, statusWords } from "../sidebar/words";
 import { ADD_WORDS } from "../../../shared/projects";
 import type { Hit } from "../../../shared/rows";
 import { type Command, useCommands } from "./commands";
-import { usePlaces } from "./places";
+import { closeSheets, openChat, openHome, usePlaces } from "./places";
 
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
 type TextSearch = (q: string) => Promise<Hit[]>;
@@ -87,8 +87,8 @@ const rankOf = (name: string, query: string) => {
   return whole === typed ? 0 : whole.startsWith(typed) ? 1 : 2;
 };
 const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
-/** Its group's best; stable, so the groups keep their own order where they tie. */
-const bestOf = (group: Group) => Math.min(...group.items.map((each) => ("rank" in each && each.rank) || 0));
+/** Its group's first row, the one Enter opens; stable, so the groups keep their own order where they tie. */
+const bestOf = ({ items: [first] }: Group) => (first && "rank" in first && first.rank) || 0;
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
 const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
@@ -126,7 +126,7 @@ function results(rows: PaletteRow[], projects: Project[], all: Command[], query:
       const at = wordStarts(row.title, query);
       return at ? [{ kind: "session" as const, id: row.id, row, at, rank: rankOf(row.title, query) }] : [];
     })
-    .toSorted(byLastSend);
+    .toSorted((a, b) => archivedLast(a, b) || byRank(a, b) || byLastSend(a, b));
   const shown = new Set(titled.map((each) => each.id));
   const byId = new Map(rows.map((row) => [row.id, row]));
   const texted = (hits ?? []).flatMap((hit) => {
@@ -137,7 +137,7 @@ function results(rows: PaletteRow[], projects: Project[], all: Command[], query:
     { value: "Projects", items: named.slice(0, MAX) },
     commands,
     places,
-    { value: "Chats", items: titled.toSorted(archivedLast).slice(0, MAX) },
+    { value: "Chats", items: titled.slice(0, MAX) },
   ];
   const texts: Group = { value: "In messages", items: texted.toSorted(archivedLast).slice(0, MAX) };
   return [...groups.filter((group) => group.items.length > 0).toSorted((a, b) => bestOf(a) - bestOf(b)), ...(texts.items.length > 0 ? [texts] : [])];
@@ -393,7 +393,11 @@ function SearchPalette({ open, onOpenChange, mode, onMode, ...props }: Omit<Pale
         const command = chosen.current;
         chosen.current = undefined;
         // A frame on, the dialog is out of the page: still in it, the tab and archive keys stay off.
-        if (command) requestAnimationFrame(command.run);
+        if (!command) return;
+        requestAnimationFrame(() => {
+          if (command.place) closeSheets();
+          command.run();
+        });
       }}
     >
       {/* New session's field first, not the + before it. */}
@@ -463,9 +467,9 @@ export function GlobalSearch() {
       projects={projects ?? []}
       offline={!daemon}
       search={searchText}
-      onOpenSession={(id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)}
+      onOpenSession={(id) => (closeSheets(), openChat(id))}
       onOpenProject={(id) => {
-        newSession(id);
+        openHome(id);
         showProject(id, false);
       }}
       front={projects?.find((each) => each.id === inFront)}

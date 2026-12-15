@@ -13,18 +13,19 @@ import { useAgents } from "../onboarding/api";
 import { openMorning } from "../overnight/route";
 import { GROUPS } from "../projects/settings";
 import type { Project } from "../projects/projects";
-import { openProject } from "../projects/store";
+import { closeProject, openProject } from "../projects/store";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
-import { modStyle, openExtensions, setCapsView } from "../settings/plugins-nav";
-import { openSettings, openSettingsRoute } from "../settings/shell";
+import { modStyle, openExtensions, setCapsView, sheet } from "../settings/plugins-nav";
+import { closeSettings, openSettings, openSettingsRoute } from "../settings/shell";
 import { TabIcon, tabName } from "../shell/other-tab";
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { expanded } from "../sidebar/groups";
 import { ALL, setSpaceHere, spaceHere } from "../sidebar/here";
+import { leavePlace } from "../sidebar/in-place";
 import { PARTS, showPane } from "../sidebar/library";
 import { LiveIcon } from "../sidebar/live";
 import { openAppPage, PageChip } from "../sidebar/pins";
@@ -42,14 +43,25 @@ export type Place = Command & { place: string };
 
 /** The sidebar's state is its provider's, which the palette sits outside: read off the page, changed by its keys. */
 const sidebarIs = (state: string) => document.querySelector(`[data-slot=sidebar-wrapper]${state}`) !== null;
-const LIBRARY_OPEN = "[data-library-open]";
+// In view: the sidebar hidden with it open keeps it open.
+const LIBRARY_OPEN = "[data-library-open][data-state=expanded]";
 /** The sidebar's own lists in view: the Library closed, and the sidebar shown. */
 export function showSidebar(): void {
   if (sidebarIs(LIBRARY_OPEN)) pressShortcut("library");
   else if (sidebarIs("[data-state=collapsed]")) pressShortcut("sidebar");
 }
 
-const openChat = (id: string) => (window.location.hash = `#thread/${encodeURIComponent(id)}`);
+/** The sheets over the app closed: they leave only as the hash changes, and a pick may be the place under them. */
+export function closeSheets(): void {
+  closeSettings();
+  closeProject();
+  sheet.set({ open: false, detail: null });
+}
+
+/** Goes to a chat or Home, a page the Library shows left too, as that also waits for the hash. */
+const goTo = (hash: string) => (leavePlace(), void (window.location.hash = hash));
+export const openChat = (id: string) => goTo(`#thread/${encodeURIComponent(id)}`);
+export const openHome = (project: string | null) => (closeSheets(), leavePlace(), newSession(project));
 const badge = (project: Project) => <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />;
 
 /** Every place, the pages first; `front` is the project in front. Mounted only while the palette is open, as it reads the notes and extensions. */
@@ -84,7 +96,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     if (tab.kind === "new" || (home ? owner !== HOME && !project : !row)) return [];
     const run = () => {
       if (!home) return selectTab(owner, tab.id), openChat(owner);
-      newSession(project?.id ?? null);
+      openHome(project?.id ?? null);
       void tabsRead(HOME).then(() => selectTab(HOME, tab.id));
     };
     return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: row?.title ?? project?.name ?? "Home", typed: true, run }];
@@ -100,7 +112,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const server = <NavBadge icon={Mcp} tone="bg-group-purple" />;
 
   return [
-    { id: "home", title: "Home", also: "start", icon: <House />, place: "Page", run: () => (window.location.hash = "") },
+    { id: "home", title: "Home", also: "start", icon: <House />, place: "Page", run: () => goTo("") },
     ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, keys: keysOf(page)?.[0], place: "Page", run: () => openAppPage(page) })),
     { id: "morning", title: "Morning summary", also: "overnight compare receipt verdict", icon: <Moon />, place: "Page", run: () => openMorning() },
     { id: "library", title: "Library", also: "projects archive", icon: <Stack />, keys: keysOf("library")[0], place: "Page", run: () => pressShortcut("library") },
