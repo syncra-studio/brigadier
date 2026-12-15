@@ -7,7 +7,7 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { StateDot } from "../components/state-dot";
 import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Chat, Comment, Pin, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking, Unpin } from "../icons";
+import { Chat, Comment, HandRaised, Pin, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking, Unpin } from "../icons";
 import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
@@ -30,8 +30,8 @@ export const ROW_DRAG = "application/x-brigadier-session";
 /** The row being dragged, which a drag's own data won't tell until it drops. */
 export const held = { id: "" };
 
-/** A row's one mark, no words [D173]: spinner, blue ring, amber ring, blue dot, grey dot, or nothing. `label` names it. */
-export function RowMark({ mark, label }: { mark: Mark; label: string }) {
+/** A row's one mark, no words [D173]: spinner, what waits on you (`glyphOf`), blue dot, grey dot, or nothing. `label` names it. */
+export function RowMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
   switch (mark) {
     case "working":
       return (
@@ -40,16 +40,10 @@ export function RowMark({ mark, label }: { mark: Mark; label: string }) {
         </span>
       );
     case "needs":
-      return (
-        <span role="img" aria-label={label} className={cx(SLOT, "text-link")}>
-          <SidebarQuestion className="size-icon-md" />
-        </span>
-      );
     case "amber":
       return (
-        <span role="img" aria-label={label} className={cx(SLOT, "text-warning")}>
-          {/* Turned over, its ring's i reads as an exclamation. */}
-          <SidebarError className="size-icon-md rotate-180" />
+        <span role="img" aria-label={label} className={SLOT}>
+          {glyphOf(mark, row)}
         </span>
       );
     case "unread":
@@ -115,8 +109,8 @@ const CARD_LINE = "flex min-h-6 min-w-0 items-center gap-2 text-label text-strip
 
 /**
  * A sidebar row's and Chat tab's one trailing mark [D63]: a spinner while it (or its workers/subagents) runs,
- * a dot when something happened or needs you (`dotOf`), a small grey dot for background processes or
- * monitorings when nothing else is happening, or nothing. `label` names it.
+ * a glyph when it needs you (`glyphOf`), a small blue dot for a new reply (and with no row), a small grey dot for
+ * background processes or monitorings when nothing else is happening, or nothing. `label` names it.
  */
 export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
   if (mark === "working")
@@ -127,8 +121,8 @@ export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; r
     );
   if (mark === "needs" || mark === "amber" || mark === "unread")
     return (
-      <span className={ROW_SLOT}>
-        <span role="img" aria-label={label} className={cx("rounded-capsule", dotOf(mark, row))} />
+      <span role="img" aria-label={label} className={ROW_SLOT}>
+        {!row || mark === "unread" ? <span className="size-1.5 rounded-capsule bg-link" /> : glyphOf(mark, row)}
       </span>
     );
   if (mark === "background")
@@ -141,14 +135,14 @@ export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; r
 }
 
 /**
- * What waits on you, told apart by colour and fill alone, so `label` names it: a question a filled amber dot, an approval
- * an amber ring, a failure a red dot, a usage limit a grey ring; a new reply, the quietest, a small blue dot. No row, all blue.
+ * What waits on you, each its own glyph, so none is told by colour alone: a question a yellow question mark, an approval a
+ * yellow raised hand, a failure a red exclamation, a usage limit a grey clock. Red is a failure's only.
  */
-function dotOf(mark: Mark, row?: SessionRow) {
-  if (!row || mark === "unread") return "size-1.5 bg-link";
-  if (row.state === "limited") return "size-2 border-2 border-muted-foreground";
-  if (mark === "amber") return "size-2 bg-destructive";
-  return isApproval(row) ? "size-2 border-2 border-warning" : "size-2 bg-warning";
+function glyphOf(mark: Mark, row?: SessionRow) {
+  if (row?.state === "limited") return <SidebarClock className="size-icon-md text-muted-foreground" />;
+  // Turned over, its ring's i reads as an exclamation.
+  if (mark === "amber") return <SidebarError className="size-icon-md rotate-180 text-destructive" />;
+  return row && isApproval(row) ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
 }
 
 const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
@@ -288,7 +282,7 @@ export const SessionRowItem = memo(function SessionRowItem({
                 <p className="line-clamp-3 font-semibold wrap-anywhere">{title}</p>
                 {words && (
                   <div className={cx(CARD_LINE, row.mark && "-ms-0.5")}>
-                    <RowMark mark={row.mark} label={words} />
+                    <RowMark mark={row.mark} label={words} row={row} />
                     <span className={cx(row.mark && "-ms-0.5")}>{words}</span>
                   </div>
                 )}

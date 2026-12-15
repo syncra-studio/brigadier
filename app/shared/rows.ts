@@ -85,7 +85,7 @@ export type Row = {
   account_label?: string | null;
 };
 
-/** A row's one mark, worked out in Rust [D173]: spinner, blue ring, amber ring, blue dot, a calm grey dot for what it left running [D68], or nothing. */
+/** A row's one mark, worked out in Rust [D173]: spinner, what waits on you, blue dot, a calm grey dot for what it left running [D68], or nothing. */
 export type Mark = "working" | "needs" | "amber" | "unread" | "background" | null;
 
 /** A chat's carry-on at its usage limit's reset: due then, or held (no reset time given, the limit didn't lift at its reset time, or its receipt wasn't confirmed); `error`, a try refused, tried again each minute [C34, C54]. */
