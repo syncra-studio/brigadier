@@ -52,7 +52,7 @@ const SCRIPT = `(async (ask) => {
     }
     const parent = up(element);
     const around = getComputedStyle(parent);
-    return parent.getBoundingClientRect().top + parseFloat(around.borderTopWidth) + parseFloat(around.paddingTop) + parseFloat(style.marginTop);
+    return parent.getBoundingClientRect().top - scrolled(parent)[1] + parseFloat(around.borderTopWidth) + parseFloat(around.paddingTop) + parseFloat(style.marginTop);
   };
   const restOf = (element, x, y) => {
     for (let at = element; at; ) {
@@ -76,8 +76,9 @@ const SCRIPT = `(async (ask) => {
 
   if (ask.at) {
     if (ask.settle) {
-      // As its saved picture waits (mockupCheck.ts).
-      if (document.readyState !== "complete" || !(document.body?.innerText.trim() || document.querySelector("img,svg,canvas,video"))) return null;
+      // As its saved picture waits (mockupCheck.ts), though less long for a page of only boxes or shadow DOM.
+      const drew = document.body?.innerText.trim() || document.querySelector("img,svg,canvas,video") || performance.now() > 5000;
+      if (document.readyState !== "complete" || !drew) return null;
       await new Promise((settled) => setTimeout(settled, 400));
     }
     const x = Math.min(ask.at[0], innerWidth - 1);
