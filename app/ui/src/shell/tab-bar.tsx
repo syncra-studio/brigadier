@@ -202,14 +202,16 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   // no other tab there's no chip: the chat's title plain, none for New chat, and "+" at the
   // row's end with the chat's buttons [D831 D196].
   const bare = tabs.length === 0;
-  // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer.
+  // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer,
+  // nor as one session's tabs take another's place.
   const read = useTabsRead(owner);
-  const [settled, setSettled] = useState(false);
+  const [settledFor, setSettledFor] = useState<string | null>(null);
+  const settled = settledFor === owner;
   useEffect(() => {
     if (!read) return;
-    const frame = requestAnimationFrame(() => setSettled(true));
+    const frame = requestAnimationFrame(() => setSettledFor(owner));
     return () => cancelAnimationFrame(frame);
-  }, [read]);
+  }, [read, owner]);
   const strip = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // The first tab opening: the pill and Chat's tab grow from the plain title's widths, which CSS can't know from here.
@@ -305,12 +307,13 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   const liveTabs = barTabs.filter(live);
   const shownOrder = [CHAT, ...liveTabs.filter(shown).map((tab) => tab.id)];
   // Tabs that came, went or folded but by the pointer's own close slide under a resting pointer: no × shows there, next
-  // to "+" or over another tab, until it moves.
-  const shownKey = shownOrder.join();
+  // to "+" or over another tab, until it moves; nor do the places of tabs closed before them stay held.
+  const shownKey = [owner, ...shownOrder].join();
   const [still, setStill] = useState({ key: shownKey, on: false });
   useLayoutEffect(() => {
     if (still.key === shownKey) return;
     setStill({ key: shownKey, on: !closedHere.current });
+    if (!closedHere.current) thaw();
     closedHere.current = false;
   }, [still, shownKey]);
   // Alt+←/→: a step along the tabs, over a whole group for a tab in none, as nothing lands inside one (tabs/group.rs).
