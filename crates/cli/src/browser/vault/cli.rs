@@ -4,13 +4,14 @@
 
 use super::{
     CredentialGrant, CredentialItem, GRANT_TTL_MS, VAULT_LOCK, all_items, edit_item, for_origin,
-    get_item, list_summaries, load_unlocked, mutate, now_ms, save_item, summary, totp,
+    get_item, list_summaries, load_unlocked, mutate, now_ms, offer_check, save_item, site_of,
+    summary, totp,
 };
 use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::path::Path;
 
-const USAGE: &str = "usage: credentials list [ORIGIN] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID | for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all";
+const USAGE: &str = "usage: credentials list [ORIGIN] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID | for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all | offer-check JSON | never-save ORIGIN";
 
 fn unix_secs() -> u64 {
     u64::try_from(now_ms() / 1_000).unwrap_or(0)
@@ -78,7 +79,8 @@ fn export(data: &Path, format: &str, path: &str) -> io::Result<Value> {
 }
 
 /// `credentials list [origin] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID |
-/// for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all`
+/// for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all |
+/// offer-check JSON | never-save ORIGIN`
 pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io::Result<Value> {
     if session != "-" {
         return Err(io::Error::other(
@@ -147,6 +149,19 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
         "revoke" => {
             let id = crate::arg(args, 1)?;
             mutate(data, |vault| vault.grants.retain(|g| g.id != id))?;
+            Ok(json!({"ok": true}))
+        }
+        "offer-check" => offer_check(data, &serde_json::from_str(crate::arg(args, 1)?)?),
+        "never-save" => {
+            let site = site_of(crate::arg(args, 1)?);
+            if site.is_empty() {
+                return Err(io::Error::other("Name the site never to save."));
+            }
+            mutate(data, |vault| {
+                if !vault.never_save.contains(&site) {
+                    vault.never_save.push(site);
+                }
+            })?;
             Ok(json!({"ok": true}))
         }
         "revoke-all" => {
