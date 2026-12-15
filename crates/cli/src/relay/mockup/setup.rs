@@ -10,25 +10,44 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const FOLDER: &str = "mockup-fixtures";
+/// In the session's own folder: what its last `setup --dir` was given.
+const CHOSEN: &str = "mockup-app";
 
-/// The fixtures folder already in the app, else in `cwd`.
-pub(super) fn existing(cwd: &Path, app: Option<&App>) -> Option<PathBuf> {
-    (app.map(|a| a.root.as_path()).into_iter().chain([cwd]))
+fn chosen(session: &Path, cwd: &Path) -> Option<PathBuf> {
+    let dir = fs::read_to_string(session.join(CHOSEN)).ok()?;
+    Some(cwd.join(dir))
+}
+
+/// The web app in the folder `--dir` gave this session, else the one found in `cwd`.
+pub(super) fn app(session: &Path, cwd: &Path) -> Option<App> {
+    (chosen(session, cwd).and_then(|root| detect_at(&root, cwd))).or_else(|| detect_app(cwd))
+}
+
+/// The fixtures folder already in the folder `--dir` gave, else in the app, else in `cwd`.
+pub(super) fn existing(session: &Path, cwd: &Path, app: Option<&App>) -> Option<PathBuf> {
+    let roots = [chosen(session, cwd), app.map(|a| a.root.clone())];
+    (roots.into_iter().flatten().chain([cwd.to_path_buf()]))
         .map(|root| root.join(FOLDER))
         .find(|p| p.is_dir())
 }
 
-pub(super) fn run(cwd: &Path, dir: Option<&str>) -> Value {
+pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
     let app = match dir {
         Some(d) => detect_at(&cwd.join(d), cwd),
-        None => detect_app(cwd),
+        None => self::app(session, cwd),
     };
     let root = match (dir, &app) {
         (Some(d), _) => cwd.join(d),
         (None, Some(app)) => app.root.clone(),
         (None, None) => cwd.to_path_buf(),
     };
-    match make(cwd, &root, app.as_ref()) {
+    let made = make(cwd, &root, app.as_ref()).and_then(|v| {
+        if let Some(d) = dir {
+            brigadier_core::write_atomic(&session.join(CHOSEN), d.as_bytes())?;
+        }
+        Ok(v)
+    });
+    match made {
         Ok(v) => v,
         Err(e) => refuse(&format!("Could not set up mockups: {e}")),
     }

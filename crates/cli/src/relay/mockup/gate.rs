@@ -52,14 +52,13 @@ pub(super) fn capture(url: &str, viewport: Viewport) -> Result<(Vec<u8>, Vec<Str
         return Err(format!("the page is broken: {}", fatal.join("; ")));
     }
     // An app from before `fatal` says only whether it drew.
-    let older = checked["fatal"].is_null() && checked["ok"] != true;
-    if older || checked["blank"] == true {
+    if checked["fatal"].is_null() && checked["ok"] != true {
         return Err(format!("the page drew nothing. {}", warnings.join("; ")));
     }
     let png = (checked["png"].as_str().filter(|s| !s.is_empty()))
         .and_then(|b64| B64.decode(b64).ok())
         .ok_or("no picture of the page came back")?;
-    drawn(&png)?;
+    drawn(&png).map_err(|e| format!("{e}. {}", warnings.join("; ")))?;
     Ok((png, warnings))
 }
 

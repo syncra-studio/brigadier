@@ -7,8 +7,8 @@ import { handleFromApp } from "./appPage";
 
 /**
  * Offscreen thumbnail capture and sandboxed `mockup://` file protocol for lightweight HTML mockups.
- * Captures a PNG screenshot in a no-network, sandboxed offscreen window. A page that didn't load, drew nothing, lost
- * its own script or stylesheet, or shows its framework's error overlay is fatal; every other console or network error
+ * Captures a PNG screenshot in a no-network, sandboxed offscreen window. A page that didn't load, gave no picture,
+ * lost its own script or stylesheet, or shows its framework's error overlay is fatal; every other console or network error
  * is a warning, so harmless messages never block showing the preview.
  */
 const PARTITION = "mockup-check";
@@ -117,6 +117,7 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
     });
     if (loaded) return { ok: false, blank: true, fatal: [`The page did not load: ${loaded}`, ...fatal], errors, png: null };
     const sleep = (ms: number) => new Promise((settled) => setTimeout(settled, ms));
+    // Only what to wait for: boxes and shadow DOM draw without it, so the picture decides (relay/mockup/gate.rs).
     const drew = () =>
       contents
         .executeJavaScript("!!(document.body?.innerText.trim() || document.querySelector('img,svg,canvas,video'))")
@@ -124,13 +125,12 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
     const until = Date.now() + LOAD_MS;
     while (!(await drew()) && Date.now() < until) await sleep(200);
     await sleep(SETTLE_MS);
-    const blank = !(await drew());
     const overlay: string | null = await contents.executeJavaScript(OVERLAY).catch(() => null);
     if (overlay) fatal.push(overlay);
     const picture = await contents.capturePage();
     const png = picture.isEmpty() ? null : picture.toPNG().toString("base64");
-    if (blank || !png) fatal.push("The page drew nothing.");
-    return { ok: fatal.length === 0 && !blank && Boolean(png), blank, fatal, errors, png };
+    if (!png) fatal.push("No picture of the page could be taken.");
+    return { ok: fatal.length === 0, blank: !png, fatal, errors, png };
   } finally {
     heard.delete(contents.id);
     page.destroy();

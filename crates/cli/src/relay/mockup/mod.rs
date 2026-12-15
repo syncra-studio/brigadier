@@ -176,7 +176,7 @@ pub(super) fn run(
     };
     let cwd = PathBuf::from(&spec.cwd);
     if arg == Some("setup") {
-        return setup::run(&cwd, value("--dir").as_deref());
+        return setup::run(&spec.dir, &cwd, value("--dir").as_deref());
     }
 
     // Collect options from `--option`, `--file`, or positional arg.
@@ -218,7 +218,7 @@ pub(super) fn run(
     if parsed.len() > KEYS.len() {
         return refuse("At most 6 mockup options per set.");
     }
-    let app = detect::detect_app(&cwd);
+    let app = setup::app(&spec.dir, &cwd);
     let html = |o: &ParsedOption| {
         !o.file.contains("://") && matches!(detect_kind(Path::new(&o.file)), Ok((Kind::Html, _)))
     };
@@ -230,7 +230,7 @@ pub(super) fn run(
     let fixtures = match trimmed("--fixtures").map(|f| cwd.join(f)) {
         Some(f) if !f.is_dir() => return refuse(&format!("No folder at {}.", f.display())),
         Some(f) => Some(f),
-        None => setup::existing(&cwd, app.as_ref()),
+        None => setup::existing(&spec.dir, &cwd, app.as_ref()),
     };
 
     let title = match value("--title").map(|t| core::title::clean(&t)) {

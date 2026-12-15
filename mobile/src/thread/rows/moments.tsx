@@ -4,6 +4,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
+import { answerWith } from "../../cards/kept";
 import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
@@ -96,10 +97,12 @@ function attachmentId(url: string | null | undefined): string | null {
   return parts[0] === "attachment" && parts[2] ? parts[2] : null;
 }
 
-/** Build's message, sent as any other: it answers a question waiting on its card. */
+/** Build's message: the answer to the question card waiting, with what's already picked on it, else sent as any other. */
 export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): void {
   const { run, sends } = forMac();
-  void sends.sendMessage(run, owner, buildOptionMessage(mockup, option));
+  const message = buildOptionMessage(mockup, option);
+  const plain = () => void sends.sendMessage(run, owner, message);
+  if (!answerWith(owner, message, plain)) plain();
 }
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
