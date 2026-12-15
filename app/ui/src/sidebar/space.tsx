@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
@@ -63,7 +63,7 @@ const holds = (each: Space) => {
 };
 
 /** The switcher's spaces, each dragged to its place. */
-function SpaceRows({ spaces, current, active, onSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void }) {
+function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[]; current: Space; active: string | null; field: RefObject<HTMLInputElement | null>; onSpace: (id: string) => void }) {
   const { nav, zone, shown, own } = useSpaceDrag(spaces);
   const ctrl = keysOf("show-space")[0]!;
   return (
@@ -77,8 +77,9 @@ function SpaceRows({ spaces, current, active, onSpace }: { spaces: Space[]; curr
               aria-current={here || undefined}
               className={cx(here && "bg-fill-hover font-semibold")}
               onClick={() => onSpace(each.id)}
-              // Its own would cancel the press a drag starts from; the field takes the keyboard back as the mouse moves.
+              // Its own would cancel the press a drag starts from, to keep the keyboard in the field: handed back once pressed, as at once would too.
               onMouseDown={(event) => event.preventBaseUIHandler()}
+              onFocus={() => requestAnimationFrame(() => field.current?.focus())}
             >
               <SpaceBadge space={each} />
               <span className="min-w-0 truncate text-xs">{nameOf(each)}</span>
@@ -100,6 +101,7 @@ function SpaceRows({ spaces, current, active, onSpace }: { spaces: Space[]; curr
  */
 export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewSpace: () => void }) {
   const pill = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const only = spaces.length === 2;
   const look = current.space ?? current.inbox;
   return (
@@ -113,10 +115,10 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
           </DropdownMenuTrigger>
           {/* New space and Space settings open their page on its name, which keeps the keyboard. */}
           <DropdownMenuContent anchor={pill} align="start" className="w-67" finalFocus={() => document.getElementById("space-name") ?? true}>
-            <DropdownMenuInput aria-label="Jump to a space" placeholder="Jump to a space" className="h-7.5 w-full bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground" />
+            <DropdownMenuInput ref={field} aria-label="Jump to a space" placeholder="Jump to a space" className="h-7.5 w-full bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground" />
             <DropdownMenuSeparator />
             <DropdownMenuList className="outline-none">
-              <SpaceRows spaces={spaces} current={current} active={active} onSpace={onSpace} />
+              <SpaceRows spaces={spaces} current={current} active={active} field={field} onSpace={onSpace} />
               <DropdownMenuItem onClick={onNewSpace}>
                 <Plus />
                 New space

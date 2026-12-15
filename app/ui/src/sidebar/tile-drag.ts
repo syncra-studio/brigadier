@@ -106,10 +106,10 @@ export function useTileDrag<T extends { id: string }>(
     const list = nav.current.getBoundingClientRect();
     const x = Math.min(Math.max(event.clientX, list.left), list.right - 1);
     const y = Math.min(Math.max(event.clientY, list.top), list.bottom - 1);
-    // Each takes the half of the 8px gap beside it.
+    // Each takes the half of the 8px gap beside it; one a filter emptied, none.
     const over = [...nav.current.children].findIndex((slot) => {
       const box = slot.getBoundingClientRect();
-      return x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4;
+      return box.height > 0 && x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4;
     });
     // The slot under the pointer, one after the tiles being the end; off them all, where it was, or the end once back from off.
     const most = next.item ? items.length : items.length - 1;
