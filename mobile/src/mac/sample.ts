@@ -19,6 +19,8 @@ import shell from "../../../app/shared/samples/shell.json";
 import tool from "../../../app/shared/samples/tool.json";
 import type { Item } from "../../../app/shared/thread";
 import { canned, forMac } from "../compose/state";
+import { settingsAsk } from "../lists/Sessions";
+import { plan } from "../plan";
 import { sessionMenu } from "../sheets/Sheets";
 import { sheet } from "../sheets/open";
 import { keepImage } from "../thread/Image";
@@ -249,6 +251,13 @@ export function sampleAt(): At {
     loadSample();
     const open = thread.get();
     if (open?.session) thread.set({ ...open, session: { ...open.session, items: a2ui.items as Item[], approvals: [], questions: [] } });
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  // Brigadier Unlimited's page; its price and purchase are StoreKit's own, from the test file Xcode runs the app with.
+  if (sample === "unlimited") {
+    loadSample();
+    plan.set({ places: { sample: { state: "on", until: 0, used: 1, of: 3 } } });
+    settingsAsk.set({ at: { page: "unlimited" } });
     return { at: "mac", mac: SAMPLE_MAC };
   }
   if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {

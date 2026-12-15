@@ -2,14 +2,16 @@
 // connections-device.tsx): each one's name (two of one name numbered), how it stands, and the relay's use while on
 // it. The page that listed them is gone: the drawer is where computers are managed [phone-polish D29, D39].
 import { useSyncExternalStore } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { current, nearly, pausedLine, REACH_WORDS, used } from "../../../app/shared/away";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import { askText } from "../ask";
 import type { Mac } from "../../modules/link";
 import { macNow, way, ways } from "../link";
+import { haptic } from "../haptics";
 import { Card } from "../kit";
+import { Chevron, Row, st as page } from "../settings/parts";
 import { PROBLEMS } from "../Notice";
 import type { Problem } from "../pair/pair";
 import { color } from "../theme";
@@ -59,25 +61,35 @@ export function useStanding() {
   return (s: Status, mac: Mac) => (s === "connected" && routes[mac.pk]?.via ? `${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[routes[mac.pk].via!]}` : said(s, renamed.get()[mac.pk] ?? mac.name));
 }
 
-/** The relay use of the computer in front, only while it is on the relay; changed only on the computer [D11, D18]. */
-export function RelayUse({ macs, status }: { macs: Mac[]; status: Record<string, Status> }) {
+/**
+ * The relay use of the computer in front, only while it is on the relay; changed only on the computer [D11, D18]. What
+ * lifts its limit is under it, and there on its own while the relay has a computer paused.
+ */
+export function RelayUse({ macs, status, onUnlimited }: { macs: Mac[]; status: Record<string, Status>; onUnlimited: () => void }) {
   const { via, usage: last } = useSyncExternalStore(way.subscribe, way.get);
   const on = macs.find((mac) => mac.pk === macNow() && status[mac.pk] === "connected");
   const usage = on && via === "relay" && last ? current(last) : null;
   const share = usage?.ceiling ? Math.min(100, (usage.used / usage.ceiling) * 100) : 0;
-  if (!usage || !on) return null;
+  const stopped = macs.some((mac) => typeof status[mac.pk] === "object" && "paused" in (status[mac.pk] as object));
+  const limited = usage !== null && (usage.ceiling > 0 || usage.paused !== null);
+  if (!usage && !stopped) return null;
   return (
     <View style={st.section}>
       <Text accessibilityRole="header" style={st.sectionTitle}>{REACH_WORDS.relayUse}</Text>
       <Card>
-        <View style={[st.row, st.info]}>
+        {usage && on ? <View style={[st.row, st.info]}>
           <Text style={[st.rowLine, st.grow, (usage.paused !== null || nearly(usage)) && st.warning]}>{usage.paused !== null ? pausedLine(usage.paused === "budget" ? 0 : usage.until, on.name) : used(usage)}</Text>
           {usage.ceiling > 0 && (
             <View accessibilityLabel="Used this month" accessibilityValue={{ min: 0, max: 100, now: Math.round(share) }} style={st.bar}>
               <View style={[st.fill, { width: `${share}%` }, (usage.paused !== null || share >= 80) && st.fillWarning]} />
             </View>
           )}
-        </View>
+        </View> : null}
+        {limited || stopped ? (
+          <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onUnlimited())} style={({ pressed }) => pressed && page.pressed}>
+            <Row label={`Get ${REACH_WORDS.unlimited}`}><Chevron /></Row>
+          </Pressable>
+        ) : null}
       </Card>
     </View>
   );

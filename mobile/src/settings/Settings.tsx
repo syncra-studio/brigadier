@@ -4,7 +4,7 @@
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
 import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
@@ -19,6 +19,8 @@ import { Project, Projects } from "./Projects";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
+import { Unlimited } from "./Unlimited";
+import { paidLine, plan } from "../plan";
 import { keptOf, keepSettings, settings } from "./state";
 import { lists } from "../mac/mac";
 import { GIT_STYLES, KEEP_AWAKE, LINK_TARGETS, NOTIFY_FINISHED, VAULT_AGENT_ACCESS } from "../../../app/shared/settings";
@@ -35,7 +37,7 @@ import { showing } from "../lists/Sessions";
 import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =
-  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" }
+  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited" }
   | { page: "agent"; name: string }
   | { page: "project"; id: string };
 export type Go = (at: At) => void;
@@ -106,6 +108,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
         {at.page === "vault" ? <Vault /> : null}
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
+        {at.page === "unlimited" ? <Unlimited computers={computers} /> : null}
         </PageTitle.Provider>
         </Pushed.Provider>
       </View>
@@ -163,6 +166,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   ) : null;
   const locks = useSyncExternalStore(faceId.subscribe, faceId.get);
   const live = useSyncExternalStore(liveActivitiesEnabled.subscribe, liveActivitiesEnabled.get);
+  const { receipt } = useSyncExternalStore(plan.subscribe, plan.get);
   const name = computers[pk] ?? "";
   return (
     <Page
@@ -201,6 +205,11 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
             <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
           </Row>
         ) : null}
+        <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: "unlimited" }))} style={({ pressed }) => pressed && st.pressed}>
+          <Row label={REACH_WORDS.unlimited} line={receipt ? paidLine(receipt) : "No monthly limit on Brigadier's relay."} icon={tile(Link)}>
+            <Chevron />
+          </Row>
+        </Pressable>
       </Section>
     </Page>
   );

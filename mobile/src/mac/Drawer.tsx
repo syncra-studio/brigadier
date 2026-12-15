@@ -89,7 +89,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
             <Plus width={20} height={20} color={color.link} />
             <Text style={st.addText} maxFontSizeMultiplier={ROW_TEXT}>Add a computer</Text>
           </Pressable>
-          <RelayUse macs={paired.macs} status={paired.status} />
+          <RelayUse macs={paired.macs} status={paired.status} onUnlimited={() => away(() => settingsAsk.set({ at: { page: "unlimited" } }))} />
         </ScrollView>
         <View style={st.dock}>
           <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />

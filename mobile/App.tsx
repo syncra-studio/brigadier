@@ -29,6 +29,7 @@ import { keepLogos } from "./src/lists/logos";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { type PairStep, PairSteps } from "./src/pair/Steps";
 import { forgetLiveActivity, initLiveActivity, syncLiveActivityTokens } from "./src/liveActivity";
+import { claim, isOn, plan, release } from "./src/plan";
 import { openSessionLink, register, unregisterPush } from "./src/push";
 import { DrawBoundary } from "./src/thread/Row";
 
@@ -59,7 +60,7 @@ export default function App() {
   const [ready, setReady] = useState(!!sample);
   const [macs, setMacsState] = useState<Mac[] | null>(sample ? SAMPLE_MACS : null);
   const [status, setStatus] = useState<Record<string, Status>>(offline ? { "": { seen: Math.floor(Date.now() / 1000) - 300 } } : sample ? { sample: "connected", win: "connected", mini: { seen: Math.floor(Date.now() / 1000) - 3600 } } : {});
-  const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
+  const [at, setAt] = useState<At>(() => (sample ? sampleAt() : { at: "loading" }));
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);
   const setMacs = (list: Mac[]) => {
@@ -131,6 +132,7 @@ export default function App() {
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
     statusNow.current = sameStatus(statusNow.current[mac.pk], next) ? statusNow.current : { ...statusNow.current, [mac.pk]: next };
     setStatus((s) => (sameStatus(s[mac.pk], next) ? s : { ...s, [mac.pk]: next }));
+    if (r === "ok" || (typeof r === "object" && "paused" in r)) void claim(mac.pk);
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
     if (r === "lost") retry(mac.pk, 1000, BETTER_MS);
     else if (r === "limited") retry(mac.pk, 15_000, 120_000);
@@ -214,6 +216,7 @@ export default function App() {
       setStatus((s) => ({ ...s, [r.pk]: "connected" }));
       start(r.pk, r.name);
       warmModels(r.pk);
+      void claim(r.pk);
       focus(r.pk);
       haptic.success();
       setAt({ at: "connected", mac: r });
@@ -396,6 +399,13 @@ export default function App() {
     for (const mac of macs) void reach(mac, "launch");
   }, [macs, link]);
 
+  // A computer the relay had paused comes back as soon as the plan lifts its limit.
+  const { places } = useSyncExternalStore(plan.subscribe, plan.get);
+  useEffect(() => {
+    const paused = (s?: Status) => typeof s === "object" && "paused" in s;
+    for (const mac of kept.current) if (isOn(places[mac.pk]) && paused(statusNow.current[mac.pk])) again(mac, "quiet");
+  }, [places]);
+
   const connect = useCallback((mac: Mac) => {
     chosen.current = mac.pk;
     if (statusNow.current[mac.pk] !== "connected") return void reach(mac, "open");
@@ -405,6 +415,7 @@ export default function App() {
 
   const forget = useCallback(async (mac: Mac) => {
     Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false, retryAt: 0 });
+    void release(mac.pk);
     await unregisterPush(mac.pk);
     linkOf(mac.pk).close();
     dropLink(mac.pk);

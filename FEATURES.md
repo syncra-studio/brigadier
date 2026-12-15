@@ -101,8 +101,9 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 - Read and edit a project's notes. Change project settings and most of Settings (General, Notifications,
   Permissions, Git, Computer use, Browser, Vault). See the computer's usage and switch Keep awake.
 - Pair with a QR code or a 16-character code. On your Wi-Fi it connects directly; away from home, through
-  the free relay or your own Tailscale, end-to-end encrypted. The relay holds no session keys. It carries 150 MB a month per computer, then
-  pauses until the next month; Wi-Fi and Tailscale go on.
+  the free relay or your own Tailscale, end-to-end encrypted. The relay holds no session keys. It carries 150 MB a month per computer free, then
+  pauses until the next month; Wi-Fi and Tailscale go on. Brigadier Unlimited, a monthly subscription bought in the
+  iPhone app, lifts that limit for up to 3 computers paired with that iPhone.
 - The phone's own key authenticates it and signs every risky command, such as a shell command or Full
   access. Face ID can lock the app, and revoking the phone takes it all away. Pair several computers and switch between them.
 - Away from home the phone also connects straight to your computer where the network allows, the relay
