@@ -43,7 +43,7 @@ say('Every number below is read from the JSON files in this folder. All layers r
 say('Scored by code: L2, the session drills and the L3 lines above "graded by". Scored by model judges, NOT checked against')
 say('human labels: every "judge" line of L1 and every "graded by" line of L3. Only code-scored numbers are published.')
 say('')
-say('Layers')
+say("Layers (seconds are the harness's wall clock, its builds and waits in them)")
 # A run stopped by hand says who stopped it, when and why, in stopped.json.
 stop = load(f'{RUN}/stopped.json')
 for layer in info.get('layers', []):
@@ -52,7 +52,7 @@ for layer in info.get('layers', []):
     cut = f"stopped by {stop.get('stopped_by')} at {stop.get('stopped_at')}: {stop.get('reason')}" if stop else 'STOPPED EARLY: it never finished (no exit.json)'
     state = 'not run: ' + m['skipped'] if m.get('skipped') else (cut if os.path.isdir(f'{RUN}/{layer}') else 'never started') if not e else 'passed' if e.get('exit') == 0 else f"FAILED, exit {e.get('exit')}"
     say(f"  {layer}: {state}; {e.get('seconds', 'n/a')} s; log {layer}/run.log")
-total, unpriced = 0.0, []
+total, unpriced, floors = 0.0, [], False
 
 # L1
 m = load(f'{RUN}/l1/metrics.json')
@@ -105,6 +105,7 @@ if m:
     say('')
     say('== Session drills: continuity (recall is multiple choice; hashes must match all 40 characters), state (a JSON quiz scored by code)')
     say('   and longhaul (a day-long chat, every answer an exact string scored by code; see BENCHMARKS.md).')
+    say("   working_minutes is the time spent on the chat, the one to compare; wall_minutes is the harness's own clock, its waits between messages in it.")
     say('   Every figure is mean [min, max] over the seeds that finished, n of them; failed and stopped seeds are listed under each table.')
     for drill in ('continuity', 'state', 'longhaul'):
         cells = sorted((c for c in m['cells'].values() if c['drill'] == drill), key=lambda c: (c['agent'], c['arm']))
@@ -118,7 +119,8 @@ if m:
             row = []
             for c in cells:
                 s = c['figures'].get(fig)
-                row.append('n/a' if not s else f"{num(s['mean'])} [{num(s['min'])}, {num(s['max'])}] n={s['n']}")
+                least = 'at least ' if fig == 'list_usd' and c.get('usd_floor') else ''
+                row.append(('not measured' if fig == 'working_minutes' and c.get('time_note') else 'n/a') if not s else f"{least}{num(s['mean'])} [{num(s['min'])}, {num(s['max'])}] n={s['n']}")
             say('    ' + fig.ljust(26) + ''.join(x.ljust(29) + ' ' for x in row))
         row = []
         for c in cells:
@@ -135,13 +137,19 @@ if m:
             u = None if all(x is None for x in us) else round(sum(x or 0 for x in us), 4)
             total += u or 0
             if un: unpriced.append((f"session {drill} {c['agent']} {c['arm']}", un))
-            row.append(f"{usd(u)}" + (f" +unpriced {un}" if un else ''))
+            least = 'at least ' if u is not None and c.get('usd_floor') else ''
+            floors |= bool(least)
+            row.append(f"{least}{usd(u)}" + (f" +unpriced {un}" if un else ''))
         say('    ' + 'list USD, all seeds'.ljust(26) + ''.join(x.ljust(29) + ' ' for x in row))
         say('    ' + 'renewals per seed'.ljust(26) + ''.join(', '.join(f"s{x['seed']}={x['renewals']}" for x in c.get('renewals_per_seed', [])).ljust(29) + ' ' for c in cells))
         say('    ' + 'tokens by kind'.ljust(26) + ''.join(str(c['tokens_by_kind'] or 'n/a').ljust(29) + ' ' for c in cells))
         if any(c.get('tokens_by_model') for c in cells):
             say('    ' + 'tokens by model'.ljust(26) + ''.join(str({k: sum(v.values()) for k, v in (c.get('tokens_by_model') or {}).items()} or 'n/a').ljust(29) + ' ' for c in cells))
         for c in cells:
+            if c.get('time_note'):
+                say(f"    {c['agent']} {c['arm']}: {c['time_note']}")
+            for f in c.get('usd_floor', []):
+                say(f"    cost is 'at least': {c['agent']} {c['arm']}: {f}")
             for f in c['failed']:
                 say(f"    FAILED or not run: {c['agent']} {c['arm']} seed {f['seed']}: {f.get('result', 'failed')}, {f.get('error')}")
             for f in c.get('low_renewals', []):
@@ -150,7 +158,7 @@ if m:
                 say(f"    did not test renewal, left out of the means: {c['agent']} {c['arm']} seed {f['seed']}: {f['renewals']} renewals, under the floor of {f['floor']}")
             # Stopped by a cap: not scored, not a loss.
             for f in c.get('stopped', []):
-                say(f"    STOPPED, not scored: {c['agent']} {c['arm']} seed {f['seed']}: {f['reason']} at turn {f['at_turn']} after {num(f['minutes'], '0.1')} min")
+                say(f"    STOPPED, not scored: {c['agent']} {c['arm']} seed {f['seed']}: {f['reason']} at turn {f['at_turn']} after {num(f['wall_minutes'], '0.1')} min of wall clock")
     for k, v in ((stop or {}).get('unrun') or {}).items():
         if k.startswith('session'):
             say(f"  unrun, per stopped.json: {k.split('_', 1)[-1]}: {v}")
@@ -163,7 +171,9 @@ if m:
         # Over the seeds both arms finished; any other finished seed is named, not compared.
         out_ = [f"{w} seeds {x} left out, unmatched" for w, x in ((cp['baseline'], cp.get('excluded_baseline')), (cp['arm'], cp.get('excluded_arm'))) if x]
         say(f"    {cp['drill']} {cp['agent']}: {cp['arm']} vs {cp['baseline']} over seeds {cp['seeds']}" + (f" ({'; '.join(out_)})" if out_ else '') + ': '
-            + '; '.join(f"{k} {num(v)}" for k, v in cp['diffs'].items()))
+            + '; '.join(f"{k} {num(v)}" for k, v in cp['diffs'].items())
+            + (f"; list_usd compares costs that are 'at least' for {' and '.join(cp['usd_floor'])}" if cp.get('usd_floor') and 'list_usd' in cp['diffs'] else '')
+            + (f"; {cp['time_note']}" if cp.get('time_note') else ''))
 
 # L3
 m = load(f'{RUN}/l3/metrics.json')
@@ -195,15 +205,12 @@ if m and not m.get('skipped'):
     if c['unpriced_tokens']: unpriced.append(('l3', c['unpriced_tokens']))
     if c['grading_unpriced_tokens']: unpriced.append(('l3 grading', c['grading_unpriced_tokens']))
 
-# Longhaul's own lines: its plain arm has none but the CLI's window, so its requests can pass any ceiling above.
-lh = sorted({(c['arm'], c.get('line')) for c in ((m or {}).get('cells') or {}).values() if c.get('drill') == 'longhaul'}) if (m := load(f'{RUN}/session/metrics.json')) else []
-lines = ('; longhaul ' + ', '.join(f"{a} at {l or 'the CLI window'}" for a, l in lh)) if lh else ''
 say('')
-say(f"Spend at list price over the layers above: {usd(total)}. Base rates only: a long-context rate is not applied, and the Codex and Antigravity CLIs report no cache writes.")
+say(f"Spend at list price over the layers above: {'at least ' if floors else ''}{usd(total)}. Base rates only: a long-context rate is not applied, and the Codex and Antigravity CLIs report no cache writes.")
 for k, v in TABLE.items():
     if isinstance(v, dict) and v.get('long_context_over_tokens'):
         say(f"WARNING: {k} charges its long-context rates (input {v.get('long_input')}, output {v.get('long_output')} per million) for a whole request over "
-            f"{v['long_context_over_tokens']} prompt tokens. This run's ceiling is {info.get('ceiling_tokens')} tokens{lines}: its spend on {k} is a floor.")
+            f"{v['long_context_over_tokens']} prompt tokens. They are not applied: a layer that sent one cost more than printed. Session cells where one was seen or can't be ruled out say 'at least'.")
 say('Unpriced tokens: ' + ('; '.join(f'{w} {u}' for w, u in unpriced) if unpriced else 'none'))
 open(f'{RUN}/report.txt', 'w').write('\n'.join(OUT) + '\n')
 print('\n'.join(OUT))

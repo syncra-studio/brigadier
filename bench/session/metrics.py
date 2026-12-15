@@ -4,14 +4,19 @@ list, every figure as mean, min and max over the seeds that finished; failed and
 dropped. Renewals, task accuracy and tokens are per model, side by side. A longhaul cell a cap stopped is listed as
 stopped, never scored; a planned cell with no file never ran. A Brigadier seed (skeleton, legacy) that renewed fewer than
 FLOOR times didn't test renewal: it is listed, and left out of its cell's means; a longhaul one under half the renewals
-its chat's size calls for is flagged. A comparison of two arms is over the seeds both finished, the rest listed."""
+its chat's size calls for is flagged. A comparison of two arms is over the seeds both finished, the rest listed.
+Time is working time, from each cell's transcript; a longhaul result's own `ms` is the harness's wall clock, its waits
+in it, and is kept apart as wall_minutes, never compared."""
 import glob, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from price import price  # noqa: E402
+from price import TABLE, find, price  # noqa: E402
 
 raw = sys.argv[1]
 FLOOR = 1
 CHANNELS = ('chat', 'passing', 'peer', 'worker', 'card')
+PLAIN = ('compact', 'plain', 'capped')
+NO_TIME = "working time not measured: the bench starts a codex process for every message and its log holds no times"
+NO_WRITES = 'the Codex CLI reports no cache writes'
 
 
 def last(path):
@@ -35,6 +40,65 @@ def frac(x, n='kept', d='of'):
     return None if not x or not x.get(d) else x[n] / x[d]
 
 
+def transcript(name):
+    log = []
+    _, arm, agent, seed = name.split('-')
+    for p in glob.glob(os.path.join(glob.escape(os.path.join(raw, name)), f'*-{arm}-{agent}-{seed}.transcript.jsonl')):
+        for l in open(p, errors='replace'):
+            try:
+                log.append(json.loads(l))
+            except ValueError:
+                continue
+    return log
+
+
+def working(log, arm, agent):
+    """Minutes spent on the chat, the harness's own waits left out. Brigadier: each turn from its message going in to
+    its end, from the old process's stop when a renewal came first, less the wait for a question's answer. Plain Claude:
+    its own duration of each turn, summed. Plain Antigravity: its own running total. Plain Codex: None, see NO_TIME."""
+    total, start, asked, last = 0, None, None, 0
+    if arm in PLAIN:
+        if agent == 'claude':
+            total = sum(e.get('duration_ms') or 0 for e in log if e.get('type') == 'result')
+        elif agent == 'antigravity':
+            for e in log:
+                if e.get('event') == 'result':
+                    t = e['result'].get('duration_seconds') or 0
+                    # A drop is a new process (a model switch): its total starts again.
+                    total, last = total + (t - last if t >= last else t) * 1000, t
+        return total / 60000 or None
+    for e in log:
+        kind, ts = e.get('kind'), e.get('ts')
+        if asked and kind in ('resolved', 'input', 'delivered', 'turn_end'):
+            total, asked = total - (ts - asked), None
+        if kind in ('stopped', 'input') and start is None:
+            start = ts
+        elif kind == 'question':
+            asked = ts
+        elif kind == 'turn_end' and start is not None:
+            total, start = total + ts - start, None
+    return total / 60000 or None
+
+
+def peak(log):
+    """The largest context a request was seen to carry, None where the log doesn't say (plain Codex)."""
+    seen = [e.get('used') or 0 for e in log if e.get('kind') == 'context']
+    seen += [sum(v or 0 for k, v in (e['message'].get('usage') or {}).items() if k in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'))
+             for e in log if e.get('type') == 'assistant']
+    return max(seen, default=0) or None
+
+
+def floor(r, agent, top):
+    """Why this seed's list price is only a floor; empty when it is whole."""
+    why = {NO_WRITES} if agent == 'codex' else set()
+    for mod in (r.get('by_model') or {r.get('ran') or r.get('model'): 0}):
+        m = find(mod, r.get('model'))
+        over = TABLE[m].get('long_context_over_tokens') if m else None
+        if over and (top is None or top > over):
+            why.add(f"{m}'s long-context rates, for a request over {over} tokens, are not applied, and " + ('the log does not show how large its requests were' if top is None else f'its largest seen was {top}'))
+    return why
+
+
 def figures(r):
     if r['drill'] == 'continuity':
         w = r.get('work') or {}
@@ -56,7 +120,7 @@ def figures(r):
             'passing_from_memory': g((m.get('groups') or {}).get('passing')), 'never_said_from_memory': g((m.get('groups') or {}).get('never')),
             'contradicted': m.get('contradicted'), 'invented': m.get('invented'), 'lost': m.get('lost'),
             'task_accuracy': g(r.get('work')), 'renewals': r.get('renewals'), 'rebirths': r.get('rebirths'), 'compactions': r.get('compactions'),
-            'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'minutes': r['ms'] / 60000 if r.get('ms') else None,
+            'tokens': r.get('tokens'), 'cli_usd': r.get('usd'), 'wall_minutes': r['ms'] / 60000 if r.get('ms') else None,
             'window_before': (r.get('window') or {}).get('before'), 'window_after': (r.get('window') or {}).get('after'),
             'memory_turn_tool_calls': (r.get('tool_calls') or {}).get('memory'), 'hashes_turn_tool_calls': (r.get('tool_calls') or {}).get('hashes'),
             'probe_tool_calls': (r.get('probes') or {}).get('tool_calls'),
@@ -93,12 +157,15 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
     name = os.path.basename(p)[:-6]
     kind, arm, agent, seed = name.split('-')
     r = last(p)
-    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': [], 'low_renewals': [], 'line': None})
+    c = cells.setdefault(f'{kind}-{agent}-{arm}', {'drill': kind, 'agent': agent, 'arm': arm, 'model': None, 'ran': set(), 'seeds': [], 'done': [], 'failed': [], 'stopped': [], 'parts': {}, 'by_model': {}, 'untested': [], 'renewals_per_seed': [], 'low_renewals': [], 'line': None, 'usd_floor': set()})
     if r is None:
         c['failed'].append({'seed': int(seed), 'error': f'no result line: see raw/{name}.err'})
         continue
     c['model'] = r.get('model') or c['model']
     c['line'] = r.get('line', c['line'])
+    log = transcript(name)
+    if r.get('parts'):
+        c['usd_floor'] |= floor(r, agent, peak(log))
     for k in ('ran', 'ran_before', 'ran_after'):
         if r.get(k):
             c['ran'].add(r[k])
@@ -112,9 +179,11 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
         c['failed'].append({'seed': int(seed), 'result': r['result'], 'error': r.get('error') or r.get('why')})
         continue
     if r.get('result') == 'stopped':
-        c['stopped'].append({'seed': int(seed), 'reason': r.get('stopped'), 'at_turn': r.get('at_turn'), 'minutes': (r.get('ms') or 0) / 60000})
+        c['stopped'].append({'seed': int(seed), 'reason': r.get('stopped'), 'at_turn': r.get('at_turn'), 'wall_minutes': (r.get('ms') or 0) / 60000})
         continue
     f = figures(r)
+    if kind != 'state':
+        f['working_minutes'] = working(log, arm, agent)
     c['renewals_per_seed'].append({'seed': int(seed), 'renewals': f.get('renewals')})
     if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR:
         c['untested'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'floor': FLOOR})
@@ -127,7 +196,8 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
 out = {'cells': {}}
 for key, c in cells.items():
     names = sorted({k for s in c['seeds'] for k in s})
-    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'line', 'done', 'failed', 'stopped', 'untested', 'low_renewals', 'renewals_per_seed')}, 'ran': sorted(c['ran']),
+    out['cells'][key] = {**{k: c[k] for k in ('drill', 'agent', 'arm', 'model', 'line', 'done', 'failed', 'stopped', 'untested', 'low_renewals', 'renewals_per_seed')}, 'ran': sorted(c['ran']), 'usd_floor': sorted(c['usd_floor']),
+                         'time_note': NO_TIME if c['drill'] != 'state' and c['arm'] in PLAIN and c['agent'] == 'codex' else None,
                          'tokens_by_kind': c['parts'], 'tokens_by_model': c['by_model'], 'per_seed': c['seeds'],
                          'figures': {k: spread([s.get(k) for s in c['seeds']]) for k in names}}
 # Cells the run planned that never wrote a file: the layer stopped before them.
@@ -155,11 +225,12 @@ for kind, base, arms in (('continuity', 'compact', ['skeleton', 'legacy']), ('st
                 continue
             mean = lambda cell, k: spread([f.get(k) for s_, f in zip(cell['done'], cell['per_seed']) if s_ in both])
             diffs = {}
-            for k in sorted(set(a['figures']) & set(b['figures'])):
+            for k in sorted((set(a['figures']) & set(b['figures'])) - {'wall_minutes'}):
                 x, y = mean(a, k), mean(b, k)
                 if x and y and x['n'] == y['n']:
                     diffs[k] = round(x['mean'] - y['mean'], 4)
             out['comparisons'].append({'drill': kind, 'agent': agent, 'baseline': base, 'arm': arm, 'seeds': both,
-                                       'excluded_baseline': [s_ for s_ in b['done'] if s_ not in both], 'excluded_arm': [s_ for s_ in a['done'] if s_ not in both], 'diffs': diffs})
+                                       'excluded_baseline': [s_ for s_ in b['done'] if s_ not in both], 'excluded_arm': [s_ for s_ in a['done'] if s_ not in both], 'diffs': diffs,
+                                       'usd_floor': [n for n, x in ((arm, a), (base, b)) if x['usd_floor']], 'time_note': a['time_note'] or b['time_note']})
 json.dump(out, sys.stdout, indent=1)
 print()
