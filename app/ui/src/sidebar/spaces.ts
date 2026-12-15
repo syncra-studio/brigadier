@@ -94,10 +94,8 @@ export function useSpaces(): Spaces {
 export const draftSpace = store<Space | null>(null);
 /** The projects the Create page has picked to move in. */
 export const draftPicks = store<string[]>([]);
-/** A space's intensity while its slider is held: the window shows it before it's sent. */
-export const heldIntensity = store<{ id: string; intensity: number } | null>(null);
-/** The space whose name shows as a field, selected to type over: one just made, or Rename's. */
-export const namingSpace = store<string | null>(null);
+/** The space whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
+export const editedSpace = store<Space | null>(null);
 
 /** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
 let cameFrom: string | null = null;
@@ -130,6 +128,16 @@ export function createSpace(): Promise<boolean> {
 
 export const editSpace = (id: string, part: Partial<Space>) =>
   change(["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+
+/** Space settings' Save: only what's different from `kept`, the space as it is, is sent. */
+export function saveSpace(kept: Space) {
+  const edited = editedSpace.get();
+  if (!edited?.name.trim()) return;
+  editedSpace.set(null);
+  const next = { ...edited, name: edited.name.trim() };
+  const part = Object.fromEntries((["name", "icon", "colour", "intensity"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
+  if (Object.keys(part).length > 0) void editSpace(kept.id, part);
+}
 
 export const orderSpaces = (ids: string[]) =>
   change(["space", "order", ...ids], { spaces: (list) => list.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }, "Couldn't move the space");

@@ -1976,23 +1976,17 @@
   padding: 2px calc(var(--spacing) * 4) calc(var(--spacing) * 3.5);
   --text-sm: var(--text-label);
 }
-/* The top pill: search, or the open session's branch (oRRjI, iKtFT). */
+/* The top pill: the space showing, Search and New chat. */
 @utility sidebar-pill {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   gap: calc(var(--spacing) * 2);
   height: calc(var(--spacing) * 8.5);
-  padding-inline: calc(var(--spacing) * 3);
+  padding-inline: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   border-radius: var(--radius-capsule);
   background-color: var(--color-fill);
   font-size: var(--text-xs);
-  transition: background-color var(--duration-sidebar-hover);
-  & > svg {
-    flex-shrink: 0;
-    width: var(--spacing-icon-xs);
-    height: var(--spacing-icon-xs);
-  }
 }
 /* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
    rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pin-drag.ts moves each
@@ -2611,7 +2605,7 @@
 
 /* A menu's divider only between two groups that both have items: none first, last or after another, whatever a menu
    leaves out [D876]. Unlayered, so it outweighs the separator's own look. */
-[data-slot="dropdown-menu-separator"]:is(:first-child, :last-child),
+[data-slot="dropdown-menu-separator"]:is(:first-child, :not(:has(~ :not([data-slot="dropdown-menu-separator"])))),
 [data-slot="dropdown-menu-separator"] + [data-slot="dropdown-menu-separator"] {
   display: none;
 }

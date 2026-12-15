@@ -161,19 +161,16 @@ export function LookBody({ space, onLook, onHold }: { space: Space; onLook: (par
 }
 
 /** The look popover on `trigger`, beside the sidebar. */
-export function LookPopover({ trigger, space, onLook, onHold, open, onOpenChange, side = "right" }: {
+export function LookPopover({ trigger, space, onLook, onHold }: {
   trigger: ReactElement;
   space: Space;
   onLook: (part: LookChange) => void;
   onHold: (intensity: number) => void;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  side?: "right" | "bottom";
 }) {
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover>
       <PopoverTrigger render={trigger} />
-      <PopoverContent side={side} align="start" padded={false}>
+      <PopoverContent side="right" align="start" padded={false}>
         <LookBody space={space} onLook={onLook} onHold={onHold} />
       </PopoverContent>
     </Popover>
