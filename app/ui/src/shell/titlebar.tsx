@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 import { guestPage } from "../browser/layer";
 import { useDaemon } from "../daemon";
@@ -103,9 +104,21 @@ const PHASE_BEGAN = 1;
 const PHASE_CHANGED = 4;
 const PHASE_ENDED = 8;
 const PHASE_CANCELLED = 16;
+/** Where the app's own swipe goes: the main area, and a page's sheet over it (Pull requests, Notes, Scheduled). */
+const SWIPED = ".content-card, [data-page]";
+/** What's under the pointer inside `top`'s shadow root, where a diff's code scrolls, or `top`. */
+function within(top: Element, x: number, y: number): Element {
+  const inner = top.shadowRoot?.elementFromPoint(x, y);
+  return inner && inner !== top ? within(inner, x, y) : top;
+}
+/** The element whose shadow root `at` is in. */
+const hostOf = (at: Element): Element | null => {
+  const root = at.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
+};
 /** Whether something under the pointer scrolls sideways itself towards `dx`'s side: a code block, a table, the tab strip, the board. */
-function scrollsSideways(from: EventTarget | null, dx: number): boolean {
-  for (let at = from instanceof Element ? from : null; at; at = at.parentElement) {
+function scrollsSideways(from: Element, dx: number): boolean {
+  for (let at: Element | null = from; at; at = at.parentElement ?? hostOf(at)) {
     const { overflowX } = getComputedStyle(at);
     if ((overflowX === "auto" || overflowX === "scroll") && (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1)) return true;
   }
@@ -185,14 +198,14 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       el.removeAttribute("data-armed");
       el.dataset.swipe = "0";
     };
-    // At the chat's left edge for Back, its right for Forward, halfway down it.
-    const show = (side: -1 | 1, progress: number) => {
-      if (!shown) {
-        const pane = document.querySelector(".content-card")?.getBoundingClientRect();
-        if (!pane) return;
+    // At the left edge of what's swiped for Back, its right for Forward, halfway down it.
+    const show = (side: -1 | 1, progress: number, over: Element) => {
+      const name = side < 0 ? "back" : "forward";
+      if (!shown || el.dataset.side !== name) {
+        const pane = over.getBoundingClientRect();
         clearTimeout(rest);
         delete el.dataset.gone;
-        el.dataset.side = side < 0 ? "back" : "forward";
+        el.dataset.side = name;
         el.dataset.x = `${side < 0 ? pane.left : pane.right}px`;
         el.dataset.y = `${pane.top + pane.height / 2}px`;
         shown = true;
@@ -243,14 +256,15 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     const app: Walk = { can: (side) => (side < 0 ? latest.current.up : latest.current.forward) !== null, go: step };
     // As Chromium: only a fresh trackpad gesture over the chat, not the sidebar, a mouse or a flick's coasting; mostly
     // sideways at its first move, where nothing under it scrolls that way, else it's left alone to its end.
-    let swipe: { at: Element; dx: number; dy: number; side: -1 | 1 | 0; off: boolean } | null = null;
+    let swipe: { at: Element; over: Element; dx: number; dy: number; side: -1 | 1 | 0; off: boolean } | null = null;
     const progress = (now: NonNullable<typeof swipe>) => (now.side < 0 ? now.dx : -now.dx) / HISTORY_SWIPE_PT;
     const offWheel = window.brigadier?.onScrollWheel?.(({ phase, momentumPhase, dx, dy, x, y }) => {
       if (momentumPhase !== 0) return;
       if (phase & PHASE_BEGAN) {
         if (swipe?.side) release();
-        const at = document.elementFromPoint(x, y);
-        swipe = at?.closest(".content-card") && !at.closest("webview, .brigadier-agent-frame, .session-tab-list") && !blocked() ? { at, dx: 0, dy: 0, side: 0, off: false } : null;
+        const top = document.elementFromPoint(x, y);
+        const over = top?.closest(SWIPED);
+        swipe = top && over && !top.closest("webview, .brigadier-agent-frame, .session-tab-list") && !blocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, side: 0, off: false } : null;
       }
       if (!swipe || swipe.off) return;
       if (phase & (PHASE_BEGAN | PHASE_CHANGED)) {
@@ -266,7 +280,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
           swipe.off = true;
           return release();
         }
-        show(swipe.side, Math.max(progress(swipe), 0));
+        show(swipe.side, Math.max(progress(swipe), 0), swipe.over);
         return;
       }
       if (phase & (PHASE_ENDED | PHASE_CANCELLED)) {
@@ -286,7 +300,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       const side = dx < 0 ? -1 : 1;
       // A mouse's notch is one wheel event, its own scroll, never a swipe.
       const can = page !== undefined && events > 1 && (side < 0 ? page.canGoBack() : page.canGoForward());
-      if (!end) return void (can ? show(side, Math.abs(dx) / HISTORY_SWIPE_PT) : release());
+      if (!end) return void (can ? show(side, Math.abs(dx) / HISTORY_SWIPE_PT, page) : release());
       if (page && can && Math.abs(dx) >= HISTORY_SWIPE_PT) (side < 0 ? page.goBack() : page.goForward());
       release();
     });
@@ -308,10 +322,14 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   // The toggle, then Back and Forward (our arrows [D217], uB9LC), Settings too [D254 D265]; hidden, Search in the strip's look [D297].
   return (
     <>
-      <div ref={arrow} aria-hidden className="swipe-round" data-side="back">
-        <ArrowLeft className="swipe-back" />
-        <ArrowRight className="swipe-forward" />
-      </div>
+      {/* Outside #root, which is cut away over a tab's page (browser/hole.ts), and over a page's sheet. */}
+      {createPortal(
+        <div ref={arrow} aria-hidden className="swipe-round z-60!" data-side="back">
+          <ArrowLeft className="swipe-back" />
+          <ArrowRight className="swipe-forward" />
+        </div>,
+        document.body,
+      )}
       <div inert={open && library} className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
         <TitlebarTips>
           {/* Its name says what a click does; aria-expanded would draw an open fill. */}
