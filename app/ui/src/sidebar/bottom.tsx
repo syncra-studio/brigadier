@@ -8,6 +8,7 @@ import { ChatCompose, ExternalLink, FolderOpen, Plus, StickyNote } from "../icon
 import { SquarePlus } from "../icons/note";
 import { Clock } from "../icons/source";
 import { newSchedule } from "../scheduled/route";
+import { useWaitingRuns } from "../scheduled/store";
 import { openAddProject } from "../projects/store";
 import { newId } from "../session/store";
 import { HOME, openTab } from "../shell/tab-store";
@@ -26,6 +27,7 @@ import { LiveFolderItems } from "./live";
 import { newFolder } from "./spaces";
 import type { Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
+import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 
 /*
  * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, the Inbox and every space's icon, and + with what it makes.
@@ -35,11 +37,12 @@ import { attentionOf } from "../../../shared/rows";
 function LibraryButton() {
   const sidebar = useSidebar();
   const updates = useUpdatesWaiting();
+  const waiting = useWaitingRuns().length > 0;
   return (
-    <FootButton tip={updates ? "Library · Updates available" : "Library"} shortcut={keysOf("library")[0]} className="relative" onClick={() => openLibrary(sidebar)}>
+    <FootButton tip={["Library", waiting && SCHEDULE_WORDS.waits, updates && "Updates available"].filter(Boolean).join(" · ")} shortcut={keysOf("library")[0]} className="relative" onClick={() => openLibrary(sidebar)}>
       <Stack />
-      {/* An update waits at the Library's foot: the spaces' blue dot. */}
-      {updates && <span aria-hidden className="sidebar-space-dot" />}
+      {/* An update waits at the Library's foot, or a schedule's run for you: the spaces' blue dot. */}
+      {(updates || waiting) && <span aria-hidden className="sidebar-space-dot" />}
     </FootButton>
   );
 }

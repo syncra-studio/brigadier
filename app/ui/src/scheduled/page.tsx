@@ -18,7 +18,7 @@ import { StarterCard } from "../notes/starters";
 import { useModelGroups } from "../session/model";
 import { useMark } from "../session/turn";
 import { leavePlace } from "../sidebar/in-place";
-import { keepRuns } from "../sidebar/live";
+import { keepRuns, WaitsMark } from "../sidebar/live";
 import { spaceToAdd } from "../sidebar/here";
 import { ProjectBadge, SidebarMark } from "../sidebar/row";
 import { deleteFolder, useSpaces } from "../sidebar/spaces";
@@ -28,7 +28,7 @@ import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 import { atWords, flagValue, runTime, runWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, soonWords, whenWords } from "../../../shared/scheduled";
 import { ScheduleForm, type Seed } from "./form";
 import { formAsked, openScheduled } from "./route";
-import { deleteSchedule, dismissFailed, rereadScheduled, runSchedule, setScheduleOn, useScheduled } from "./store";
+import { deleteSchedule, dismissFailed, rereadScheduled, runSchedule, setScheduleOn, useScheduled, useWaitingRuns } from "./store";
 
 const STARTER_ICONS = [ListBullets, Bug, PullRequestOpen];
 
@@ -41,6 +41,7 @@ function Badge({ project }: { project: string | undefined }) {
 export function ScheduledPage({ picked }: { picked: string }) {
   const { daemon } = useDaemon();
   const { schedules, error, failed } = useScheduled();
+  const waiting = useWaitingRuns();
   const [form, setForm] = useState<Seed | null>(null);
   const asked = formAsked.use();
   useEffect(() => {
@@ -85,7 +86,7 @@ export function ScheduledPage({ picked }: { picked: string }) {
                       <span className="truncate">{each.name}</span>
                       <span className="truncate text-xs text-faint-foreground">{whenWords(each.when)}</span>
                     </span>
-                    <span className="shrink-0 text-xs text-faint-foreground">{each.on && each.next ? soonWords(each.next) : W.paused}</span>
+                    {waiting.some((run) => run.schedule === each.id) ? <WaitsMark /> : <span className="shrink-0 text-xs text-faint-foreground">{each.on && each.next ? soonWords(each.next) : W.paused}</span>}
                   </NavRow>
                 </li>
               ))}

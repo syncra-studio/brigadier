@@ -218,8 +218,8 @@ export type WorkerRow = {
 };
 
 /** What Rust read of a project's repository: `projects branches`. */
-/** The pill's read of a project's repository; `status` by branch, `upstreams` those a branch went apart from, `dirty` its checkout's uncommitted work. */
-export type RepoInfo = { current: string | null; branches: string[]; worktrees: { path: string; branch: string | null }[]; sessionBranches?: string[]; status?: Record<string, { upstream?: string; ahead: number; behind: number }>; dirty?: boolean; upstreams?: string[] };
+/** The pill's read of a project's repository; `status` by branch, `default` the remote's default branch where it's here too, `upstreams` those a branch went apart from, `dirty` its checkout's uncommitted work. */
+export type RepoInfo = { current: string | null; default?: string | null; branches: string[]; worktrees: { path: string; branch: string | null }[]; sessionBranches?: string[]; status?: Record<string, { upstream?: string; ahead: number; behind: number }>; dirty?: boolean; upstreams?: string[] };
 /** A new worktree's bases as both apps list them: the checked-out branch first, then by name. Sessions' own branches only on a search; each upstream a branch went apart from too. */
 export const baseBranches = (info: RepoInfo, query = "") => {
   const own = new Set(query.trim() ? [] : info.sessionBranches);

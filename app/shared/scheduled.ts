@@ -30,6 +30,12 @@ export const SCHEDULE_WORDS = {
   date: "Date",
   minute: "Minute",
   days: "Days",
+  noCheckout: "No checkout",
+  noCheckoutTip: "Each run works in an empty folder of its own, with no copy of the project.",
+  /** The form's line on Ask. */
+  asks: "On Ask, a run stops at its first edit or command and waits for you.",
+  /** The raised hand on a schedule. */
+  waits: "A run is waiting for you",
   schedule: "Schedule",
   save: "Save",
   view: "View",

@@ -28,6 +28,7 @@ import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
+import { useWaitingRuns } from "../scheduled/store";
 import { expanded } from "./groups";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
@@ -111,6 +112,7 @@ function PinTile({
   const liveDevice = useDeviceName(pin.kind === "device" ? pin.device : undefined);
   const { rows, projects } = useDaemon();
   const { folders } = useSpaces();
+  const waiting = useWaitingRuns();
   const [broken, setBroken] = useState<string | null>(null);
   let fullLabel: string;
   let icon: ReactNode;
@@ -124,6 +126,7 @@ function PinTile({
     icon = <Icon aria-hidden />;
     tone = pageTone;
     if (pin.page === "pulls") count = reviews;
+    else if (pin.page === "scheduled") count = waiting.length;
   } else if (pin.kind === "web") {
     const host = shownAddress(pin.url, false);
     fullLabel = pin.label && pin.label !== host ? `${pin.label} · ${host}` : host;
