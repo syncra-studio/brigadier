@@ -7,6 +7,7 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use serde_cbor_2::Value as Cbor;
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -27,7 +28,7 @@ const TOGETHER: Duration = Duration::from_millis(300);
 #[derive(Debug)]
 struct Key {
     token: USBToken,
-    discoverable: bool,
+    discoverable: Arc<AtomicBool>,
     reply: Arc<Mutex<Vec<u8>>>,
 }
 
@@ -46,7 +47,7 @@ impl Token for Key {
     ) -> Result<Vec<u8>, WebauthnCError> {
         let number = cbor.first().copied().unwrap_or_default();
         let mut command = cbor.to_vec();
-        if number == CREATE && self.discoverable {
+        if number == CREATE && self.discoverable.load(Relaxed) {
             let mut members = decode(&cbor[1..]).ok_or(WebauthnCError::Cbor)?;
             let wants =
                 (members.entry(Cbor::Integer(7))).or_insert_with(|| Cbor::Map(Default::default()));
@@ -199,9 +200,10 @@ pub fn answer(rt: &Runtime, asked: &Asked, pins: mpsc::Receiver<String>) -> Resu
     let mut events = rt.block_on(transport.watch()).map_err(refused)?;
     let token = (rt.block_on(plugged(&transport, &mut events))).map_err(refused)?;
     let reply = Arc::new(Mutex::new(vec![]));
+    let rk = Arc::new(AtomicBool::new(false));
     let key = Key {
         token,
-        discoverable: asked.discoverable(),
+        discoverable: rk.clone(),
         reply: reply.clone(),
     };
     let owner = Owner {
@@ -212,6 +214,11 @@ pub fn answer(rt: &Runtime, asked: &Asked, pins: mpsc::Receiver<String>) -> Resu
     let mut key = (rt.block_on(CtapAuthenticator::new(key, &owner)))
         .ok_or_else(|| failed("This key is too old for passkeys."))?;
     let has = |name: &str| key.get_info().get_option(name).unwrap_or_default();
+    // Where the site only prefers it, a key that can't keep such a passkey makes the other kind.
+    let chosen = &asked.ask.options.authenticator_selection;
+    let preferred = chosen.resident_key.as_deref() == Some("preferred");
+    let discoverable = asked.discoverable() && (!preferred || has("rk"));
+    rk.store(discoverable, Relaxed);
     // A key with neither PIN nor fingerprint can't check its owner: only asked where the site insists.
     let verification = match asked.ask.verification() {
         "required" => "required",
@@ -245,9 +252,9 @@ pub fn answer(rt: &Runtime, asked: &Asked, pins: mpsc::Receiver<String>) -> Resu
                 Some(wrong) => *owner.wrong.lock().unwrap_or_else(|e| e.into_inner()) = Some(wrong),
                 // The library wants an answer to name its passkey; a key may leave out the only one asked for.
                 None if raw.is_empty() => return Err(refused(e)),
-                None => return asked.answer(&raw, &["usb"]),
+                None => return asked.answer(&raw, &["usb"], discoverable),
             },
-            Ok(()) => return asked.answer(&raw, &["usb"]),
+            Ok(()) => return asked.answer(&raw, &["usb"], discoverable),
         }
     }
 }

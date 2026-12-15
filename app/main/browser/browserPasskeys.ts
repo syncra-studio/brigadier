@@ -119,7 +119,7 @@ function startDevice(request: Asking, mode: "qr" | "usb"): void {
   const { create, origin, topOrigin, options } = request;
   const child = spawn(cliPath, ["browser", "-", "passkey-device"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
   request.device = child;
-  const failed = (message: string) => request.tell({ device: { event: "error", name: "NotAllowedError", message } });
+  const failed = (message: string) => request.tell({ mode, device: { event: "error", name: "NotAllowedError", message } });
   child.once("error", (error) => {
     console.error("Could not start the passkey command:", error);
     if (request.device === child) failed("Brigadier couldn't start. Try again.");
@@ -134,7 +134,7 @@ function startDevice(request: Asking, mode: "qr" | "usb"): void {
     ended ||= said.event === "done" || said.event === "error";
     if (said.event === "done") request.end({ response: said.response });
     else if (said.event === "error" && FINAL.has(said.name)) request.end(refusal(said.name, said.message), said.message);
-    else request.tell({ device: said });
+    else request.tell({ mode, device: said });
   });
   child.once("close", () => {
     if (request.device !== child) return;

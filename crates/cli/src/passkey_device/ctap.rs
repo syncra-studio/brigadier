@@ -177,8 +177,14 @@ impl Asked {
         })
     }
 
-    /// The device's answer as the page gets it. `transports` are how the site can ask for the passkey again.
-    pub fn answer(&self, reply: &[u8], transports: &[&str]) -> Result<Value, Refusal> {
+    /// The device's answer as the page gets it. `transports` are how the site can ask for the passkey again, and
+    /// `discoverable` whether a new one was asked to sign in by itself.
+    pub fn answer(
+        &self,
+        reply: &[u8],
+        transports: &[&str],
+        discoverable: bool,
+    ) -> Result<Value, Refusal> {
         let unread = || failed("The device's answer can't be read.");
         let reply = decode(reply).ok_or_else(unread)?;
         let mut data = bytes(at(&reply, 2)).ok_or_else(unread)?.to_vec();
@@ -235,7 +241,7 @@ impl Asked {
             alg,
             spki,
             transports,
-            extensions: self.ask.created_extensions(self.discoverable()),
+            extensions: self.ask.created_extensions(discoverable),
         };
         Ok(created(&new, &self.client_data))
     }

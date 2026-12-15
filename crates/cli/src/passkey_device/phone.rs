@@ -253,7 +253,7 @@ pub fn answer(rt: &Runtime, asked: &Asked) -> Result<Value, Refusal> {
     }
     let _ = socket.close(None);
     match reply.split_first() {
-        Some((0, answer)) => asked.answer(answer, &["hybrid", "internal"]),
+        Some((0, answer)) => asked.answer(answer, &["hybrid", "internal"], asked.discoverable()),
         Some((status, _)) => Err(asked.refused(*status)),
         None => Err(lost()),
     }

@@ -5,15 +5,15 @@ import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { loadVault, type VaultPasskey } from "../settings/vault-modals";
+import { unseenBy } from "./agent-load";
 import { guestPage } from "./layer";
-import { isDriven } from "./pause";
 
 export type PasskeyWay = "vault" | "qr" | "usb";
 type Failure = { name: string; message: string };
 type Options = { rp?: { id?: string }; rpId?: string; user?: { name: string }; authenticatorSelection?: { authenticatorAttachment?: string } };
 type Request = { create: boolean; origin: string; topOrigin?: string; options: Options };
 type DeviceEvent = { event: "qr"; svg: string } | { event: "status"; status: string; message?: string } | ({ event: "error" } & Failure);
-type Seen = { requestId: number } & ((Request & { from: number; touchId: boolean }) | { gone: true; message?: string } | { device: DeviceEvent });
+type Seen = { requestId: number } & ((Request & { from: number; touchId: boolean }) | { gone: true; message?: string } | { device: DeviceEvent; mode: PasskeyWay });
 
 /** A page's request as its card shows it. */
 export type PasskeyAsk = Request & {
@@ -65,9 +65,9 @@ async function vault(verb: "look" | "create" | "get", request: Request, more: ob
 const early = new Set<number>();
 
 async function asked(id: number, { from, touchId, ...request }: Request & { from: number; touchId: boolean }): Promise<void> {
-  // None for a tab under an agent's shield: a passkey is only ever the user's own to give.
+  // None for a page an agent holds or keeps unseen: a passkey is only ever the user's own to give.
   const tab = guestPage(from)?.dataset.tab;
-  if (!tab || isDriven(tab)) return void (await refuse(id));
+  if (!tab || unseenBy(tab)) return void (await refuse(id));
   const { create, origin, topOrigin, options } = request;
   const ways: PasskeyWay[] = WINDOWS ? [] : ["qr", "usb"];
   let passkeys: VaultPasskey[] = [];
@@ -86,6 +86,8 @@ async function asked(id: number, { from, touchId, ...request }: Request & { from
     else if (answer && !usable && (create || answer.passkeys.length > 0)) why = "This site wants Touch ID for Brigadier Vault's passkeys, and it isn't available here.";
   }
   if (early.delete(id)) return;
+  // An agent took the tab meanwhile.
+  if (!guestPage(from)) return void (await refuse(id));
   // Nothing of Brigadier's to choose: Windows asks with its own window.
   if (WINDOWS && ways.length === 0) return void (await finish(id, { native: true }));
   const wantsKey = create && options.authenticatorSelection?.authenticatorAttachment === "cross-platform";
@@ -99,7 +101,9 @@ shell?.onGuestPasskey?.((seen) => {
     else early.add(id);
     if (seen.message) showToast(seen.message, { tone: "error" });
   } else if ("device" in seen) {
-    const { device } = seen;
+    const { device, mode } = seen;
+    // Sent before the user chose another way.
+    if (asks.get().find((ask) => ask.id === id)?.way !== mode) return;
     if (device.event === "qr") change(id, { svg: device.svg });
     else if (device.event === "status") change(id, { status: device.status, message: device.message });
     else change(id, { error: device, status: undefined });
