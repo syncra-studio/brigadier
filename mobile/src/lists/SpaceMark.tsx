@@ -1,10 +1,11 @@
-// Space badge (emoji, glyph, or tinted initials) + floating Liquid Glass bottom Space dock with 120fps sliding indicator.
+// Space badge (image, emoji, glyph, or tinted initials) + floating Liquid Glass bottom Space dock with 120fps sliding indicator.
 import { useEffect, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle } from "@expo/ui/swift-ui";
 import { accessibilityLabel, aspectRatio, frame, resizable } from "@expo/ui/swift-ui/modifiers";
+import { projectInitials } from "../../../app/shared/rows";
 import type { Space } from "../../../app/shared/spaces";
 import {
   BarChart, Bell, Bolt, Bug, Chat, Code, ComposeEditSquare, Cursor, Desktop, Document, Folder, Globe, House, Key,
@@ -18,6 +19,7 @@ import { haptic } from "../haptics";
 import type { ListedProject } from "../mac/mac";
 import { color, fontWeight, opacity, space as sp } from "../theme";
 import { INBOX_SPACE, spaceTintColor } from "./ground";
+import { LogoImage, useLogo } from "./rows";
 import { setView, type View as ListView } from "./view";
 
 export const SPACE_GLYPHS: Record<string, React.ComponentType<{ width?: number; height?: number; color?: string }>> = {
@@ -31,18 +33,14 @@ const SLOT_W = 38;
 const SLOT_GAP = 4;
 const SLOT_STEP = SLOT_W + SLOT_GAP;
 
-export function spaceInitials(name: string): string {
-  const words = name.trim().split(/[\s\-_]+/).filter(Boolean);
-  if (!words.length) return "SP";
-  if (words.length >= 2) return `${words[0]![0] ?? ""}${words[1]![0] ?? ""}`.toUpperCase();
-  return words[0]!.slice(0, 2).toUpperCase();
-}
-
-export function SpaceMark({ space, size = 20 }: { space: Pick<Space, "name" | "icon" | "colour">; size?: number }) {
+/** A space's badge, the desktop's SpaceMark: its picked image, its emoji, one of our icons or its initials on its colour. */
+export function SpaceMark({ space, size = 20 }: { space: Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string }; size?: number }) {
   const icon = space.icon;
+  const logo = useLogo(space.id !== undefined && icon?.startsWith("image:") ? { id: space.id, icon, mac: space.mac } : undefined);
+  if (logo) return <LogoImage logo={logo} size={size} />;
   if (icon?.startsWith("emoji:")) {
     return (
-      <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28) }]}>
+      <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: color.fill }]}>
         <Text style={{ fontSize: Math.round(size * 0.78), lineHeight: size, textAlign: "center" }}>{icon.slice(6)}</Text>
       </View>
     );
@@ -63,7 +61,7 @@ export function SpaceMark({ space, size = 20 }: { space: Pick<Space, "name" | "i
   return (
     <View style={[s.badge, { width: size, height: size, borderRadius: rad, backgroundColor: tile }]}>
       <Text style={[s.initials, { fontSize: Math.max(9, Math.round(size * 0.45)) }]} numberOfLines={1}>
-        {spaceInitials(space.name)}
+        {projectInitials(space.name)}
       </Text>
     </View>
   );

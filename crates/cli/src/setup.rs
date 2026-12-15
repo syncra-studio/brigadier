@@ -164,12 +164,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     return Ok(json!({"ok": true, "repo": repo}));
                 }
                 // The phone's project icon: the image the desktop shows, or null for its own tile [D27].
-                "icon" => {
-                    let icon = projects::icon::shown(data, arg(2))?.map(|(kind, bytes)| {
-                        json!({"kind": kind, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)})
-                    });
-                    return Ok(json!({"ok": true, "icon": icon}));
-                }
+                "icon" => return Ok(icon_reply(projects::icon::shown(data, arg(2))?)),
                 "drop-branches" => return branches::drop_branches(arg(2), args),
                 "put-branches" => return branches::put_branches(arg(2), args),
                 "reveal" => {
@@ -230,6 +225,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         _ => Err(io::Error::other(crate::USAGE)),
     }
+}
+
+/// An icon's image as the phone takes it, or null: it draws the initials then.
+pub(crate) fn icon_reply(icon: Option<(String, Vec<u8>)>) -> Value {
+    let icon = icon.map(|(kind, bytes)| {
+        json!({"kind": kind, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)})
+    });
+    json!({"ok": true, "icon": icon})
 }
 
 pub(crate) fn available() -> Vec<&'static dyn Adapter> {

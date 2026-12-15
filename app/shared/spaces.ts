@@ -56,6 +56,7 @@ export const newFolderId = () => fresh("f");
  *   ["space", "add", <Space json>, <project id>...]   made, those projects moved in
  *   ["space", "edit", id, <partial Space json>]
  *   ["space", "order", id...]                 ["space", "delete", id]
+ *   ["space", "icon", id]                     its picked image, for the phone: `{ ok, icon: { kind, data } | null }`
  *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
  *   ["space", "fold", <project id>, "on" | "off"]            a project's group, closed or open
  *   ["folder", "add", <{ id, name, live? } & FolderSpot json>, <chat id>...]     made holding those chats;

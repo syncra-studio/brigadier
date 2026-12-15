@@ -3,6 +3,7 @@
 // - Space: quiet + New chat row (with Add project), pinned chats/folders/projects on top (no PINNED heading), subtle hairline divider,
 //   then loose "Chats" group (when any) and each Project directly as a top-level collapsible group (no PROJECTS heading, no "No chats" clutter, no Archived clutter).
 import { isHelper, needsYou } from "../../../app/shared/rows";
+import { archivedOf, deleting } from "../../../app/shared/session/actions";
 import type { Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
 import { INBOX_SPACE } from "./ground";
@@ -149,7 +150,7 @@ export function buildSlideSections(
   const visible = rows.filter((row) => shown(row) && show(row));
   const active = visible.filter((row) => !row.snoozed);
   const snoozed = visible.filter((row) => row.snoozed).sort((a, b) => a.snoozed! - b.snoozed!);
-  const archived = rows.filter((row) => row.archived && !isHelper(row) && show(row)).sort(byTime);
+  const archived = archivedOf(rows.filter((row) => !deleting(row) && show(row)));
   const away = pc !== "all" ? everyRows.filter((row) => row.mac !== pc && connectedSet.has(row.mac) && shown(row) && needsYou(row)).sort(byTime) : [];
 
   if (needle) {

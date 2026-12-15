@@ -6,7 +6,7 @@
 use super::{dir, err, logo};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The sidebar's tile colours (app/ui sidebar/row.tsx TAGS).
@@ -172,23 +172,28 @@ fn read(from: &Path) -> io::Result<Vec<u8>> {
 pub fn shown(data: &Path, id: &str) -> io::Result<Option<(String, Vec<u8>)>> {
     let project = super::get(data, id)?;
     let file = match project.icon.as_deref() {
-        Some(icon) => match icon.strip_prefix("image:") {
-            Some(name) if name.starts_with("icon-") && !name.contains(['/', '\\']) => {
-                Some(dir(data, id).join(name))
-            }
-            _ => None,
-        },
+        Some(icon) => picked(&dir(data, id), icon),
         None => logo::find(&fs::canonicalize(&project.folder)?),
     };
-    let Some(file) = file else { return Ok(None) };
+    Ok(file.and_then(|f| load(&f)))
+}
+
+/// The file of an `image:<file>` icon copied into `dir`, a project's or a space's own folder.
+pub fn picked(dir: &Path, icon: &str) -> Option<PathBuf> {
+    let name = icon.strip_prefix("image:")?;
+    (name.starts_with("icon-") && !name.contains(['/', '\\'])).then(|| dir.join(name))
+}
+
+/// An image's kind (its extension) and bytes. Gone since, or too big to send: none, its initials
+/// then, as the desktop's 404.
+pub fn load(file: &Path) -> Option<(String, Vec<u8>)> {
     let kind = (file.extension().and_then(|e| e.to_str()))
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    // Gone since, or too big to send: its initials, as the desktop's 404.
-    Ok(read(&file)
+    read(file)
         .ok()
         .filter(|b| b.len() as u64 <= IMAGE_BYTES)
-        .map(|b| (kind, b)))
+        .map(|b| (kind, b))
 }
 
 /// Whether `bytes` are the image their extension says: its magic bytes, an SVG's root element.

@@ -1,9 +1,10 @@
-// Space tint & frame-ground gradients matching desktop app/ui/src/theme.css (lines 1919-1961, 3009-3016).
+// Space tint & ground gradients: the desktop's frame-ground, [data-tint] and space-tint (app/ui/src/theme.css), in numbers.
 // Zero raw hex literals: every colour is derived from theme.css tokens (color.ground, color.background, color.tag1..10).
 import { useId, useSyncExternalStore } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { hueOf } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
 import type { Space } from "../../../app/shared/spaces";
 import { computers } from "../mac/mac";
@@ -33,16 +34,12 @@ export const TAG_COLORS: readonly string[] = Object.keys(color)
   .filter((name) => name.startsWith("tile") && name !== "tileInk")
   .map((name) => color[name]!);
 
-export function hashName(name: string): number {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
-  return Math.abs(h) % TAG_COLORS.length;
-}
+/** A Space's place in TAG_COLORS: its picked colour, else its name's, as the desktop's tintOf. */
+export const tintOf = (space: Pick<Space, "name" | "colour">) => space.colour ?? hueOf(space.name, TAG_COLORS.length);
 
-/** Resolve a Space's base tag colour token (matching desktop tintOf). */
+/** A Space's colour. */
 export function spaceTintColor(space: Pick<Space, "name" | "colour">): string {
-  const idx = typeof space.colour === "number" && space.colour >= 0 && space.colour < TAG_COLORS.length ? space.colour : hashName(space.name);
-  return TAG_COLORS[idx]!;
+  return TAG_COLORS[tintOf(space)] ?? TAG_COLORS[0]!;
 }
 
 function parseColor(input: string): [number, number, number] {
@@ -77,54 +74,34 @@ function shadeHex(hex: string, pct: number): string {
   return toHex(r * t, g * t, b * t);
 }
 
-/**
- * Exact desktop frame-ground stops (app/ui/src/theme.css lines 1919-1961):
- * - Inbox / intensity 0: graphite-lifted dark ground fading cleanly to --color-ground.
- * - Tinted Space: top wash -> mid wash -> deep dark foot, scaled by space.intensity (0..100, default 100).
- */
-export function groundStops(space: Pick<Space, "name" | "colour" | "intensity"> | null | undefined) {
-  const ground = color.ground;
-  const graphite = color.groundGraphite;
-  const intensity = space ? (space.intensity ?? 100) / 100 : 0;
-  if (!space || intensity <= 0.01) {
-    return {
-      top: mixHex(graphite, ground, 22),
-      mid: mixHex(graphite, ground, 14),
-      low: mixHex(graphite, ground, 5),
-      foot: ground,
-    };
-  }
-  const tint = spaceTintColor(space);
-  const deep = shadeHex(tint, 54);
-  return {
-    top: mixHex(deep, ground, 44 * intensity),
-    mid: mixHex(deep, ground, 24 * intensity),
-    low: mixHex(deep, ground, 10 * intensity),
-    foot: mixHex(deep, ground, 4 * intensity),
-  };
-}
+type Tinted = Pick<Space, "name" | "colour" | "intensity"> | null | undefined;
 
-/** Exact desktop --tint-ground for Thread / New chat pages: 3% space tint over --color-background. */
-export function pageTint(space: Pick<Space, "name" | "colour" | "intensity"> | null | undefined): string {
-  if (!space) return color.background;
-  const intensity = (space.intensity ?? 100) / 100;
-  if (intensity <= 0.01) return color.background;
-  return mixHex(spaceTintColor(space), color.background, 3 * intensity);
+/** The desktop's --tint: graphite for Inbox, else the space's colour eased into the ground, 45% of it at full intensity. */
+const groundTint = (space: Tinted) => (space ? mixHex(spaceTintColor(space), color.ground, 0.45 * (space.intensity ?? 100)) : color.groundGraphite);
+
+/** frame-ground's gradient, top to foot, and where each colour falls. */
+export function groundStops(space: Tinted) {
+  const tint = groundTint(space);
+  return { top: shadeHex(tint, 54), mid: mixHex(tint, color.ground, 22), foot: mixHex(tint, color.ground, 5) };
 }
+const MID = 35;
+const FOOT = 80;
+
+/** The desktop's --tint-ground, for Thread and New chat pages. */
+export const pageTint = (space: Tinted) => mixHex(groundTint(space), color.background, 8);
 
 /** Full-bleed Space ground gradient flowing seamlessly from pixel 0 behind status bar & Dynamic Island (zero seam). */
-export function SpaceGround({ space }: { space: Pick<Space, "name" | "colour" | "intensity"> | null | undefined }) {
+export function SpaceGround({ space }: { space: Tinted }) {
   const gradId = useId();
   const stops = groundStops(space);
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: stops.foot }]}>
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
         <Defs>
-          <LinearGradient id={gradId} x1="0.15" y1="0" x2="0.85" y2="1">
+          <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={stops.top} />
-            <Stop offset="0.34" stopColor={stops.mid} />
-            <Stop offset="0.68" stopColor={stops.low} />
-            <Stop offset="1" stopColor={stops.foot} />
+            <Stop offset={MID / 100} stopColor={stops.mid} />
+            <Stop offset={FOOT / 100} stopColor={stops.foot} />
           </LinearGradient>
         </Defs>
         <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradId})`} />
@@ -179,12 +156,7 @@ export function useActiveSpace(): Pick<Space, "name" | "colour" | "intensity"> |
  */
 export function useActiveGround() {
   const stops = groundStops(useActiveSpace());
-  const { width, height } = useWindowDimensions();
-  // The Svg's line, from 15% of the top edge to 85% of the bottom one, as a CSS angle and the places its stops fall on it.
-  const run = 0.7 * width;
-  const whole = run * width + height * height;
-  const at = (stop: number) => `${(100 * (0.15 * width * run + stop * (run * run + height * height))) / whole}%`;
-  const image = `linear-gradient(${180 - (Math.atan2(run, height) * 180) / Math.PI}deg, ${stops.top} ${at(0)}, ${stops.mid} ${at(0.34)}, ${stops.low} ${at(0.68)}, ${stops.foot} ${at(1)})`;
+  const image = `linear-gradient(180deg, ${stops.top} 0%, ${stops.mid} ${MID}%, ${stops.foot} ${FOOT}%)`;
   return { top: stops.top, style: { backgroundColor: stops.foot, experimental_backgroundImage: image } };
 }
 
