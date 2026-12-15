@@ -162,7 +162,7 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     };
     // A model picked while it runs waits for the next turn, its effort with it
     // [session-design-research D103].
-    let same = (f.models.get(backend)).is_some_and(|m| g["model"] == m.as_str());
+    let same = f.models.get(backend).map(String::as_str) == given("model").as_deref();
     let effort = match same {
         true => f.efforts.get(backend).cloned(),
         false => given("effort"),
