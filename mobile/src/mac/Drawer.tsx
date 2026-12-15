@@ -16,11 +16,12 @@ import { openFeedback } from "../feedback/Feedback";
 import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
-import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
+import { notesAsk, settingsAsk } from "../lists/Sessions";
 import { ActiveSpaceGround } from "../lists/ground";
 import { prPage } from "../prs/open";
 import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
 import { focus, macNow } from "../link";
+import { showing } from "./mac";
 import { color } from "../theme";
 
 export type Paired = { macs: Mac[]; status: Record<string, Status> };

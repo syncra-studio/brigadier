@@ -6,7 +6,7 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, House, Mcp, Moon, Stack, StickyNote, ToolsSkills, Tray } from "../icons";
+import { Clock, Folder, FolderOpen, Globe, House, Mcp, Moon, Stack, StickyNote, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -24,13 +24,12 @@ import { TabIcon, tabName } from "../shell/other-tab";
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { expanded } from "../sidebar/groups";
-import { ALL, setSpaceHere, spaceHere } from "../sidebar/here";
+import { setSpaceHere, spaceHere } from "../sidebar/here";
 import { leavePlace } from "../sidebar/in-place";
 import { PARTS, showPane } from "../sidebar/library";
 import { LiveIcon } from "../sidebar/live";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
-import { INBOX } from "../sidebar/space";
 import { SpaceMark } from "../sidebar/space-mark";
 import { editFolder, editSpace, foldProject, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
@@ -128,9 +127,9 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         if (!sidebarIs(LIBRARY_OPEN)) pressShortcut("library");
       },
     })),
-    ...[{ id: ALL, name: INBOX }, ...spaces.list]
+    ...[spaces.inbox, ...spaces.list]
       .filter((each) => each.id !== here)
-      .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: "colour" in each ? <SpaceMark space={each} /> : <Tray />, place: "Space", run: () => setSpaceHere(each.id) })),
+      .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => setSpaceHere(each.id) })),
     // The project in front first, as its General is listed with nothing typed.
     ...projects
       .toSorted((a, b) => Number(b === front) - Number(a === front))

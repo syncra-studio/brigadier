@@ -13,6 +13,8 @@ use std::{fs, io};
 const FILE: &str = "spaces.json";
 /// Proposed: a name is at most this many characters, as a project's.
 const NAME_CHARS: usize = 80;
+/// The Inbox's id, as the app names it: no space can have it.
+pub const INBOX: &str = "all";
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Space {
@@ -87,6 +89,9 @@ pub struct Saved {
     pub rev: u64,
     /// The foot's order; never empty once read.
     pub spaces: Vec<Space>,
+    /// The Inbox's look (`inbox()`), once the user changed it. Never one of `spaces`: it holds nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<Space>,
     pub folders: Vec<Folder>,
     /// Each project's space; one not here, or in a space that's gone, is in the first.
     pub projects: BTreeMap<String, String>,
@@ -204,6 +209,18 @@ impl Saved {
     /// The first space; "main" only for records never read.
     pub fn first(&self) -> &str {
         self.spaces.first().map_or("main", |s| &s.id)
+    }
+
+    /// The Inbox as it looks: the user's, else the app's own tray, with no colour.
+    pub fn inbox(&self) -> Space {
+        self.inbox.clone().unwrap_or_else(|| Space {
+            id: INBOX.into(),
+            name: "Inbox".into(),
+            icon: None,
+            colour: None,
+            intensity: None,
+            folded: false,
+        })
     }
 
     pub fn has(&self, space: &str) -> bool {

@@ -4,22 +4,22 @@ import { cx } from "../components/cx";
 import { ChevronDown } from "../icons";
 import { store } from "../onboarding/api";
 import { Skeleton } from "../components/skeleton";
-import { newChat } from "../home/start";
 import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
 import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
 import { ScheduledFolder } from "./live";
-import { Groups, type Laid, LaidGroup, layGroup, NewChatRow, QuietRow } from "./groups";
-import { ClearLine, EmptySpace, SectionLabel, type Space } from "./space";
+import { Groups, type Laid, LaidGroup, layGroup, NewChatRow } from "./groups";
+import { ClearLine, SectionLabel, type Space } from "./space";
 import { ALL } from "./here";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import { newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
- * One slide of the sidebar's track: the Inbox, every chat by what needs you, each badged with its space; or one of the
+ * One slide of the sidebar's track: the Inbox, the pinned and New chat, then every chat by what needs you, each badged with
+ * its space; or one of the
  * user's spaces, the Groups layout (the pinned over the Clear line: chats, whole projects and folders; New chat with Add project at its end; Chats while
  * it has any, each project a group), or while it holds nothing, New chat alone.
  */
@@ -92,7 +92,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
   const onNewSpace = () => newSpace(slides.flatMap((slide) => (slide.space ? [slide.space] : [])));
   return (
     <SpaceContextMenu
-      space={space}
+      space={space ?? each.inbox}
       only={only}
       onNewSpace={onNewSpace}
       render={<div data-space-id={each.id} data-space-active={here || undefined} inert={!here} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4" />}
@@ -101,45 +101,39 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
         {loading ? (
           <Loading />
         ) : !space ? (
-          each.rows.length === 0 ? (
-            <>
-              <EmptySpace />
-              <ScheduledFolder space={ALL} />
-            </>
-          ) : (
-            <>
-              {/* Pinned chats sit under the header here too, each with its space's badge. */}
-              {pinned.length > 0 && (
-                <ul {...drop("pin", [], true, undefined, undefined, pinned)} className="sidebar-drop flex flex-col gap-px">
-                  {pinned.map((item) => "row" in item && row(item.row, true))}
+          <>
+            {/* Pinned chats sit under the header here too, each with its space's badge. */}
+            {pinned.length > 0 && (
+              <ul {...drop("pin", [], true, undefined, undefined, pinned)} className="sidebar-drop flex flex-col gap-px">
+                {pinned.map((item) => "row" in item && row(item.row, true))}
+              </ul>
+            )}
+            <NewChatRow />
+            {each.rows.length === 0 && <p role="status" className="px-2 pt-1.5 text-2xs text-faint-foreground">Every chat from all your spaces shows up here. The ones that need you come first.</p>}
+            <ScheduledFolder space={ALL} />
+            {sections.map(([title, items]) => items.length > 0 && (
+              <section key={title}>
+                <SectionLabel>{title}</SectionLabel>
+                <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
+                  {items.map((item) => row(item, true))}
                 </ul>
-              )}
-              <ScheduledFolder space={ALL} />
-              {sections.map(([title, items]) => items.length > 0 && (
-                <section key={title}>
-                  <SectionLabel>{title}</SectionLabel>
-                  <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
-                    {items.map((item) => row(item, true))}
-                  </ul>
-                </section>
-              ))}
-              {snoozed.length > 0 && (
-                <section>
-                  <button type="button" data-nav-row aria-expanded={snoozeOpen} onClick={() => snoozedOpen.set(!snoozeOpen)} className="flex w-full rounded-row focus-visible:focus-ring">
-                    <SectionLabel>
-                      <span className="flex items-center gap-1">
-                        Snoozed
-                        <span className="font-normal tracking-normal">{snoozed.length}</span>
-                        <ChevronDown className={cx("size-3 transition-transform", !snoozeOpen && "-rotate-90")} />
-                      </span>
-                    </SectionLabel>
-                  </button>
-                  {snoozeOpen && <ul className="flex flex-col gap-px">{snoozed.map((item) => row(item, true))}</ul>}
-                </section>
-              )}
-              <QuietRow onClick={newChat}>New chat</QuietRow>
-            </>
-          )
+              </section>
+            ))}
+            {snoozed.length > 0 && (
+              <section>
+                <button type="button" data-nav-row aria-expanded={snoozeOpen} onClick={() => snoozedOpen.set(!snoozeOpen)} className="flex w-full rounded-row focus-visible:focus-ring">
+                  <SectionLabel>
+                    <span className="flex items-center gap-1">
+                      Snoozed
+                      <span className="font-normal tracking-normal">{snoozed.length}</span>
+                      <ChevronDown className={cx("size-3 transition-transform", !snoozeOpen && "-rotate-90")} />
+                    </span>
+                  </SectionLabel>
+                </button>
+                {snoozeOpen && <ul className="flex flex-col gap-px">{snoozed.map((item) => row(item, true))}</ul>}
+              </section>
+            )}
+          </>
         ) : (
           <>
             <SpacesHint only={only} name={space.name} />

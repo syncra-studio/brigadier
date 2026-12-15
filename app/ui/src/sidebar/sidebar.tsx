@@ -23,9 +23,10 @@ import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
-import { SessionRowItem, tintOf, TAGS } from "./row";
+import { SessionRowItem } from "./row";
 import { lay, Slide, snoozedOpen } from "./slide";
 import { ALL, finished, type Space, TopPill } from "./space";
+import { spaceTint } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, rowMove, SPRINGS } from "./motion";
@@ -138,7 +139,7 @@ export function AppSidebar({
     const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
     const hidden = (row: SessionRow) => row.project !== null && !listed.some((each) => each.id === row.project);
     return [
-      { id: ALL, rows: all.filter((row) => listedIn("inbox", row)) },
+      { id: ALL, inbox: seen.inbox, rows: all.filter((row) => listedIn("inbox", row)) },
       ...(draft ? [...seen.list, draft] : seen.list).map((each) => ({
         id: each.id,
         space: each,
@@ -190,8 +191,9 @@ export function AppSidebar({
   const tintAt = useCallback(
     (index: number) => {
       if (index === slides.length) return cssTint(nextProjectTint(seen.list));
-      const own = slides[index]?.space;
-      return own ? cssTint(tintOf(own), own.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
+      const own = slides[index]?.space ?? slides[index]?.inbox;
+      const hue = own && spaceTint(own);
+      return hue !== undefined ? cssTint(hue, own!.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
     [slides, seen.list, cssTint],
   );
@@ -430,7 +432,7 @@ export function AppSidebar({
               </div>
             </div>
             {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
-            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space} projects={projects} seen={seen} />}
+            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space ?? current.inbox} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
             spaces={slides}

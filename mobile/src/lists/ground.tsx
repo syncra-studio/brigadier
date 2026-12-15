@@ -1,13 +1,13 @@
 // Space tint & ground gradients: the desktop's frame-ground, [data-tint] and space-tint (app/ui/src/theme.css), in numbers.
 // Zero raw hex literals: every colour is derived from theme.css tokens (color.ground, color.background, color.tag1..10).
-import { useId, useSyncExternalStore } from "react";
+import { useId, useMemo, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { hueOf } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
-import type { Space } from "../../../app/shared/spaces";
-import { computers } from "../mac/mac";
+import { INBOX, type Space } from "../../../app/shared/spaces";
+import { computers, showing } from "../mac/mac";
 import { color } from "../theme";
 
 /** Active slide on the mobile list: Inbox ("__all__") or `${mac}:${space.id}` for a specific Space. */
@@ -28,6 +28,23 @@ activeSpace.subscribe(() => {
     localStorage.setItem(SPACE_KEY, activeSpace.get());
   } catch {}
 });
+
+/** The computer whose Inbox look shows: the picked one, on All computers the first whose Inbox was changed. */
+const inboxMac = () =>
+  showing.get() !== "all"
+    ? showing.get()
+    : Object.entries(computers.get()).find(([, { inbox }]) => inbox && (inbox.icon || inbox.colour != null || inbox.name !== INBOX.name))?.[0];
+
+/** The Inbox's name, icon and colour as its settings on the computer have them. */
+export function useInboxLook(): Space & { mac?: string } {
+  useSyncExternalStore(showing.subscribe, showing.get);
+  const mac = useSyncExternalStore(computers.subscribe, inboxMac);
+  const look = useSyncExternalStore(computers.subscribe, () => (mac ? computers.get()[mac]?.inbox : undefined)) ?? INBOX;
+  return useMemo(() => ({ ...look, mac }), [look, mac]);
+}
+
+/** What the Inbox's ground is tinted by: nothing till a colour is picked. */
+const worn = (inbox: Space) => (inbox.colour == null ? null : inbox);
 
 /** The 10 desktop Space/Project palette tokens in theme.css's exact order (matching rows.tsx TILES). */
 export const TAG_COLORS: readonly string[] = Object.keys(color)
@@ -76,7 +93,7 @@ function shadeHex(hex: string, pct: number): string {
 
 type Tinted = Pick<Space, "name" | "colour" | "intensity"> | null | undefined;
 
-/** The desktop's --tint: graphite for Inbox, else the space's colour eased into the ground, 45% of it at full intensity. */
+/** The desktop's --tint: graphite with none (the Inbox till it has a colour), else the space's colour eased into the ground, 45% of it at full intensity. */
 const groundTint = (space: Tinted) => (space ? mixHex(spaceTintColor(space), color.ground, 0.45 * (space.intensity ?? 100)) : color.groundGraphite);
 
 /** frame-ground's gradient, top to foot, and where each colour falls. */
@@ -124,18 +141,20 @@ function GroundLayer({ space, index, progress }: { space: Space | null; index: n
 
 /** Real-time 120fps crossfading Space ground behind the swipeable pager (matches desktop smooth space tint transition). */
 export function SpaceGroundPager({ slides, progress }: { slides: readonly (Space | null)[]; progress: SharedValue<number> }) {
+  const inbox = worn(useInboxLook());
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color.ground }]}>
       {slides.map((space, index) => (
-        <GroundLayer key={space ? space.id : "__inbox__"} space={space} index={index} progress={progress} />
+        <GroundLayer key={space ? space.id : "__inbox__"} space={space ?? inbox} index={index} progress={progress} />
       ))}
     </View>
   );
 }
 
-/** Resolves the active Space (or null for Inbox) from `activeSpace` + `computers` with narrow subscriptions. */
+/** Resolves the active Space (the Inbox: its look, or null with no colour) from `activeSpace` + `computers` with narrow subscriptions. */
 export function useActiveSpace(): Pick<Space, "name" | "colour" | "intensity"> | null {
   const key = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
+  const inbox = useInboxLook();
   const found = useSyncExternalStore(computers.subscribe, () => {
     if (key === INBOX_SPACE) return null;
     const at = key.indexOf(":");
@@ -143,7 +162,7 @@ export function useActiveSpace(): Pick<Space, "name" | "colour" | "intensity"> |
     const [mk, sid] = [key.slice(0, at), key.slice(at + 1)];
     return computers.get()[mk]?.spaces?.find((s) => s.id === sid) ?? null;
   });
-  if (key === INBOX_SPACE) return null;
+  if (key === INBOX_SPACE) return worn(inbox);
   const at = key.indexOf(":");
   if (at <= 0) return null;
   return found ?? (key.slice(at + 1) === "main" ? { name: "Default", colour: 4, intensity: 100 } : null);

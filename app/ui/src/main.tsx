@@ -60,10 +60,9 @@ import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, Sett
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { tintOf } from "./sidebar/row";
+import { spaceTint } from "./sidebar/space-mark";
 import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
-import { INBOX } from "./sidebar/space";
 import { Library, useLibrary } from "./sidebar/library";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
@@ -246,7 +245,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   const draft = draftSpace.use();
   const old = projects?.find((project) => project.id === kept);
   const space = kept === ALL ? ALL : draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
-  const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  const here = space === ALL ? seen.inbox : draft?.id === space ? draft : seen.list.find((each) => each.id === space);
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
@@ -281,7 +280,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
   const home = active === null;
-  useWindowShows(active, here?.name ?? INBOX, home ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(active, here?.name ?? "", home ? "New chat" : titled?.title || "Untitled");
   // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
@@ -294,7 +293,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn ? tintOf(worn) : undefined} data-intensity={worn?.intensity ?? undefined} data-library={pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
