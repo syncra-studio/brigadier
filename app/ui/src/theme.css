@@ -1282,6 +1282,15 @@
   left: calc(attr(data-x type(<number>), 0) * 100%);
   top: calc(attr(data-y type(<number>), 0) * 100cqw);
 }
+/* A mockup's live page, laid out at its saved picture's size and drawn to fill `device-point-plane`'s box in
+   `device-pips` (mockup/tab.tsx). */
+@utility mockup-page {
+  width: attr(data-width px, 100%);
+  height: attr(data-height px, 100%);
+  max-width: none;
+  transform-origin: 0 0;
+  scale: min(tan(atan2(100cqw, attr(data-width px, 1px))), tan(atan2(100cqh, attr(data-height px, 1px))));
+}
 /* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
    at most 62vh tall: the field and Send stay in view under it. */
 @utility feedback-shot {

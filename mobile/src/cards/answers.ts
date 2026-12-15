@@ -44,10 +44,16 @@ export function settle(session: string, card: Card, reply: Frame) {
   put(session, card.id, { card, error });
 }
 
-/** A one-time answer, straight through (`brigadier answer`). */
-export async function send(session: string, card: Card, args: string[]) {
+/** Nothing took the answer, as its card closed first. A reply lost on the way isn't this: the answer may have been taken. */
+const closedFirst = (reply: Frame) => reply.error === "Not from the phone" || reply.error === "not_running" || (reply.error === "not_pending" && reply.why !== "uncertain");
+
+/** A one-time answer, straight through (`brigadier answer`). With `onStale`, one whose card closed first goes there instead. */
+export async function send(session: string, card: Card, args: string[], onStale?: () => void) {
   begin(session, card);
-  settle(session, card, await ask({ op: "run", args }).catch(() => ({ ok: false, error: "closed" })));
+  const reply: Frame = await ask({ op: "run", args }).catch(() => ({ ok: false, error: "closed" }));
+  if (!onStale || !closedFirst(reply)) return settle(session, card, reply);
+  forget(session, card.id);
+  onStale();
 }
 
 /** Drops what is no longer needed: a taken answer once Rust stops listing its card, or a refused one dismissed. */
