@@ -262,7 +262,7 @@ pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Sp
     run.branch = f.branching.contains(backend);
     if let Some(e) = f.efforts.get(backend) {
         run.effort = Some(e.clone());
-    } else if backend != spec.backend {
+    } else if backend != spec.backend || f.models.contains_key(backend) {
         run.effort = None;
     }
     // As the app last set it for that agent, else as the session started.

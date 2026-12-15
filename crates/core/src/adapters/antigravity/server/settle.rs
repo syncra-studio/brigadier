@@ -173,6 +173,7 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     st.running.retain(|id| st.open_bg.contains(id));
     st.schedules.retain(|id| st.open_bg.contains(id));
     let clean = end["ok"] != false;
+    super::steer::yielded(st);
     emit("brigadier.turn_end", end);
     if !st.open_bg.is_empty() {
         let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();

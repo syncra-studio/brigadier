@@ -113,9 +113,9 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Another agent or login picked, or a model or effort the child wasn't given, while the turn
-/// runs: what waits starts the next turn on it, never goes into this one [D90, D129].
-/// As a launch reads it: Routing's rules applied, so a capped effort is no change.
+/// Another agent or login picked, or a model the child wasn't given, while the turn runs: what
+/// waits starts the next turn on it, never goes into this one [D90, D129]. A new effort holds
+/// nothing back: the child has it already, or takes it with its next turn.
 fn picks_next(spec: &core::Spec) -> bool {
     let Ok(f) = core::fold(&spec.dir, true).map(|f| f.fold) else {
         return false;
@@ -125,7 +125,6 @@ fn picks_next(spec: &core::Spec) -> bool {
     let given = |k: &str| f.given.as_ref().and_then(|g| g[k].as_str());
     let differs = next.filter(|_| f.given.is_some()).is_some_and(|n| {
         given("model") != n.model.as_deref()
-            || given("effort") != n.effort.as_deref()
             || f.given.as_ref().is_some_and(|g| g["fast"] == true) != n.fast
     });
     f.picked.is_some() || differs
