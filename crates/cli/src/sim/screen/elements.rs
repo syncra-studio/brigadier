@@ -17,6 +17,9 @@ pub(super) struct Elements {
 /// The helper's words when the simulator names no front app (elements.swift).
 const NO_FRONT: &str = "No app is in front";
 const NO_FRONT_HELP: &str = "No app is in front on the simulator, or its accessibility didn't answer. On the Home screen, start one with `brigadier sim launch <bundle id>` or `brigadier sim open <url>`. If an app is open, snapshot again; if this keeps happening, shut the device down and boot it again.";
+/// How long no app may be in front before the helper is taken for stale: a first launch on a busy
+/// Mac took up to 12 s.
+const FRONT_WAIT: Duration = Duration::from_secs(15);
 
 /// The front app's visible elements, without changing any agent's refs.
 pub(super) fn elements(
@@ -39,13 +42,22 @@ pub(super) fn elements(
     let r = match &d.serial {
         Some(s) if d.android() => layout::read(data, s, by)?,
         _ => match ax() {
-            // No front app twice in a row while one shows: the helper's accessibility link went
-            // stale (a CoreSimulator restart, an earlier daemon's helper); a fresh helper reads it.
+            // A cold app's slow first launch names no front app for seconds. None for FRONT_WAIT while
+            // one shows: the helper's accessibility link went stale (a CoreSimulator restart, an
+            // earlier daemon's helper); a fresh helper reads it, but drops every live view.
             Err(e) if e.starts_with(NO_FRONT) && by.is_none() => {
-                std::thread::sleep(Duration::from_secs(1));
-                match ax() {
-                    Err(e) if e.starts_with(NO_FRONT) && helper::restart_ios() => ax(),
-                    got => got,
+                let until = Instant::now() + FRONT_WAIT;
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    match ax() {
+                        Err(e) if e.starts_with(NO_FRONT) => {
+                            if Instant::now() < until {
+                                continue;
+                            }
+                            break if helper::restart_ios() { ax() } else { Err(e) };
+                        }
+                        got => break got,
+                    }
                 }
             }
             got => got,
