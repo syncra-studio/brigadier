@@ -1,4 +1,3 @@
-import { useSortable } from "@dnd-kit/react/sortable";
 import { cloneElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, useState } from "react";
 
 import { shownAddress } from "../browser/address";
@@ -17,8 +16,9 @@ import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
 import { useNoteEmoji, useNoteTitle } from "./note-tab";
-import { SLIDE, TabGroupItems } from "./tab-group";
-import { HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
+import { endOf } from "./tab-drag";
+import { TabGroupItems } from "./tab-group";
+import { groupOf, HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
 
 /** A file tab is named by its file, a PR tab by its number; a Review or Agents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
@@ -33,7 +33,7 @@ export function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
 }
 
 /** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu; `classes`, another bar's look for its parts. */
-export function TabFace({ id, name, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, color, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; color?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+export function TabFace({ id, name, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, color, group, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; color?: string | undefined; group?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}
@@ -44,6 +44,7 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
       data-separator={separator || undefined}
       data-closing={closing || undefined}
       data-group-color={color}
+      data-end={group && endOf(group)}
       data-folded={folded || undefined}
       aria-hidden={closing || folded || undefined}
       inert={closing || folded}
@@ -90,12 +91,11 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
 }
 
 /**
- * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle, as a button inside a sortable won't start one otherwise; Alt+←/→ moves it from the keyboard.
- * In an agent's `group`, its colour's line under it; folded, it shrinks away (tab-bar.tsx's GroupChip).
+ * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
+ * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
  */
-export function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
+export function OtherTab({ owner, tab, onStep, selected, separator, closing, entering, order, onClose, group }: { owner: string; tab: Tab; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; onClose: () => void; group?: TabGroup | undefined }) {
   const folded = Boolean(group?.folded);
-  const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing || folded, transition: SLIDE });
   // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
@@ -136,8 +136,7 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
       italic={tab.preview}
       folded={folded}
       color={group?.color}
-      sortRef={ref}
-      handleRef={handleRef}
+      group={group && groupOf(tab)}
       onSelect={() => selectTab(owner, tab.id)}
       onClose={onClose}
       onDoubleClick={() => tab.preview && keepTab(owner, tab.id)}
