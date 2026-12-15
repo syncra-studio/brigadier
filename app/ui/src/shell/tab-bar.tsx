@@ -319,7 +319,7 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   // The group chips' room, which comes out of the strip's tabs' shares: the front one's width counts it (session-tab).
   useLayoutEffect(() => {
     const chips = [...(strip.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]') ?? [])];
-    const measure = () => list.current?.style.setProperty("--chips", `${chips.reduce((sum, chip) => sum + chip.offsetWidth, 0)}px`);
+    const measure = () => list.current?.setAttribute("data-chips", String(chips.reduce((sum, chip) => sum + chip.offsetWidth, 0)));
     const observer = new ResizeObserver(measure);
     chips.forEach((chip) => observer.observe(chip));
     measure();
