@@ -72,6 +72,8 @@ export function commandsNow(rows: SessionRow[], project: Project | undefined, sp
     press("new-note", "New note", "write"),
     { id: "new-folder", title: "New folder", also: "group chats", run: () => void askFolder.dispatchEvent(new Event("ask")) },
     ...(here && here !== ALL ? [press("clear", "Clear finished chats", "archive space")] : []),
+    press("previous-space", "Previous space", "left"),
+    press("next-space", "Next space", "right"),
     ...[{ id: ALL, name: INBOX }, ...spaces]
       .filter((each) => each.id !== here)
       .map((each) => ({ id: `space:${each.id}`, title: `Switch to ${each.name}`, also: "space go", icon: "colour" in each ? <SpaceMark space={each} /> : <Tray />, run: () => setSpaceHere(each.id) })),

@@ -326,6 +326,10 @@ export function AppSidebar({
       };
       // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
       const digit = Number(event.code.slice(-1));
+      const stepSpace = (by: number) => {
+        const to = cur.slides[cur.slides.indexOf(cur.current) + by];
+        if (to) pickSpace(to.id);
+      };
       const nth = cur.order[digit - 1];
       const action = Object.entries({
         "next-waiting": nextNeedingYou,
@@ -333,6 +337,8 @@ export function AppSidebar({
         "previous-session": () => step(-1),
         "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
+        "previous-space": () => stepSpace(-1),
+        "next-space": () => stepSpace(1),
         clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         "focus-sidebar": () => focusRows(),

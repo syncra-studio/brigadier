@@ -83,8 +83,8 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
         xterm.clear();
         return false;
       }
-      // xterm sends ⌃3 to ⌃8 to the shell as control characters: they show a space, as everywhere.
-      if (matches(event, "show-space")) return false;
+      // xterm sends ⌃3 to ⌃8, and Alt with an arrow, to the shell: they show a space, as everywhere.
+      if (["show-space", "previous-space", "next-space"].some((id) => matches(event, id))) return false;
       return true;
     });
     const keys = xterm.onData((bytes) => {
