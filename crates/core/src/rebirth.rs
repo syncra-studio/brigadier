@@ -16,7 +16,7 @@ pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
 
-/// The line a conversation is compacted or reborn at, after a turn ends: 115k tokens (or 60% of a
+/// The line a conversation is compacted or reborn at, after a turn ends: 150k tokens (or 60% of a
 /// smaller window) for deterministic skeleton renewal; 200k / 70% for the legacy note.
 /// `BRIGADIER_REBIRTH_AT` overrides it for drills.
 pub fn threshold(window: Option<u64>) -> u64 {
@@ -27,13 +27,13 @@ pub fn threshold(window: Option<u64>) -> u64 {
         return at;
     }
     if crate::handoff::skeleton::on() {
-        return window.map_or(115_000, |w| (w / 10 * 6).min(115_000));
+        return window.map_or(150_000, |w| (w / 10 * 6).min(150_000));
     }
     window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
-/// past the line: ~160k (never above 85% of a smaller window) for skeleton renewal, or 1.2 × line
+/// past the line: ~195k (never above 85% of a smaller window) for skeleton renewal, or 1.2 × line
 /// (never above 90%) for legacy mode.
 pub fn ceiling(window: Option<u64>) -> u64 {
     let t = threshold(window);
@@ -55,7 +55,8 @@ fn idle_renew_ms() -> u64 {
         .unwrap_or(IDLE_RENEW_MS)
 }
 
-/// Soft ceiling for lull renewal (85k default, or 45% of a smaller window); disabled when
+/// Soft ceiling for lull renewal (150k default, the line itself, or 45% of a smaller window; at 85k
+/// an Opus drill renewed three times as often and cost a quarter more for the same recall); disabled when
 /// `BRIGADIER_REBIRTH_AT` is set unless `BRIGADIER_LULL_AT` is also set.
 fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
     if !crate::handoff::skeleton::on() {
@@ -74,7 +75,7 @@ fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
     let w = c["window"]
         .as_u64()
         .or_else(|| listed(spec, f, backend(spec, f), None));
-    Some(w.map_or(85_000, |w| (w * 45 / 100).min(85_000)))
+    Some(w.map_or(150_000, |w| (w * 45 / 100).min(150_000)))
 }
 
 /// True when the session is at a clean quiescence point between tasks: no live subagents/wakes,
@@ -168,7 +169,7 @@ pub fn compacting(f: &Fold) -> bool {
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
-/// at a clean lull past the 85k soft ceiling, or after >= 55 min idle past the 60k floor.
+/// at a clean lull past the soft ceiling, or after >= 55 min idle past the 60k floor.
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
     if step(spec, f) == Some("rebirth") || idle_expired(spec, f) {
         return true;

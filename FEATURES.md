@@ -113,8 +113,8 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 ## Sessions that never end
 
-A chat never hits a context wall, and does it better than any of them. When context fills up (115k tokens
-or 60% of a smaller window, 85k at a clean lull, or 60k after roughly an hour idle), Brigadier renews
+A chat never hits a context wall, and does it better than any of them. When context fills up (150k tokens,
+or 45% to 60% of a smaller window, or 60k after roughly an hour idle), Brigadier renews
 **silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
 straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
 divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool

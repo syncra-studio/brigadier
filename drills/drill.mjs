@@ -1423,7 +1423,7 @@ async function rebirthDrill() {
 }
 
 // Default deterministic skeleton renewal on the fake: no summary turn, no stacked compaction,
-// renews with the next real input past 115k (or 85k at a clean lull, or 60k after >=55m idle),
+// renews with the next real input past 150k (or 45% of a smaller window at a clean lull, or 60k after >=55m idle),
 // keeps one-word replies verbatim, strips tool outputs to one-line receipts, and recovers rules +
 // state after an emergency CLI compaction.
 async function skeletonDrill() {
@@ -1461,7 +1461,7 @@ async function skeletonDrill() {
   await turn(id, 'after_panic ctx:5')
   const recovery = ['after this compaction', '=== 1. USER RULES', '## State now', '## Next'].every((w) => remembered.includes(w))
     && rebirths(id).length === 2
-  // Default 115k ceiling + 85k lull + idle cache-expiry renewal, all invisible in the UI.
+  // Default 150k line + lull + idle cache-expiry renewal, all invisible in the UI.
   stopDaemon(); stopAll()
   delete process.env.BRIGADIER_REBIRTH_AT
   process.env.BRIGADIER_IDLE_RENEW_MS = '1500'
@@ -4358,17 +4358,17 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
   if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>), or ${backend}=none to stay on one`)
   const SWITCHES = to !== 'none'
-  // Brigadier's line: the run's AT, else the one it renews at by default, its lull line of 85000 tokens (45% of a
-  // smaller window; rebirth.rs), which a chat of finished turns always reaches before its 115000 ceiling. The capped
+  // Brigadier's line: the run's AT, else the one it renews at by default, its line of 150000 tokens (rebirth.rs;
+  // 45% of a smaller window at a clean lull, which a chat of finished turns reaches first). The capped
   // arm holds the CLI's own compaction there: Codex's limit is the line, Claude's window is the line plus the 33000 it
   // keeps back (claude/control.rs), at least its own floor of 100000.
-  const AT = process.env.AT ?? null, LINE = +(AT ?? 85000)
+  const AT = process.env.AT ?? null, LINE = +(AT ?? 150000)
   const CAP = backend === 'claude' ? String(Math.max(100000, LINE + 33000)) : String(LINE)
   const CAP_SETTING = { claude: 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', codex: 'model_auto_compact_token_limit', antigravity: 'AGY_CLI_AUTO_COMPACT_OVERRIDE' }[backend]
   const name = `longhaul-${arm}-${backend}-${seed}`
   const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
     line: arm === 'plain' ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
-    line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's lull line, 85000 for a window of 189k or more",
+    line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's line, 150000 for a window of 334k or more",
     cli_setting: arm === 'capped' ? `${CAP_SETTING}=${CAP}` : null }
   if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
 
