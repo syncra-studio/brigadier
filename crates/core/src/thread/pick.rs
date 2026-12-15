@@ -8,11 +8,13 @@ impl Thread {
     /// A model picked for the conversation's agent: its line at once, where the user is, and the
     /// next turn on it says nothing more [D76, D124, D125].
     /// What a pick's line needs from before it's folded: the model the agent ran, and whether
-    /// another agent was picked.
+    /// another agent was picked. A chat never picked for knows its model only by the CLI's own id,
+    /// so one named as the pick is the same model: an effort's change alone says nothing.
     pub(super) fn before_pick(&self, note: &Value) -> (Option<String>, bool) {
         let b = s(note, &["backend"]);
-        let was = (self.fold.models.get(b).cloned())
-            .or_else(|| self.ran.clone().filter(|(r, _)| r == b).map(|(_, m)| m));
+        let ran = || self.ran.clone().filter(|(r, _)| r == b).map(|(_, m)| m);
+        let same = note["was"].is_string() && note["was"] == note["name"];
+        let was = (self.fold.models.get(b).cloned()).or_else(|| ran().filter(|_| !same));
         (was, self.fold.picked.is_some())
     }
 
@@ -44,6 +46,8 @@ impl Thread {
             self.changed_items.insert(at);
         }
         let Some(from) = was.filter(|m| !m.is_empty() && *m != model) else {
+            // The next turn names it by this id, no change from the CLI's own for it.
+            self.ran = Some((backend, model));
             return;
         };
         let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
@@ -63,6 +67,19 @@ impl Thread {
     fn agent_picked(&mut self, note: &Value) {
         let (to, model) = (s(note, &["to_label"]), s(note, &["name"]));
         let (agent, login) = named(s(note, &["backend"]), to);
+        // The same pick at another effort: its row as it is, none hidden and drawn again.
+        let same = |at: &usize| {
+            let row = &self.items[*at];
+            row["state"] == "next"
+                && row["toBackend"] == note["backend"]
+                && row["to"] == to
+                && row["model"] == model
+        };
+        if let Some(at) = self.pick_row.filter(same) {
+            self.items[at]["effort"] = note["effort"].clone();
+            self.changed_items.insert(at);
+            return;
+        }
         // Waiting for the next turn; only becomes "switching" once that turn actually launches
         // [D241, D98, D229; session-design-research D98, D99].
         let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": "next",

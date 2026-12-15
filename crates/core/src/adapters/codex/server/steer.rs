@@ -40,6 +40,23 @@ pub(super) fn took(st: &mut State, item: &Value) {
     }
 }
 
+/// Before the turn's end is said: with a switch picked, what it never took in goes back to wait
+/// for that, even after a Stop: this thread has no next turn to carry it.
+pub(super) fn yielded(st: &mut State) {
+    let none = st.steers.is_empty() && st.carrying.is_empty() && st.missed.is_empty();
+    let dir = std::env::var_os(crate::agent::SESSION).filter(|_| !none);
+    if !dir.is_some_and(|d| crate::send::setup::switching(d.as_ref())) {
+        return;
+    }
+    let carried = std::mem::take(&mut st.carrying);
+    let mut left = std::mem::take(&mut st.missed);
+    left.extend(carried.into_iter().flat_map(|(_, s)| s));
+    left.append(&mut st.steers);
+    for (cid, _) in left {
+        reply(&cid, Some("Codex didn't read it before the switch.".into()));
+    }
+}
+
 /// The turn's end is said: what it never took in waits for the next turn, which Brigadier starts
 /// now unless the user (or Brigadier) stopped it.
 pub(super) fn ended(st: &mut State) {

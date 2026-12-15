@@ -486,7 +486,12 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         }
     }
     owner::ensure(data, &spec)?;
-    // A running turn goes on as it is: the next turn takes it [session-design-research D103].
     owner::call(data, id, json!({"op": "note", "data": note}))?;
+    // A running turn takes a new effort now; a new model waits for the next [session-design-research
+    // D103]. Saved either way: what its agent didn't take goes with the next message.
+    let _ = crate::control::held_level(&spec.dir).and_then(|_one| {
+        let f = core::fold(&spec.dir, true)?.fold;
+        crate::control::live(data, &core::load(data, id)?, &f)
+    });
     Ok(json!({"ok": true, "op": op}))
 }

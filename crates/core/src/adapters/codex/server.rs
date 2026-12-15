@@ -352,6 +352,7 @@ fn notification(state: &Shared, v: &mut Value) {
         "turn/started" => st.turn = p["turn"]["id"].as_str().unwrap_or("").into(),
         "turn/completed" => {
             st.turn.clear();
+            steer::yielded(st);
             if p["turn"]["status"] == "completed" {
                 child::left(st);
             }
