@@ -144,6 +144,12 @@ pub(crate) fn ours(
         if let Some(rt) = &retry {
             rt.apply(&mut p);
         }
+        // Overnight's own has another way to run, so it never waits on a card.
+        if asked["skill"]["tries"].is_string()
+            && let Some(why) = p.hold["why"].as_str()
+        {
+            return Err(refuse(why));
+        }
         let Some(a) = adapters::get(&p.agent) else {
             return Err(refuse(&format!("{:?} isn't an agent.", p.agent)));
         };

@@ -61,7 +61,8 @@ pub(super) fn stuck(data: &Path, spec: &Spec, o: &Overnight, f: &Fold) -> io::Re
     let (dir, id, t) = (&spec.dir, &spec.id, &o.tries);
     let builds = |r: &workers::Record| r.review.is_null() && r.asked["skill"].is_null();
     let built = (workers::records(data, id).iter())
-        .filter(|r| r.at >= o.since && builds(r) && workers::over(data, id, &r.wid))
+        .filter(|r| r.at >= o.since && r.state == "started" && builds(r))
+        .filter(|r| workers::over(data, id, &r.wid))
         .count();
     // shortcut: outside git only choices, parts left and builders count.
     let git = |args: &[&str]| workers::git(&spec.cwd, args).unwrap_or_default();
@@ -144,9 +145,8 @@ pub(super) fn next(data: &Path, id: &str, spec: &Spec, o: &Overnight) -> io::Res
         return Ok(Next::Wait(0));
     };
     let mine = mark(o);
-    // One held on its card and stopped never ran.
     let runs: Vec<_> = (workers::records(data, id).into_iter())
-        .filter(|r| r.asked["skill"]["tries"] == mine.as_str() && r.hold.is_null())
+        .filter(|r| r.asked["skill"]["tries"] == mine.as_str())
         .collect();
     if (runs.iter()).any(|r| !workers::over(data, id, &r.wid)) {
         return Ok(Next::Wait(5_000));
@@ -208,22 +208,16 @@ fn start(data: &Path, id: &str, spec: &Spec, o: &Overnight, first: bool) -> Resu
         flags.push(("--skill", json!({"tries": mark(o)}).to_string()));
         let flag = |k: &str| (flags.iter().find(|(f, _)| *f == k)).map(|(_, v)| v.clone());
         let r = workers::ours(data, id, &brief(spec, o), &flag);
-        match r["id"].as_str() {
+        if r["ok"] == true {
             // The closing words so far went in its brief: only its own stand from here.
-            Some(_) if r["ok"] == true && !r["held"].is_string() => {
-                let clear = |o: &mut Overnight| {
-                    if let Some(v) = &mut o.over {
-                        v.words.clear();
-                    }
-                };
-                return keep(&spec.dir, o, clear).map_err(|e| e.to_string());
-            }
-            // Held on its card for a model out of quota: the next way has none to wait on.
-            Some(wid) => {
-                workers::stop(data, id, wid);
-            }
-            None => why = r["error"].as_str().unwrap_or("it didn't start").into(),
+            let clear = |o: &mut Overnight| {
+                if let Some(v) = &mut o.over {
+                    v.words.clear();
+                }
+            };
+            return keep(&spec.dir, o, clear).map_err(|e| e.to_string());
         }
+        why = r["error"].as_str().unwrap_or("it didn't start").into();
     }
     Err(why)
 }
