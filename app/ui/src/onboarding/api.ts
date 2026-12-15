@@ -339,6 +339,8 @@ export async function changeAgentPath(agent: Agent): Promise<void> {
 export type Profile = { name: string; intro_version: number; intro_current: number; onboarded: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
 const profile = store<{ value?: Profile; error?: string }>({});
 export const useProfile = profile.use;
+/** The first launch is still being set up: there is no Home yet to hold a tab. */
+export const onboarding = (): boolean => profile.get().value?.onboarded === false;
 
 export function loadProfile(): void {
   run(["profile"]).then(
