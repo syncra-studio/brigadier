@@ -3023,6 +3023,10 @@
 @utility ground-fill {
   background-color: var(--tint-ground, var(--color-background));
 }
+/* The thread's jump button: a ring of the ground round it, fading out, so no text shows beside it. */
+@utility ground-halo {
+  box-shadow: 0 0 calc(var(--spacing) * 3) calc(var(--spacing) * 4) var(--tint-ground, var(--color-background));
+}
 /* A strip of the composer's rail, in the composer's glass and one sheet with the others: no shadow of its own, which
    would darken the next through it (the card's is the sheet's), and the last stops at the card's edge, so its tuck
    doesn't show through the card as a second layer of glass. */
@@ -3237,13 +3241,16 @@
   --edge-size-top: var(--spacing-group-fade);
   --edge-size-bottom: var(--spacing-group-fade);
 }
+/* Chat layout's Stacked: the reading column, and the composer with it, fills the pane, its width then counting its padding. */
+@utility reading-full {
+  --container-reading: 100%;
+  & .max-w-reading {
+    box-sizing: border-box;
+  }
+}
 /* The thread's top edge fades [D462], 1rem; its bottom is a ScrollFade over the composer [D216]. */
-/* The thread's top edge fades only while the sidebar is folded: expanded, the titlebar row's rule edges it already. */
 @utility thread-edge-mask {
   mask-image: linear-gradient(to bottom, transparent 0, black 1rem);
-  [data-slot="sidebar-wrapper"][data-state="expanded"] & {
-    mask-image: none;
-  }
 }
 /* While following at the very end with no space below, the browser keeps the view there as rows grow.
    The thread places its view itself, so the browser's own scroll anchoring is off. */
@@ -3646,9 +3653,9 @@
     width var(--duration-rail) var(--ease-rail),
     background-color var(--duration-rail) var(--ease-rail);
 }
-/* The rail's preview card, centred on the hovered tick's height (`data-top`, px from the rail's top). */
+/* The rail's preview, no wider than the room beside the tick (`data-room`, px) less its tip's padding. */
 @utility rail-preview {
-  top: attr(data-top px, 0);
+  max-width: calc(attr(data-room px, 0px) - var(--spacing) * 6);
 }
 /* The rail's list fades at both ends while it scrolls (the old app's lengths). */
 @utility edge-fade-rail {

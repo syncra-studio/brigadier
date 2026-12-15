@@ -334,7 +334,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
               look="strip"
               data-slot="awake-bulb"
               tooltip={awakeTip}
-              className="text-glyph-5 hover:text-glyph-5"
+              className="text-group-yellow!"
               onClick={() => openSettings("general", GENERAL_WORDS.keepAwake.label)}
             >
               <Lightbulb />

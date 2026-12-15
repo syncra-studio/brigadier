@@ -12,7 +12,7 @@ import { modSizeText } from "../../../shared/mods";
 import { SearchField } from "./archived-toolbar";
 import { SettingsPage } from "./parts";
 import { type Entry, inCategory, type Item, markOf, matches, type Plugins, type Scope, STATUS } from "./plugins";
-import { Category, type EntryActions, type Found, Pick, PickGrid, SearchResults } from "./plugins-browse";
+import { Category, type EntryActions, type Found, opensBy, Pick, PickGrid, SearchResults } from "./plugins-browse";
 import type { AddFirst } from "./plugins-dialogs";
 import { ModMark } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
@@ -133,7 +133,7 @@ function ModRow({ mod, projects, onOpen, onSwitch }: { mod: ModItem; projects: {
 function InstallCard({ mod, onOpen, onInstall }: { mod: ModItem; onOpen: () => void; onInstall: () => void }) {
   const size = modSizeText(mod.size);
   return (
-    <SettingsCard split={false} className="gap-3 p-4">
+    <SettingsCard split={false} onClick={opensBy(onOpen)} className="cursor-pointer gap-3 p-4">
       <button type="button" onClick={onOpen} className="flex cursor-pointer items-center gap-3 text-start focus-visible:focus-ring">
         <ModMark mod={mod} />
         <span className="text-sm font-medium">{mod.name}</span>

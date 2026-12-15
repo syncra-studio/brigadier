@@ -23,6 +23,7 @@ import { morningPageOf } from "./overnight/route";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { Chat } from "./icons";
+import { cx } from "./components/cx";
 import { EmptyState } from "./components/empty-state";
 import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -52,7 +53,7 @@ import { TabBar } from "./shell/tab-bar";
 import { HOME } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { FakeCaption, TitlebarNav } from "./shell/titlebar";
-import { loadSettings } from "./settings/api";
+import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
 import { appPlace, inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
@@ -359,6 +360,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   const state = useThread();
   const sending = useSending(id);
   const sides = useSidePending(id);
+  const full = useSettings().value?.thread_width === "full";
   const arriving = useArriving(id, answeringSource);
   const picking = useModelPick(id);
   const line =
@@ -375,7 +377,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
           {missing ? (
             <EmptyState variant="centered" icon={Chat} title="This conversation isn’t available" detail="Brigadier has no conversation by this name. Pick another in the sidebar." className="m-auto" />
           ) : (
-            <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${offline ? "opacity-disabled" : ""}`}>
+            <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", full && "reading-full", offline && "opacity-disabled")}>
               {/* A load error leaves the thread's place empty: its notice and Retry are on the composer's rail. */}
               {/* Fresh for each session [D490], keyed apart from the composer beside it: React loses one of two siblings sharing a key, and its rows stay on screen. */}
               <DrawBoundary key={`thread:${id}`} summary="This conversation couldn’t be shown" className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">
