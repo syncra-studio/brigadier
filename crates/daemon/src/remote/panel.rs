@@ -81,7 +81,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
     match (a(0)?, a(2).unwrap_or(""), n) {
         ("mockup", "", 2) => Ok(None),
-        ("mockup", "page", 5) if !page => {
+        ("mockup", "page" | "alive", 5) if !page => {
             plain(a(3)?)?;
             plain(a(4)?)?;
             Ok(None)
