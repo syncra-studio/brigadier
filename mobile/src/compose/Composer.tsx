@@ -1,6 +1,6 @@
 // The composer under a session's thread: rail + card (tiles, field, footer) + sheets.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Keyboard, Pressable, ScrollView, Text, View } from "react-native";
+import { Keyboard, Pressable, Text, View } from "react-native";
 import { pickCamera, pickDocuments, pickPhotos, useImagePaste } from "./image-prep";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
@@ -29,13 +29,14 @@ import { useOwn } from "./own";
 import { PlusButton, PlusSheet } from "./Plus";
 import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
-import { useRail } from "./Rail";
+import { RailCard, useRail } from "./Rail";
 import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
+import { Problem } from "../thread/CardParts";
 export function Composer({ id, onHeight }: { id: string; onHeight?: (height: number) => void }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
@@ -373,7 +374,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
   const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue });
-  const railRows = rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>);
+  // A send given back while a card hides the field: why shows on the rail, first as the rail may scroll; its words wait under the card.
+  const railed = cards && error && items.length === 0 ? [<Problem key="error" error={error} onDismiss={() => setError(null)} style={st.problem} />, ...rail] : rail;
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
@@ -449,12 +451,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               setTo({ id: target.id, name: target.name ?? target.label });
             }}
           />
-        ) : rail.length > 0 ? (
-          <Glass style={st.rail}>
-            {cap ? (
-              <ScrollView style={{ maxHeight: cap.maxHeight * 0.25 }} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>{railRows}</ScrollView>
-            ) : railRows}
-          </Glass>
+        ) : railed.length > 0 ? (
+          <RailCard items={railed} cap={cap} />
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}

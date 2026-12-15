@@ -2,15 +2,17 @@
 // then that the night starts once its questions are answered; the question and the approval waiting take the composer
 // card's place, so nothing covers them [D104 D109 D133]; a collapsed card stays within reach above it.
 import type { ReactNode } from "react";
-import { Text, useWindowDimensions } from "react-native";
+import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NIGHT_WORDS } from "../../../app/shared/session/composer";
 import type { PendingApproval, PendingQuestion } from "../../../app/shared/cards";
+import { Glass } from "../Glass";
 import { type Night, OvernightStrip } from "../powers/Overnight";
 import { color, space } from "../theme";
 import { CardSurface, useWaiting } from "../thread/Cards";
 import { LiveWork, NoticeRow, useLiveWork, useNotices } from "./Live";
+import { st } from "./parts";
 
 type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | null | undefined;
 
@@ -39,4 +41,14 @@ export function useRail({ id, session, night, connected, queue }: { id: string; 
   const cardCap = keyboard ? available : Math.min(available, Math.round(height * 0.72));
   const cards = question || approval ? <CardSurface maxHeight={cardCap}>{question ?? approval}</CardSurface> : null;
   return { rail, cards, cap: cards ? { maxHeight: available } : undefined };
+}
+
+/** The rail above the composer. With a card in its place, it takes a quarter of the room and scrolls. */
+export function RailCard({ items, cap }: { items: ReactNode[]; cap?: { maxHeight: number } }) {
+  const rows = items.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>);
+  return (
+    <Glass style={st.rail}>
+      {cap ? <ScrollView style={{ maxHeight: cap.maxHeight * 0.25 }} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>{rows}</ScrollView> : rows}
+    </Glass>
+  );
 }

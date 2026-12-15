@@ -209,7 +209,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const icon = ICONS[approval.action] ?? Key;
   const activeError = local ?? error;
-  const hasBody = Boolean(shown.body || secureForm || activeError);
+  const hasBody = Boolean(shown.body || secureForm);
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <CardHeader
@@ -238,7 +238,6 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
             {secureForm ? (
               <Text style={st.description}>Enter this secret privately in Brigadier on your computer so it stays sealed in Keychain, or decline below.</Text>
             ) : null}
-            <Problem error={activeError} onDismiss={onDismiss} />
           </View>
         ) : null}
         {waits ? null : (
@@ -268,6 +267,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
           </View>
         )}
       </CardBody>
+      <Problem error={activeError} onDismiss={onDismiss} style={st.problem} />
     </View>
   );
 }
@@ -307,7 +307,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
     // On to the first one still open, or the round goes.
     const open = answers.findIndex((each) => each === undefined);
     setOther(null);
-    if (open >= 0) return keep({ at: open, answers, ...restored(items[open]!, null) });
+    if (open >= 0) return keep({ ...state, at: open, answers, ...restored(items[open]!, null) });
     go(answers);
   };
   const answered = state.answers.filter((each) => each !== undefined).length;
@@ -350,7 +350,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
     <View style={st.card} accessibilityLabel="Question">
       <CardHeader icon={QuestionMarkCircle} kind={question.title ? <CodeSpans text={question.title} /> : "Question"} trailing={trailing} />
       <CardBody key={at} title={<CodeSpans text={item.text} />} hint={item.multiSelect ? "Select one or more" : undefined}>
-        {pickable || error ? (
+        {pickable ? (
           <View style={st.options}>
             {item.options.map((option, n) => {
               const look = optionLook(item, n);
@@ -377,7 +377,6 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
                 </View>
               );
             })}
-            <Problem error={error} onDismiss={onDismiss} />
           </View>
         ) : null}
         {hasField || item.multiSelect ? (
@@ -404,6 +403,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
           </View>
         ) : null}
       </CardBody>
+      <Problem error={error} onDismiss={onDismiss} style={st.problem} />
     </View>
   );
 }
@@ -422,6 +422,8 @@ const st = StyleSheet.create({
   wrap: { flexShrink: 1 },
   card: { flexDirection: "column", flexShrink: 1 },
   reverse: { flexDirection: "column-reverse" },
+  // Outside the scroll, so a long card never hides why its answer didn't go.
+  problem: { flexShrink: 0, marginHorizontal: space(4), marginBottom: space(3) },
   body: { paddingHorizontal: space(4), paddingBottom: space(3), gap: space(2.5) },
   actions: { flexShrink: 0, gap: space(2.5), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(3.5), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
   buttonStack: { gap: space(2) },

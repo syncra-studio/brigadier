@@ -204,7 +204,8 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       );
     }
     case "question":
-      return <QuestionRow keep={item.id} question={item.question} answer={item.answer} round={item.request} answers={item.answers} files={item.files} waiting={!item.withdrawn && item.answer === null} toParent={item.to === "parent"} cut={item.cut} />;
+      // Not by its turn's status: a question to the user ends its turn's block while it waits.
+      return <QuestionRow keep={item.id} question={item.question} answer={item.answer} round={item.request} answers={item.answers} files={item.files} waiting={item.answer === null && !item.withdrawn} toParent={item.to === "parent"} cut={item.cut} />;
     case "childAgent":
       return <SubagentRow items={[item]} />;
     case "compaction":
