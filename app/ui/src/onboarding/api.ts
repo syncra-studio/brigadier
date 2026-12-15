@@ -262,9 +262,14 @@ export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
 export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name, cached);
 
-// One agent changed in one window (Settings or the app) is read again in the other, as its storage event says.
-const agentChanged = (name: string) => localStorage.setItem("agentChanged", `${name} ${Date.now()}`);
-addEventListener("storage", (event) => event.key === "agentChanged" && event.newValue && void checkOne(event.newValue.split(" ")[0]!, true));
+/** Tells every window of a change, this one too: the browser sends its storage event only to the others. */
+export const announce = (key: string, newValue: string) => {
+  localStorage.setItem(key, newValue);
+  dispatchEvent(new StorageEvent("storage", { key, newValue }));
+};
+// One agent changed in one window is read again in the others; this one's cards already show it.
+const agentChanged = (name: string) => announce("agentChanged", `${name} ${Date.now()}`);
+addEventListener("storage", (event) => event.isTrusted && event.key === "agentChanged" && event.newValue && void checkOne(event.newValue.split(" ")[0]!, true));
 
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error
