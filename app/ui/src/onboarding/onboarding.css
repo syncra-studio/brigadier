@@ -157,6 +157,15 @@
   fill: currentColor;
 }
 
+/* The theme's muted and hover inks are for the app's own surface: on a brand's card they follow the card's ink. */
+.agent-card[data-brand] .text-muted-foreground {
+  color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+.agent-card[data-brand] .hover\:text-foreground:hover {
+  color: inherit;
+}
+
 .onboarding-heading {
   font-size: var(--onboarding-heading);
   line-height: 1.2;
