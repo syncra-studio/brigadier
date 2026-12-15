@@ -11,7 +11,7 @@ import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, 
 import { Camera } from "../icons/browser";
 import { DragDots, MinimizeRight } from "../icons/note";
 import { Cursor } from "../icons/settings";
-import { Terminal, Undo } from "../icons/thread";
+import { RecordCircle, Stop, Terminal, Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Captures, Elapsed } from "./capture";
 import { DriverTag, type Driving } from "./driver";
@@ -219,6 +219,15 @@ export function DeviceTab({
         <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
+        {flags.recording && (
+          <span data-slot="device-recording" className="flex max-w-full shrink-0 items-center gap-1.5 rounded-capsule border border-border bg-menu py-0.5 ps-2.5 pe-0.5 text-xs text-destructive shadow-overlay">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse" />
+            <Elapsed since={flags.recording} />
+            <TooltipIconButton tooltip={W.stopRecording} shortcut={SHOWN.record} side="top" size="icon-round" variant="destructive" onClick={() => run("record")}>
+              <Stop />
+            </TooltipIconButton>
+          </span>
+        )}
         <DriverTag driving={driving} small onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
         {showLogs && <DeviceLogs logs={logs} pip />}
         <Captures device={device.id} />
@@ -263,19 +272,6 @@ export function DeviceTab({
                 <Line />
               </>
             )}
-            <span className={cx("flex shrink-0 items-center gap-0.5", grey)}>
-              {!ios && (
-                <Icon round tip={W.back} onClick={() => on.button?.("back")}>
-                  <ArrowLeft />
-                </Icon>
-              )}
-              <Icon round tip={W.home} keys={SHOWN.home} onClick={() => run("home")}>
-                <House />
-              </Icon>
-              <Icon round tip={W.rotate} keys={SHOWN.rotate} onClick={() => run("rotate")}>
-                <ArrowRotateCw />
-              </Icon>
-            </span>
             {logsButton}
             {point && (
               <span className={cx("flex shrink-0", !point.available && "pointer-events-none opacity-disabled")}>
@@ -300,30 +296,58 @@ export function DeviceTab({
               <Button size="xs" onClick={point.stop}>Done</Button>
             </span>
           )}
-          {/* Under the pill, as pointing is, so the pill fits the narrowest panel. */}
-          {flags.recording && (
-            <span className="glass flex h-control-md shrink-0 items-center gap-1 rounded-capsule ps-3 pe-1 text-xs text-muted-foreground">
-              <Elapsed since={flags.recording} />
-              <Button size="xs" onClick={() => run("record")}>{W.stopRecording}</Button>
-            </span>
-          )}
-          {/* Only the device scrolls when zoomed past the card; the pills stay put. */}
-          <div className={cx("flex min-h-0 w-full flex-1 flex-col items-center gap-3", width ? "overflow-auto" : "justify-center")}>
-          {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
-          <DeviceFrame
-            shape={shape}
-            ios={ios}
-            turns={turns}
-            live={live}
-            width={width}
-            onButton={onButton}
-            className={width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full")}
-          >
-            {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
-          </DeviceFrame>
-          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
+          {/* Only the device scrolls when zoomed past the card; the toolbar, dock, captures and agent bar stay put. */}
+          <div className="relative flex min-h-0 w-full flex-1 flex-col">
+            <div className={cx("flex min-h-0 w-full flex-1 flex-col items-center gap-3", width ? "overflow-auto" : "justify-center")}>
+              {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
+              <DeviceFrame
+                shape={shape}
+                ios={ios}
+                turns={turns}
+                live={live}
+                width={width}
+                onButton={onButton}
+                className={width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full")}
+              >
+                {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
+              </DeviceFrame>
+            </div>
+            <Captures device={device.id} className="end-0 bottom-0" />
           </div>
-          <Captures device={device.id} />
+          {/* Bottom simulator dock: hardware buttons and capture controls; expands in place while recording. */}
+          <div data-slot="device-dock" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5", grey)}>
+            {!ios && (
+              <Icon round side="top" tip={W.back} onClick={() => on.button?.("back")}>
+                <ArrowLeft />
+              </Icon>
+            )}
+            <Icon round side="top" tip={W.home} keys={SHOWN.home} onClick={() => run("home")}>
+              <House />
+            </Icon>
+            <Icon round side="top" tip={W.rotate} keys={SHOWN.rotate} onClick={() => run("rotate")}>
+              <ArrowRotateCw />
+            </Icon>
+            <Line />
+            <Icon round side="top" tip={W.screenshot} keys={SHOWN.screenshot} onClick={() => run("screenshot")}>
+              <Camera />
+            </Icon>
+            {flags.recording ? (
+              <>
+                <span className="ms-0.5 flex h-control-xs shrink-0 items-center gap-1.5 rounded-capsule bg-destructive-wash px-2 text-xs font-medium text-destructive">
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse" />
+                  <Elapsed since={flags.recording} />
+                </span>
+                <Icon round side="top" tip={W.stopRecording} keys={SHOWN.record} variant="destructive" onClick={() => run("record")}>
+                  <Stop />
+                </Icon>
+              </>
+            ) : (
+              <Icon round side="top" tip={W.record} keys={SHOWN.record} onClick={() => run("record")}>
+                <RecordCircle />
+              </Icon>
+            )}
+          </div>
+          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
           {drop.overlay}
         </div>
         {showLogs && <DeviceLogs logs={logs} />}
@@ -333,9 +357,9 @@ export function DeviceTab({
   );
 }
 
-function Icon({ tip, keys, round, pressed, className, onClick, children }: { tip: string; keys?: string; round?: boolean; pressed?: boolean; className?: string; onClick?: () => void; children: ReactNode }) {
+function Icon({ tip, keys, side, round, pressed, variant, className, onClick, children }: { tip: string; keys?: string; side?: "top" | "bottom" | "left" | "right"; round?: boolean; pressed?: boolean; variant?: "ghost" | "destructive"; className?: string; onClick?: () => void; children: ReactNode }) {
   return (
-    <TooltipIconButton tooltip={tip} shortcut={keys} size="icon-md" pressed={pressed} className={cx(round && "rounded-capsule", pressed && "bg-fill", className)} onClick={onClick}>
+    <TooltipIconButton tooltip={tip} shortcut={keys} side={side} size="icon-md" variant={variant} pressed={pressed} className={cx(round && "rounded-capsule", pressed && "bg-fill", className)} onClick={onClick}>
       {children}
     </TooltipIconButton>
   );

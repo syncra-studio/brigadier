@@ -184,6 +184,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
 }
 
 pub(super) fn shutdown(serial: &str) -> Result<(), String> {
+    super::control::stop_for_shutdown(serial);
     adb(&["-s", serial, "emu", "kill"], 30)?;
     let until = Instant::now() + Duration::from_secs(30);
     while running().iter().any(|(s, _)| s == serial) {

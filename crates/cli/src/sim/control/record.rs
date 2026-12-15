@@ -1,0 +1,384 @@
+//! Device screenshots' Desktop naming and screen recordings (iOS `simctl recordVideo` and Android
+//! `screenrecord`, with `emu screenrecord` fallback for older Android images).
+
+use super::super::{android, lock, simctl};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const ON_DEVICE: &str = "/sdcard/.brigadier-rec";
+
+struct Active {
+    child: Option<Child>,
+    file: PathBuf,
+    started: SystemTime,
+    /// Android adb serial (both on-device and `emu screenrecord` fallback).
+    serial: Option<String>,
+    /// Android on-device recording path, if using guest `screenrecord`.
+    remote: Option<String>,
+}
+
+static RECORDING: Mutex<Option<HashMap<String, Active>>> = Mutex::new(None);
+/// Held only while picking and reserving a free Desktop filename.
+static NAMES: Mutex<()> = Mutex::new(());
+
+/// When the active recording started (ms since epoch), ignoring in-flight startup placeholders.
+pub(in crate::sim) fn recording(udid: &str) -> Option<u64> {
+    let all = lock(&RECORDING);
+    let active = all.as_ref()?.get(udid)?;
+    if active.file.as_os_str().is_empty() {
+        return None;
+    }
+    Some(active.started.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+pub(super) fn start_slot(udid: &str) -> Result<(), String> {
+    let mut all = lock(&RECORDING);
+    let all = all.get_or_insert_default();
+    if all.contains_key(udid) {
+        return Err("This device is already recording.".into());
+    }
+    all.insert(
+        udid.into(),
+        Active {
+            child: None,
+            file: PathBuf::new(),
+            started: SystemTime::now(),
+            serial: None,
+            remote: None,
+        },
+    );
+    Ok(())
+}
+
+pub(super) fn clear_slot(udid: &str) {
+    lock(&RECORDING).get_or_insert_default().remove(udid);
+}
+
+/// Waits up to 20 s if a recording on `udid` is still in its startup handshake.
+pub(super) fn wait_starting(udid: &str) {
+    let starting = || {
+        lock(&RECORDING)
+            .as_ref()?
+            .get(udid)
+            .map(|r| r.file.as_os_str().is_empty())
+    };
+    for _ in 0..200 {
+        if starting() != Some(true) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn desk() -> PathBuf {
+    let dir = std::env::home_dir().unwrap_or_default().join("Desktop");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+/// Allocates a free Desktop filename: "<kind> <device> <date time>[ <n>].<ext>".
+/// `reserve` atomically creates the file under the names lock so parallel screenshots never collide.
+pub(super) fn desktop(kind: &str, name: &str, ext: &str, reserve: bool) -> PathBuf {
+    let stamp = Command::new("date")
+        .arg("+%Y-%m-%d at %H.%M.%S")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+                .to_string()
+        });
+    let clean = name.replace(|c: char| !c.is_alphanumeric() && !" .()".contains(c), "-");
+    let dir = desk();
+    let _one = lock(&NAMES);
+    for n in 1u32.. {
+        let candidate = match n {
+            1 => dir.join(format!("{kind} {clean} {stamp}.{ext}")),
+            n => dir.join(format!("{kind} {clean} {stamp} {n}.{ext}")),
+        };
+        if reserve {
+            if OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+                .is_ok()
+            {
+                return candidate;
+            }
+        } else if !candidate.exists() {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
+fn wait_child(child: &mut Child, limit: Duration) {
+    let until = Instant::now() + limit;
+    while Instant::now() < until {
+        if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Spawns `cmd`, waits up to `timeout` for a line containing `ready` on its piped stream,
+/// and keeps draining that stream in the background so the child never blocks on a full pipe.
+fn spawn_ready(
+    mut cmd: Command,
+    ready: &str,
+    timeout: Duration,
+    read_stdout: bool,
+) -> Result<Child, String> {
+    if read_stdout {
+        cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    } else {
+        cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+    }
+    cmd.stdin(Stdio::null());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Couldn't start recording: {e}"))?;
+    let (tx, rx) = mpsc::channel::<String>();
+    if read_stdout {
+        let pipe = child
+            .stdout
+            .take()
+            .ok_or("Couldn't read recorder output.")?;
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                let _ = tx.send(line);
+            }
+        });
+    } else {
+        let pipe = child
+            .stderr
+            .take()
+            .ok_or("Couldn't read recorder output.")?;
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                let _ = tx.send(line);
+            }
+        });
+    }
+    let deadline = Instant::now() + timeout;
+    let mut seen = Vec::new();
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(line) => {
+                if line.contains(ready) {
+                    // Keep draining so the writer never blocks on a full pipe.
+                    std::thread::spawn(move || while rx.recv().is_ok() {});
+                    return Ok(child);
+                }
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && seen.len() < 4 {
+                    seen.push(trimmed.to_string());
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let detail = if seen.is_empty() {
+        "Recorder didn't start in time.".into()
+    } else {
+        seen.join(" ")
+    };
+    Err(detail)
+}
+
+/// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`.
+pub(super) fn ios(d: &simctl::Device) -> Result<Value, String> {
+    let file = desktop("Screen Recording", &d.name, "mp4", false);
+    let mut cmd = Command::new("/usr/bin/xcrun");
+    cmd.args([
+        "simctl",
+        "io",
+        &d.udid,
+        "recordVideo",
+        "--codec=h264",
+        "--force",
+    ])
+    .arg(&file);
+    let child = spawn_ready(cmd, "Recording started", Duration::from_secs(20), false)?;
+    lock(&RECORDING).get_or_insert_default().insert(
+        d.udid.clone(),
+        Active {
+            child: Some(child),
+            file,
+            started: SystemTime::now(),
+            serial: None,
+            remote: None,
+        },
+    );
+    Ok(json!({}))
+}
+
+/// Starts a full-resolution `.mp4` via Android `screenrecord`; falls back to `emu screenrecord` `.webm`.
+pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
+    let mut file = desktop("Screen Recording", &d.name, "mp4", false);
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let remote = format!("{ON_DEVICE}/{name}");
+    let quoted = android::quote(&remote);
+    let mut cmd = Command::new(android::adb_exe()?);
+    cmd.args(["-s", serial, "shell"]).arg(format!(
+        "mkdir -p {ON_DEVICE} && exec screenrecord --verbose --time-limit 0 {quoted} 2>&1"
+    ));
+    match spawn_ready(cmd, "Content area", Duration::from_secs(10), true) {
+        Ok(child) => {
+            lock(&RECORDING).get_or_insert_default().insert(
+                d.udid.clone(),
+                Active {
+                    child: Some(child),
+                    file,
+                    started: SystemTime::now(),
+                    serial: Some(serial.into()),
+                    remote: Some(remote),
+                },
+            );
+            Ok(json!({}))
+        }
+        Err(_) => {
+            file.set_extension("webm");
+            let quoted_host = format!("\"{}\"", file.to_string_lossy());
+            let out = android::adb(
+                &[
+                    "-s",
+                    serial,
+                    "emu",
+                    "screenrecord",
+                    "start",
+                    "--time-limit",
+                    "14400",
+                    "--fps",
+                    "60",
+                    "--bit-rate",
+                    "20000000",
+                    &quoted_host,
+                ],
+                30,
+            )?;
+            if let Some(ko) = out.lines().find(|l| l.starts_with("KO")) {
+                return Err(format!("The emulator didn't record: {ko}"));
+            }
+            lock(&RECORDING).get_or_insert_default().insert(
+                d.udid.clone(),
+                Active {
+                    child: None,
+                    file,
+                    started: SystemTime::now(),
+                    serial: Some(serial.into()),
+                    remote: None,
+                },
+            );
+            Ok(json!({}))
+        }
+    }
+}
+
+fn pull_android(serial: &str, remote: &str, dest: &PathBuf) -> Result<(), String> {
+    let q = android::quote(remote);
+    // Interrupt only the running screenrecord cleanly and bound the wait to 10 s.
+    let stop_cmd = format!(
+        "if pgrep -f {q} >/dev/null 2>&1; then \
+           pkill -INT -f {q}; \
+           i=0; while pgrep -f {q} >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; \
+         fi"
+    );
+    let _ = android::shell(serial, &[&stop_cmd], 20);
+    let part = dest.with_extension("mp4.part");
+    let pull = android::adb(
+        &["-s", serial, "pull", remote, &part.to_string_lossy()],
+        120,
+    );
+    let _ = android::shell(serial, &[&format!("rm -f {q}")], 10);
+    if let Err(e) = pull {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+    if fs::metadata(&part).map_or(0, |m| m.len()) == 0 {
+        let _ = fs::remove_file(&part);
+        return Err("The recording was empty or lost.".into());
+    }
+    fs::rename(&part, dest).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("Couldn't save recording: {e}")
+    })
+}
+
+/// Stops and finalizes `d`'s active recording, returning its saved path and length in seconds.
+pub(super) fn finish(d: &simctl::Device) -> Result<Value, String> {
+    wait_starting(&d.udid);
+    let active = lock(&RECORDING)
+        .get_or_insert_default()
+        .remove(&d.udid)
+        .ok_or("Nothing is recording on this device.")?;
+    if active.file.as_os_str().is_empty() {
+        return Err("Nothing is recording on this device.".into());
+    }
+    let seconds = active.started.elapsed().map(|s| s.as_secs()).unwrap_or(0);
+    finalize(active, d.serial.as_deref(), seconds)
+}
+
+fn finalize(mut active: Active, serial: Option<&str>, seconds: u64) -> Result<Value, String> {
+    let dev_serial = active.serial.as_deref().or(serial);
+    if let (Some(s), Some(remote)) = (dev_serial, active.remote.as_deref()) {
+        let pulled = pull_android(s, remote, &active.file);
+        if let Some(mut child) = active.child.take() {
+            wait_child(&mut child, Duration::from_secs(5));
+        }
+        pulled?;
+    } else if let Some(mut child) = active.child.take() {
+        // Direct SIGINT so simctl writes the mp4 moov atom and exits cleanly.
+        let _ = Command::new("/bin/kill")
+            .args(["-INT", &child.id().to_string()])
+            .status();
+        wait_child(&mut child, Duration::from_secs(15));
+    } else if let Some(s) = dev_serial {
+        let _ = android::adb(&["-s", s, "emu", "screenrecord", "stop"], 60);
+    }
+    if fs::metadata(&active.file).map_or(0, |m| m.len()) == 0 {
+        let _ = fs::remove_file(&active.file);
+        return Err("The recording was empty or lost.".into());
+    }
+    Ok(json!({"path": active.file, "seconds": seconds}))
+}
+
+/// Finalizes any active recording before a device shuts down (by UDID or Android adb serial).
+pub(crate) fn stop_for_shutdown(udid_or_serial: &str) {
+    let key = {
+        let all = lock(&RECORDING);
+        all.as_ref().and_then(|map| {
+            if map.contains_key(udid_or_serial) {
+                Some(udid_or_serial.to_string())
+            } else {
+                map.iter().find_map(|(k, v)| {
+                    (v.serial.as_deref() == Some(udid_or_serial)).then(|| k.clone())
+                })
+            }
+        })
+    };
+    let Some(udid) = key else { return };
+    wait_starting(&udid);
+    let Some(active) = lock(&RECORDING).get_or_insert_default().remove(&udid) else {
+        return;
+    };
+    if active.file.as_os_str().is_empty() {
+        return;
+    }
+    let seconds = active.started.elapsed().map(|s| s.as_secs()).unwrap_or(0);
+    let _ = finalize(active, None, seconds);
+}
