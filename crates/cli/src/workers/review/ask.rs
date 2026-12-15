@@ -172,10 +172,18 @@ pub(crate) fn asked(
     flags: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Value> {
     let of = flags("--reviewing")?;
+    let bad = ["--job", "--agent", "--model", "--effort", "--retry"]
+        .into_iter()
+        .find(|f| flags(f).is_some());
+    if let Some(f) = bad {
+        return Some(refuse(&format!(
+            "--reviewing takes no {f}: reviews run on the Review job, on another company's model."
+        )));
+    }
     if link(data, me).is_some() {
         // Its own ask goes with the switch; the user's, below, runs either way [D48, D53].
         return (of == "session").then(|| match routing::review_on(data) {
-            true => early(data, me, false, "its author asked for one"),
+            true => early(data, me, flags("--again").is_some(), "its author asked for one"),
             false => refuse("Reviews are off in Settings › Routing: none runs."),
         });
     }

@@ -1,32 +1,62 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useState } from "react";
 
 import { maskEmails } from "../../../shared/accounts";
+import type { Entry, NowEntry } from "../../../shared/routing";
+import { effortFor, effortLabel, MODEL_WORDS } from "../../../shared/session/composer";
+import { tone } from "../accounts/usage";
 import { Button } from "../components/button";
+import { EffortBars } from "../components/composer/effort-menu";
+import { named } from "../components/composer/model-keys";
+import { type Model, type ModelChoice, type ModelGroup, ModelPicker, ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { effortLabel, type ModelChoice, type ModelGroup, ModelPicker, ProviderMark } from "../components/composer/model-picker";
-import { named } from "../components/composer/model-keys";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/menu";
 import { SelectTrigger } from "../components/select";
-import { Plus, X } from "../icons";
+import { StateDot } from "../components/state-dot";
+import { UsageBar } from "../components/usage-bar";
+import { Check, ChevronDown, Plus, Sparkle, X } from "../icons";
 import { DragDots } from "../icons/note";
-import type { Entry, Now } from "./routing";
+import { openSettingsRoute } from "./shell";
 
-/** A divider drawn inside the top edge, as the old design's strokes are: it adds no height. */
-const HAIRLINE_TOP = "relative before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-divider";
-/** Add model's picker before its first pick: nothing checked. */
+/** Add model's picker before its pick: nothing checked. */
 const NOTHING: ModelChoice = { provider: "", model: "", effort: null };
+const AUTO_VALUE = "__auto__";
 
 const keyOf = (entry: Entry) => `${entry.agent}/${entry.model}`;
-const asEntry = (choice: ModelChoice): Entry => ({ agent: choice.provider, model: choice.model, effort: choice.effort });
 
-/** My order: each model dragged by its grip (or ↑ ↓), its model and effort in the shared picker [D19], its quota or why it can't run, Remove; then Add model. */
+/** Filters `groups` to hide models already taken by other rows in this job, preventing silent duplicate drops. */
+function availableFor(groups: ModelGroup[], order: Entry[], keep?: Entry): ModelGroup[] {
+  const taken = new Set(order.filter((each) => each !== keep).map(keyOf));
+  return groups
+    .map((group) => (group.unavailable ? group : { ...group, models: group.models.filter((model) => !taken.has(`${group.provider}/${model.id}`)) }))
+    .filter((group) => group.unavailable || group.models.length > 0);
+}
+
+/** Looks up the catalog `Model` for an entry. */
+function findModel(groups: ModelGroup[], entry: Entry): Model | undefined {
+  return groups.find((group) => group.provider === entry.agent)?.models.find((model) => model.id === entry.model);
+}
+
+/**
+ * Ranked model chain for one job: drag-and-drop (or ↑/↓ on handle), separate 1-click Model and Effort pills
+ * (`Auto` by default so the lead picks per task, or any of that model's actual efforts), live UsageBar quota,
+ * and `+ Add model`.
+ */
 export function OrderList({
   title,
   order,
   minEntries = 0,
   emptyHint,
+  showEffortHint = false,
   states,
   groups,
   onSave,
@@ -35,81 +65,89 @@ export function OrderList({
   order: Entry[];
   minEntries?: number;
   emptyHint?: string;
-  states?: Now[string]["entries"];
+  showEffortHint?: boolean;
+  states?: Readonly<Record<string, NowEntry>>;
   groups: ModelGroup[];
   onSave: (order: Entry[]) => void;
 }) {
-  // What Add model has added while it is open: another pick there changes it, not adds one more.
-  const [added, setAdded] = useState<string | null>(null);
-  const addedEntry = order.find((entry) => keyOf(entry) === added) ?? null;
-  // A place keeps its id as its model changes, so the picker open on it stays open.
-  const [placeOf, setPlaceOf] = useState<Readonly<Record<string, string>>>({});
-  const ids = order.map((entry) => placeOf[keyOf(entry)] ?? keyOf(entry));
+  const openProvider = (provider: string) => openSettingsRoute(`providers/${encodeURIComponent(provider)}`);
   const move = (id: string, to: number) => {
-    const moved = order[ids.indexOf(id)];
+    const from = order.findIndex((entry) => keyOf(entry) === id);
+    if (from < 0 || from === to) return;
+    const rest = [...order];
+    const [moved] = rest.splice(from, 1);
     if (!moved) return;
-    const rest = order.filter((entry) => entry !== moved);
     rest.splice(to, 0, moved);
     onSave(rest);
   };
+  const addGroups = availableFor(groups, order);
+  const canAdd = addGroups.some((group) => !group.unavailable && group.models.length > 0);
   const add = (choice: ModelChoice) => {
-    const next = asEntry(choice);
-    const taken = order.some((entry) => keyOf(entry) === keyOf(next) && entry !== addedEntry);
-    if (taken) return;
-    setAdded(keyOf(next));
-    onSave(addedEntry ? order.map((entry) => (entry === addedEntry ? next : entry)) : [...order, next]);
+    // New models always start on Auto (`effort: null`) so the user never has to pick an effort up front.
+    const next: Entry = { agent: choice.provider, model: choice.model, effort: null };
+    if (order.some((entry) => keyOf(entry) === keyOf(next))) return;
+    onSave([...order, next]);
   };
+  const anyEffortCapable = showEffortHint && order.some((entry) => (findModel(groups, entry)?.efforts.length ?? 0) > 0);
   return (
-    <div data-slot="my-order" className="flex flex-col ps-7.5 pb-1">
-      <div className={cx(HAIRLINE_TOP, "flex flex-col pt-1 pb-2")}>
-        <DragDropProvider
-          onDragEnd={({ operation, canceled }) => {
-            const { source } = operation;
-            if (!canceled && isSortable(source) && source.index !== source.initialIndex) move(String(source.id), source.index);
-          }}
-        >
-          <ol aria-label={`The order ${title} tries`} className="flex flex-col">
-            {order.map((entry, index) => (
-              <OrderPlace
-                key={ids[index]}
-                id={ids[index]!}
-                entry={entry}
-                state={states?.[keyOf(entry)]}
-                index={index}
-                count={order.length}
-                groups={groups}
-                onMove={(to) => move(ids[index]!, to)}
-                onChange={(next) => {
-                  // A model already in the order isn't taken twice.
-                  if (order.some((other) => other !== entry && keyOf(other) === keyOf(next))) return;
-                  setPlaceOf((places) => ({ ...places, [keyOf(next)]: ids[index]! }));
-                  onSave(order.map((other) => (other === entry ? next : other)));
-                }}
-                onRemove={order.length > minEntries ? () => onSave(order.filter((other) => other !== entry)) : undefined}
-              />
-            ))}
-          </ol>
-        </DragDropProvider>
-        {order.length === 0 && emptyHint && <p className="ps-6.5 pt-1 text-xs text-quiet-foreground">{emptyHint}</p>}
-        <ModelPicker
-          groups={groups}
-          value={addedEntry ? { provider: addedEntry.agent, model: addedEntry.model, effort: addedEntry.effort } : NOTHING}
-          onChange={add}
-          asksSwitch={false}
-          onClose={() => setAdded(null)}
-          trigger={(props) => (
-            <Button {...props} variant="link-blue" size="inline" className="h-9 w-fit gap-2 ps-6.5 text-xs font-medium">
-              <Plus aria-hidden className="size-3.5" />
-              Add model
-            </Button>
-          )}
-        />
+    <div data-slot="my-order" className="flex flex-col gap-1">
+      <DragDropProvider
+        onDragEnd={({ operation, canceled }) => {
+          const { source } = operation;
+          if (!canceled && isSortable(source) && source.index !== source.initialIndex) move(String(source.id), source.index);
+        }}
+      >
+        <ol aria-label={`Model order for ${title}`} className="flex flex-col">
+          {order.map((entry, index) => (
+            <OrderPlace
+              key={keyOf(entry)}
+              id={keyOf(entry)}
+              entry={entry}
+              state={states?.[keyOf(entry)]}
+              index={index}
+              count={order.length}
+              groups={groups}
+              pickGroups={availableFor(groups, order, entry)}
+              onSetUp={openProvider}
+              onMove={(to) => move(keyOf(entry), to)}
+              onChange={(next) => {
+                if (order.some((other) => other !== entry && keyOf(other) === keyOf(next))) return;
+                onSave(order.map((other) => (other === entry ? next : other)));
+              }}
+              onRemove={order.length > minEntries ? () => onSave(order.filter((other) => other !== entry)) : undefined}
+            />
+          ))}
+        </ol>
+      </DragDropProvider>
+      {order.length === 0 && emptyHint && <p className="px-2 py-1.5 text-xs text-quiet-foreground">{emptyHint}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-0.5">
+        {canAdd ? (
+          <ModelPicker
+            groups={addGroups}
+            value={NOTHING}
+            efforts={false}
+            asksSwitch={false}
+            onSetUp={openProvider}
+            onChange={add}
+            trigger={(props) => (
+              <Button {...props} variant="link-blue" size="inline" className="h-8 w-fit gap-1.5 px-1.5 text-xs font-medium">
+                <Plus aria-hidden className="size-3.5" />
+                Add model
+              </Button>
+            )}
+          />
+        ) : (
+          <span className="px-1.5 py-1 text-xs text-quiet-foreground">
+            {groups.length === 0 ? emptyHint ?? "No available models." : "All available models are listed."}
+          </span>
+        )}
+        {anyEffortCapable && <span className="text-2xs text-faint-foreground">Auto lets the lead pick effort · click effort to pin</span>}
       </div>
     </div>
   );
 }
 
-/** One model of your order: grip and place, the picker of its model and effort, and Remove. */
+/** One ranked model row: drag handle + index, Model pill, optional Effort pill, live quota meter, and Remove. */
 function OrderPlace({
   id,
   entry,
@@ -117,25 +155,34 @@ function OrderPlace({
   index,
   count,
   groups,
+  pickGroups,
+  onSetUp,
   onMove,
   onChange,
   onRemove,
 }: {
   id: string;
   entry: Entry;
-  state?: Now[string]["entries"][string];
+  state?: NowEntry;
   index: number;
   count: number;
   groups: ModelGroup[];
+  pickGroups: ModelGroup[];
+  onSetUp: (provider: string) => void;
   onMove: (to: number) => void;
   onChange: (next: Entry) => void;
   onRemove?: () => void;
 }) {
   const { ref, handleRef, isDragging } = useSortable({ id, index, disabled: count < 2 });
   const name = named(groups, entry.agent, entry.model);
-  const mark = groups.find((group) => group.provider === entry.agent)?.mark ?? null;
+  const group = groups.find((each) => each.provider === entry.agent);
+  const model = group?.models.find((each) => each.id === entry.model);
   return (
-    <li ref={ref} data-slot="ranked-place" className={cx("flex h-11 items-center gap-3 rounded-control", isDragging && "bg-fill-hover")}>
+    <li
+      ref={ref}
+      data-slot="ranked-place"
+      className={cx("flex h-11 items-center gap-2.5 rounded-row px-2 transition-colors hover:bg-fill-faint", isDragging && "bg-fill-hover")}
+    >
       <button
         ref={handleRef}
         type="button"
@@ -147,30 +194,47 @@ function OrderPlace({
           if (isDragging || to === index || to < 0 || to >= count) return;
           event.preventDefault();
           onMove(to);
-          // Moving the row takes focus from it; give it back so ↑ ↓ keep going.
           const grip = event.currentTarget;
           requestAnimationFrame(() => grip.focus());
         }}
-        className="flex h-full cursor-grab touch-none items-center gap-3 text-muted-foreground active:cursor-grabbing disabled:cursor-default"
+        className="flex h-full shrink-0 cursor-grab touch-none items-center gap-2 text-muted-foreground active:cursor-grabbing disabled:cursor-default disabled:opacity-disabled focus-visible:focus-ring"
       >
         <DragDots className="h-3.5 w-2.5" />
-        <span className="w-2 font-mono text-xs">{index + 1}</span>
+        <span className="w-3 font-mono text-xs tabular-nums">{index + 1}</span>
       </button>
-      <span className={cx("min-w-0 flex-1", state?.off && "opacity-disabled")}>
+      <div className={cx("flex min-w-0 items-center gap-2", state?.off && "opacity-disabled")}>
         <ModelPicker
-          groups={groups}
-          value={{ provider: entry.agent, model: entry.model, effort: entry.effort }}
-          onChange={(choice) => onChange(asEntry(choice))}
+          groups={pickGroups}
+          value={{ provider: entry.agent, model: entry.model, effort: null }}
+          efforts={false}
           asksSwitch={false}
+          onSetUp={onSetUp}
+          onChange={(choice) => {
+            const nextModel = findModel(groups, { agent: choice.provider, model: choice.model, effort: null });
+            const keptEffort = entry.effort && nextModel?.efforts.includes(entry.effort) ? entry.effort : null;
+            onChange({ agent: choice.provider, model: choice.model, effort: keptEffort });
+          }}
           trigger={(props) => (
-            <SelectTrigger {...props} label={`${name}: model and effort`} data-slot="order-place-model" icon={<ProviderMark mark={mark} className="size-3.5" />} className="w-auto">
+            <SelectTrigger
+              {...props}
+              label={`${name}: model`}
+              data-slot="order-place-model"
+              icon={<ProviderMark mark={group?.mark ?? null} className="size-3.5" />}
+              className="w-auto max-w-60"
+            >
               {name}
-              <span className="text-muted-foreground"> · {entry.effort ? effortLabel(entry.effort) : "Default"}</span>
             </SelectTrigger>
           )}
         />
-      </span>
-      {state?.text && <span className="shrink-0 text-xs text-muted-foreground">{maskEmails(state.text)}</span>}
+        {model && model.efforts.length > 0 && (
+          <RoutingEffortMenu
+            model={model}
+            value={entry.effort}
+            onChange={(effort) => onChange({ ...entry, effort })}
+          />
+        )}
+      </div>
+      <EntryQuota state={state} />
       <TooltipIconButton
         tooltip={onRemove ? "Remove" : "A job needs at least one model"}
         aria-label={`Remove ${name}`}
@@ -182,4 +246,85 @@ function OrderPlace({
       </TooltipIconButton>
     </li>
   );
+}
+
+/** 1-click effort selector for a routing entry: `Auto` (lead picks per task) + that model's actual effort levels. */
+function RoutingEffortMenu({
+  model,
+  value,
+  onChange,
+}: {
+  model: Model;
+  value: string | null;
+  onChange: (effort: string | null) => void;
+}) {
+  const pinned = value !== null;
+  const at = pinned ? model.efforts.indexOf(value) : -1;
+  const label = pinned ? effortLabel(value) : "Auto";
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        data-slot="order-place-effort"
+        aria-label={`${model.name} effort: ${label}`}
+        title={pinned ? `Pinned to ${label} in Routing` : "Auto: lead chooses effort per task"}
+        className={cx(
+          "inline-flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-xs font-medium transition-colors focus-visible:focus-ring",
+          pinned ? "bg-picked-row text-link hover:bg-picked" : "bg-fill-subtle text-muted-foreground hover:bg-fill-hover hover:text-foreground",
+        )}
+      >
+        {pinned && at >= 0 ? <EffortBars at={at} count={model.efforts.length} /> : <Sparkle aria-hidden className="size-3 shrink-0" />}
+        <span>{label}</span>
+        <ChevronDown aria-hidden className="size-3 shrink-0 opacity-disabled" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="bottom" align="start" data-slot="routing-effort-menu" className="w-54 p-1.5">
+        <DropdownMenuLabel variant="heading" className="truncate pt-1 pb-1 text-xs font-medium text-placeholder">
+          {effortFor(model.name)}
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={value ?? AUTO_VALUE} onValueChange={(next: string) => onChange(next === AUTO_VALUE ? null : next)}>
+          <DropdownMenuRadioItem value={AUTO_VALUE} indicator={<Check className="size-icon-sm" />}>
+            <Sparkle aria-hidden className="size-3.5 shrink-0 text-link" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-medium">Auto</span>
+              <span className="truncate text-2xs text-quiet-foreground">Lead picks per task</span>
+            </span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {model.efforts.map((each, index) => (
+            <DropdownMenuRadioItem key={each} value={each} indicator={<Check className="size-icon-sm" />}>
+              <EffortBars at={index} count={model.efforts.length} />
+              <span className="flex-1 truncate">{effortLabel(each)}</span>
+              {each === model.defaultEffort && each !== value && <span className="text-xs text-placeholder">{MODEL_WORDS.defaultEffort}</span>}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Right-aligned live quota meter or availability note for one entry, using the same UsageBar tones as Providers. */
+function EntryQuota({ state }: { state?: NowEntry }) {
+  if (!state) return <span className="ms-auto" />;
+  if (state.off) {
+    return (
+      <span className="ms-auto flex min-w-0 shrink-0 items-center gap-1.5 text-xs tabular-nums" title={state.text ? maskEmails(state.text) : undefined}>
+        <StateDot tone={state.full ? "needs" : "off"} />
+        <span className={cx("truncate", state.full ? "text-warning" : "text-muted-foreground")}>{maskEmails(state.text ?? "Unavailable")}</span>
+      </span>
+    );
+  }
+  if (typeof state.used === "number") {
+    const { text, fill } = tone(state.used);
+    const account = state.account ? maskEmails(state.account) : null;
+    const tip = state.text ? maskEmails(state.text) : `${state.used}% used`;
+    return (
+      <span className="ms-auto flex shrink-0 items-center gap-2 text-xs tabular-nums" title={tip}>
+        <UsageBar value={state.used} fill={fill} label={state.window ?? "Usage"} className="w-10" />
+        <span className={cx("font-medium", text)}>{state.used}%</span>
+        {account && <span className="max-w-32 truncate text-muted-foreground">· {account}</span>}
+      </span>
+    );
+  }
+  if (!state.text) return <span className="ms-auto" />;
+  return <span className="ms-auto max-w-44 truncate text-xs text-muted-foreground tabular-nums">{maskEmails(state.text)}</span>;
 }

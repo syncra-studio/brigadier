@@ -96,9 +96,9 @@ pub fn steer_turn(
             (_, false) => Err(refused("unsupported", Value::Null)),
             _ => {
                 let mut m = json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands, "priority": priority});
-                // A worker's result: OpenCode shows it as a notice by this label, not a bubble [D48].
-                if origin.starts_with("result:") {
-                    let line = text.lines().next().unwrap_or("Worker result");
+                // A worker's result or system notice (e.g. live routing update): OpenCode shows it as a notice, not a bubble [D48].
+                if origin.starts_with("result:") || origin == "system" {
+                    let line = text.lines().next().unwrap_or("Update");
                     m["description"] = line.chars().take(80).collect::<String>().into();
                 }
                 Ok(m)

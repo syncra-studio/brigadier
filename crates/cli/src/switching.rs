@@ -344,7 +344,7 @@ fn attempt(
             let words = [
                 Some(to.short_label().to_string()),
                 name.clone().or(model.clone()),
-                effort.as_deref().map(crate::routing::capital),
+                effort.as_deref().map(crate::routing::level),
             ];
             format!(
                 "{n}: {}",
@@ -412,6 +412,9 @@ fn attempt(
     target.ms["fence"] = lap().into();
     let told = crate::routing::told(data, &spec);
     let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
+    if reply["ok"] == true {
+        crate::routing::record_launch(data, id);
+    }
     // The turn it carries on reports in place of the one cut, by the log [D2041].
     if reply["ok"] == true && worker && !ran.is_null() {
         let why = ran["fell_back"].as_str().map(String::from);

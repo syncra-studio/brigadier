@@ -53,7 +53,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
             })
             .collect();
         format!(
-            "\n\nJobs (`brigadier start --job \"<name>\"`):\n{}",
+            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]` — pick effort by task difficulty; user-pinned models override it):\n{}",
             lines.join("\n")
         )
     } else {

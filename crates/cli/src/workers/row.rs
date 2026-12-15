@@ -76,7 +76,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         .and_then(|data| super::review::live_line(data, &l.review));
     // As the receipt draws it: "GPT-6.1-Sol · High" [D3018].
     let shown = ran["name"].as_str().or(ran["model"].as_str());
-    let effort = ran["effort"].as_str().map(crate::routing::capital);
+    let effort = ran["effort"].as_str().map(crate::routing::level);
     let model: Vec<&str> = [shown, effort.as_deref()].into_iter().flatten().collect();
     json!({"parent": l.parent, "root": l.root, "depth": l.depth, "brief": l.brief, "started": l.at,
         "kind": kind, "word": word, "ended": last["at"],

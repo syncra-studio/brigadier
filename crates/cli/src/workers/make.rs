@@ -238,6 +238,9 @@ pub(crate) fn ours(
         text +=
             " Your uncommitted edits aren't in its worktree; commit them first if it needs them.";
     }
+    if review.is_none() {
+        text += &routing::on_start_note(data, me);
+    }
     json!({"ok": true, "id": r.wid, "title": r.title, "agent": backend, "model": model, "effort": effort,
         "account": r.account, "receipt": receipt, "asked": r.asked, "ran": ran, "why": why, "retry": r.retry,
         "held": r.hold["why"], "base": base, "uncommitted": dirty, "text": text})

@@ -43,7 +43,7 @@ pub mod queue;
 pub mod relay;
 mod rename;
 pub mod rewind;
-mod routing;
+pub mod routing;
 pub mod schedules;
 mod send;
 use send::send;

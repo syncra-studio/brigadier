@@ -11,7 +11,7 @@ import type { ModelChoice, ModelGroup } from "../../../../shared/session/model";
 import { effortFor, effortLabel, MODEL_WORDS } from "../../../../shared/session/composer";
 
 /** A level as rising bars, lit up to `at` of `count`: how hard the model thinks, at a glance. */
-function EffortBars({ at, count }: { at: number; count: number }) {
+export function EffortBars({ at, count }: { at: number; count: number }) {
   const width = Math.max(count * 4 - 2, 19);
   return (
     <svg aria-hidden width={width} height={11} viewBox={`0 0 ${width} 11`} className="size-auto! shrink-0">

@@ -27,7 +27,7 @@ type View = {
   indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
-  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */ usage?: number;
+  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */ usage?: number; routing?: number;
 } & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
 
 export let view: View = { daemon: undefined };
@@ -330,7 +330,7 @@ function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
   if (frame.spaces || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [] }));
   const all = [...rows.values()];
-  if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage });
+  if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   if (prune) {
     const live = new Set(rows.keys());
     pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live);
@@ -340,7 +340,7 @@ function listed(frame: Record<string, any>, prune: boolean): void {
     for (const k of Object.keys(reached)) if (!live.has(k)) { delete reached[k]; dirtyR = true; }
     if (dirtyR) store(REACH, reached);
   }
-  set({ rows: all, indexing: undefined, projects: projectsList, lid: frame.lid, usage: frame.usage });
+  set({ rows: all, indexing: undefined, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
 

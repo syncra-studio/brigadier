@@ -110,6 +110,62 @@ pub(super) fn barred(rules: &[Value], agent: &str, id: &str) -> bool {
     (rules.iter()).any(|r| r["never"] == "model" && r["agent"] == agent && r["model"] == id)
 }
 
+/// Resolves the effective effort and provenance for a chosen model.
+/// - User pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
+/// - When on Auto (`entry_pin == None`), orchestrator's semantic `--effort` (`low|medium|high|max`)
+///   or Review diff-size effort maps cleanly onto `efforts` (or `None` when the model has no efforts).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_effort(
+    efforts: &[String],
+    default_effort: Option<&str>,
+    explicit_model: bool,
+    is_review: bool,
+    entry_pin: Option<&str>,
+    asked_effort: Option<&str>,
+    review_size: Option<&str>,
+    model_id: &str,
+) -> Result<(Option<String>, &'static str), Value> {
+    let mapped = |want: &str| adapters::map_effort(efforts, want).map(String::from);
+    if explicit_model {
+        let Some(req) = asked_effort else {
+            return Ok((None, "auto"));
+        };
+        if efforts.is_empty() {
+            return Err(workers::refuse(&format!("{model_id} has no effort levels.")));
+        }
+        if let Some(exact) = efforts.iter().find(|e| e.eq_ignore_ascii_case(req)) {
+            return Ok((Some(exact.clone()), "orchestrator"));
+        }
+        if adapters::canonical_effort_rank(req).is_some()
+            && let Some(m) = mapped(req)
+        {
+            return Ok((Some(m), "orchestrator"));
+        }
+        return Err(workers::refuse(&format!(
+            "{model_id} has no effort {req:?}."
+        )));
+    }
+    if efforts.is_empty() {
+        return Ok((None, "none"));
+    }
+    if let Some(pin) = entry_pin {
+        return Ok((mapped(pin), "pinned"));
+    }
+    if is_review {
+        return match review_size {
+            Some(sz) => Ok((mapped(sz), "review_size")),
+            None => Ok((mapped("high"), "review_default")),
+        };
+    }
+    match asked_effort {
+        Some(req) => Ok((mapped(req), "orchestrator")),
+        None => Ok((
+            default_effort.map(String::from).or_else(|| mapped("medium")),
+            "auto",
+        )),
+    }
+}
+
 /// The effort words agents share, low to high: for a model whose own list lacks a rule's.
 const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -170,9 +226,6 @@ pub(super) const TRIED_REVIEW: &str = "failed or met its limit reviewing this";
 /// Why an entry was passed by when its agent has no account it may use: its Use pick and this
 /// computer's login signed out, with switching off [C36] (proposed).
 pub(super) const NO_LOGIN: &str = "had no signed-in account";
-
-/// Why an entry was passed by when it lacks the effort the start asked for.
-pub(super) const NO_EFFORT: &str = "can't run at the effort asked for";
 
 /// An entry `allowed` refuses, by its name, and why.
 pub(super) fn unusable(

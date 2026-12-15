@@ -15,12 +15,13 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The jobs Claude's models seed, in the spec's order (D392 P1).
+/// The jobs Claude's models seed, all defaulting to Auto (`None`) effort [D392 P1].
 pub const SEEDS: &[super::super::Seed] = &[
-    ("Write code", "opus", Some("high")),
-    ("Look into the codebase", "sonnet", Some("low")),
-    ("Quick actions", "haiku", Some("low")),
-    ("Review", "opus", Some("high")),
+    ("code", "opus", None, 10),
+    ("debug", "sonnet", None, 20),
+    ("web", "sonnet", None, 30),
+    ("drive", "haiku", None, 10),
+    ("review", "opus", None, 30),
 ];
 
 /// Its models, usage and plan; none where its list can't be read.
