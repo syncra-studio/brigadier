@@ -25,7 +25,7 @@ const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers"
 /** A tab's name without its live title: its file, PR, attachment or kind's name. */
 export const tabName = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/")[1] ?? TAB_KINDS.attachment.name) : pathName(tab));
 
-function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
+export function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={tabName(tab)} />;
   const Icon = TAB_KINDS[tab.kind].icon;

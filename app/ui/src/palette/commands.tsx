@@ -1,98 +1,110 @@
-// What ⌘K runs besides opening things [D3109]: every action of the app by name. One with a key runs as that press, so
-// the two never differ.
+// What ⌘K runs besides opening things [D3109]: every action of the app by name, with the icon its button or menu row has.
+// One with a key runs as that press, so the two never differ. The places it opens are places.tsx's.
 import type { ReactNode } from "react";
 
-import { NavBadge } from "../components/nav";
 import { openFeedback } from "../feedback/state";
 import { newChat } from "../home/start";
-import { Pin } from "../icons";
-import { Tray } from "../icons/sidebar";
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
+import { Mic } from "../icons/browser";
+import { SquarePlus } from "../icons/note";
 import { startTour } from "../onboarding/tour";
-import { openMorning } from "../overnight/route";
 import { prCommands, runPrCommand } from "../panel/create-pr";
+import { openReview } from "../panel/open";
 import type { Project } from "../projects/projects";
-import { openAddProject, openProject } from "../projects/store";
-import { SETTINGS_PAGES } from "../settings/pages";
-import { openSettings } from "../settings/shell";
-import { toggleSummary } from "../shell/right-panel";
-import { CHAT, closeTab, HOME, tabsOf } from "../shell/tab-store";
+import { openAddProject } from "../projects/store";
+import { newSchedule } from "../scheduled/route";
+import { toggleSide, useSide } from "../shell/right-panel";
+import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-store";
+import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
-import { ALL, setSpaceHere, spaceHere } from "../sidebar/here";
-import { openAppPage, PageChip, pinCommands, runPinCommand } from "../sidebar/pins";
-import { INBOX } from "../sidebar/space";
-import { SpaceMark } from "../sidebar/space-mark";
+import { ALL, spaceHere } from "../sidebar/here";
+import { pinCommands, runPinCommand } from "../sidebar/pins";
+import { newSpace, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
-import { APP_PAGES } from "../../../shared/pins";
-import type { Space } from "../../../shared/spaces";
+import { showSidebar } from "./places";
 
-/** `also`: other words that find it; `keys`: its shortcut, written. */
-export type Command = { id: string; title: string; also?: string; icon?: ReactNode; keys?: string | undefined; run: () => void };
+/** `also`: other words that find it; `keys`: its shortcut, written; `place`: what a place is or is in, at its row's end; `typed`: listed only once something is typed. */
+export type Command = { id: string; title: string; also?: string; icon: ReactNode; keys?: string | undefined; place?: string; typed?: boolean; run: () => void };
 
 /** A shortcut's action under a name of its own, as that press. */
-const press = (id: string, title: string, also = ""): Command => ({ id, title, also, keys: keysOf(id)[0], run: () => pressShortcut(id) });
+const press = (id: string, title: string, icon: ReactNode, also = ""): Command => ({ id, title, also, icon, keys: keysOf(id)[0], run: () => pressShortcut(id) });
 
 /**
- * Every command that can run now, in the order listed: the chat in front, its tabs, the window, the spaces, Settings.
- * `project`: the one in front, the chat's or Home's. SETTINGS_PAGES isn't built yet as this module loads (import cycle).
+ * Every command that can run now, in the order listed: the chat in front, its tabs, the window, the spaces. `project`:
+ * the one in front, the chat's or Home's. TAB_KINDS and VIEW_NAMES are read here as they aren't built yet as this
+ * module loads (import cycle).
  */
-export function commandsNow(rows: SessionRow[], project: Project | undefined, spaces: Space[]): Command[] {
+export function useCommands(rows: SessionRow[], project: Project | undefined): Command[] {
   const { hash } = window.location;
   const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
+  const side = useSide(thread ?? HOME);
+  const spaces = useSpaces().list;
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
   const owner = thread ?? (hash === "" ? HOME : null);
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
   const here = spaceHere();
+  const tab = (kind: "background" | "mockups" | "pr" | "review" | "workers", title: string, also: string, run: () => void): Command => {
+    const Icon = TAB_KINDS[kind].icon;
+    return { id: `open:${kind}`, title, also, icon: <Icon />, run };
+  };
   return [
-    { id: "new-chat", title: "New chat", also: "start", keys: keysOf("new-session")[0], run: newChat },
+    { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: newChat },
     ...(chat
       ? [
-          press("archive", "Archive chat"),
-          press("pin", chat.pinned ? "Unpin chat" : "Pin chat", "pin"),
-          press("rename", "Rename chat"),
-          { id: "summary", title: "Toggle summary", run: toggleSummary },
+          press("archive", "Archive chat", <Archive />),
+          press("pin", chat.pinned ? "Unpin chat" : "Pin chat", chat.pinned ? <Unpin /> : <Pin />, "pin"),
+          press("rename", "Rename chat", <Pencil />),
         ]
       : []),
-    press("next-waiting", "Next waiting chat", "needs you answer"),
+    press("next-waiting", "Next waiting chat", <ArrowRight />, "needs you answer"),
+    press("next-session", "Next chat", <ArrowDown />, "down"),
+    press("previous-session", "Previous chat", <ArrowUp />, "up"),
     ...(owner
       ? [
-          press("new-tab", "New tab"),
-          ...(archived ? [] : [press("terminal", "New terminal", "tab shell"), press("new-note", "New note", "write")]),
-          ...(front && front !== CHAT ? [{ id: "close", title: "Close tab", keys: keysOf("close")[0], run: () => closeTab(owner, front) }] : []),
-          press("close-others", "Close other tabs"),
-          press("reopen", "Reopen closed tab", "undo"),
-          ...(project ? [press("show-files", "Toggle files", "show hide browse")] : []),
-          press("right-panel", "Toggle side panel", "show hide right"),
+          press("new-tab", "New tab", <Plus />),
+          ...(archived ? [] : [press("terminal", "New terminal", <TAB_KINDS.terminal.icon />, "tab shell"), press("new-note", "New note", <TAB_KINDS.note.icon />, "write")]),
+          ...(project ? [tab("review", "Review changes", "diff files tab", () => openReview(owner)), tab("pr", "Pull requests tab", "pr github", () => openTab(owner, "pr", "list"))] : []),
+          ...(thread
+            ? [
+                tab("workers", "Agents", "workers subagents tab", () => openTab(thread, "workers")),
+                tab("background", "Background history", "tab ran", () => openTab(thread, "background")),
+                tab("mockups", "Mockups", "designs options tab", () => openTab(thread, "mockups")),
+              ]
+            : []),
+          ...(front && front !== CHAT ? [{ id: "close", title: "Close tab", icon: <X />, keys: keysOf("close")[0], run: () => closeTab(owner, front) }] : []),
+          press("close-others", "Close other tabs", <X />),
+          press("reopen", "Reopen closed tab", <Undo />, "undo"),
+          press("next-tab", "Next tab", <ArrowRight />),
+          press("previous-tab", "Previous tab", <ArrowLeft />),
+          ...side.views.map((view): Command => {
+            const Icon = VIEW_ICONS[view];
+            const title = `Toggle ${VIEW_NAMES[view].toLowerCase()}`;
+            if (view === "files") return press("show-files", title, <Icon />, "show hide browse");
+            return { id: `side:${view}`, title, also: view === "device" ? "show hide simulator phone" : "show hide", icon: <Icon />, run: () => toggleSide(owner, view, side) };
+          }),
+          press("right-panel", "Toggle side panel", <Sidebar className="-scale-x-100" />, "show hide right"),
+          ...(thread && front === CHAT ? [press("find", "Find in chat", <MagnifyingGlassSearch />, "search")] : []),
+          ...(archived ? [] : [press("model", "Choose model", <RobotHead />, "agent provider effort"), press("dictate", "Dictate", <Mic />, "voice speak microphone")]),
         ]
       : []),
-    press("copy-current", "Copy link, path or branch", "url address file pr"),
-    press("sidebar", "Toggle sidebar", "show hide left"),
-    press("focus-sidebar", "Go to the sidebar", "focus keyboard"),
-    press("library", "Library", "projects archive"),
-    { id: "new-folder", title: "New folder", also: "group chats", run: () => void askFolder.dispatchEvent(new Event("ask")) },
-    ...(here && here !== ALL ? [press("clear", "Clear finished chats", "archive space")] : []),
-    press("previous-space", "Previous space", "left"),
-    press("next-space", "Next space", "right"),
-    ...[{ id: ALL, name: INBOX }, ...spaces]
-      .filter((each) => each.id !== here)
-      .map((each) => ({ id: `space:${each.id}`, title: `Switch to ${each.name}`, also: "space go", icon: "colour" in each ? <SpaceMark space={each} /> : <Tray />, run: () => setSpaceHere(each.id) })),
-    { id: "add-project", title: "Add project…", also: "repo folder clone github", run: () => openAddProject() },
-    ...(project ? [{ id: "project-settings", title: "Project settings", also: project.name, run: () => openProject(project.id) }] : []),
-    ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, run: () => openAppPage(page) })),
-    { id: "morning", title: "Morning summary", also: "overnight compare receipt verdict", run: () => openMorning() },
-    // Usage is an app page already, above.
-    ...SETTINGS_PAGES.filter(({ id }) => !APP_PAGES.some((each) => each.page === id)).map(({ id, label, formerly, icon, tone }) => ({
-      id: `settings:${id}`,
-      title: id === "general" ? "Settings" : `Settings › ${label}`,
-      also: [id === "general" ? label : "", ...(formerly ?? [])].join(" "),
-      icon: <NavBadge icon={icon} tone={tone} />,
-      keys: id === "general" ? keysOf("settings")[0] : id === "shortcuts" ? keysOf("shortcuts")[0] : undefined,
-      run: () => openSettings(id),
-    })),
-    { id: "feedback", title: "Send feedback", also: "bug report issue problem idea", run: () => void openFeedback() },
-    { id: "tour", title: "Take the tour", run: startTour },
-    ...prCommands().map((each) => ({ ...each, run: () => void runPrCommand(each.id) })),
+    press("copy-current", "Copy link, path or branch", <Copy />, "url address file pr"),
+    press("back", "Back", <ArrowLeft />),
+    press("forward", "Forward", <ArrowRight />),
+    press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
+    press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
+    { id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) },
+    { id: "new-schedule", title: "New schedule…", also: "scheduled repeat every", icon: <TAB_KINDS.background.icon />, run: newSchedule },
+    ...(here && here !== ALL ? [press("clear", "Clear finished chats", <ArrowDown />, "archive space")] : []),
+    { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
+    press("previous-space", "Previous space", <ArrowLeft />, "left"),
+    press("next-space", "Next space", <ArrowRight />, "right"),
+    { id: "add-project", title: "Add project…", also: "repo open folder clone github", icon: <FolderOpen />, keys: keysOf("open-folder")[0], run: () => openAddProject() },
+    ...(window.brigadier ? [{ id: "new-window", title: "New window", icon: <ExternalLink />, keys: keysOf("new-window")[0], run: () => window.brigadier!.openWindow({ space: here ?? undefined }) }] : []),
+    { id: "feedback", title: "Send feedback", also: "bug report issue problem idea", icon: <Bug />, run: () => void openFeedback() },
+    { id: "tour", title: "Take the tour", icon: <Lightbulb />, run: startTour },
+    ...prCommands().map((each) => ({ ...each, icon: each.id === "pr-open" ? <ExternalLink /> : <PullRequestOpen />, run: () => void runPrCommand(each.id) })),
     ...pinCommands().map((each) => ({ ...each, icon: <Pin />, run: () => void runPinCommand(each.id) })),
   ];
 }

@@ -1,128 +1,43 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
 import { NavRow } from "../components/nav";
-import { RowAction, RowActionsSlot } from "../components/row-action";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuEmpty,
+  DropdownMenuFilter,
+  DropdownMenuInput,
+  DropdownMenuItem,
+  DropdownMenuList,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/menu";
 import { newChat } from "../home/start";
-import { ArrowDown, Branch, Check, ChevronUpDown, DotsHorizontal, MagnifyingGlassSearch, Plus, SettingsSlider } from "../icons";
+import { ArrowDown, ChatCompose, Check, ChevronUpDown, MagnifyingGlassSearch, Plus } from "../icons";
 import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
-import { useGit } from "../panel/git";
-import { type TouchedRepo, useBranchMenu } from "../panel/card";
-import { openPr } from "../panel/open";
-import { useCardBranch } from "../shell/summary-card";
-import { toggleSide, useSide } from "../shell/right-panel";
-import { daemonRun } from "../session/composer";
-import { showToast } from "../components/toast";
 import { archiveRows } from "../sessions/archive";
 import { keysOf } from "../shortcuts";
-import { RowMenuItems } from "./menu";
 import { ProjectBadge } from "./row";
 import { SpaceMark } from "./space-mark";
+import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
 import type { Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf, needsYou } from "../../../shared/rows";
 
 /*
- * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, the space's
- * header and its switcher, the Clear line and an empty project.
+ * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, which
+ * is the space switcher, the Clear line and an empty project.
  */
 
 /** The space showing every project's sessions. */
 export { ALL } from "./here";
 /** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
-
-/** The top pill: the open session's branch, a click on it opening the branch's menu, the Changes row's (useBranchMenu),
- *  Search, and the session's own menu, its row's; else Search (oRRjI, iKtFT). A session in several repos shows their
- *  branch, or how many, and how many repos; a click opens its summary, whose Changes lists each repo's. */
-export function TopPill({ active, row, project, onRename }: { active: string | null; row?: SessionRow | undefined; project?: Project | undefined; onRename: (row: SessionRow) => void }) {
-  const { source, target } = useGit();
-  const pill = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const card = useCardBranch(active ?? "");
-  // A folder chat's pill is the repo its watch follows: Copy and Switch only, as that repo's row on the card.
-  const owner = active && !card.folderChat ? active : undefined;
-  const menu = useBranchMenu({ data: card.data, ops: card.ops, nowMs: Date.now(), project: card.project, owner, prs: card.prs, onViewPr: (pr) => owner && openPr(owner, pr), anchor: pill });
-  const failed = menu.updated && "error" in menu.updated ? menu.updated.error : null;
-  useEffect(() => {
-    if (failed) showToast(failed, { tone: "error" });
-  }, [failed]);
-  const side = useSide(active ?? "");
-  const [repos, setRepos] = useState<{ owner: string; list: TouchedRepo[] } | null>(null);
-  const updated = card.row?.updated;
-  useEffect(() => {
-    if (!active || !card.folderChat) return;
-    let live = true;
-    void daemonRun(["source", active, "repos"]).then((reply) => live && reply.ok && setRepos({ owner: active, list: reply.repos.filter((repo: TouchedRepo) => repo.claimed) }));
-    return () => {
-      live = false;
-    };
-  }, [active, card.folderChat, updated]);
-  const many = card.folderChat && repos?.owner === active && repos.list.length > 1 ? repos.list : null;
-  const branch = active && target && "session" in target && target.session.split("@")[0] === active ? source?.branch : null;
-  const session = row && (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Chat" className="-me-1.5" />}>
-        <SettingsSlider />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent anchor={pill} align="end">
-        <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-  if (!active || !(branch || many)) {
-    if (!session)
-      return (
-        <button type="button" onClick={openSearch} className="sidebar-pill cursor-pointer text-faint-foreground hover:bg-fill-hover focus-visible:focus-ring">
-          <MagnifyingGlassSearch />
-          <span className="min-w-0 flex-1 truncate text-start">Search or start a chat</span>
-          <Kbd>{keysOf("search")[0]}</Kbd>
-        </button>
-      );
-    // A session with no branch to show: Search still, and the session's own menu at its end.
-    return (
-      <div ref={pill} className="sidebar-pill">
-        <button type="button" onClick={openSearch} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-faint-foreground focus-visible:focus-ring">
-          <MagnifyingGlassSearch className="size-icon-xs shrink-0" />
-          <span className="min-w-0 flex-1 truncate">Search or start a chat</span>
-        </button>
-        {session}
-      </div>
-    );
-  }
-  return (
-    <div ref={pill} className="sidebar-pill">
-      {many ? (
-        <button type="button" onClick={() => !side.cards.includes("summary") && toggleSide(active, "summary", side)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
-          <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
-          <span className="min-w-0 truncate">{many.every((repo) => repo.branch === many[0]!.branch) && many[0]!.branch ? many[0]!.branch : `${many.length} branches`}</span>
-          <span className="shrink-0 text-2xs text-faint-foreground">{many.length} repos</span>
-        </button>
-      ) : (
-        <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-          <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start focus-visible:focus-ring">
-            <Branch className="size-icon-xs shrink-0 text-faint-foreground" />
-            <span className="min-w-0 flex-1 truncate">{branch}</span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent anchor={pill} align="start">
-            {menu.items}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-      {menu.pickers}
-      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1" onClick={openSearch}>
-        <MagnifyingGlassSearch />
-      </TooltipIconButton>
-      {session}
-    </div>
-  );
-}
 
 /** A space's row in the switcher, and its foot icon: the Inbox, or one of the user's with its projects; the Library's are a project's. */
 export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
@@ -136,124 +51,62 @@ const holds = (each: Space) => {
 };
 
 /**
- * The space's name and badge over its list, a row like the sessions under it: pointed at, it fills and shows its arrows
- * and "…"; a click opens the switcher (NSMMq), "…" the space's `menu`. `naming`: its name in a field, selected to type
- * over, as a new space and Rename show it; Enter or leaving it changed names it.
+ * The top pill: the space showing, a click on it opening the spaces to jump to and its own actions; then Search and New
+ * chat. A right-click anywhere on it is the space's menu.
  */
-export function SpaceHeader({ spaces, current, active, onSpace, onNewSpace, naming = false, onName, menu }: {
-  spaces: Space[];
-  current: Space;
-  active: string | null;
-  onSpace: (id: string) => void;
-  onNewSpace: () => void;
-  naming?: boolean;
-  onName?: (name: string | null) => void;
-  menu?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!naming) return;
-    field.current?.focus({ preventScroll: true });
-    field.current?.select();
-  }, [naming]);
-  const shown = spaces.filter((each) => nameOf(each).toLowerCase().includes(query.trim().toLowerCase()));
-  const pick = (id: string) => {
-    onSpace(id);
-    setOpen(false);
-  };
+export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewSpace: () => void }) {
+  const pill = useRef<HTMLDivElement>(null);
+  const only = spaces.length === 2;
   const ctrl = keysOf("show-space")[0]!;
-  if (naming)
-    return (
-      <div data-space-header className="flex min-h-nav-row shrink-0 items-center gap-2 rounded-control bg-fill ps-2 pe-1.5">
-        <SpaceBadge space={current} />
-        <input
-          ref={field}
-          defaultValue={nameOf(current)}
-          spellCheck={false}
-          aria-label="Name the space"
-          className="h-full min-w-0 flex-1 bg-transparent text-xs font-semibold outline-none"
-          onKeyDown={(event) => {
-            if (event.key === "Enter") onName?.(event.currentTarget.value.trim() || nameOf(current));
-            else if (event.key === "Escape") onName?.(null);
-          }}
-          onBlur={(event) => {
-            const name = event.currentTarget.value.trim();
-            onName?.(name && name !== nameOf(current) ? name : null);
-          }}
-        />
-      </div>
-    );
   return (
-    <div data-space-header className="group/row relative shrink-0">
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setQuery("");
-        }}
-      >
-        <PopoverTrigger render={<NavRow className={cx("aria-expanded:bg-fill", Boolean(menu) && "pe-8")} />}>
-          <SpaceBadge space={current} />
-          <span className="min-w-0 truncate text-xs font-semibold">{nameOf(current)}</span>
-          <ChevronUpDown className="size-icon-xs! text-faint-foreground opacity-0 transition-opacity group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 group-has-aria-expanded/row:opacity-100" />
-        </PopoverTrigger>
-        <PopoverContent side="bottom" align="start" padded={false} className="flex w-67 flex-col p-1.5">
-          <input
-            autoFocus
-            value={query}
-            placeholder="Jump to a space"
-            aria-label="Jump to a space"
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && shown[0] && pick(shown[0].id)}
-            className="h-7.5 rounded-control bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground"
-          />
-          <span aria-hidden className="my-1 h-px bg-border" />
-          {shown.map((each) => {
-            const at = spaces.indexOf(each);
-            const here = each.id === current.id;
-            return (
-              <button
-                key={each.id}
-                type="button"
-                onClick={() => pick(each.id)}
-                className={cx("flex h-7.5 cursor-pointer items-center gap-2.25 rounded-menu-item px-2 text-xs hover:bg-fill focus-visible:focus-ring", here && "bg-fill-hover font-semibold")}
-              >
-                <SpaceBadge space={each} />
-                <span className="min-w-0 truncate">{nameOf(each)}</span>
-                <span className="shrink-0 text-2xs text-faint-foreground">{holds(each)}</span>
-                <span className="flex-1" />
-                {here ? <Check className="size-icon-xs shrink-0" /> : attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
-                {at < 9 && <span className="shrink-0 text-2xs text-quiet-foreground">{ctrl.replace("1–9", String(at + 1))}</span>}
-              </button>
-            );
-          })}
-          <span aria-hidden className="my-1 h-px bg-border" />
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onNewSpace();
-            }}
-            className="flex h-7.5 cursor-pointer items-center gap-2.25 rounded-menu-item px-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
-          >
-            <Plus className="size-icon-sm" />
-            New space
-          </button>
-        </PopoverContent>
-      </Popover>
-      {menu && (
-        <RowActionsSlot thread className="end-1">
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={<RowAction thread aria-label={`${nameOf(current)} actions`} />}>
-              <DotsHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">{menu}</DropdownMenuContent>
-          </DropdownMenu>
-        </RowActionsSlot>
-      )}
-    </div>
+    <SpaceContextMenu space={current.space} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
+      <DropdownMenuFilter autoHighlight>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring">
+            <SpaceBadge space={current} />
+            <span className="min-w-0 truncate font-semibold">{nameOf(current)}</span>
+            <ChevronUpDown className="size-icon-xs shrink-0 text-faint-foreground" />
+          </DropdownMenuTrigger>
+          {/* New space and Space settings open their page on its name, which keeps the keyboard. */}
+          <DropdownMenuContent anchor={pill} align="start" className="w-67" finalFocus={() => document.getElementById("space-name") ?? true}>
+            <DropdownMenuInput aria-label="Jump to a space" placeholder="Jump to a space" className="h-7.5 w-full bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground" />
+            <DropdownMenuSeparator />
+            <DropdownMenuList className="outline-none">
+              {spaces.map((each, at) => {
+                const here = each.id === current.id;
+                return (
+                  <DropdownMenuItem key={each.id} label={nameOf(each)} aria-current={here || undefined} className={cx(here && "bg-fill-hover font-semibold")} onClick={() => onSpace(each.id)}>
+                    <SpaceBadge space={each} />
+                    <span className="min-w-0 truncate text-xs">{nameOf(each)}</span>
+                    <span className="shrink-0 text-2xs text-faint-foreground">{holds(each)}</span>
+                    <span className="flex-1" />
+                    {here ? <Check className="size-icon-xs!" /> : attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
+                    {at < 9 && <span className="shrink-0 text-2xs text-quiet-foreground">{ctrl.replace("1–9", String(at + 1))}</span>}
+                  </DropdownMenuItem>
+                );
+              })}
+              <DropdownMenuItem onClick={onNewSpace}>
+                <Plus />
+                New space
+              </DropdownMenuItem>
+              {current.space && (
+                <>
+                  <DropdownMenuSeparator />
+                  <SpaceMenuItems space={current.space} only={only} />
+                </>
+              )}
+            </DropdownMenuList>
+            <DropdownMenuEmpty className="px-2 text-xs text-faint-foreground">Nothing matches</DropdownMenuEmpty>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </DropdownMenuFilter>
+      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1.5" onClick={openSearch}>
+        <MagnifyingGlassSearch />
+      </TooltipIconButton>
+      <TooltipIconButton tooltip="New chat" shortcut={keysOf("new-session")[0]} className="-me-1.5" onClick={newChat}>
+        <ChatCompose />
+      </TooltipIconButton>
+    </SpaceContextMenu>
   );
 }
 

@@ -3,7 +3,7 @@ import { type DragEvent, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
 import { useDaemon } from "../daemon";
 import { FOLDER_DRAG, heldFolder, heldProject, PROJECT_DRAG, useDragEnd } from "./drop";
-import { SPRINGS, spring } from "./motion";
+import { fadeAway, land, tileMove } from "./motion";
 import { orderPins, pinPlace, unpin } from "./pin-store";
 import { held, ROW_DRAG } from "./row";
 import { useSpaces } from "./spaces";
@@ -32,52 +32,47 @@ export const pinOut = {
 };
 
 /**
- * Each tile springs from where it shows to its slot when pins move, come or go, or a row takes more or fewer. A
- * width change alone (the sidebar's edge dragged) just follows. The slot holds the layout box; its tile moves.
+ * Each tile moves from where it shows to its slot and size when pins move, come or go; one that's gone fades where it
+ * was. A width change (the sidebar's edge dragged) just follows. The slot holds the layout box; its tile moves.
  */
 function useTileMotion(nav: RefObject<HTMLElement | null>): void {
-  const last = useRef<{ at: Map<string, DOMRect>; across: number }>({ at: new Map(), across: 0 });
+  const last = useRef(new Map<string, { slot: HTMLElement; at: DOMRect }>());
   const moving = useRef(new WeakMap<Element, Animation>());
   const settle = (resized: boolean) => {
     const list = nav.current;
     if (!list) return;
     const box = list.getBoundingClientRect();
     if (!box.width) return;
-    const slots = ([...list.children] as HTMLElement[]).filter((slot) => !slot.hidden);
-    const at = new Map<string, DOMRect>();
-    for (const slot of slots) {
+    const now = new Map<string, { slot: HTMLElement; at: DOMRect }>();
+    for (const slot of [...list.children] as HTMLElement[]) {
+      if (slot.hidden) continue;
       const r = slot.getBoundingClientRect();
-      at.set(slot.dataset.pinSlot!, new DOMRect(r.x - box.x, r.y - box.y, r.width, r.height));
+      now.set(slot.dataset.pinSlot!, { slot, at: new DOMRect(r.x - box.x, r.y - box.y, r.width, r.height) });
     }
-    const top = [...at.values()][0]?.y ?? 0;
-    const across = [...at.values()].filter((each) => Math.abs(each.y - top) < 1).length;
     const was = last.current;
-    last.current = { at, across };
-    if (was.at.size === 0 || (resized && across === was.across)) return;
-    const reflow = [...at].some(([key, now]) => Math.abs((was.at.get(key)?.width ?? now.width) - now.width) > 0.5);
-    const motion = spring(reflow ? SPRINGS.tileReflow : SPRINGS.tileMove);
-    if (!motion.duration) return;
-    for (const slot of slots) {
+    last.current = now;
+    const motion = tileMove();
+    if (was.size === 0 || resized || !motion.duration) return;
+    for (const [key, { slot, at }] of was) {
       const tile = slot.firstElementChild as HTMLElement | null;
-      const now = at.get(slot.dataset.pinSlot!)!;
-      const then = was.at.get(slot.dataset.pinSlot!);
+      // One being dragged is the pointer's, off the grid or not.
+      if (now.has(key) || !tile || slot.isConnected || slot.dataset.lifted !== undefined) continue;
+      fadeAway(tile, new DOMRect(box.x + at.x, box.y + at.y, at.width, at.height), motion);
+    }
+    for (const [key, { slot, at }] of now) {
+      const tile = slot.firstElementChild as HTMLElement | null;
+      const then = was.get(key)?.at;
       if (!tile) continue;
-      if (then && Math.abs(then.x - now.x) < 0.5 && Math.abs(then.y - now.y) < 0.5 && Math.abs(then.width - now.width) < 0.5) continue;
-      // From where it shows, maybe mid-spring: its old slot plus how far the spring still has it off its slot.
+      if (then && Math.abs(then.x - at.x) < 0.5 && Math.abs(then.y - at.y) < 0.5 && Math.abs(then.width - at.width) < 0.5) continue;
+      // From where it shows, maybe mid-move: its old slot plus how far the move still has it off its slot.
       const shown = tile.getBoundingClientRect();
-      const x = then ? then.x + shown.x - box.x - 2 * now.x : 0;
-      const y = then ? then.y + shown.y - box.y - 2 * now.y : 0;
-      const width = then ? then.width + shown.width - now.width : 0;
       moving.current.get(tile)?.cancel();
       const frames: Keyframe[] = then
         ? [
-            { translate: `${x}px ${y}px`, width: `${width}px` },
+            { translate: `${then.x + shown.x - box.x - 2 * at.x}px ${then.y + shown.y - box.y - 2 * at.y}px`, width: `${then.width + shown.width - at.width}px` },
             { translate: "0px 0px", width: "100%" },
           ]
-        : [
-            { opacity: 0, scale: 0.8 },
-            { opacity: 1, scale: 1 },
-          ];
+        : [{ opacity: 0 }, { opacity: 1 }];
       moving.current.set(tile, tile.animate(frames, motion));
     }
   };
@@ -140,9 +135,10 @@ export function usePinDrag(pins: Pin[]) {
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     const slots = [...event.currentTarget.children];
+    // Each takes the half of the 8px gap beside it.
     const over = slots.findIndex((slot) => {
       const box = slot.getBoundingClientRect();
-      return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
+      return event.clientX >= box.left - 4 && event.clientX < box.right + 4 && event.clientY >= box.top - 4 && event.clientY < box.bottom + 4;
     });
     // The slot under the pointer, the + one being the end; off them all, where it was, or the end once back from off.
     const most = next.pin ? pins.length : pins.length - 1;
@@ -160,6 +156,7 @@ export function usePinDrag(pins: Pin[]) {
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     const next = laid.map((each) => each.id);
+    if (lift) land(() => nav.current?.querySelector<HTMLElement>(`[data-pin-slot="${CSS.escape(lift.id)}"] > *`), event, !dragging.current);
     if (lift?.pin) {
       const { id: _, ...place } = lift.pin;
       pinPlace(place as Place, lift.id);

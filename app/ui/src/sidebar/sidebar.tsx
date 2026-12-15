@@ -27,8 +27,8 @@ import { SessionRowItem, tintOf, TAGS } from "./row";
 import { lay, Slide, snoozedOpen } from "./slide";
 import { ALL, finished, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
-import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
-import { nextMove, press, spring, SPRINGS } from "./motion";
+import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
+import { nextMove, press, rowMove, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
@@ -125,7 +125,7 @@ export function AppSidebar({
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const seen = useSpaces();
   const draft = draftSpace.use();
-  const naming = namingSpace.use();
+  const edited = editedSpace.use();
   const more = expanded.use();
   // Every project with its chats, in Rust's order: the Library's.
   const everyProject = useMemo<Space[]>(() => {
@@ -149,6 +149,7 @@ export function AppSidebar({
   }, [shown, everyProject, seen, draft]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
+  const editing = edited !== null && space === edited.id;
   const current = slides[spaceAt]!;
   // ⌘K and the Library list projects not added yet: looked for as the app starts.
   useWarmProjects();
@@ -161,6 +162,10 @@ export function AppSidebar({
     }
     was.current = space;
   }, [space, draft]);
+  // Space settings left for another space change nothing.
+  useEffect(() => {
+    if (edited && !editing) editedSpace.set(null);
+  }, [edited, editing]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   const snoozeOpen = snoozedOpen.use();
@@ -207,7 +212,7 @@ export function AppSidebar({
   );
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
-  // Rows moving to their place or coming in inside the active space, on the row spring; not as the space changes.
+  // Rows moving to their place or coming in inside the active space; not as the space changes.
   const spots = useRef<{ id: string; tops: Map<string, number> } | null>(null);
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
@@ -215,7 +220,7 @@ export function AppSidebar({
     const was = spots.current?.id === current.id && spots.current.tops.size > 0 ? spots.current.tops : null;
     const tops = new Map<string, number>();
     // A folder opening or closing moves them its own way, once.
-    const motion = nextMove.how ?? spring(SPRINGS.row);
+    const motion = nextMove.how ?? rowMove();
     nextMove.how = undefined;
     // Each row, and each folder's and group's own row.
     for (const row of el.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
@@ -391,10 +396,10 @@ export function AppSidebar({
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          {/* New space's Create page, in the column the space will live in; its list kept under it for the swipe. */}
+          {/* New space's Create page or Space settings, in the column the space lives in; its list kept under it for the swipe. */}
           <div className="grid min-h-0 flex-1 grid-rows-1">
-            <div inert={creating} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", creating && "invisible")}>
-              <TopPill active={active} row={activeRow} project={activeRow?.project ? projectOf.get(activeRow.project) : undefined} onRename={setRenaming} />
+            <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "invisible")}>
+              <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
               <Pins active={active} rows={shown} />
               <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
                 {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
@@ -409,8 +414,6 @@ export function AppSidebar({
                         slides={slides}
                         active={active}
                         loading={shown === undefined}
-                        naming={naming === each.id}
-                        onSpace={pickSpace}
                         row={row}
                         zone={zone}
                       />
@@ -427,6 +430,7 @@ export function AppSidebar({
               </div>
             </div>
             {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
+            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
             spaces={slides}

@@ -255,7 +255,7 @@ function fetchProject(project: string, force = false): void {
 }
 
 /** `projects`' notes, Rust's `note list` of each, matching `query`; shared across sidebar & main area, with scoped refreshes. */
-function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
+export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
   const words = query.trim();
   const key = projects.join("\n");
   const { daemon } = useDaemon();

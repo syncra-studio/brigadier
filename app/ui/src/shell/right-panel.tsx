@@ -103,8 +103,8 @@ export function toggleSide(owner: string, view: PanelView, shown: Shown) {
   setFloating(owner, !off || rest.length > 0);
 }
 
-/** ⌘K's and the app menu's Toggle summary [D133]: for the session in front, on any of its tabs. */
-export function toggleSummary() {
+/** The app menu's Toggle summary [D133]: for the session in front, on any of its tabs. */
+function toggleSummary() {
   const { hash } = window.location;
   if (!hash.startsWith("#thread/")) return;
   const owner = decodeURIComponent(hash.slice("#thread/".length));

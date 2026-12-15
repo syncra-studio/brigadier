@@ -12,10 +12,10 @@ import { byLastSend, byPin, type DropZone } from "./drop";
 import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
 import { ScheduledFolder } from "./live";
 import { Groups, type Laid, LaidGroup, layGroup, NewChatRow, QuietRow } from "./groups";
-import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
+import { ClearLine, EmptySpace, SectionLabel, type Space } from "./space";
 import { ALL } from "./here";
-import { iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint, SpaceWelcome } from "./space-menu";
-import { draftSpace, editSpace, keepDraft, namingSpace, newSpace, type Spaces } from "./spaces";
+import { SpaceContextMenu, SpacesHint, SpaceWelcome } from "./space-menu";
+import { newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
@@ -73,7 +73,7 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
   return { sections: [], snoozed: [], pinned, groups, order: [...top, ...groups.flatMap((laid) => laid.shown)] };
 }
 
-export function Slide({ each, laid, here, slides, active, loading, naming, onSpace, row, zone }: {
+export function Slide({ each, laid, here, slides, active, loading, row, zone }: {
   each: Space;
   laid: Lay;
   /** The slide showing, whose lists take drops. */
@@ -81,8 +81,6 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
   slides: Space[];
   active: string | null;
   loading: boolean;
-  naming: boolean;
-  onSpace: (id: string) => void;
   row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
   zone: DropZone;
 }) {
@@ -91,39 +89,14 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
   const space = each.space;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
   const only = slides.length === 2;
-  const icon = iconing.use();
-  const onName = (name: string | null) => {
-    namingSpace.set(null);
-    const draft = draftSpace.get();
-    if (!space || name === null || (name === space.name && draft?.id !== space.id)) return;
-    if (draft?.id === space.id) {
-      draftSpace.set({ ...draft, name });
-      void keepDraft();
-    } else void editSpace(space.id, { name });
-  };
   const onNewSpace = () => newSpace(slides.flatMap((slide) => (slide.space ? [slide.space] : [])));
-  const onRename = () => space && namingSpace.set(space.id);
   return (
     <SpaceContextMenu
       space={space}
       only={only}
-      onRename={onRename}
       onNewSpace={onNewSpace}
       render={<div data-space-id={each.id} data-space-active={here || undefined} inert={!here} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4" />}
     >
-      <div className="relative">
-        <SpaceHeader
-          spaces={slides}
-          current={each}
-          active={active}
-          onSpace={onSpace}
-          onNewSpace={onNewSpace}
-          naming={naming}
-          onName={onName}
-          menu={space && <SpaceMenuItems space={space} only={only} onRename={onRename} />}
-        />
-        {space && icon === space.id && <SpaceIconAsk space={space} />}
-      </div>
       <div data-space-list className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
         {loading ? (
           <Loading />

@@ -1976,28 +1976,21 @@
   padding: 2px calc(var(--spacing) * 4) calc(var(--spacing) * 3.5);
   --text-sm: var(--text-label);
 }
-/* The top pill: search, or the open session's branch (oRRjI, iKtFT). */
+/* The top pill: the space showing, Search and New chat. */
 @utility sidebar-pill {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   gap: calc(var(--spacing) * 2);
   height: calc(var(--spacing) * 8.5);
-  padding-inline: calc(var(--spacing) * 3);
+  padding-inline: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   border-radius: var(--radius-capsule);
   background-color: var(--color-fill);
   font-size: var(--text-xs);
-  transition: background-color var(--duration-sidebar-hover);
-  & > svg {
-    flex-shrink: 0;
-    width: var(--spacing-icon-xs);
-    height: var(--spacing-icon-xs);
-  }
 }
-/* The pinned places under the pill (data-count tiles): each row filled, 4 to a row and none under 34px wide, or as
-   many more as fit at 47px when the sidebar is wider,
-   in rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pins.tsx springs
-   each tile to its slot. */
+/* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
+   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pin-drag.ts moves each
+   tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
@@ -2010,29 +2003,14 @@
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
     flex: none;
     width: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
-    @container (width < 10rem) {
+    @container (width < 13.25rem) {
       --tiles-most: 3;
     }
-    @container (width < 7.375rem) {
+    @container (width < 9.8125rem) {
       --tiles-most: 2;
     }
-    @container (width < 4.75rem) {
+    @container (width < 6.375rem) {
       --tiles-most: 1;
-    }
-    @container (width >= 16.6875rem) {
-      --tiles-most: 5;
-    }
-    @container (width >= 20.125rem) {
-      --tiles-most: 6;
-    }
-    @container (width >= 23.5625rem) {
-      --tiles-most: 7;
-    }
-    @container (width >= 27rem) {
-      --tiles-most: 8;
-    }
-    @container (width >= 30.4375rem) {
-      --tiles-most: 9;
     }
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
@@ -2040,7 +2018,7 @@
     visibility: hidden;
   }
 }
-/* A pinned place's tile: its colour and picture, or a favicon or emoji on the plain fill; no name. */
+/* A pinned place's tile: its picture in its colour, 20 across, or a favicon or emoji; no name. */
 @utility sidebar-tile {
   position: relative;
   display: flex;
@@ -2056,12 +2034,12 @@
   cursor: pointer;
   /* Pressed, it springs (sidebar/motion.ts press). */
   transition:
-    background-color var(--duration-sidebar-hover),
-    color var(--duration-sidebar-hover);
+    background-color 120ms,
+    color 120ms;
   & > svg {
     flex-shrink: 0;
-    width: var(--spacing-icon-md);
-    height: var(--spacing-icon-md);
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
   }
   &:hover {
     background-color: var(--color-fill-hover);
@@ -2071,33 +2049,14 @@
     background-color: var(--color-fill-active);
     color: var(--color-foreground);
   }
-  /* A coloured tile (look B): its group's colour (its bg-group class), the picture white and 20 across, lit with a white ring inside,
-     hovered a touch brighter; the focus ring sits just outside, on the sidebar, so it shows on a blue tile too. */
-  &[data-coloured] {
-    color: var(--color-chat-title);
-    transition: filter var(--duration-sidebar-hover);
-    & > svg {
-      width: var(--spacing-icon-lg);
-      height: var(--spacing-icon-lg);
-    }
-    &:hover {
-      filter: brightness(1.07);
-    }
-    &:focus-visible {
-      outline-offset: var(--focus-ring-width);
-    }
-    &[aria-current="page"] {
-      box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-chat-title) 90%, transparent);
-    }
-    & .sidebar-tile-count {
-      background-color: rgb(0 0 0 / 38%);
-      color: var(--color-chat-title);
-    }
-  }
   &[data-pin-add] {
     background-color: transparent;
     border: 1px dashed var(--color-input);
     color: var(--color-faint-foreground);
+    & > svg {
+      width: var(--spacing-icon-md);
+      height: var(--spacing-icon-md);
+    }
     &:hover,
     &[aria-expanded="true"] {
       background-color: var(--color-fill);
@@ -2190,39 +2149,44 @@
 [data-step-in] {
   padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
 }
-/* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
+/* Where a dragged row drops (Arc's): a ring and a line from it at --drop-y in its list, there and gone at once. In a
+   group or a folder it starts its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
 @utility sidebar-drop {
+  --drop-from: calc(var(--spacing) * 2);
   position: relative;
-  &::after {
+  &[data-indent] {
+    --drop-from: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
+  }
+  &[data-drop]::before,
+  &[data-drop]::after {
     content: "";
     position: absolute;
-    top: calc(var(--drop-y, 0px) - 1px);
-    inset-inline: calc(var(--spacing) * 2.5);
-    height: 2px;
-    border-radius: var(--radius-capsule);
-    background-color: var(--color-link);
-    opacity: 0;
+    z-index: 1;
     pointer-events: none;
-    transition:
-      opacity var(--duration-sidebar-drop),
-      top var(--duration-sidebar-drop) var(--ease-sidebar-quick);
+  }
+  &[data-drop]::before {
+    top: calc(var(--drop-y, 0px) - 4px);
+    inset-inline-start: var(--drop-from);
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--color-foreground);
+    border-radius: var(--radius-capsule);
   }
   &[data-drop]::after {
-    opacity: 1;
-  }
-  /* In a group or a folder: its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
-  &[data-indent]::after {
-    inset-inline-start: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
+    top: calc(var(--drop-y, 0px) - 1px);
+    inset-inline: calc(var(--drop-from) + 8px) 2px;
+    height: 2px;
+    background-color: var(--color-foreground);
   }
 }
 /* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
 @utility sidebar-slides {
   mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
 }
-/* What's being dragged, its name in a chip by the pointer (sidebar/held.tsx); the pointer's place comes as --held-x/y. */
+/* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as --held-x/y. */
 @utility sidebar-held {
   left: calc(var(--held-x) + var(--spacing) * 3);
-  top: calc(var(--held-y) - var(--spacing) * 4.5);
+  top: calc(var(--held-y) - var(--spacing) * 8);
 }
 /* The foot's Library and + (oRRjI, aE7YA): the strip's icon button, its size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
@@ -2641,7 +2605,7 @@
 
 /* A menu's divider only between two groups that both have items: none first, last or after another, whatever a menu
    leaves out [D876]. Unlayered, so it outweighs the separator's own look. */
-[data-slot="dropdown-menu-separator"]:is(:first-child, :last-child),
+[data-slot="dropdown-menu-separator"]:is(:first-child, :not(:has(~ :not([data-slot="dropdown-menu-separator"])))),
 [data-slot="dropdown-menu-separator"] + [data-slot="dropdown-menu-separator"] {
   display: none;
 }

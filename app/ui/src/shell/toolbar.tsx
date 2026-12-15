@@ -13,8 +13,9 @@ import { openSettings } from "../settings/shell";
 import { keysOf } from "../shortcuts";
 import { toggleSide, useSide } from "./right-panel";
 
-const NAMES: Record<PanelView, string> = { device: "Device", files: "Files", plan: "Plan", summary: "Summary" };
-const ICONS = { device: Phone, files: FolderOpen, plan: ListBullets, summary: Tasks };
+/** Each side view's name and icon, which ⌘K lists too. */
+export const VIEW_NAMES: Record<PanelView, string> = { device: "Device", files: "Files", plan: "Plan", summary: "Summary" };
+export const VIEW_ICONS = { device: Phone, files: FolderOpen, plan: ListBullets, summary: Tasks };
 
 /**
  * The row's end: plain icon buttons, the tab bar's own 28 square as its "+", in order: the phone where Simulators is
@@ -35,15 +36,15 @@ export function Toolbar({ owner }: { owner: string }) {
       {views.length > 0 && (
         <div data-summary-toggle className={cx("app-no-drag flex shrink-0 items-center gap-1", fresh && "motion-safe:animate-fade-in")}>
           {views.map((each, index) => {
-            const Icon = ICONS[each];
+            const Icon = VIEW_ICONS[each];
             const on = each === "device" ? device : cards.includes(each);
             return (
               <Fragment key={each}>
                 <TooltipIconButton
                   look="bar"
-                  tooltip={on ? `Hide ${NAMES[each].toLowerCase()}` : `Show ${NAMES[each].toLowerCase()}`}
+                  tooltip={on ? `Hide ${VIEW_NAMES[each].toLowerCase()}` : `Show ${VIEW_NAMES[each].toLowerCase()}`}
                   shortcut={on ? keysOf("right-panel")[0] : undefined}
-                  aria-label={NAMES[each]}
+                  aria-label={VIEW_NAMES[each]}
                   aria-controls="right-panel-content"
                   pressed={on}
                   dot={each === "device" && running ? "bg-toggle-on" : undefined}

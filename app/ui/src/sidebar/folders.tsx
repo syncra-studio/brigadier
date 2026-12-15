@@ -163,7 +163,7 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
                         toggle();
                       }}
                       {...stepIn(depth)}
-                      className={cx(folder.pinned ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active ring-2 ring-link ring-inset")}
+                      className={cx(folder.pinned ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active")}
                     />
                   }
                 >
