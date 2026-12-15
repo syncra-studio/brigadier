@@ -390,14 +390,10 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
         }
         None => {
             let account = ran["account"].as_str().unwrap_or("").to_string();
-            // Waited out on the login, signed out since: it stays held, said once, till Providers
-            // finds it signed in [C36] (proposed).
-            let out = usage::usable(data, &backend, "") == Some(false);
-            if account.is_empty() && a.accounts().is_some() && out {
-                let why = format!(
-                    "This computer's login ({}) is signed out, so this worker waits. Sign in and it goes on.",
-                    a.label()
-                );
+            let out = usage::usable(data, &backend, &account) == Some(false);
+            if a.accounts().is_some() && out {
+                let who = if account.is_empty() { "This computer's login" } else { ran["label"].as_str().unwrap_or("Its account") };
+                let why = format!("{who} ({}) is signed out, so this worker waits. Sign in and it goes on.", a.label());
                 let key = format!("held:{}", f.hold.as_ref().map_or("", |h| str_of(h, "id")));
                 if ran["signed_out"] != key.as_str() {
                     accounts::told(data, wid, Some(&why), &key)?;

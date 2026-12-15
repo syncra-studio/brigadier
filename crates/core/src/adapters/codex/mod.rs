@@ -38,11 +38,7 @@ impl Adapter for Codex {
     }
 
     fn seeds(&self) -> &'static [Seed] {
-        &[
-            ("Write code", "gptsol", Some("high")),
-            ("Research the web", "gptterra", None),
-            ("Review", "gptsol", Some("high")),
-        ]
+        &[("code", "gptsol", None, 20), ("debug", "gptsol", None, 30), ("web", "gptterra", None, 20), ("drive", "gptluna", None, 20), ("review", "gptsol", None, 20)]
     }
 
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).

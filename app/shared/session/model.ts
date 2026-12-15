@@ -23,6 +23,8 @@ export type Model = {
   fast?: string | null;
   /** An older model its CLI still offers beside a newer one: it waits under Older models. */
   legacy?: boolean;
+  /** The CLI's default model when unpicked. */
+  default?: boolean;
 };
 
 /**
@@ -89,7 +91,18 @@ type Rust = {
   short: string | null;
   mark: string | null;
   unavailable: "install" | "sign-in" | null;
-  models: { id: string; name: string; efforts: string[]; default_effort: string | null; fast: string | null; legacy: boolean }[];
+  models: {
+    id: string;
+    name: string;
+    efforts: string[];
+    default_effort: string | null;
+    fast: string | null;
+    legacy: boolean;
+    draws?: boolean | null;
+    images?: boolean | null;
+    local?: boolean;
+    default?: boolean;
+  }[];
   usage?: Quota[] | null;
 };
 

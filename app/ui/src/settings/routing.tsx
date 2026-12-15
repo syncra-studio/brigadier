@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 
+import { type Job, ROUTING_LINE, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
 import type { ModelGroup } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
-import { Switch } from "../components/switch";
+import { Skeleton } from "../components/skeleton";
 import { useDaemon } from "../daemon";
 import { errorText, run } from "../onboarding/api";
 import { asGroups } from "../session/model";
-import { SettingsPage, SettingsSection } from "./parts";
+import { SettingsPage } from "./parts";
 import { Jobs } from "./routing-jobs";
-import { type Job, ROUTING_LINE, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
 
 export type { Entry, Job, Now } from "../../../shared/routing";
 export { ROUTING_ROWS } from "../../../shared/routing";
@@ -25,8 +25,8 @@ const readModels = () => run(["models", "--all"]).then((models) => (kept.groups 
 export const preloadRouting = () => void Promise.all([readRouting(), readModels()]).catch(() => {});
 
 /**
- * Settings › Routing [D383–D388]: your jobs and the adversarial review switch. Pure props: a change shows at once and
- * settles on the table `onChange` returns, or goes back with Rust's words [D30]. `value` null is loading.
+ * Settings › Routing: Work jobs and System jobs (Adversarial review + Images).
+ * Pure props for routing state; optimistic edits settle on Rust's reply or roll back with inline errors [D30].
  */
 function RoutingPage({
   value,
@@ -38,28 +38,17 @@ function RoutingPage({
   value: Routing | null;
   groups: ModelGroup[];
   onChange: (next: Routing) => Promise<Routing>;
-  /** What reading the table failed with. */
   error?: string | null;
-  /** Brigadier isn't running: the page shows the last table, dimmed. */
   offline?: boolean;
 }) {
-  // A change in flight, or settled, on the table it was made from; a new table from Rust replaces it.
   const [mine, setMine] = useState<{ base: Routing; shown: Routing } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Job | null>(null);
-  // The editor open: `true` the new job's, a name that job's, null none. A refusal belongs to the one it came from
-  // and clears once another opens or that one closes [D384, D387].
-  const at = draft !== null || editing;
-  const [failed, setFailed] = useState<{ text: string; at: typeof at } | null>(null);
-  const [seen, setSeen] = useState(at);
-  if (seen !== at) {
-    setSeen(at);
-    if (failed && failed.at !== at) setFailed(null);
-  }
+  const [failed, setFailed] = useState<{ text: string; target: string } | null>(null);
   const ops = useRef(0);
   const shown = mine && mine.base === value ? mine.shown : value;
-  // True once Rust took it. `optimistic: false` keeps a draft new job from showing twice while saving.
-  const change = (next: Routing, optimistic = true): Promise<boolean> => {
+
+  const change = (next: Routing, target: string, optimistic = true): Promise<boolean> => {
     if (!value) return Promise.resolve(false);
     const op = ++ops.current;
     const base = value;
@@ -73,60 +62,82 @@ function RoutingPage({
       (cause: unknown) => {
         if (op === ops.current) {
           if (optimistic) setMine(null);
-          setFailed({ text: errorText(cause), at });
+          setFailed({ text: errorText(cause), target });
         }
         return false;
       },
     );
   };
-  // The editor shows a refusal in its place; anything else shows over the page.
-  const editorOpen = draft !== null || shown?.jobs.some((job) => job.name === editing);
+
   return (
     <SettingsPage title="Routing" description={ROUTING_LINE}>
       {!shown ? (
-        <SettingsCard>
-          <SettingsRow label={ROUTING_ROWS.jobs.label} description={error ? undefined : "Loading…"} error={error} />
+        <SettingsCard className="settings-rows-flush">
+          {error ? (
+            <SettingsRow label={ROUTING_ROWS.jobs.label} error={error} />
+          ) : (
+            [0, 1, 2, 3].map((n) => (
+              <div key={n} className="flex items-center gap-3.5 px-4 py-3">
+                <Skeleton className="size-8 rounded-nav" />
+                <Skeleton className="h-4 flex-1" />
+              </div>
+            ))
+          )}
         </SettingsCard>
       ) : (
         <div className={cx("flex flex-col gap-10", offline && "pointer-events-none opacity-disabled")}>
-          <ErrorLine error={(editorOpen ? null : failed?.text) ?? error} />
+          <ErrorLine error={error ?? (failed?.target === "work" ? failed.text : null)} />
           <Jobs
             jobs={shown.jobs}
             now={shown.now}
+            review={shown.review}
+            reviewNote={shown.notes.review}
             groups={groups}
-            failed={editorOpen ? (failed?.text ?? null) : null}
+            failed={failed}
             editing={editing}
             draft={draft}
-            onEditing={setEditing}
-            onDraft={setDraft}
-            onSave={(jobs, optimistic = true) => change({ ...shown, jobs }, optimistic)}
+            onEditing={(id) => {
+              setEditing(id);
+              if (failed?.target === id) setFailed(null);
+            }}
+            onDraft={(next) => {
+              setDraft(next);
+              if (failed?.target === "draft") setFailed(null);
+            }}
+            onSave={(jobs, target, optimistic = true) => change({ ...shown, jobs }, target, optimistic)}
+            onReview={(on) => change({ ...shown, review: on }, "review")}
           />
-          <SettingsSection setting={ROUTING_ROWS.review.label}>
-            <SettingsCard>
-              <SettingsRow label={ROUTING_ROWS.review.label} description={ROUTING_ROWS.review.description}>
-                <Switch aria-label={ROUTING_ROWS.review.label} checked={shown.review} onCheckedChange={(on) => void change({ ...shown, review: on })} />
-              </SettingsRow>
-            </SettingsCard>
-            {shown.notes.review && <Note>{shown.notes.review}</Note>}
-          </SettingsSection>
         </div>
       )}
     </SettingsPage>
   );
 }
 
-/** A grey line under a card. */
-function Note({ children }: { children: string }) {
-  return <p className="px-1 text-label text-quiet-foreground">{children}</p>;
-}
-
-/** The page in Settings: Rust's table and models, a change sent through the routing op, in order [C5, D30]. */
+/** Daemon-wired Settings › Routing container with cross-window live refresh. */
 export function RoutingSettings() {
-  const { daemon, usage } = useDaemon();
+  const { daemon, usage, routing } = useDaemon();
   const online = Boolean(daemon);
   const [value, setValue] = useState<Routing | null>(kept.table);
   const [groups, setGroups] = useState<ModelGroup[]>(kept.groups);
   const [error, setError] = useState<string | null>(null);
+
+  const saving = useRef({ chain: Promise.resolve() as Promise<unknown>, latest: 0, kept: null as Routing | null });
+
+  const refresh = () => {
+    const mine = saving.current;
+    const at = mine.latest;
+    void mine.chain
+      .then(() => Promise.all([readRouting(), readModels()]))
+      .then(
+        ([table, models]) => {
+          if (at !== mine.latest) return;
+          setValue(table);
+          setGroups(models);
+        },
+        () => undefined,
+      );
+  };
+
   useEffect(() => {
     if (!online) return;
     setError(null);
@@ -138,24 +149,25 @@ export function RoutingSettings() {
       (cause) => setError(errorText(cause)),
     );
   }, [online]);
-  // One send at a time, in edit order, as settings' own; only the latest one's reply, or the last
-  // reply before it when that one fails, becomes the table, so an older one never covers a newer edit.
-  const saving = useRef({ chain: Promise.resolve() as Promise<unknown>, latest: 0, kept: null as Routing | null });
-  // Rust's word that usage changed: each line's account and quota read again, as Providers' [D213]. After the edits
-  // going, and only while none came since, so a pending edit is never covered.
-  const seen = useRef(usage);
+
+  // Live refresh on usage ticks, remote/CLI routing edits, or Providers agent/model toggles.
+  const seen = useRef({ usage, routing });
   useEffect(() => {
-    if (!online || usage === seen.current) return;
-    seen.current = usage;
-    const mine = saving.current;
-    const at = mine.latest;
-    void mine.chain
-      .then(() => readRouting())
-      .then(
-        (table) => at === mine.latest && setValue(table),
-        () => undefined,
-      );
-  }, [online, usage]);
+    if (!online) return;
+    if (usage === seen.current.usage && routing === seen.current.routing) return;
+    seen.current = { usage, routing };
+    refresh();
+  }, [online, usage, routing]);
+
+  useEffect(() => {
+    if (!online) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "agentChanged") refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [online]);
+
   const send = (args: string[]) => {
     const mine = saving.current;
     const n = ++mine.latest;
@@ -167,5 +179,14 @@ export function RoutingSettings() {
     void mine.chain.then(() => n === mine.latest && mine.kept && setValue(mine.kept));
     return sent;
   };
-  return <RoutingPage value={value} groups={groups} onChange={(next) => send(routingArgs(next, {}))} error={error} offline={!online} />;
+
+  return (
+    <RoutingPage
+      value={value}
+      groups={groups}
+      onChange={(next) => send(routingArgs(next, {}))}
+      error={error}
+      offline={!online}
+    />
+  );
 }

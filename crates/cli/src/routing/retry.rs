@@ -66,12 +66,15 @@ impl Retry {
     }
 
     /// Its pick's `ran` gains the retry's words; past the ladder it holds, asking the user
-    /// "Retry on ‹the job's first›" or "Stop here" (proposed).
+    /// "Retry on ‹the job's first›" or "Stop here" (proposed). If the pick itself already hit a
+    /// quota hold, keep that quota hold instead of offering an exhausted model.
     pub(crate) fn apply(&self, p: &mut Pick) {
         for (k, v) in self.ran.as_object().into_iter().flatten() {
             p.ran[k] = v.clone();
         }
-        if let Some(why) = &self.ask {
+        if let Some(why) = &self.ask
+            && p.hold.is_null()
+        {
             let to = json!({"agent": p.agent, "model": p.model, "effort": p.effort.clone().or(p.ran["effort"].as_str().map(String::from)),
                 "name": p.ran["name"]});
             p.hold = json!({"retry": true, "why": why, "job": p.ran["job"], "use": to});
@@ -150,11 +153,15 @@ pub(crate) fn plan(
     let t = table(data, &groups);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let all = t["jobs"].as_array().cloned().unwrap_or_default();
-    // Image work steps through Images, and stays image work [D298].
+    // Image work steps through Images, and stays image work [D298]. Look up by stable `job_id`
+    // first so renaming a custom job mid-run never breaks retries.
     let images = ran["images"] == true;
     let job = match images {
-        true => jobs::named(&all, jobs::IMAGES),
-        false => ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
+        true => jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES)),
+        false => ran["job_id"]
+            .as_str()
+            .and_then(|id| jobs::by_id(&all, id))
+            .or_else(|| ran["job"].as_str().and_then(|j| jobs::named(&all, j))),
     };
     let entries = job
         .and_then(|j| j["entries"].as_array().cloned())
@@ -177,15 +184,26 @@ pub(crate) fn plan(
         true => ("--images", String::new()),
         false => ("--job", str_of(j, "name").to_string()),
     });
-    // The same model at its next effort, by its own list, within the "never above" rules.
+    // The same model at its next effort, by its own sorted list; if the previous try ran with
+    // `effort: null` (e.g. OpenCode with no default_effort), step up toward `high`.
     let more = || {
         let m = allowed(data, &groups, &rules, agent, model).ok()?;
-        let efforts: Vec<&str> = (m["efforts"].as_array().into_iter().flatten())
-            .filter_map(Value::as_str)
+        let efforts: Vec<String> = (m["efforts"].as_array().into_iter().flatten())
+            .filter_map(|e| e.as_str().map(String::from))
             .collect();
-        let at = efforts.iter().position(|e| ran["effort"] == *e)? + 1;
-        let ok = cap(&rules, agent, &efforts).is_none_or(|c| at <= c);
-        efforts.get(at).filter(|_| ok).map(|e| e.to_string())
+        if efforts.is_empty() {
+            return None;
+        }
+        let refs: Vec<&str> = efforts.iter().map(String::as_str).collect();
+        let next_idx = match ran["effort"].as_str() {
+            Some(cur) => efforts.iter().position(|e| e == cur)? + 1,
+            None => {
+                let target = adapters::map_effort(&efforts, "high")?;
+                efforts.iter().position(|e| e == target)?
+            }
+        };
+        let ok = cap(&rules, agent, &refs).is_none_or(|c| next_idx <= c);
+        efforts.get(next_idx).filter(|_| ok).cloned()
     };
     // On the same model, in its job where it has one.
     let same = |effort: Option<String>| {

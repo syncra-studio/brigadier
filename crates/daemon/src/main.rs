@@ -105,6 +105,8 @@ struct State {
     lid: Value,
     /// When the accounts as kept last changed (`usage::stamp`).
     usage: u64,
+    /// When `routing.json` last changed (`routing::stamp`).
+    routing: u64,
     subs: HashMap<u64, Sub>,
 }
 
@@ -368,6 +370,7 @@ fn main() -> io::Result<()> {
         brigadier::control::hush(&data, &index.rows);
         brigadier::control::unchecked(&data, &index.rows);
         brigadier::workers::pass(&data, &index.rows, &index.looked);
+        brigadier::routing::pass(&data, &index.rows);
         brigadier::usage::pass(&data, &index.rows);
         brigadier::usage::keep(&data, &index.rows);
         brigadier::peers::pass(&data, &index.rows);

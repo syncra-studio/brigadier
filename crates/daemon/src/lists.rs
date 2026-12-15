@@ -112,6 +112,7 @@ pub(crate) fn publish(
     // The accounts as kept moved (a check, a run's report, an account added or used): readers read
     // them again, from the cache, at once [D213].
     let usage = brigadier::usage::stamp(data);
+    let routing = brigadier::routing::stamp(data);
     let flipped = indexing.is_some_and(|i| i != s.indexing);
     s.indexing = indexing.unwrap_or(s.indexing);
     let delta = flipped
@@ -122,8 +123,10 @@ pub(crate) fn publish(
         || spaces_moved
         || folders_moved
         || lid.as_ref().is_some_and(|lid| s.lid != *lid)
-        || usage != s.usage;
+        || usage != s.usage
+        || routing != s.routing;
     s.usage = usage;
+    s.routing = routing;
     if let Some(lid) = lid {
         s.lid = lid;
     }
@@ -137,7 +140,8 @@ pub(crate) fn publish(
     s.n += delta as u64;
     s.ready = true;
     let mut update = json!({"n": s.n, "rows": rows, "gone": gone, "projects": projects,
-        "projects_gone": projects_gone, "lid": s.lid, "indexing": s.indexing, "usage": s.usage});
+        "projects_gone": projects_gone, "lid": s.lid, "indexing": s.indexing, "usage": s.usage,
+        "routing": s.routing});
     // Each whole when it changed (spaces.ts).
     if spaces_moved {
         update["spaces"] = json!(saved.spaces);
@@ -172,6 +176,7 @@ pub(crate) fn publish(
 pub(crate) fn snapshot(re: &Value, s: &State) -> String {
     let (rows, projects) = (s.rows.values(), s.projects.values());
     json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
-        "spaces": s.spaces.spaces, "folders": s.spaces.folders, "lid": s.lid, "indexing": s.indexing, "usage": s.usage})
+        "spaces": s.spaces.spaces, "folders": s.spaces.folders, "lid": s.lid, "indexing": s.indexing,
+        "usage": s.usage, "routing": s.routing})
     .to_string()
 }

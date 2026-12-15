@@ -95,7 +95,7 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
                 if owner == "@home" {
                     brigadier_core::adapters::get(f.get("--backend").ok_or(REFUSED)?)
                         .ok_or(REFUSED)?;
-                    super::rows::reference(f.get("--model").ok_or(REFUSED)?)?;
+                    super::rows::model_id(f.get("--model").ok_or(REFUSED)?)?;
                 } else if f.has("--backend") || f.has("--model") {
                     return Err(REFUSED);
                 }

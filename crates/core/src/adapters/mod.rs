@@ -25,7 +25,10 @@ pub use files::{
     change, counts, denied, drop_lines, encode, fill_random, own_file, own_home, question, repeat,
     sha1, stopped, under, uuid, uuid_of,
 };
-pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
+pub use model::{
+    Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, iso_ms, map_effort,
+    mark_superseded, sort_efforts,
+};
 pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
@@ -408,8 +411,8 @@ pub trait Adapter: Sync {
     fn glance(&self, _models: &[ModelInfo]) -> Option<String> {
         None
     }
-    /// Its entries in the default jobs, as (job, model id or versionless family, effort), in its
-    /// order; routing keeps the ones its list names [D392 P1].
+    /// Its entries in the default jobs, as (job id, model id or versionless family, effort, rank);
+    /// routing keeps the ones its list names, ordered by rank [D392 P1].
     fn seeds(&self) -> &'static [Seed] {
         &[]
     }
@@ -435,8 +438,8 @@ pub trait Adapter: Sync {
     }
 }
 
-/// A default job's entry: (job, model id, effort).
-pub type Seed = (&'static str, &'static str, Option<&'static str>);
+/// A default job's entry: (job id, model id or family, effort, rank where lower goes first).
+pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
 
 pub fn all() -> [&'static dyn Adapter; 5] {
     [

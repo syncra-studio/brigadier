@@ -189,17 +189,17 @@ pub(super) fn place_in(
     let first = with_room.first().ok_or(soonest)?;
     let kept = with_room
         .iter()
-        .find(|r| r.0 == base && r.1.1 <= first.1.1 + 5);
+        .find(|r| r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5);
     Ok(kept.unwrap_or(first).0.clone())
 }
 
-/// Where `model` of `agent` runs [D2040, D51], under the caller's lock: with automatic switching
-/// off, the D2040 account `base` alone, if it has room; on, the account with room whose shortest
-/// window resets soonest (`base` kept unless another is more than 5 points ahead, proposed), its
-/// pick reserved for `wid`. Room: the shortest window under 90% where it's shorter than a day, each
-/// other under 98%, or unknown, and no limit lately. Each live reservation counts on its account's
-/// shortest window, 10 points of 5 hours and less of a longer one, until its worker ends, a newer
-/// sample comes or an hour passes (proposed, Codex review 3).
+/// Where `model` of `agent` runs [D2040, D51], under the caller's lock: across usable accounts on
+/// multi-account providers, picks the account with room whose shortest window resets soonest
+/// (`base` kept unless another resets more than 5 minutes sooner or is more than 5 points ahead),
+/// its pick reserved for `wid`. Room: the shortest window under 90% where it's shorter than a day,
+/// each other under 98%, or unknown, and no limit lately. Each live reservation counts on its
+/// account's shortest window, 10 points of 5 hours and less of a longer one, until its worker
+/// ends, a newer sample comes or an hour passes (proposed, Codex review 3).
 /// Its quota at the start, or the soonest reset of those without room. `wid` "": placed only to
 /// be shown, nothing reserved (a card the user may never press, D352). `ask`: an account never
 /// checked is, which runs its CLI; else it's taken as usable.
@@ -256,7 +256,7 @@ pub(super) fn place(
     let first = with_room.first().ok_or(soonest)?;
     let kept = with_room
         .iter()
-        .find(|r| r.0 == base && r.1.1 <= first.1.1 + 5);
+        .find(|r| r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5);
     let (id, _, quota) = kept.unwrap_or(first).clone();
     if auto && !wid.is_empty() {
         // One per worker: an answer tried again, or a move, replaces its last.

@@ -20,6 +20,15 @@ use std::time::{Duration, Instant};
 /// `MAX_BYTES` (`crates/core/src/message.rs`): the most one file may be, as base64.
 pub(super) const MAX_B64: usize = (10 << 20) / 3 * 4 + 4;
 
+/// A model id: permits `:` and `@` for tagged local/router models (e.g. `ollama/qwen:32b`),
+/// matching `remote/settings.rs::model()`.
+pub(super) fn model_id(m: &str) -> Result<(), Fail> {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "._/:@-".contains(c);
+    (!m.is_empty() && !m.starts_with('-') && !m.contains("..") && m.chars().all(ok))
+        .then_some(())
+        .ok_or(REFUSED)
+}
+
 /// A branch or ref name: what git allows, never a flag or a way up.
 pub(super) fn reference(r: &str) -> Result<(), Fail> {
     let ok = |c: char| c.is_ascii_alphanumeric() || "._/-".contains(c);
@@ -242,7 +251,7 @@ pub(super) fn row(
                     match (f.get("--to"), f.get("--model")) {
                         (Some(b), Some(m)) => {
                             plain(b)?;
-                            reference(m)?;
+                            model_id(m)?;
                         }
                         (None, None) if !f.has("--effort") && !f.has("--fast") => {}
                         _ => return Err(REFUSED),
@@ -374,7 +383,7 @@ pub(super) fn row(
             plain(f.get("--op").ok_or(REFUSED)?)?;
             let agent = f.get("--agent").ok_or(REFUSED)?;
             brigadier_core::adapters::get(agent).ok_or(REFUSED)?;
-            reference(f.get("--model").ok_or(REFUSED)?)?;
+            model_id(f.get("--model").ok_or(REFUSED)?)?;
             f.get("--effort").map(plain).transpose()?;
             let login = f.get("--account").filter(|a| !a.is_empty());
             login.map(plain).transpose()?;

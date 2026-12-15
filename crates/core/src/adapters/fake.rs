@@ -19,13 +19,13 @@ impl Adapter for Fake {
     // Two models per job where it has them, so a drill shows the next entry and the ladder.
     fn seeds(&self) -> &'static [Seed] {
         &[
-            ("Write code", "fake-large", Some("high")),
-            ("Write code", "fake", Some("high")),
-            ("Look into the codebase", "fake", Some("low")),
-            ("Research the web", "fake", None),
-            ("Quick actions", "fake", Some("low")),
-            ("Review", "fake-large", Some("high")),
-            ("Review", "fake", Some("high")),
+            ("code", "fake-large", None, 1),
+            ("code", "fake", None, 2),
+            ("debug", "fake", None, 1),
+            ("web", "fake", None, 1),
+            ("drive", "fake", None, 1),
+            ("review", "fake-large", None, 1),
+            ("review", "fake", None, 2),
         ]
     }
 
