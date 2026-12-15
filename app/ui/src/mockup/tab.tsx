@@ -35,6 +35,8 @@ import { useMockupById, useSessionMockups } from "./store";
 /** The size each viewport's saved picture is taken at; a live page is laid out at it too, so a pin stays on its element. */
 const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 393, height: 852 } };
 
+const FRAME = "rounded-surface border border-border bg-background shadow-mockup-control";
+
 function listed(letters: readonly string[]): string {
   if (letters.length <= 1) return letters[0] ?? "";
   return `${letters.slice(0, -1).join(", ")} and ${letters.at(-1)}`;
@@ -386,17 +388,17 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 pb-20">
           <div
             className={cx(
-              "relative flex min-h-0 overflow-hidden rounded-surface border border-border bg-background shadow-mockup-control",
+              "relative flex min-h-0",
               activeOption.kind !== "image"
                 ? isMobile
                   ? "h-full w-full max-w-100"
                   : "size-full"
                 : "max-h-full max-w-full",
-              (snapshot || live) && "device-pips justify-center",
+              snapshot || live ? "device-pips items-center justify-center" : cx("overflow-hidden", FRAME),
             )}
           >
-            {/* A live page's box and its snapshot's are the picture's own, so its pins and crops stay on it. */}
-            <div data-ratio={ratioOf(snapshot ? activePicture : null)} className={snapshot || live ? "device-point-plane relative self-start" : "contents"}>
+            {/* A live page's box and its snapshot's are the picture's own, so its pins and crops stay on it and the frame hugs it; a note may reach past it. */}
+            <div data-ratio={ratioOf(snapshot ? activePicture : null)} className={snapshot || live ? cx("device-point-plane relative box-content shrink-0", FRAME) : "contents"}>
               {preview.state !== "live" ? (
                 activePicture ? (
                   <img
@@ -404,7 +406,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                     alt={`${activeOption.key} · ${activeOption.name}`}
                     draggable={false}
                     onLoad={measure(activePicture)}
-                    className="size-full object-contain select-none"
+                    className="size-full rounded-surface object-contain select-none"
                   />
                 ) : (
                   <span role="status" className="m-auto text-xs text-muted-foreground">
@@ -412,15 +414,17 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                   </span>
                 )
               ) : live ? (
-                <iframe
-                  key={activeOption.url}
-                  src={activeOption.url}
-                  title={`${activeOption.key} · ${activeOption.name}`}
-                  sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
-                  data-width={page.width}
-                  data-height={page.height}
-                  className="mockup-page absolute top-0 left-0 border-0 bg-background"
-                />
+                <div className="absolute inset-0 overflow-hidden rounded-surface">
+                  <iframe
+                    key={activeOption.url}
+                    src={activeOption.url}
+                    title={`${activeOption.key} · ${activeOption.name}`}
+                    sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
+                    data-width={page.width}
+                    data-height={page.height}
+                    className="mockup-page absolute top-0 left-0 border-0 bg-background"
+                  />
+                </div>
               ) : (
                 <img
                   src={activeOption.url}
