@@ -137,7 +137,7 @@ fn decided(dir: &Path, call: &Call) -> io::Result<String> {
 /// Its agent is done: from here Brigadier checks and has it tried. Only its own workers still at
 /// work hold it back, as what they bring would come after.
 fn done(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> {
-    let said = call.words("how it went, and how to open or run it")?;
+    let said = call.words("how to open or run it")?;
     let at_work: Vec<String> = (super::at_work(data, me).iter())
         .filter(|r| r.asked["skill"]["tries"].is_null())
         .map(|r| format!("{} ({})", r.title, r.wid))

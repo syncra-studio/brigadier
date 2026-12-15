@@ -2,16 +2,17 @@ brigadier help overnight: the user hands you this job and goes. Work as you do b
 fresh agent uses the result as they would, and they read what works in the morning.
 
 Before: read what the job touches. Ask only what they alone can say, in one round with your question
-tool: what they want where it's unclear, and what you may do alone (push, merge to main, deploy,
-message people, spend money). Nothing to ask, ask nothing. Then, which starts the night:
+tool: what they want where it's unclear, and, only if the job calls for it, a yes to push, merge to
+main, deploy, message people or spend money. Nothing to ask, ask nothing. Then, to start the night:
 brigadier overnight ready --item "<one part>" … [--may "<one thing they said yes to>" …]
   Each --item is one thing the user will be able to do or see; what must keep working is one more.
 
 In the night never ask or wait. Each choice you'd have asked about:
 brigadier overnight decided "<what you chose>" --why "<why>" --other "<the other option>"
 Reviews run as by day. Commit, bring your workers' branches in, run the project's checks with
-`brigadier check`, and leave a page running with `brigadier preview`. Then, once:
-brigadier overnight done "<how it went; how to open or run it>" [--left "<n>: <why it can't be done>" …]
+`brigadier check`, and leave a page running with `brigadier preview`, restarted after your last
+change. Then, once:
+brigadier overnight done "<how to open or run it>" [--left "<n>: <why it can't be done>" …]
   End your turn. Brigadier runs the checks again at your last commit and a fresh agent uses each
-  part. What is broken comes back to you once; then the night ends.
+  part, so start none to try it. What is broken comes back to you once; then the night ends.
 Their message in the night is theirs: follow it.

@@ -230,15 +230,21 @@ fn start(data: &Path, id: &str, spec: &Spec, o: &Overnight, first: bool) -> Resu
 
 fn brief(spec: &Spec, o: &Overnight) -> String {
     let over = o.over.clone().unwrap_or_default();
-    let parts: Vec<String> = (o.open().into_iter())
-        .map(|at| match &o.items[at].tried {
-            Some(t) => format!("{}\n   It was broken: {}", o.part(at), t.text),
-            None => o.part(at),
-        })
-        .collect();
+    let part = |at: usize| {
+        let (i, mut part) = (&o.items[at], o.part(at));
+        if let Some(t) = &i.tried {
+            part += &format!("\n   It was broken: {}", t.text);
+        }
+        if let Some(l) = &i.left {
+            part += &format!("\n   Its builder left it, so see for yourself: {}", l.why);
+        }
+        part
+    };
+    let parts: Vec<String> = o.open().into_iter().map(part).collect();
     let mut so_far = String::new();
     if over.round > 0 {
-        so_far += "\nThis was tried once already, and what was broken has been fixed since.";
+        so_far +=
+            "\nThis was tried once already, and its builder has worked on what was broken since.";
     }
     if !over.words.is_empty() {
         so_far += &format!(
@@ -263,15 +269,17 @@ The parts to try:
 {so_far}
 How to open or run it, in its builder's words: {said}{page}
 
-Use each part for real, from start to end: a page with `brigadier browser`, a phone app with `brigadier sim`, a desktop app with `brigadier computer`, a command by running it (`brigadier help browser` says how, and so on). Start what isn't running with `brigadier preview`. Reading code, a build or a passing test isn't using it. Change nothing here: no edit, no commit. Pay, send, publish or delete nothing real{may}. Never ask: nobody answers.
+Use it only where its own users do: a page with `brigadier browser`, a phone app with `brigadier sim`, a desktop app with `brigadier computer`, a command by running it (`brigadier help browser` says how, and so on). Use the last version: what runs or was built may be older than the last change, so unless it follows the files by itself, build it and start your own with `brigadier preview`, under a new name. Go through each part for real, from start to end. Reading code, a build or a passing test isn't using it. Change nothing here: no edit, no commit. Pay, send, publish or delete nothing real{may}. Never ask, not even with `ask-secret`: nobody answers. If the project gives a test card, type it in yourself.
 
 After each part, at once:
-brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one plain sentence>\" [--picture <full path of a screenshot>]
-Take a picture of each part that can be seen. `couldnt` is for what can't be tried from here, with why.
+brigadier overnight tried <n> works|broken|couldnt \"<what you did and what you saw, in one sentence>\" [--picture <its screenshot's file name>]
+Take a picture of each part that can be seen, with that part in it. `couldnt` is for what can't be tried from here, with why.
 
 Last, once:
-brigadier overnight tried \"<one or two plain sentences to the user: does it work, and how you went through it>\"
-Then end your turn.",
+brigadier overnight tried \"<one or two sentences: does it work, and how you went through it>\"
+Then close the page you opened and end your turn.
+
+The user reads your sentences as they are. Write them as you'd tell a friend who uses it, like “You can export your notes now, and opening old ones still works. I exported two and found everything in them.” Leave out your tools, files, addresses, and what you didn't need.",
         parts.join("\n")
     )
 }
@@ -286,7 +294,7 @@ pub(super) fn fix(o: &Overnight) -> String {
         .map(|(check, end)| format!("- {check} fails at your last commit:\n{end}"));
     let list: Vec<String> = parts.chain(checks).collect();
     format!(
-        "another agent used what you handed over, as the user would, and found this:\n{}\nFix it and commit, then run `brigadier overnight done` again and end your turn. What can't be fixed, leave with --left \"<n>: <why>\". This is its one fix: after it only these are tried again, then the night ends",
+        "another agent used what you handed over, as the user would, and found this:\n{}\nFix it, commit and restart what runs, then run `brigadier overnight done` again and end your turn. What can't be fixed, leave with --left \"<n>: <why>\". This is its one fix: after it a fresh agent tries only these again, so start none for that, and the night ends",
         list.join("\n")
     )
 }
@@ -309,7 +317,8 @@ pub(super) fn tried(data: &Path, me: &str, l: &Link, call: &Call) -> io::Result<
             let picture = picture
                 .map(|p| keep_picture(data, me, &dir, &p))
                 .transpose()?;
-            change(&dir, |o| {
+            let bare = picture.is_none() && how != "couldnt";
+            let said = change(&dir, |o| {
                 mine(o)?;
                 let (all, round) = (o.items.len(), o.over.as_ref().map_or(0, |v| v.round));
                 let n = n.trim_end_matches('.').parse::<usize>().ok();
@@ -323,6 +332,12 @@ pub(super) fn tried(data: &Path, me: &str, l: &Link, call: &Call) -> io::Result<
                     round,
                 });
                 Ok(still(o).unwrap_or_else(|| "Kept. That was the last part: now your closing words, `brigadier overnight tried \"…\"`, then end your turn.".into()))
+            })?;
+            Ok(match bare {
+                true => {
+                    said + " No picture came with this one: if it can be seen on a screen, take one and say it again with --picture."
+                }
+                false => said,
             })
         }
         [words] if words.parse::<usize>().is_err() => change(&dir, |o| {
@@ -330,7 +345,9 @@ pub(super) fn tried(data: &Path, me: &str, l: &Link, call: &Call) -> io::Result<
             if let Some(v) = &mut o.over {
                 v.words = sentence(words);
             }
-            Ok(still(o).unwrap_or_else(|| "Kept. End your turn now.".into()))
+            Ok(still(o).unwrap_or_else(|| {
+                "Kept. Close the page you opened, if any, and end your turn now.".into()
+            }))
         }),
         _ => Err(no(
             "Say `brigadier overnight tried <n> works|broken|couldnt \"<what you saw>\"`, or your closing words alone, in one pair of quotes.",
@@ -340,7 +357,15 @@ pub(super) fn tried(data: &Path, me: &str, l: &Link, call: &Call) -> io::Result<
 
 /// The agent's screenshot, kept with the session's attachments, as its morning shows it.
 fn keep_picture(data: &Path, me: &str, lead: &Path, file: &str) -> io::Result<Value> {
-    let path = Path::new(&core::load(data, me)?.cwd).join(file);
+    let mut path = Path::new(&core::load(data, me)?.cwd).join(file);
+    // By its name alone too, or a path mistyped: they are long, and its tools save all here.
+    if !path.is_file()
+        && let Some(name) = path.file_name()
+    {
+        let mine = core::session_dir(data, me);
+        let saved = ["browser", "simulator", "computer"].map(|tool| mine.join(tool).join(name));
+        path = (saved.into_iter().find(|p| p.is_file())).unwrap_or(path);
+    }
     let bytes = fs::read(&path).map_err(|e| no(&format!("That picture can't be read: {e}.")))?;
     let Some((width, height)) = core::message::size(&bytes) else {
         return Err(no("That file isn't a picture."));

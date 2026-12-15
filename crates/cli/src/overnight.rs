@@ -15,6 +15,7 @@ use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
+use std::sync::Mutex;
 
 fn no(why: &str) -> io::Error {
     io::Error::other(why)
@@ -213,10 +214,10 @@ fn end(data: &Path, id: &str, o: &mut Overnight, user: bool, why: Option<&str>) 
         let mut put =
             |how: &str, why: &str| left.push(json!({"title": i.title, "how": how, "why": why}));
         match (&i.left, tried, &over) {
-            (Some(l), ..) => put("left", &l.why),
             (_, Some(t), _) if t.how == "works" => {
                 done.push(json!({"title": i.title, "proof": t.text}));
             }
+            (Some(l), ..) => put("left", &l.why),
             (_, Some(t), Some(v)) if t.how == "broken" && t.round < v.round => {
                 put(&t.how, &(t.text.clone() + handover::LATER));
             }
@@ -237,7 +238,7 @@ fn end(data: &Path, id: &str, o: &mut Overnight, user: bool, why: Option<&str>) 
             format!("{} of {} parts work.", done.len(), o.items.len())
         }
         Some(v) if v.said.is_empty() => "Nobody has used it yet.".into(),
-        Some(v) => format!("Nobody has used it yet. In its agent’s words: {}", v.said),
+        Some(v) => format!("Nobody has used it yet. To try it yourself: {}", v.said),
         None if user => "It wasn’t finished when you came back, so nobody has used it yet.".into(),
         None => "It isn’t finished, so nobody has used it yet.".into(),
     };
@@ -294,7 +295,10 @@ pub(crate) fn settle(data: &Path, id: &str) -> io::Result<()> {
         return Ok(());
     }
     owner::ensure(data, &spec)?;
-    for note in &o.notes {
+    // The daemon's pass and whoever ended the night both come here: each note is told once.
+    static TELLS: Mutex<()> = Mutex::new(());
+    let _one = TELLS.lock().unwrap();
+    for note in &load(&spec.dir).notes {
         let mut said = note.clone();
         said["event"] = "overnight".into();
         if owner::call(data, id, json!({"op": "note", "data": said}))?["ok"] != true {
@@ -346,6 +350,11 @@ pub(crate) fn of(data: &Path, id: &str) -> Option<String> {
         at = workers::link(data, &id).map(|l| l.parent);
     }
     None
+}
+
+/// Whether `id` is the fresh agent that uses a night's result.
+pub(crate) fn tries(data: &Path, id: &str) -> bool {
+    workers::link(data, id).is_some_and(|l| l.asked["skill"]["tries"].is_string())
 }
 
 /// What a row says of it: its own fields, and in the night only its morning as news, its workers' too.

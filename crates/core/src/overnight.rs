@@ -86,7 +86,7 @@ pub struct Before {
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 pub struct Over {
-    /// The session's agent's own words: how it went, and how to open or run it.
+    /// The session's agent's own words: how to open or run it.
     pub said: String,
     /// The closing words of the agent that used it, for the user.
     pub words: String,
@@ -144,12 +144,13 @@ impl Overnight {
         let works = |i: &&Item| i.tried.as_ref().is_some_and(|t| t.how == "works");
         self.items.iter().filter(works).count()
     }
-    /// The parts to try next, by index: each neither left nor tried, and after the fix what was broken.
+    /// The parts to do or try next, by index: each not tried yet, one its agent left too, as only
+    /// what's seen counts; and after the fix what was broken.
     pub fn open(&self) -> Vec<usize> {
         let round = self.over.as_ref().map_or(0, |o| o.round);
         let again = |t: &Tried| t.how == "broken" && t.round < round;
         (self.items.iter().enumerate())
-            .filter(|(_, i)| i.left.is_none() && i.tried.as_ref().is_none_or(again))
+            .filter(|(_, i)| i.tried.as_ref().is_none_or(again))
             .map(|(at, _)| at)
             .collect()
     }

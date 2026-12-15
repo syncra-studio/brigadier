@@ -23,8 +23,8 @@ const AWAY: &str = "The user is away overnight and can't answer. Decide it yours
 const MINUTE: u64 = 60_000;
 /// Proposed: a turn's end is left this long, for what is already on its way to go first.
 const SETTLE_MS: u64 = 3_000;
-/// Proposed: how long a session's own background jobs alone hold its next message back (a server
-/// left running would for good), and how long a silent turn is left before it's stopped.
+/// Proposed: how long a session's own background jobs alone hold its next message back, and how
+/// long a silent turn is left before it's stopped.
 const JOBS_MS: u64 = 15 * MINUTE;
 const SILENT_MS: u64 = 30 * MINUTE;
 /// Proposed: how long a message the agent took has to begin its turn before it's stopped.
@@ -278,6 +278,16 @@ fn team_works(data: &Path, id: &str, team: &[Value]) -> bool {
         })
 }
 
+/// Whether a job of its ended turns is still waited for. What listens on a port, shows a window or
+/// is a test copy isn't: a server or an app left open never ends by itself.
+fn jobs(row: &Value) -> bool {
+    let list = |k: &str| row[k].as_array().into_iter().flatten();
+    let open =
+        |j: &Value| j["copy"].is_string() || j["ports"] != json!([]) || j["apps"] != json!([]);
+    let running = list("watches").next().is_some() || !list("background").all(open);
+    row["holding"] == true || (row["state"] == "idle_jobs" && running)
+}
+
 /// What its night needs now, if anything. Says how long to leave it while its row stays the same.
 fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
     if waits_on_us(row) {
@@ -366,8 +376,10 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
             if by.is_some_and(|by| !matches!(by, "overnight" | "stall")) {
                 return Ok(5_000);
             }
-            let jobs = state == "idle_jobs" || row["holding"] == true;
-            let due = ended + if jobs { JOBS_MS } else { SETTLE_MS };
+            if jobs(row) && now < ended + JOBS_MS {
+                return Ok(5_000); // Looked at again soon: a server may only now be up.
+            }
+            let due = ended + SETTLE_MS;
             // Its one fix is over with its turn, whether or not it said so.
             match o.over.is_some() && f.cids.contains_key(&fix_cid(&o)) {
                 true => go(&|| hand_over(dir), due),
@@ -467,7 +479,7 @@ fn words(o: &Overnight, list: bool, cut: bool) -> String {
     if cut {
         say.push(CUT.into());
     } else if !first && !fixing {
-        say.push("your turn ended and nothing of yours is running".into());
+        say.push("your turn ended before the job did".into());
     }
     let open: Vec<String> = o.open().into_iter().map(|at| o.part(at)).collect();
     say.push(match fixing {
