@@ -44,9 +44,9 @@ const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "chil
 const worked = (items: readonly Item[], at: number, turnId: string, kept: readonly number[] = []) => {
   let said = 0;
   for (const item of items.slice(at)) {
-    if (item.turnId !== turnId || item.hidden || kept.includes(item.n!)) continue;
+    if (item.turnId !== turnId || item.hidden) continue;
     if (["tool", "fileChange", "childAgent", "approval", "compaction", "peer", "team_step", "team_still"].includes(item.kind) || (item.kind === "team" && item.word === "started")) return true;
-    if (item.kind === "message" && item.role === "assistant" && ++said > 1) return true;
+    if (item.kind === "message" && item.role === "assistant" && !kept.includes(item.n!) && ++said > 1) return true;
   }
   return false;
 };
