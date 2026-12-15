@@ -1,4 +1,4 @@
-import { type KeyboardEvent as KeyPress, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { SidebarPanel, useSidebar } from "../components/sidebar";
@@ -29,6 +29,7 @@ import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, spring, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
+import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
 import { nextProjectTint, useWarmProjects } from "../projects/adding";
 import { CreateSpace } from "./create-space";
@@ -62,9 +63,6 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
 
 
 const NO_ROWS: SessionRow[] = [];
-/** The sidebar's rows the keyboard walks, top to bottom: the space's showing, or a page's nav in its place. */
-const navRows = () => [...document.querySelectorAll<HTMLElement>("[data-sidebar=sidebar] [data-nav-row]:not([aria-haspopup])")].filter((each) => !each.closest("[inert]"));
-const HOLDS_ROWS = "[data-folder-id], [data-group-id]";
 // The window's tint while a swipe goes by, worked out on this.
 let tintProbe: HTMLElement | undefined;
 
@@ -232,47 +230,8 @@ export function AppSidebar({
     spots.current = { id: current.id, tops };
   });
 
-  // ⇧⌘B: the keyboard on the open chat's row, else the first; again, or Esc, back where it was.
   const { setOpen, setLibrary } = useSidebar();
-  const cameFrom = useRef<HTMLElement>(null);
-  const giveBack = () => {
-    const to = cameFrom.current;
-    cameFrom.current = null;
-    // Gone with the chat it was in: the one open now's composer.
-    (to?.isConnected && to !== document.body ? to : document.querySelector<HTMLElement>("[data-slot=composer-card] [contenteditable=true]"))?.focus();
-    return Boolean(to);
-  };
-  const focusRows = useCallback(() => {
-    if (document.activeElement?.closest("[data-sidebar=sidebar]") && giveBack()) return;
-    cameFrom.current = document.activeElement as HTMLElement;
-    setLibrary(false);
-    setOpen(true);
-    // A frame on, it's shown and takes focus.
-    requestAnimationFrame(() => {
-      const all = navRows();
-      (all.find((each) => each.ariaCurrent === "page") ?? all[0])?.focus();
-    });
-  }, [setOpen, setLibrary]);
-  // Up and Down go row to row; Left folds a folder or group, else goes to the one it's in; Right opens it, else goes in.
-  const walk = (event: KeyPress<HTMLElement>) => {
-    const all = navRows();
-    const at = all.indexOf(event.target as HTMLElement);
-    if (at < 0 || event.defaultPrevented) return;
-    const row = all[at]!;
-    const is = (id: string) => matches(event.nativeEvent, id);
-    if (is("walk-sidebar")) all[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
-    else if (is("fold")) {
-      const open = row.ariaExpanded === "true";
-      const left = event.key === "ArrowLeft";
-      if (row.ariaExpanded && open === left) row.click();
-      else if (left) {
-        const headOf = (box?: Element | null) => box?.querySelector<HTMLElement>("[data-nav-row]");
-        const box = row.closest(HOLDS_ROWS);
-        (headOf(box) === row ? headOf(box!.parentElement!.closest(HOLDS_ROWS)) : headOf(box))?.focus();
-      } else if (open) all[at + 1]?.focus();
-    } else if (!(event.key === "Escape" && pickedList.length === 0 && giveBack())) return;
-    event.preventDefault();
-  };
+  const { focusRows, walk } = useWalk(pickedList.length > 0);
 
   // Holding ⌘: the first nine rows' ⌘1–9.
   const commandHeld = useCommandHeld();
