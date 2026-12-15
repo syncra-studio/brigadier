@@ -266,7 +266,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const leaves = tab.given && ["navigate", "go", "close"].includes(op.op) ? unapproved(tab.id, op, "leave") : null;
   if (leaves) return leaves;
   if (!users && op.op !== "close") {
-    agentDoing(tab.id, DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null));
+    const doing = DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null);
+    if (doing) agentDoing(tab.id, doing);
     await agentDrive(tab.id, true);
   }
   // A tab another works is only read: not scrolled for a picture of a part out of view.

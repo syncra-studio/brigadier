@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { HandRaised, Play } from "../icons";
-import { Stop } from "../icons/thread";
+import { Chat, Stop } from "../icons/thread";
 import { useDaemon } from "../daemon";
 import { RowMark, TAGS } from "../sidebar/row";
 import { hueOf } from "../sidebar/words";
@@ -90,16 +90,16 @@ export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { 
         {driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
         {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
       </span>
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex shrink-0 items-center gap-0.5">
         {!driving.here && (
-          <Button size="xs" variant="ghost" onClick={() => openChat(driving.session)}>
-            {W.openChat}
-          </Button>
+          <TooltipIconButton tooltip={W.openChat} size="icon-round" onClick={() => openChat(driving.session)}>
+            <Chat />
+          </TooltipIconButton>
         )}
         {stop && (
-          <Button size="xs" variant="ghost" onClick={onStop}>
-            {W.stop}
-          </Button>
+          <TooltipIconButton tooltip={W.stop} size="icon-round" onClick={onStop}>
+            <Stop />
+          </TooltipIconButton>
         )}
         {hand && (
           <Button size="xs" variant="link-blue" className="font-semibold" onClick={hand}>
