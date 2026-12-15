@@ -43,3 +43,22 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     open["config"]["hooks"] = json!({"PreToolUse": groups});
     open["config"]["hooks"]["state"] = state.into();
 }
+
+/// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
+/// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known
+/// to be 0.150 or later gets the flag: an older one may not know this table under `features`.
+pub(super) fn direct(spec: &Spec, open: &mut Value) {
+    let v = crate::cli_version(spec, &super::super::Codex);
+    if crate::adapters::setup::newer("0.150.0", &v) || !crate::adapters::setup::newer(&v, "0") {
+        return;
+    }
+    let mut launch = open["launch"].as_array().cloned().unwrap_or_default();
+    launch.extend(
+        [
+            "-c",
+            "features.code_mode.direct_only_tool_namespaces=[\"message_user\"]",
+        ]
+        .map(Value::from),
+    );
+    open["launch"] = launch.into();
+}

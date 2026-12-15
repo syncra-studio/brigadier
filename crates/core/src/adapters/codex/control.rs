@@ -112,6 +112,7 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["threadId"] = id.into();
     }
     open["config"] = library(spec, &mut open);
+    veto::direct(spec, &mut open);
     // A project with only a CLAUDE.md has its rules read too, and none is cut [D11].
     open["config"]["project_doc_fallback_filenames"] = json!(fallbacks);
     if let Some(cap) = cap {
