@@ -1050,8 +1050,8 @@
   display: none;
   visibility: hidden;
 }
-/* Its Cursor and PreventSelection plugins' rules, which it applies only while a drag is on. */
-:root:has([data-dnd-dragging]) * {
+/* Its Cursor and PreventSelection plugins' rules, which it applies only while a drag is on; the tab strip's too. */
+:root:has([data-dnd-dragging], .tab-scroll > [data-held]) * {
   cursor: grabbing !important;
   user-select: none !important;
 }
@@ -2678,9 +2678,9 @@
     --tabs: attr(data-count type(<number>), 1);
     --least: calc(var(--tabs) * var(--spacing-session-tab-min));
     --held: attr(data-held type(<number>), 0);
-    /* The bar's own end, so a folding group's square one doesn't show past it. */
-    border-start-end-radius: var(--radius-capsule);
-    border-end-end-radius: var(--radius-capsule);
+    /* The groups' outlines are placed in it, under its tabs. */
+    position: relative;
+    isolation: isolate;
     flex: calc(var(--tabs) * 100) 1 0;
     min-width: min(var(--least), calc(100% - var(--chat-least)));
     interpolate-size: allow-keywords;
@@ -2742,7 +2742,6 @@
     flex-basis var(--duration-session-tab) var(--ease-session-tab),
     min-width var(--duration-session-tab) var(--ease-session-tab),
     margin var(--duration-session-tab) var(--ease-session-tab),
-    background-color var(--duration-session-tab) var(--ease-session-tab),
     opacity var(--duration-session-tab) var(--ease-session-tab);
   /* The front one wider only once the even share would leave the tabs their icons alone (under 100, as below): until
      then every tab keeps its share and place, and only the highlight moves. */
@@ -2962,10 +2961,9 @@
   --gap: calc(var(--spacing) * 4);
   margin-inline-start: var(--gap);
   padding-inline: 3px;
-  border-start-start-radius: var(--radius-capsule);
-  border-end-start-radius: var(--radius-capsule);
-  background: var(--group-wash);
-  /* It grows in and shrinks out as a tab does; its pill's end rounds once its tabs are in. */
+  /* Its outline's start, and its end while no tab of it is out (tab-group-wash). */
+  anchor-name: attr(data-start type(<custom-ident>)), attr(data-end type(<custom-ident>));
+  /* It grows in and shrinks out as a tab does. */
   interpolate-size: allow-keywords;
   width: max-content;
   position: relative;
@@ -2976,8 +2974,7 @@
     width var(--duration-session-tab) var(--ease-session-tab),
     margin var(--duration-session-tab) var(--ease-session-tab),
     padding var(--duration-session-tab) var(--ease-session-tab),
-    opacity var(--duration-session-tab) var(--ease-session-tab),
-    border-radius 0s;
+    opacity var(--duration-session-tab) var(--ease-session-tab);
   &[data-fresh] {
     @starting-style {
       width: 0;
@@ -2998,10 +2995,6 @@
       padding-inline: 3px;
       opacity: 1;
     }
-  }
-  &[data-folded] {
-    border-radius: var(--radius-capsule);
-    transition-delay: 0s, 0s, 0s, 0s, var(--duration-session-tab);
   }
   /* Folded, the rule after its group is its own, once its tabs, whose last one's it was, are in (session-tab's ::before). */
   &[data-folded]::after {
@@ -3085,20 +3078,29 @@
     background: var(--color-destructive);
   }
 }
-.session-tab[data-group-color] {
-  background: var(--group-wash);
-  /* The group's last tab ends its pill. */
-  &:not(:has(+ .session-tab[data-group-color])) {
-    border-start-end-radius: var(--radius-capsule);
-    border-end-end-radius: var(--radius-capsule);
-  }
+.session-tab[data-end] {
+  anchor-name: attr(data-end type(<custom-ident>));
 }
-/* The same gap after its pill, as before it: on the next tab, past one that's closing or held by the pointer. */
+/* A group's outline, from its chip to the last of its tabs as they show, so it can't lag them. Left of its place, a held
+   last one leaves the outline's end there (data-back, tab-drag.tsx). */
+.tab-group-wash {
+  position: absolute;
+  inset-block: 0;
+  left: anchor(attr(data-start type(<custom-ident>)) left);
+  right: calc(anchor(attr(data-end type(<custom-ident>)) right) - attr(data-back px, 0px));
+  z-index: -1;
+  border-radius: var(--radius-capsule);
+  background: var(--group-wash);
+  transition: background-color var(--duration-session-tab) var(--ease-session-tab);
+  pointer-events: none;
+}
+/* The same gap after its pill, as before it: on the next tab, past one that's closing, and after a chip whose only tab
+   is held outside it. */
 .session-tab[data-group-color] + .session-tab,
-.session-tab[data-group-color] + :is([data-closing], [data-dnd-dragging]) + .session-tab {
-  &:not([data-group-color], [data-closing], :has(+ .session-tab[data-group-color], + [data-dnd-placeholder] + .session-tab[data-group-color])) {
-    --gap: calc(var(--spacing) * 4);
-    margin-inline-start: var(--gap);
+.session-tab[data-group-color] + [data-closing] + .session-tab,
+.tab-group-chip:not([data-closing]) + .session-tab {
+  &:not([data-group-color], [data-closing]) {
+    margin-inline-start: calc(var(--spacing) * 4);
     &[data-fresh] {
       @starting-style {
         margin-inline-start: 0;
@@ -3106,10 +3108,19 @@
     }
   }
 }
-/* Held, it keeps its gap, so nothing moves as it's let go, but stays at the pointer. */
-:is(.session-tab, .tab-group-chip)[data-dnd-dragging][data-dnd-dragging] {
-  left: calc(var(--dnd-left, 0px) - var(--gap, 0px)) !important;
-  transition: none !important;
+/* Moved along the strip by a drag and its slides (tab-drag.tsx); held, over the others, and a tab by itself still
+   as if hovered, as the strip has the pointer. */
+.tab-scroll > :is(.session-tab, .tab-group-chip) {
+  left: attr(data-held px, 0px);
+  &[data-held] {
+    z-index: 1;
+  }
+}
+.tab-scroll > .session-tab[data-held]:not(.tab-group-chip[data-held] ~ *) {
+  &::after,
+  & > [data-slot="tab-close"] {
+    opacity: 1;
+  }
 }
 /* A group's colour in the tab menu's Add tab to group, as Chrome's. */
 .tab-group-swatch {
@@ -3128,7 +3139,6 @@
     flex-grow var(--duration-session-tab) var(--ease-session-tab),
     flex-basis var(--duration-session-tab) var(--ease-session-tab),
     min-width var(--duration-session-tab) var(--ease-session-tab),
-    background-color var(--duration-session-tab) var(--ease-session-tab),
     visibility 0s linear var(--duration-session-tab);
   &::before {
     opacity: 0;
