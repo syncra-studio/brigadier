@@ -36,11 +36,16 @@ function loopback(url: string): boolean {
   }
 }
 
-/** A page is broken without its own scripts and stylesheets; any other file it misses is a warning. */
-function hear(webContentsId: number | undefined, type: string, url: string, problem: string, dropped = false): void {
+/**
+ * A page is broken when it answers with an error itself, or without its own scripts and stylesheets; any other file it
+ * misses is a warning. What the capture causes itself (our own network block, requests cut off) isn't a problem.
+ */
+function hear(webContentsId: number | undefined, type: string, url: string, problem: string): void {
   const page = webContentsId === undefined ? undefined : heard.get(webContentsId);
-  const own = (type === "script" || type === "stylesheet") && (loopback(url) || url.startsWith("mockup:"));
-  page?.[own && !dropped ? "fatal" : "errors"].push(`${problem} loading ${url}`);
+  const own = loopback(url) || url.startsWith("mockup:");
+  if (!page || problem === "net::ERR_ABORTED" || (problem === "net::ERR_BLOCKED_BY_CLIENT" && !own)) return;
+  if (problem === "404" && new URL(url).pathname === "/favicon.ico") return;
+  page[own && ["mainFrame", "script", "stylesheet"].includes(type) ? "fatal" : "errors"].push(`${problem} loading ${url}`);
 }
 
 // The framework's error overlay the page shows, in its own words. Next.js keeps its portal on every healthy dev page,
@@ -63,9 +68,10 @@ function checkSession() {
   ses.setPermissionCheckHandler(() => false);
   // A local preview loads its own bundles from this computer; nothing else reaches the network.
   ses.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: /^(https?|wss?):/i.test(url) && !loopback(url.replace(/^ws/i, "http")) }));
-  ses.webRequest.onErrorOccurred(({ webContentsId, resourceType, url, error }) =>
-    hear(webContentsId, resourceType, url, error, error === "net::ERR_ABORTED"),
-  );
+  // The page's own failed load is told by did-fail-load.
+  ses.webRequest.onErrorOccurred(({ webContentsId, resourceType, url, error }) => {
+    if (resourceType !== "mainFrame") hear(webContentsId, resourceType, url, error);
+  });
   ses.webRequest.onCompleted(({ webContentsId, resourceType, url, statusCode }) => {
     if (statusCode >= 400) hear(webContentsId, resourceType, url, String(statusCode));
   });
