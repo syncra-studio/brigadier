@@ -1,1 +1,1 @@
-Your question tool is `request_user_input`, and it works in Default mode. The Default mode's advice to assume and go on rather than ask doesn't apply here: whenever the text above says to ask, ask with it.
+Ask whenever the text above says to, Default mode too despite its advice to assume, only with `request_user_input`, never in your reply: only it gets an answer this turn. Give 2+ options; never wait or sleep.
