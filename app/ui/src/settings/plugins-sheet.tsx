@@ -15,7 +15,7 @@ import { modStyle, setCapsView, sheet, useCapsView } from "./plugins-nav";
 /*
  * Extensions in the main window: a large glass sheet over whatever is open (owner, 12 Dec). At its left a search and
  * the rows, Built in, Yours and Add more, each ending in a quiet word or a warning dot; at its right the picked page,
- * the Settings window's own, with a crumb back where it goes one level deeper.
+ * the same as Settings', with a crumb back where it goes one level deeper.
  */
 
 type Row = { id: string; name: string; icon: ComponentType<IconProps>; tone: string; word?: string | number; warn?: boolean; pick: () => void };

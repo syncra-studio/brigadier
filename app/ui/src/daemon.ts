@@ -280,7 +280,7 @@ function onFrame(frame: Record<string, any>): void {
   // Try it on a computer-use offer card: its page in the Extensions sheet, its switch first on it, even from the
   // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
   if (frame.settings !== undefined && frame.re === undefined) {
-    if (!new URLSearchParams(location.search).has("settings")) void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
+    void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
     return;
   }
   if (frame.status === "running") {

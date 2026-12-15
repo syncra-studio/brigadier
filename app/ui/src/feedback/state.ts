@@ -2,7 +2,7 @@ import { diagnostics, evidenceNames, prepare, publish, redact, type Evidence, ty
 import { openLink } from "../browser/links";
 import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
-import { inSettingsWindow, toApp } from "../settings/shell";
+import { closeSettings, toApp } from "../settings/shell";
 import { pngOf } from "./markup";
 import { locationNow, snapshot, type Action, type Snapshot } from "./snapshot";
 
@@ -45,8 +45,9 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-di
 let opening = false;
 /** Opens the bar with the window's screenshot, taken first, and its diagnostics; `error` is one the user is reporting. */
 export async function openFeedback(error = "") {
-  // The bar is the main window's: Settings' and a device's windows ask it.
-  if (inSettingsWindow || new URLSearchParams(location.search).has("device")) return toApp("feedback", error);
+  // The bar is the main window's: a device's window asks it.
+  if (new URLSearchParams(location.search).has("device")) return toApp("feedback", error);
+  closeSettings();
   const now = feedback.get();
   if (opening || now.open) return;
   // On its way, failed or asking: it opens where it is, its screenshot and choices kept.

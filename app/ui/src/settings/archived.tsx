@@ -17,7 +17,7 @@ import { useArchiveSplit } from "../sessions/archive";
 import { DeleteForm } from "../sessions/archived";
 import { type ArchivedFilter, KindMenu, MoreMenu, ProjectMenu, SearchField } from "./archived-toolbar";
 import { SettingsPage } from "./parts";
-import { toApp } from "./shell";
+import { closeSettings } from "./shell";
 
 /** The Archived page's rows, for Settings search. */
 export const ARCHIVED_ROWS = {
@@ -107,8 +107,8 @@ export function ArchivedPage() {
     } else {
       setPicked([]);
       anchor.current = id;
-      // The session opens in the main window, brought forward.
-      toApp("go", `#thread/${encodeURIComponent(id)}`);
+      closeSettings();
+      window.location.hash = `#thread/${encodeURIComponent(id)}`;
     }
   };
 

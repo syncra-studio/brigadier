@@ -74,11 +74,7 @@ declare global {
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
-      /** The one Settings window at that route and row (main's settings-window.ts), opened or brought forward. */
-      openSettings(open: { route: string; row?: string; view?: string }): void;
-      /** In the Settings window: where a later openSettings moves it. */
-      onSettingsOpen(listener: (open: { route: string; row?: string; view?: string }) => void): () => void;
-      /** From the Settings window: the main window comes forward and gets `command` as a menu's. */
+      /** From a device's window: the main window comes forward and gets `command` as a menu's. */
       toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */

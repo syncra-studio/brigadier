@@ -40,17 +40,6 @@ export function NavBadge({ icon: Icon, tone, className }: { icon: ComponentType<
   );
 }
 
-/** The panel's header: a mark at its start if any, its title, and icon buttons at the end, one row for every page's sidebar [D226 D227]. Without a mark the title lines up with the section titles below. */
-export function NavHeader({ start, title, actions }: { start?: ReactNode; title: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className={cx("flex h-tab-bar shrink-0 items-center gap-1 pe-3", start ? "ps-2.5" : "ps-4")}>
-      {start}
-      <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">{title}</h1>
-      {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
-    </div>
-  );
-}
-
 // A section's title: tertiary grey, hovered too [D27].
 const TITLE = "text-sm font-medium text-faint-foreground";
 // Shown while the section is hovered or holds focus.

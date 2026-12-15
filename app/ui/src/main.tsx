@@ -56,7 +56,7 @@ import { FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { appPlace, inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
+import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
@@ -89,14 +89,18 @@ const onHash = (listener: () => void) => {
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and Settings is a
-// window of its own, so the main window never opens on either.
+// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054].
 if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
-if (window.location.hash === "#accounts" || (!inSettingsWindow && window.location.hash.startsWith("#settings"))) window.location.hash = "";
+if (window.location.hash === "#accounts") window.location.hash = "";
+// A link to a Settings page opens its sheet over New chat; the hash is dropped without a hashchange, which would close it.
+const linked = settingsPageOf(window.location.hash);
+if (linked !== null) {
+  history.replaceState(null, "", location.pathname + location.search);
+  openSettingsRoute(linked);
+}
 // A project's settings were a page; they're a dialog now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
-// The Settings window's routes aren't the main window's to reopen on.
-window.addEventListener("hashchange", () => window.location.hash.startsWith("#settings") || localStorage.setItem("route", window.location.hash));
+window.addEventListener("hashchange", () => localStorage.setItem("route", window.location.hash));
 
 function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
@@ -430,8 +434,8 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   );
 }
 
-// View › Add project… and File › Open Folder… (⇧⌘O) [D165], the main window's.
-if (!inSettingsWindow) listenToMenu();
+// View › Add project… and File › Open Folder… (⇧⌘O) [D165].
+listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();
 // The Review diff's engine loads at idle, so the first diff opened draws at once (the old app's warmCode).
@@ -439,14 +443,14 @@ void import("./review/diff-view").then((view) => view.warmReview());
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
-if (Screen || inSettingsWindow || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
+if (Screen || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
 
 // The platform the window is drawn for, which the `win:` styles read [new-design].
 if (window.brigadier) document.documentElement.dataset.platform = window.brigadier.platform;
 // A device's own window (D57) is that device alone: no tabs layer, and never agents' browser calls.
 const deviceWindow = new URLSearchParams(location.search).get("device");
 // The browser's pages, under the app, and the agents' calls on them.
-if (window.brigadier && !deviceWindow && !inSettingsWindow) {
+if (window.brigadier && !deviceWindow) {
   installTabLayer();
   installBrowserAgent();
 }
@@ -458,12 +462,6 @@ createRoot(document.getElementById("root")!).render(
       <Suspense>
         <Screen />
       </Suspense>
-    ) : inSettingsWindow ? (
-      <>
-        <SettingsWindow />
-        <Toaster className="top-titlebar pt-2" />
-        <ImageViewerHost />
-      </>
     ) : deviceWindow ? (
       <>
         <DeviceWindowPage device={deviceWindow} />
@@ -479,6 +477,7 @@ createRoot(document.getElementById("root")!).render(
         <Splash />
         <GlobalSearch />
         <ExtensionsSheet />
+        <SettingsSheet />
         <AddProjectSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />

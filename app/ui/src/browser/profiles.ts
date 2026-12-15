@@ -3,7 +3,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { allTabs, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
-import { inSettingsWindow, toApp } from "../settings/shell";
 import { go } from "./layer";
 import { closeBrowserPage, pageReady, reopenPage } from "./pages";
 import { pickOff } from "./pick";
@@ -205,7 +204,6 @@ export const tabsOn = (id: string): number => browserTabsOn(id).length;
 
 /** A profile's cookies went: its open pages show that at once, signed out. */
 export function reloadProfileTabs(id: string): void {
-  if (inSettingsWindow) return toApp("reload-profile", id);
   for (const { tab } of browserTabsOn(id)) if (pageReady(tab.id)) go(tab.id, "reload");
 }
 
