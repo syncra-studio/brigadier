@@ -52,7 +52,8 @@ function useTileMotion(nav: RefObject<HTMLElement | null>): void {
     const was = last.current;
     last.current = now;
     const motion = tileMove();
-    if (was.size === 0 || resized || !motion.duration) return;
+    // Under the Library, a page's nav or Create Space, a fading copy would show over them.
+    if (was.size === 0 || resized || !motion.duration || list.closest("[inert]")) return;
     for (const [key, { slot, at }] of was) {
       const tile = slot.firstElementChild as HTMLElement | null;
       // One being dragged is the pointer's, off the grid or not.
