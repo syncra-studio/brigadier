@@ -1,5 +1,6 @@
 import type { Budget } from "./budget";
 import type { Lookup } from "./lookup";
+import type { Plans } from "./plans";
 import type { Quota } from "./quota";
 import type { Room } from "./room";
 
@@ -8,6 +9,7 @@ export interface Env {
   LOOKUP: DurableObjectNamespace<Lookup>;
   QUOTA: DurableObjectNamespace<Quota>;
   BUDGET: DurableObjectNamespace<Budget>;
+  PLANS: DurableObjectNamespace<Plans>;
   OPENS: RateLimit;
   LOOKUPS: RateLimit;
   // The rooms admitted, comma-separated, "*" for all (none when unset). Bytes a free room may carry a month (none

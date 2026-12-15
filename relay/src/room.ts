@@ -30,7 +30,8 @@ import {
 } from "./wire";
 
 // A socket's state lives in its attachment, so it survives hibernation. `ok`: proven or admitted. The computer's
-// carries the room's month: bytes `used` (`kept`: as last stored), cost not yet reported, and the budget's last answer.
+// carries the room's month: bytes `used` (`kept`: as last stored), cost not yet reported, and the budget's last answer;
+// and `paid`, the unix second a subscription lifts its limits until (0: none).
 type Mac = {
   mac: true;
   ok: boolean;
@@ -43,6 +44,7 @@ type Mac = {
   kept: number;
   cost: number;
   free: boolean;
+  paid: number;
 };
 type Phone = { mac: false; ok: boolean; stream: number; addr: string; at: number };
 type Seat = Mac | Phone;
@@ -91,7 +93,7 @@ export class Room extends DurableObject<Env> {
       const nonce = b64(crypto.getRandomValues(new Uint8Array(32)));
       const room = url.searchParams.get("room") ?? "";
       this.ctx.acceptWebSocket(server, ["mac"]);
-      server.serializeAttachment({ mac: true, ok: false, room, addr, at, nonce, month: "", used: 0, kept: 0, cost: 0, free: true } satisfies Mac);
+      server.serializeAttachment({ mac: true, ok: false, room, addr, at, nonce, month: "", used: 0, kept: 0, cost: 0, free: true, paid: 0 } satisfies Mac);
       server.send(JSON.stringify({ t: "challenge", nonce }));
     } else {
       const stream = this.freeStream();
@@ -131,6 +133,9 @@ export class Room extends DurableObject<Env> {
     const live = Object.keys(invites).length;
     if (live < held) await (live ? this.ctx.storage.put("invites", invites) : this.ctx.storage.delete("invites"));
     due.push(...Object.values(invites).map((until) => until * 1000));
+    const plans = (await this.ctx.storage.get<Record<string, number>>("plans")) ?? {};
+    if (Object.keys(plans).length) await this.keep(plans);
+    due.push(...Object.values(plans).filter((until) => until > now()).map((until) => until * 1000));
     if (due.length) await this.ctx.storage.setAlarm(Math.min(...due));
   }
 
@@ -164,6 +169,29 @@ export class Room extends DurableObject<Env> {
     return this.sendPush(addr, key, () => apnsActivity(this.env, device, payload));
   }
 
+  /** A subscription's word on this room (plans.ts): paid until then, or 0 once it ended or the place went to another. */
+  async plan(id: string, until: number) {
+    const plans = (await this.ctx.storage.get<Record<string, number>>("plans")) ?? {};
+    await this.keep({ ...plans, [id]: until });
+    if (until > now()) await this.wake(until * 1000);
+  }
+
+  // The subscriptions still paid are kept, more than one when two phones each bought one. A change is told to the
+  // computer, and an end past the ceiling cuts its phones.
+  private async keep(all: Record<string, number>) {
+    const plans = Object.fromEntries(Object.entries(all).filter(([, until]) => until > now()));
+    await (Object.keys(plans).length ? this.ctx.storage.put("plans", plans) : this.ctx.storage.delete("plans"));
+    const mac = this.mac();
+    if (!mac) return;
+    const was = seat(mac) as Mac;
+    const s = { ...was, paid: Math.max(0, ...Object.values(plans)) };
+    if (s.paid === was.paid) return;
+    mac.serializeAttachment(s satisfies Mac);
+    mac.send(this.usage(s));
+    const why = this.paused(s);
+    if (why) this.cut(why);
+  }
+
   // A new room takes one of its address's daily rooms, once though its first opens and pushes come together: the
   // quota's answer is awaited outside this room's storage, so a second caller waits on the same claim.
   private claiming: Promise<boolean> | null = null;
@@ -194,7 +222,8 @@ export class Room extends DurableObject<Env> {
     const held = await store.get<{ month: string; used: number; cost: number }>("usage");
     const used = held?.month === month() ? held.used : 0;
     const cost = (held?.cost ?? 0) + this.price.request;
-    ws.serializeAttachment({ ...s, ok: true, nonce: "", month: month(), used, kept: used, cost, free: true } satisfies Mac);
+    const paid = Math.max(0, ...Object.values((await store.get<Record<string, number>>("plans")) ?? {}));
+    ws.serializeAttachment({ ...s, ok: true, nonce: "", month: month(), used, kept: used, cost, free: true, paid } satisfies Mac);
     ws.send(JSON.stringify({ t: "ready", seen }));
     await this.settle(ws, 0, this.price.message, true);
   }
@@ -372,21 +401,21 @@ export class Room extends DurableObject<Env> {
   }
 
   // Why this room's phones can't pass now: its ceiling this month, or the relay's budget (or FREE_OPEN off).
-  // Never the owner's, though its cost still counts in the budget.
+  // Never the owner's or a paid one, though their cost still counts in the budget.
   private paused(s: Mac) {
-    if (this.owners(s)) return null;
+    if (this.owners(s) || s.paid > now()) return null;
     if (this.env.FREE_OPEN === "0" || !s.free) return "budget";
     const c = this.ceiling(s);
     return c && s.used >= c ? "ceiling" : null;
   }
 
   private usage(s: Mac) {
-    return JSON.stringify({ t: "usage", month: s.month, used: s.used, ceiling: this.ceiling(s), until: nextMonth(), paused: this.paused(s) });
+    return JSON.stringify({ t: "usage", month: s.month, used: s.used, ceiling: this.ceiling(s), until: nextMonth(), paused: this.paused(s), ...(s.paid > now() ? { paid: s.paid } : {}) });
   }
 
-  // 0: no ceiling (CEILING unset or "0", or the owner's room).
+  // 0: no ceiling (CEILING unset or "0", the owner's room, or a paid one).
   private ceiling(s: Mac) {
-    return this.owners(s) ? 0 : Number(this.env.CEILING) || 0;
+    return this.owners(s) || s.paid > now() ? 0 : Number(this.env.CEILING) || 0;
   }
 
   // The room is its key's hash, proven before anything passes, so nobody else can take the owner's.

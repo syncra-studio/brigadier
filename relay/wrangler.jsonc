@@ -15,7 +15,8 @@
       { "name": "ROOM", "class_name": "Room" },
       { "name": "LOOKUP", "class_name": "Lookup" },
       { "name": "QUOTA", "class_name": "Quota" },
-      { "name": "BUDGET", "class_name": "Budget" }
+      { "name": "BUDGET", "class_name": "Budget" },
+      { "name": "PLANS", "class_name": "Plans" }
     ]
   },
   "migrations": [
@@ -23,7 +24,8 @@
     { "tag": "v2", "new_sqlite_classes": ["Budget"] },
     { "tag": "v3", "new_sqlite_classes": ["Licences"] },
     // v3's class is gone (D154); v4 drops it from a relay deployed with it.
-    { "tag": "v4", "deleted_classes": ["Licences"] }
+    { "tag": "v4", "deleted_classes": ["Licences"] },
+    { "tag": "v5", "new_sqlite_classes": ["Plans"] }
   ],
   // Opens per address and route, and lookups per address, checked before any room wakes.
   "ratelimits": [
@@ -57,7 +59,8 @@
           { "name": "ROOM", "class_name": "Room" },
           { "name": "LOOKUP", "class_name": "Lookup" },
           { "name": "QUOTA", "class_name": "Quota" },
-          { "name": "BUDGET", "class_name": "Budget" }
+          { "name": "BUDGET", "class_name": "Budget" },
+          { "name": "PLANS", "class_name": "Plans" }
         ]
       },
       "ratelimits": [
