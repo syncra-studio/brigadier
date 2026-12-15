@@ -79,7 +79,10 @@ pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
 /// one started from the Finder has only the system's.
 pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::Result<Value> {
     let (flags, command) = match args.iter().position(|a| a == "--") {
-        Some(i) => (&args[..i], args[i + 1..].join(" ")),
+        Some(i) => (
+            &args[..i],
+            crate::workers::brief::shell_line(&args[i + 1..]),
+        ),
         None => (args, String::new()),
     };
     let has = |f: &str| flags.iter().any(|a| a == f);

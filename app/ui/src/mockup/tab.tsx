@@ -1,7 +1,7 @@
 // Clean Preview tab for lightweight visual mockups (HTML or static images).
 // One quiet header bar (title, All | A | B | C, Annotate, Build), full-bleed live preview
 // respecting the mockup's own viewport, and numbered pin annotations sent straight to chat.
-import { type SyntheticEvent, useEffect, useState } from "react";
+import { type SyntheticEvent, useEffect, useId, useState } from "react";
 
 import {
   type Mockup,
@@ -110,6 +110,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   const all = useSessionMockups(owner);
   const mockup = useMockupById(owner, parsed.id);
   const pins = useMockupPins(mockup?.id ?? "");
+  const frame = useId();
 
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -314,14 +315,14 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                 >
                   <div
                     className={cx(
-                      "relative block w-full overflow-hidden rounded-control border border-border",
+                      "relative block w-full rounded-control border border-border",
                       isMobile ? "device-pips aspect-9/16 max-h-96 bg-fill-subtle" : "aspect-16/10 bg-mockup-shot",
                     )}
                   >
                     <button
                       type="button"
                       onClick={() => !annotating && goTo(mockup.id, option.key)}
-                      className="block size-full cursor-pointer focus-visible:focus-ring"
+                      className="block size-full cursor-pointer overflow-hidden rounded-control focus-visible:focus-ring"
                     >
                       {picture ? (
                         <img
@@ -417,6 +418,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                 <div className="absolute inset-0 overflow-hidden rounded-surface">
                   <iframe
                     key={activeOption.url}
+                    name={frame + activeOption.url}
                     src={activeOption.url}
                     title={`${activeOption.key} · ${activeOption.name}`}
                     sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
@@ -436,6 +438,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
               <PinLayer
                 variant={activeOption.key}
                 picture={activePicture}
+                live={live && active ? { name: frame + activeOption.url, width: page.width } : null}
                 pins={pins}
                 annotating={annotating}
                 onPins={onPins}

@@ -104,6 +104,21 @@ pub(super) fn sh(s: &str) -> String {
     }
 }
 
+/// A command's words as one line for its shell: a word with a space in it stays one word, unless
+/// it's the command's start and no file's path, as in `'pnpm dev --port $PORT'`.
+pub(crate) fn shell_line(words: &[String]) -> String {
+    let word = |(i, w): (usize, &String)| {
+        let typed = !w.contains(char::is_whitespace) || (i == 0 && !Path::new(w).exists());
+        match (typed, cfg!(windows)) {
+            (true, _) => w.clone(),
+            (false, true) => format!("\"{w}\""),
+            (false, false) => sh(w),
+        }
+    };
+    let words: Vec<String> = words.iter().enumerate().map(word).collect();
+    words.join(" ")
+}
+
 /// Proposed: the line every worker gets after its brief, its lead and how its work lands; the rest
 /// is its standing text [D3000, D3023, D59]; `land`, how its work
 /// lands (`land_line`). `root`: the family's first session, where the user's own words are,
