@@ -42,6 +42,8 @@ const ME = os.userInfo()
 const clean = (t) => t.replaceAll(ME.homedir, '~').replace(new RegExp(`(?<![\\w.-])${ME.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'user')
 const log = (o) => console.log(clean(JSON.stringify(o)))
 let DATA = ''
+// A session's worktree, from the record the app keeps of it, as its folder differs by system.
+const wtPath = (id, data = DATA) => { const j = `${data}/sessions/${id}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${data}/sessions/${id}/worktree` }
 // Codex's rollouts, for `standing`: where AGENT_PATHS's wrapper keeps them.
 const ROLLOUTS = process.env.CODEX_HOME ?? ''
 const HOME_MADE = isolate(ROOT)
@@ -2190,7 +2192,7 @@ async function rewindOne(k) {
   if (plain) fs.rmSync(`${repo}/.git`, { recursive: true })
   const started = await cliAsync(['start', id, '--backend', 'fake', '--project', proj.project?.id ?? '', ...(local || plain ? ['--local'] : []), ...fakeOpts()])
   if (!started.ok) return { k, error: `start: ${JSON.stringify(started)}`, added: proj }
-  const dir = fs.realpathSync(local || plain ? repo : `${DATA}/sessions/${id}/worktree`)
+  const dir = fs.realpathSync(local || plain ? repo : wtPath(id))
   const turns = []
   const n = 2 + r.int(4)
   for (let t = 0; t < n; t++) {
@@ -2226,8 +2228,8 @@ async function rewindOne(k) {
     if (crash) { res.fork_crash = r.of(['prepared', 'files', 'conversation', 'made']); await cliAsync(['fork', id, fid, '--at', ft.cid], { BRIGADIER_CRASH_AT: `fork:${res.fork_crash}` }) }
     f = await cliAsync(['fork', id, fid, '--at', ft.cid])
     if (f.ok !== true) res.wrong.push({ what: 'fork refused', reply: f, kept: ft.kept, crash: res.fork_crash ?? null })
-    else if (fs.existsSync(`${DATA}/sessions/${fid}/worktree`)) {
-      const got = folderNow(`${DATA}/sessions/${fid}/worktree`), want = ft.kept ? ft.end : now_
+    else if (fs.existsSync(wtPath(fid))) {
+      const got = folderNow(wtPath(fid)), want = ft.kept ? ft.end : now_
       const rec = JSON.parse(fs.readFileSync(`${DATA}/sessions/${fid}/forked.json`, 'utf8'))
       const tracked = new Set(spawnSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8' }).stdout.split('\0'))
       const skip = (p) => (ignoredName(p) && !tracked.has(p)) || inside(want.out, p)
@@ -2694,7 +2696,7 @@ async function sample(c, sd, agent, k, b3) {
     st = await settle(sd, id)
     clearInterval(watch)
   }
-  const copy = `${sd.data}/sessions/${id}/worktree/app`
+  const copy = wtPath(`${id}/repos/app`, sd.data)
   const f = facts(sd, id, folder && fs.existsSync(copy) ? copy : repo, st)
   if (c.resume && process.env.MARKER) f.marked = given(sd, id, agent, seen).includes(process.env.MARKER)
   sd.cli(['stop', id])
@@ -4200,8 +4202,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   await say('We are working on the retry code in this repo today. I start the workers myself, on the fake model. Reply with only ok.')
   cli(['models', '--session', id, '--fresh'], {}, 180000)
   const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
-  const wtJson = `${DATA}/sessions/${id}/worktree.json`
-  const leadWt = fs.realpathSync(fs.existsSync(wtJson) ? JSON.parse(fs.readFileSync(wtJson, 'utf8')).path : `${DATA}/sessions/${id}/worktree`)
+  const leadWt = fs.realpathSync(wtPath(id))
   const dir = make(`${ROOT}/${name}-scripts`)
   const commit = (f, msg = `feat: ${f}`) => `echo ${f} >> ${f}.txt && git add ${f}.txt && git commit -qm "${msg}"`
   const merge = `git -C '${leadWt}' merge -q --no-edit "$(git branch --show-current)"`
@@ -5706,7 +5707,6 @@ async function l2Drill() {
     const asLead = (n, brief) => spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w ${brief}`],
       { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/o5`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
     const dir = make(`${ROOT}/order-files`)
-    const wtPath = (id) => { const j = `${DATA}/sessions/${id}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${DATA}/sessions/${id}/worktree` }
     const lead = fs.realpathSync(wtPath('o5'))
     // 40 commits and a manifest change (which a review always covers), merged into the lead's branch.
     fs.writeFileSync(`${dir}/long.sh`, `printf '{"name":"order"}\\n' > package.json && git add . && git commit -qm manifest && for i in $(seq 40); do echo $i > f$i.txt && git add . && git commit -qm "step $i"; done && git -C '${lead}' merge -q --no-edit "$(git branch --show-current)"\n`)
@@ -5812,7 +5812,6 @@ async function l2Drill() {
       cli(['models', '--session', id, '--fresh'], {}, 180000)
       await turn(id, `${id}0x say:1`)
       const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
-      const wtPath = (sid) => { const j = `${DATA}/sessions/${sid}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${DATA}/sessions/${sid}/worktree` }
       leads[id] = { grant, wt: fs.realpathSync(wtPath(id)) }
     }
     const dir = make(`${ROOT}/reuse-files`)
@@ -5832,7 +5831,7 @@ async function l2Drill() {
     const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
     const args = (n, run) => ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:check+"sh+${dir}/${run.replaceAll(' ', '+')}" say:1`]
     const resultOf = (lead, w) => items(lead).find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
-    const wt = (w) => { const j = `${DATA}/sessions/${w}/worktree.json`; return fs.existsSync(j) ? JSON.parse(fs.readFileSync(j, 'utf8')).path : `${DATA}/sessions/${w}/worktree` }
+    const wt = (w) => wtPath(w)
     const ino = (w) => { try { return fs.statSync(wt(w)).ino } catch { return null } }
     const firstStep = (n) => l2Ledger().find((x) => x.kind === 'recv' && x.b === `${n}w`)?.ts
     // Every worker's worktree folder by inode as it started, and the finished ones' as they were left.
