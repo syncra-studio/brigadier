@@ -74,11 +74,7 @@ declare global {
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
-      /** The one Settings window at that route and row (main's settings-window.ts), opened or brought forward. */
-      openSettings(open: { route: string; row?: string; view?: string }): void;
-      /** In the Settings window: where a later openSettings moves it. */
-      onSettingsOpen(listener: (open: { route: string; row?: string; view?: string }) => void): () => void;
-      /** From the Settings window: the main window comes forward and gets `command` as a menu's. */
+      /** From a device's window: the main window comes forward and gets `command` as a menu's. */
       toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
@@ -266,9 +262,14 @@ export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
 export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name, cached);
 
-// One agent changed in one window (Settings or the app) is read again in the other, as its storage event says.
-const agentChanged = (name: string) => localStorage.setItem("agentChanged", `${name} ${Date.now()}`);
-addEventListener("storage", (event) => event.key === "agentChanged" && event.newValue && void checkOne(event.newValue.split(" ")[0]!, true));
+/** Tells every window of a change, this one too: the browser sends its storage event only to the others. */
+export const announce = (key: string, newValue: string) => {
+  localStorage.setItem(key, newValue);
+  dispatchEvent(new StorageEvent("storage", { key, newValue }));
+};
+// One agent changed in one window is read again in the others; this one's cards already show it.
+const agentChanged = (name: string) => announce("agentChanged", `${name} ${Date.now()}`);
+addEventListener("storage", (event) => event.isTrusted && event.key === "agentChanged" && event.newValue && void checkOne(event.newValue.split(" ")[0]!, true));
 
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error

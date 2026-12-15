@@ -1,6 +1,7 @@
 import { onboarding } from "../onboarding/api";
 import { liveReviewChat, openPrPage, pastedRef, prPageOf } from "../pull-requests/route";
 import { getSettings } from "../settings/api";
+import { settingsOpen } from "../settings/shell";
 import { HOME, openTab } from "../shell/tab-store";
 
 /**
@@ -29,13 +30,15 @@ export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean 
  *  Onboarding has neither, so its links and sign-in pages open in the default browser. */
 function sessionInFront(): string | null {
   if (onboarding()) return null;
+  // Settings' sheet would cover the tab.
+  if (settingsOpen()) return null;
   const { hash } = window.location;
   if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
   // A PR open on the Pull Requests page shows its review chat's tabs once there is one [D162]; the page's own tabs are PRs,
   // so with no chat a link goes to Home's tabs, which `openLink` then shows.
   const pr = prPageOf(hash);
   if (pr !== null) return (pr && liveReviewChat(pr)) || HOME;
-  return hash.startsWith("#settings") ? null : HOME;
+  return HOME;
 }
 
 /**

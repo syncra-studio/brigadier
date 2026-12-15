@@ -10,7 +10,7 @@ import { setBrowserChat } from "../daemon";
 
 const SPACE = "sidebar.space";
 const query = new URLSearchParams(location.search);
-const isMain = Boolean(window.brigadier) && !query.has("settings") && !query.has("device");
+const isMain = Boolean(window.brigadier) && !query.has("device");
 /** A window New Window or Open in New Window made: it opens where it was asked, not on the last route. */
 export const newWindow = query.has("space");
 // Its space is the one it came from, till the user picks another in it (sessionStorage outlives a reload).

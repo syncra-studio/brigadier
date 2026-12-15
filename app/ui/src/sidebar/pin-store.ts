@@ -60,7 +60,7 @@ function act(action: Action): void {
 export const usePins = (): Pin[] => useSyncExternalStore(subscribe, () => shown);
 export { findNotePin, findPagePin, findWebPin };
 
-/** Reads the pins once Rust is there and again on focus: the sidebar's, and the Settings window's for its pin entries. */
+/** Reads the pins once Rust is there and again on focus: the sidebar's, and Settings' for its pin entries. */
 export function usePinsFromRust(): void {
   const { daemon } = useDaemon();
   useEffect(() => {

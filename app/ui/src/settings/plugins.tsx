@@ -348,7 +348,7 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** What Extensions' page reads and does, for the Settings window and the main window's sheet. */
+/** What Extensions' page reads and does, for its sheet and the Library's pane. */
 export function usePlugins() {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;

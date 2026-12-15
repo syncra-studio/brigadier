@@ -7,14 +7,17 @@ import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
+import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
-import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
+import { openFeedback } from "../feedback/state";
+import { type UpdateStatus, errorText, replayIntro, setProfile, useProfile } from "../onboarding/api";
+import { startTour } from "../onboarding/tour";
 import { MB, transfer } from "../sidebar/updates";
 import { GENERAL_WORDS, KEEP_AWAKE, sleptLine } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { SettingsPage, SettingsSection } from "./parts";
-import { toApp } from "./shell";
+import { closeSettings } from "./shell";
 
 const RECHECK_MS = 2000;
 
@@ -79,17 +82,16 @@ export function GeneralPage() {
           <PowerSection settings={settings} />
         </div>
       )}
-      {/* The tour, the intro and feedback are the main window's: it comes forward to show them [D3109]. */}
       <SettingsSection title="Help">
         <SettingsCard>
           <SettingsRow label={GENERAL_ROWS.tour.label} description={GENERAL_ROWS.tour.description}>
-            <Button variant="soft" size="sm" onClick={() => toApp("tour")}>
+            <Button variant="soft" size="sm" onClick={() => (closeSettings(), startTour())}>
               Start
             </Button>
           </SettingsRow>
           <ReplayRow />
           <SettingsRow label={GENERAL_ROWS.feedback.label} description={GENERAL_ROWS.feedback.description}>
-            <Button variant="soft" size="sm" onClick={() => toApp("feedback")}>
+            <Button variant="soft" size="sm" onClick={() => void openFeedback()}>
               Send feedback
             </Button>
           </SettingsRow>
@@ -116,7 +118,7 @@ export function GeneralPage() {
 function ReplayRow() {
   return (
     <SettingsRow label={GENERAL_ROWS.replay.label} description={GENERAL_ROWS.replay.description}>
-      <Button variant="soft" size="sm" onClick={() => toApp("replay-intro")}>
+      <Button variant="soft" size="sm" onClick={() => replayIntro().catch((cause) => showToast(errorText(cause), { tone: "error" }))}>
         Replay
       </Button>
     </SettingsRow>
