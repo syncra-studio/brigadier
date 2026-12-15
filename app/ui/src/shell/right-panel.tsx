@@ -20,7 +20,7 @@ import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
  * The side (direction A): what you glance at, beside the main card as its own rounded cards, the same gap and radius,
- * on every tab of the session. The tab bar's capsule (toolbar.tsx) toggles its cards, the summary, plan and files, shown
+ * on every tab of the session. The tab bar's capsule (toolbar.tsx) toggles its cards, the summary (the plan with it) and files, shown
  * together in that order, or gives it to the device alone till the device is off. Each chat has its own, open or not
  * (owner, 2026-12-07). Its start edge drags to resize it; dragged
  * below half its least width, it closes. Too narrow a window floats it over the main card as glass, only once asked.
@@ -46,7 +46,7 @@ function useSimulators(project: string | null | undefined): boolean {
 
 /** The views `owner` can show, in the capsule's order: the device where Simulators is installed and the chat is in a
  *  project, the summary once there's a session (none for New chat before its first message, nor an archived one), the
- *  plan where it has one, the files in a project, Home's its own folder. */
+ *  files in a project, Home's its own folder. */
 function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
   const projects = useProjects();
@@ -55,8 +55,7 @@ function useSideViews(owner: string): PanelView[] {
   const project = owner === HOME ? (projects?.some((each) => !each.pending && each.id === home) ? home : null) : (row ?? starting)?.project;
   const device = useSimulators(project);
   const session = owner !== HOME && !row?.archived;
-  const plan = session && Boolean(row?.plan?.length);
-  return [...(device ? (["device"] as const) : []), ...(session ? (["summary"] as const) : []), ...(plan ? (["plan"] as const) : []), ...(project ? (["files"] as const) : [])];
+  return [...(device ? (["device"] as const) : []), ...(session ? (["summary"] as const) : []), ...(project ? (["files"] as const) : [])];
 }
 
 /** The window too narrow for the side beside the main card: it floats over it, shown only once asked in that layout. */
@@ -230,9 +229,9 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
               <DevicesPanel active={device} owner={owner} />
             </div>
           )}
-          {/* Stacked in order, the summary taking the room unless the files do; the plan at most half of it beside others. */}
+          {/* Stacked in order, the summary taking the room unless the files do; the plan shows with the summary, at most half of it. */}
           {views.includes("summary") && <Summary owner={owner} card={card} visible={showing.includes("summary")} className={files ? "max-h-1/2" : "flex-1"} />}
-          {showing.includes("plan") && <PlanCard owner={owner} card={card} className={showing.length > 1 ? "max-h-1/2" : undefined} />}
+          {showing.includes("summary") && <PlanCard owner={owner} card={card} className="max-h-1/2" />}
           {files && (
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
               <Files key={owner} owner={owner} />
