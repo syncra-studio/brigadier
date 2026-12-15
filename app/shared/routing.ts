@@ -92,16 +92,17 @@ export const MAX_JOB_FOR = 160;
 /** The longest rule in the user's own words, as Rust `routing/rules.rs` holds it. */
 export const MAX_RULE = 300;
 
-/** "Never use <model>", "Never go above High effort on <agent>", or the user's own words. `named` gives a model's name. */
+/** "Never use <model> on <agent>", "Never go above High effort on <agent>", or the user's own words. `named` gives a model's name. */
 export function ruleTitle(
   rule: Rule,
   groups: readonly { provider: string; label: string; short?: string | null }[],
   named: (agent: string, model: string) => string,
 ): string {
-  if (rule.never === "model") return `Never use ${named(rule.agent, rule.model)}`;
-  if (rule.never !== "above") return rule.custom;
+  if (!rule.never) return rule.custom;
+  // An agent turned off isn't in `groups`: its id, never as if the rule were every agent's.
   const group = groups.find((each) => each.provider === rule.agent);
-  return `Never go above ${effortLabel(rule.effort)} effort${group ? ` on ${group.short ?? group.label}` : ""}`;
+  const on = rule.agent ? ` on ${group?.short ?? group?.label ?? rule.agent}` : "";
+  return rule.never === "model" ? `Never use ${named(rule.agent, rule.model)}${on}` : `Never go above ${effortLabel(rule.effort)} effort${on}`;
 }
 
 /** What the table's change sends: jobs (with ids), rules and review. */

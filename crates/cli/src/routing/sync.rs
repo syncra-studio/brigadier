@@ -315,14 +315,11 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-/// Gives `sid`'s running turn the rules' effort caps now, its work going on: as `control::level`
-/// gives it a level. True once asked, or where there is nothing to ask; a barred model is refused
-/// at its next turn start, as is all an agent can't change mid-turn.
+/// Gives `sid`'s running turn the rules' effort caps now, or its own effort back once a cap is
+/// removed, its work going on: as `control::level` gives it a level. True once asked, or where there
+/// is nothing to ask; a barred model is refused at its next turn start, as is all an agent can't
+/// change mid-turn.
 fn recap(data: &Path, sid: &str) -> bool {
-    let rules = rules_of(&super::read(&data.join(FILE)));
-    if !rules.iter().any(|r| r["never"] == "above") {
-        return true;
-    }
     let dir = core::session_dir(data, sid);
     let Ok(_one) = crate::control::held_level(&dir) else {
         return true;
@@ -330,12 +327,12 @@ fn recap(data: &Path, sid: &str) -> bool {
     let Ok(mut spec) = core::load(data, sid) else {
         return true;
     };
-    let Ok(f) = core::fold(&dir, true) else {
+    let Ok(mut f) = core::fold(&dir, true) else {
         return false;
     };
-    if f.fold.turn.is_none() {
+    let Some(backend) = f.fold.turn.as_ref().map(|t| t.backend.clone()) else {
         return true;
-    }
+    };
     // Still launching: asked again once its child is there.
     let Some(given) = f.fold.given.as_ref() else {
         return false;
@@ -351,6 +348,12 @@ fn recap(data: &Path, sid: &str) -> bool {
         spec.level = Some(level.into());
     }
     spec.rules = Some(launch);
+    // With nothing picked since, the effort it started with is its own: `relevel` reads only a pick's.
+    let run = core::as_run(&spec, &f.fold, &backend, None);
+    if let (Some(model), Some(effort)) = (run.model, run.effort) {
+        f.fold.models.insert(backend.clone(), model);
+        f.fold.efforts.insert(backend, effort);
+    }
     let child = Some(ping["spawn"].as_u64().unwrap_or(0));
     let call = |req| owner::call(data, sid, req);
     let cid = format!("rt-{}", &adapters::uuid()[..8]);

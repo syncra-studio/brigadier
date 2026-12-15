@@ -13,6 +13,9 @@ import { SettingsSection } from "./parts";
 
 const NOTHING: ModelChoice = { provider: "", model: "", effort: null };
 
+/** What a rule is, whatever its title reads as: two agents' models can share a name. */
+const keyOf = (rule: Rule) => JSON.stringify(rule, ["never", "agent", "model", "effort", "custom"]);
+
 /** Every effort an agent's models list (every agent's, for `groups` of all), in their order. */
 const effortsOf = (groups: readonly ModelGroup[]) => [...new Set(groups.flatMap((group) => group.models.flatMap((model) => model.efforts)))];
 
@@ -24,13 +27,15 @@ const effortsOf = (groups: readonly ModelGroup[]) => [...new Set(groups.flatMap(
 export function Rules({ rules, groups, error, onSave }: { rules: readonly Rule[]; groups: ModelGroup[]; error: string | null; onSave: (rules: Rule[]) => Promise<boolean> }) {
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  /** The model picker was asked for: it takes the focus, so the closing menu gives it to nothing. */
+  const picking = useRef(false);
   const [asked, setAsked] = useState(0);
   const [picked, setPicked] = useState<ModelChoice>(NOTHING);
   /** The user's own rule being written; null while none is. */
   const [own, setOwn] = useState<string | null>(null);
   const set = groups.filter((group) => !group.unavailable && group.models.length > 0);
   const title = (rule: Rule) => ruleTitle(rule, groups, (agent, model) => named(groups, agent, model));
-  const add = async (rule: Rule) => rules.some((other) => title(other) === title(rule)) || onSave([...rules, rule]);
+  const add = async (rule: Rule) => rules.some((other) => keyOf(other) === keyOf(rule)) || onSave([...rules, rule]);
   const addOwn = async () => {
     const custom = own?.trim();
     if (!custom) return;
@@ -45,13 +50,20 @@ export function Rules({ rules, groups, error, onSave }: { rules: readonly Rule[]
       setting={ROUTING_ROWS.rules.label}
       description={ROUTING_ROWS.rules.description}
       actions={
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={(open) => open && (picking.current = false)}>
           <DropdownMenuTrigger render={<Button ref={button} variant="soft" size="sm" data-slot="add-rule" />}>
             <Plus aria-hidden />
             Add rule
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" finalFocus={() => input.current ?? true}>
-            <DropdownMenuItem onClick={() => setAsked((count) => count + 1)}>Never use a model…</DropdownMenuItem>
+          <DropdownMenuContent align="end" finalFocus={() => !picking.current && (input.current ?? true)}>
+            <DropdownMenuItem
+              onClick={() => {
+                picking.current = true;
+                setAsked((count) => count + 1);
+              }}
+            >
+              Never use a model…
+            </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>Never above an effort…</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
@@ -92,7 +104,7 @@ export function Rules({ rules, groups, error, onSave }: { rules: readonly Rule[]
           {rules.map((rule) => {
             const words = title(rule);
             return (
-              <div key={words} data-slot="routing-rule" className="flex items-center gap-3 py-3.5">
+              <div key={keyOf(rule)} data-slot="routing-rule" className="flex items-center gap-3 py-3.5">
                 <span className="min-w-0 flex-1 text-label wrap-anywhere text-foreground">{words}</span>
                 <button
                   type="button"
