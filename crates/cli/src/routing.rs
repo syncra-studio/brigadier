@@ -33,7 +33,7 @@ pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
-use rules::{FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, unusable};
+use rules::{FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable};
 pub(crate) use rules::{launch, picks};
 pub(crate) use sync::{on_start_note, record_launch, updated as jobs_updated};
 pub use sync::{pass, stamp};
@@ -260,6 +260,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
         spec.lookups = lookups(data, all);
         spec.jobs = jobs::pairs(all);
+        spec.rule_lines = rules::lines(data);
         sync::seed_told(data, &spec.id, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
@@ -310,12 +311,15 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         Value::Object(_) => saved.clone(),
         _ => json!({}),
     };
+    let rules = rules::checked(groups, v, now)?;
     if let Some(list) = v["jobs"].as_array() {
         let list = jobs::limits(list, now["jobs"].as_array().map_or(&[], Vec::as_slice))?;
         if let Some(why) = (list.iter())
             .flat_map(|j| j["entries"].as_array().cloned().unwrap_or_default())
             .filter(|e| !kept(e))
-            .find_map(|e| entry_error(groups, &e))
+            .find_map(|e| {
+                entry_error(groups, &e).or_else(|| rules::barred_error(groups, &rules, &e))
+            })
         {
             return Err(why);
         }
@@ -339,7 +343,7 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
     }
     // Left out, the switch stays as it is.
     let review = v.get("review").unwrap_or(&now["review"]) == true;
-    (out["rules"], out["reviews"]) = (json!([]), review.into());
+    (out["rules"], out["reviews"]) = (rules.into(), review.into());
     if let Some(o) = out.as_object_mut() {
         o.remove("review"); // the old key, no longer read [beat-competitors D49]
     }
@@ -396,11 +400,6 @@ fn shown(data: &Path, groups: &[Value], why: Option<String>) -> Value {
         (t["error"], t["message"]) = ("invalid".into(), why.into());
     }
     t
-}
-
-/// Rules were removed from Settings › Routing; always empty so no invisible saved rule traps work.
-fn rules_of(_saved: &Value) -> Vec<Value> {
-    vec![]
 }
 
 /// Why a start ran on what it did, in a line, for its reply and start outcome [D2037]: the

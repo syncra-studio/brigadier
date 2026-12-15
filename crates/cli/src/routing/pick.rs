@@ -199,14 +199,15 @@ pub(crate) fn resolve(
             }
             continue;
         }
-        let (runs_at, effort_source) = resolve_effort(
+        let (runs_at, effort_source, capped) = resolve_effort(
+            &rules,
+            a,
             m,
             model.is_some(),
             review.is_some(),
             e["effort"].as_str(),
             effort.as_deref(),
             flags(super::REVIEW_EFFORT).as_deref(),
-            id,
         )?;
         let Some(adapter) = adapters::get(a) else {
             continue;
@@ -224,7 +225,7 @@ pub(crate) fn resolve(
                 "label": label(data, &v, a, &base), "quota": null,
                 "effort": runs_at.or(m["default_effort"].as_str().map(String::from)),
                 "effort_source": effort_source, "asked_effort": effort,
-                "capped": Value::Null,
+                "capped": capped,
             }),
             hold: Value::Null,
         };
@@ -425,14 +426,15 @@ pub(crate) fn next(
         if same && adapter.accounts().is_none() {
             continue;
         }
-        let Ok((runs_at, effort_source)) = resolve_effort(
+        let Ok((runs_at, effort_source, capped)) = resolve_effort(
+            &rules,
+            a,
             m,
             false,
             false,
             e["effort"].as_str(),
             asked_effort.as_deref(),
             None,
-            id,
         ) else {
             continue;
         };
@@ -469,7 +471,7 @@ pub(crate) fn next(
                     "agent": a, "model": id, "account": account, "job": job, "job_id": job_id,
                     "name": name, "effort": effort, "effort_source": effort_source,
                     "asked_effort": asked_effort, "label": kept["label"], "quota": kept["quota"],
-                    "capped": Value::Null, "note": note
+                    "capped": capped, "note": note
                 });
                 if images {
                     ran["images"] = true.into();
