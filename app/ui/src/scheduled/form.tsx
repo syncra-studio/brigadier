@@ -106,7 +106,7 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
         frame="max-w-install-dialog gap-4 overflow-x-hidden overflow-y-auto p-5"
         // Enter in a plain field schedules, as it does in the prompt; a list's own search keeps its Enter.
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+          if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
           if (ready(picked)) schedule();
         }}

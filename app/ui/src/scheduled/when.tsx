@@ -130,9 +130,9 @@ export function WhenRows({ value, onChange }: { value: Picking; onChange: (next:
       )}
       <FormRow label={W.time}>
         {value.kind === "hourly" ? (
-          <TimeSelect value={`:${value.minute.padStart(2, "0")}`} slots={MINUTES} typed={(text) => /^:?([0-5]?\d)$/.exec(text)?.[1]?.padStart(2, "0").replace(/^/, ":")} onChange={(at) => set({ minute: String(Number(at.slice(1))) })} />
+          <TimeSelect value={`:${value.minute.padStart(2, "0")}`} slots={MINUTES} none={W.pickMinute} typed={(text) => /^:?([0-5]?\d)$/.exec(text)?.[1]?.padStart(2, "0").replace(/^/, ":")} onChange={(at) => set({ minute: String(Number(at.slice(1))) })} />
         ) : (
-          <TimeSelect value={value.time} slots={HALF_HOURS} typed={hhmmOf} onChange={(time) => set({ time })} />
+          <TimeSelect value={value.time} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={(time) => set({ time })} />
         )}
       </FormRow>
     </SettingsCard>
@@ -143,7 +143,7 @@ const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
 const HALF_HOURS = Array.from({ length: 48 }, (_, at) => `${pad(Math.floor(at / 2))}:${at % 2 ? "30" : "00"}`);
 
 /** A time from a list, or any other one typed over it. ↑/↓ move over the list, Enter picks. */
-function TimeSelect({ value, slots, typed, onChange }: { value: string; slots: string[]; typed: (text: string) => string | undefined; onChange: (time: string) => void }) {
+function TimeSelect({ value, slots, none, typed, onChange }: { value: string; slots: string[]; none: string; typed: (text: string) => string | undefined; onChange: (time: string) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
@@ -186,7 +186,7 @@ function TimeSelect({ value, slots, typed, onChange }: { value: string; slots: s
               <MenuRow title={each} hint={each === value && <Check aria-hidden />} />
             </button>
           ))}
-          {shown.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">{W.pickTime}</p>}
+          {shown.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">{none}</p>}
         </div>
       </PopoverContent>
     </Popover>

@@ -173,6 +173,10 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
             continue;
         }
         let own = f.last.as_ref().filter(|l| l["id"] == end.id.as_str());
+        // A later turn in its chat took `last`, which says why: what was kept while it was there stays.
+        if own.is_none() && run.how.as_ref() == Some(&end.how) {
+            continue;
+        }
         let waited = own.and_then(|l| l["waited"].as_u64()).unwrap_or(0);
         let said = match end.how.as_str() {
             "done" => crate::workers::last_of_turn(data, sid, last),
