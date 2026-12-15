@@ -140,7 +140,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
 fn rule_files(spec: &Spec) -> String {
     use crate::standing::rules;
     let on = crate::writer::switch;
-    let cwd = Path::new(&spec.cwd);
     let mut picks: Vec<(PathBuf, bool)> = vec![];
     if on("global_rules") {
         let home = cli_home(spec, ".gemini", "");
@@ -153,12 +152,13 @@ fn rule_files(spec: &Spec) -> String {
     }
     if on("project_rules") {
         // Antigravity reads AGENTS.md / GEMINI.md; add CLAUDE.md when present without AGENTS.md.
-        let own = rules::project(cwd, &["AGENTS.md", "GEMINI.md", "CLAUDE.md"]);
+        let (folder, native) = rules::home(spec);
+        let own = rules::project(&folder, &["AGENTS.md", "GEMINI.md", "CLAUDE.md"]);
         picks.extend(own.into_iter().map(|p| {
             let loaded = p
                 .file_name()
                 .is_some_and(|n| n == "AGENTS.md" || n == "GEMINI.md");
-            (p, loaded)
+            (p, native && loaded)
         }));
     }
     rules::text(&rules::gather(&picks, &|_| false))

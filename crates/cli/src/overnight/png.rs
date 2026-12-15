@@ -1,9 +1,7 @@
-//! Pure-Rust PNG validation and blank/single-color detection for browser audits and Overnight receipts.
+//! Pure-Rust PNG validation and blank/single-color detection for browser audits.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs;
-use std::path::Path;
 
 const SIG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 /// Maximum inflated byte size accepted (64 MiB) so malformed PNGs cannot exhaust memory.
@@ -25,18 +23,6 @@ pub struct PngCheck {
     pub too_large: bool,
     pub sha256: String,
     pub reason: Option<String>,
-}
-
-pub fn inspect_file(path: &Path) -> PngCheck {
-    match fs::read(path) {
-        Ok(bytes) => inspect(&bytes),
-        Err(e) => PngCheck {
-            blank: true,
-            solid: true,
-            reason: Some(format!("unreadable screenshot: {e}")),
-            ..PngCheck::default()
-        },
-    }
 }
 
 fn hex(bytes: &[u8]) -> String {

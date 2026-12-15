@@ -2,19 +2,23 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
+import { useNow } from "../accounts/api";
 import { useDaemon } from "../daemon";
-import { ExternalLink, Folder as FolderIcon, FolderOpen, PauseCircle, PlayCircle, PullRequestOpen } from "../icons";
+import { ExternalLink, Folder as FolderIcon, FolderOpen, HandRaised, PauseCircle, PlayCircle, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { StateIcon } from "../landing/pr-parts";
 import { openPrPage, prPageHash, type PrRow } from "../pull-requests/route";
 import { fetchScopes, type Scopes, useSections } from "../pull-requests/sections";
 import { openScheduled } from "../scheduled/route";
-import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { runSchedule, setScheduleOn, useScheduled, useWaitingRuns } from "../scheduled/store";
+import { store } from "../onboarding/api";
 import { placeOf } from "./drop";
+import { ALL } from "./here";
+import { FOLDER, nextMove } from "./motion";
 import { stepIn } from "./row";
 import { newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
-import { atWords, flagValue, runTime, runWords, whenWords } from "../../../shared/scheduled";
+import { atWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import type { Folder, Live } from "../../../shared/spaces";
 
@@ -24,7 +28,7 @@ import type { Folder, Live } from "../../../shared/spaces";
  */
 
 /** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
-export function LiveIcon({ live, open }: { live: Live; open: boolean }) {
+export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boolean }) {
   const Shape = open ? FolderOpen : FolderIcon;
   const Mark = live.kind === "runs" ? Clock : PullRequestOpen;
   return (
@@ -128,6 +132,65 @@ export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionR
     </>
   );
   return { count: rows.length, tip: schedule && nextWords(schedule), items, menu, gone: "The schedule stays, and its runs go up a level." };
+}
+
+/** On a schedule, a run of it waits for you: the sidebar's raised hand. */
+export const WaitsMark = () => (
+  <span role="img" aria-label={SCHEDULE_WORDS.waits} title={SCHEDULE_WORDS.waits} className="flex shrink-0">
+    <HandRaised className="size-icon-md text-group-yellow" />
+  </span>
+);
+
+const FOLDED = "scheduled.folded";
+/** The slides whose Scheduled folder is closed, by id; open till then. */
+const folded = store<string[]>((localStorage.getItem(FOLDED) ?? "").split(" ").filter(Boolean));
+
+/**
+ * A slide's schedules, in a folder of its own: a space's are its projects', the Inbox's those in no project; none where
+ * there are none. Each says when it runs next, or that a run waits for you; a click opens it with its runs. Read off the
+ * schedules, not kept by Rust as the other folders are, so it can't be moved, renamed or left behind.
+ */
+export function ScheduledFolder({ space }: { space: string }) {
+  const { projects } = useDaemon();
+  const { ofProject } = useSpaces();
+  const { schedules } = useScheduled();
+  const waiting = useWaitingRuns();
+  const closed = folded.use();
+  const now = useNow();
+  const here = projects && schedules?.filter((each) => {
+    const project = projects.find((one) => one.id === flagValue(each.start, "--project"));
+    return (project ? ofProject(project) : ALL) === space;
+  });
+  if (!here?.length) return null;
+  const open = !closed.includes(space);
+  const waits = (each: Schedule) => waiting.some((run) => run.schedule === each.id);
+  const toggle = () => {
+    nextMove.how = open ? FOLDER.close() : FOLDER.open();
+    folded.set(open ? [...closed, space] : closed.filter((each) => each !== space));
+    localStorage.setItem(FOLDED, folded.get().join(" "));
+  };
+  return (
+    <section aria-label={SCHEDULE_WORDS.title} className="flex shrink-0 flex-col gap-px pb-2">
+      <NavRow data-flip="scheduled" aria-expanded={open} onClick={toggle}>
+        <LiveIcon live={{ kind: "runs" }} open={open} />
+        <span className="min-w-0 flex-1 truncate">{SCHEDULE_WORDS.title}</span>
+        <span className="text-2xs text-faint-foreground">{here.length}</span>
+        {!open && here.some(waits) && <WaitsMark />}
+      </NavRow>
+      {open && (
+        <ul className="flex flex-col gap-px">
+          {here.map((each) => (
+            <li key={each.id}>
+              <NavRow {...stepIn(1)} onClick={() => openScheduled(each.id)}>
+                <span className="min-w-0 flex-1 truncate">{each.name}</span>
+                {waits(each) ? <WaitsMark /> : <span className="shrink-0 text-xs text-faint-foreground">{each.on && each.next ? soonWords(each.next, now) : SCHEDULE_WORDS.paused}</span>}
+              </NavRow>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 /** A schedule's runs folder, made in its project's group (Rust's pick), a loose one's in `space`; Untitled not asked. */

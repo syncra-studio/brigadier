@@ -70,7 +70,7 @@ export function useBackgroundStop(all: readonly BackgroundProcess[]) {
 }
 
 /**
- * The card's Background processes [D145, D73, D105]: quiet services (servers with ports, open apps, test copies) left
+ * The card's Servers and apps [D145, D73, D105]: quiet services (servers with ports, open apps, test copies) left
  * running by the session and its workers, with their owner, hover time and Stop; anything that outlived a finished
  * worker comes apart with Stop always there and Stop all. Ephemeral background commands and CLI watches live in the
  * Live work strip above the composer. No section until something has run; once one has, the session's or a worker's,
@@ -97,7 +97,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
   );
   return (
     <CardSection
-      title="Background processes"
+      title="Servers and apps"
       fold="background"
       count={jobs.length}
       end={

@@ -15,13 +15,14 @@ use std::env;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Condvar, LazyLock, Mutex};
+use std::sync::{Condvar, LazyLock, Mutex, mpsc};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod kept;
 mod seen;
 use kept::list;
-pub use kept::{kept_at, kept_for, kept_for_worker};
+pub use kept::{broke, kept_at, kept_for, kept_for_worker};
 use seen::seen;
 
 pub const HELP: &str = include_str!("check.txt");
@@ -119,7 +120,7 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
     // It runs on the worktree's build output: once that's copied in [D56].
     brigadier_core::worktree_setup::copied(Path::new(&here), Duration::from_secs(1800));
     let log = log_path();
-    let (exit, output) = match shell(&cmd, &log) {
+    let (exit, output) = match shell(&cmd, &log, None) {
         Ok(ran) => ran,
         Err(e) => return json!({"ok": false, "error": format!("`{cmd}` didn't start: {e}")}),
     };
@@ -161,7 +162,9 @@ fn log_path() -> PathBuf {
 }
 
 /// Runs `cmd` in the caller's shell, its whole output to `log`: its exit and its output's end.
-fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
+/// `alone`: the daemon's own run, in this folder, ended with all it started once it has printed
+/// nothing for so long, as nobody is there to stop it.
+fn shell(cmd: &str, log: &Path, alone: Option<(&Path, Duration)>) -> io::Result<(i64, String)> {
     let (shell, flag) = if cfg!(windows) {
         ("cmd", "/C")
     } else {
@@ -177,16 +180,40 @@ fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
         path = env::join_paths(env::split_paths(&path).chain(env::split_paths(&login)))
             .unwrap_or(path);
     }
-    let mut child = Command::new(shell)
-        .args([flag, cmd])
-        .env("PATH", path)
+    let mut command = Command::new(shell);
+    (command.args([flag, cmd]).env("PATH", path))
         .stdin(Stdio::null())
         .stdout(write.try_clone()?)
-        .stderr(write)
-        .spawn()?;
+        .stderr(write);
+    let mut child = match alone {
+        None => command.spawn()?,
+        // Its session's temp folder is the log's, as its agent's own run has it.
+        Some((dir, _)) => {
+            spawn::grouped((command.current_dir(dir)).env("TMPDIR", log.parent().unwrap_or(dir)))?
+        }
+    };
+    drop(command); // It holds the pipe's other end.
+    let heard = alone.map(|(_, quiet)| {
+        let (heard, hears) = mpsc::channel();
+        let pid = child.id();
+        thread::spawn(move || {
+            let mut said = Ok(());
+            while said.is_ok() {
+                said = hears.recv_timeout(quiet);
+            }
+            // Else it ended by itself.
+            if said == Err(mpsc::RecvTimeoutError::Timeout) {
+                spawn::kill_tree(pid);
+            }
+        });
+        heard
+    });
     let (mut kept, mut buf) = (Vec::new(), [0u8; 8192]);
     // Read to its end whatever the log does, so the check is always waited for.
     while let Ok(n @ 1..) = read.read(&mut buf) {
+        if let Some(heard) = &heard {
+            let _ = heard.send(());
+        }
         let _ = out.write_all(&buf[..n]);
         kept.extend_from_slice(&buf[..n]);
         if kept.len() > 2 * KEPT {

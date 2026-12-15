@@ -4,6 +4,7 @@ import { type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useL
 import type { VirtualizerHandle } from "virtua";
 
 import { cx } from "../components/cx";
+import { spacingPx, Tooltip, TooltipContent } from "../components/tooltip";
 import type { Item } from "./item";
 import type { Line } from "./lines";
 
@@ -18,6 +19,8 @@ const FLASH = [{ filter: "brightness(1.14)" }, { filter: "brightness(1)" }];
 const FLASH_MS = 600;
 const FLASH_EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 const SCRUB_PX = 4;
+/** The least width the preview is worth showing in. */
+const MIN_PREVIEW_PX = 160;
 
 const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
@@ -93,6 +96,9 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
     resized.observe(el);
     if (box.current) resized.observe(box.current);
     if (el.firstElementChild) resized.observe(el.firstElementChild);
+    // Chat layout changes the column's width alone.
+    const column = el.querySelector("[data-footer] > div");
+    if (column) resized.observe(column);
     return () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", soon);
@@ -149,13 +155,13 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
   }, [scroller, list, box]);
 
   if (entries.length < MIN_MESSAGES || gutter < MIN_GUTTER_PX) return null;
-  return <Rail entries={entries} items={items} inView={inView} jumpTo={jumpTo} />;
+  return <Rail entries={entries} items={items} inView={inView} gutter={gutter} jumpTo={jumpTo} />;
 }
 
-type Hover = { index: number; top: number };
+type Hover = { index: number; marker: HTMLElement; side: "left" | "right"; room: number };
 
 /** The ticks and the preview, given what's in view and how to go to a message. */
-function Rail({ entries, items, inView, jumpTo }: { entries: readonly Entry[]; items: readonly Item[]; inView: ReadonlySet<string>; jumpTo: (id: string, how: { smooth: boolean; flash: boolean }) => Promise<void> }) {
+function Rail({ entries, items, inView, gutter, jumpTo }: { entries: readonly Entry[]; items: readonly Item[]; inView: ReadonlySet<string>; gutter: number; jumpTo: (id: string, how: { smooth: boolean; flash: boolean }) => Promise<void> }) {
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -163,10 +169,13 @@ function Rail({ entries, items, inView, jumpTo }: { entries: readonly Entry[]; i
   const scrubbed = useRef(false);
 
   const hoverAt = (index: number, marker: HTMLElement) => {
-    const nav = navRef.current;
-    if (!nav) return;
+    const pane = navRef.current?.parentElement;
+    if (!pane) return;
     const at = marker.getBoundingClientRect();
-    setHover({ index, top: at.top + at.height / 2 - nav.getBoundingClientRect().top });
+    // Never on the text: in the gutter where it fits, else out over the sidebar. A step of air at both ends.
+    const right = pane.getBoundingClientRect().left + gutter - at.right - 2 * spacingPx();
+    const side = right >= MIN_PREVIEW_PX ? "right" : "left";
+    setHover({ index, marker, side, room: side === "right" ? right : at.left - 2 * spacingPx() });
   };
 
   // A list longer than it shows scrolls, its ends fading (a scroll-driven animation, only then).
@@ -269,23 +278,27 @@ function Rail({ entries, items, inView, jumpTo }: { entries: readonly Entry[]; i
           );
         })}
       </ol>
-      {hover && hovered && <RailPreview text={hovered.text} reply={answerAfter(items, hovered.id)} top={hover.top} />}
+      {hover && hovered && hover.room >= MIN_PREVIEW_PX && <RailPreview text={hovered.text} reply={answerAfter(items, hovered.id)} {...hover} />}
     </nav>
   );
 }
 
 /** Beside the hovered tick: the message on one line, then the start of its answer. */
-function RailPreview({ text, reply, top }: { text: string; reply: string; top: number }) {
+function RailPreview({ text, reply, marker, side, room }: { text: string; reply: string } & Hover) {
   return (
-    <div role="tooltip" data-slot="rail-preview" data-top={top} className="pointer-events-none absolute left-full ms-2 flex w-80 -translate-y-1/2 flex-col gap-1 rounded-surface bg-popover p-2 text-sm text-foreground shadow-overlay rail-preview">
-      {text || reply ? (
-        <>
-          {text && <p className="truncate font-medium">{text}</p>}
-          {reply && <p className="line-clamp-3 text-muted-foreground">{reply}</p>}
-        </>
-      ) : (
-        <p className="text-muted-foreground">Preview unavailable</p>
-      )}
-    </div>
+    <Tooltip open>
+      <TooltipContent role="tooltip" side={side} anchor={marker} collisionAvoidance={{ side: "none" }}>
+        <div data-slot="rail-preview" data-room={room} className="flex min-w-0 flex-col gap-1 text-start text-sm rail-preview">
+          {text || reply ? (
+            <>
+              {text && <p className="truncate font-medium">{text}</p>}
+              {reply && <p className="line-clamp-3 text-muted-foreground">{reply}</p>}
+            </>
+          ) : (
+            <p className="text-muted-foreground">Preview unavailable</p>
+          )}
+        </div>
+      </TooltipContent>
+    </Tooltip>
   );
 }

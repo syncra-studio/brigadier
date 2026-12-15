@@ -24,7 +24,7 @@ use busy::busy_in;
 pub use busy::{busy, owes};
 pub(crate) use family::git;
 pub use family::{below_ids, delete, outside, tree};
-pub(crate) use make::begin;
+pub(crate) use make::{begin, ours};
 pub(crate) use result::reported;
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, with_next,
@@ -32,7 +32,7 @@ pub use result::{
 pub(crate) use result::{hop as result_hop, settled, standing, take_shell, told_shell, unrun};
 pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
-pub(crate) use review::{at, fix_ended, last_of_turn, moves, prune_reviews};
+pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews};
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, skill::still};
 

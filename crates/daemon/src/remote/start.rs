@@ -1,6 +1,6 @@
 //! `start` from the phone (remote design §4.1): in a project, where the daemon picks the worktree
-//! unless the checkout or one of its worktrees is asked for, or a chat with no project in a folder
-//! of the Mac's or of its own. Signed, with each power it uses on [D50].
+//! unless the checkout, one of its worktrees or a folder of its own is asked for, or a chat with
+//! no project in a folder of the Mac's or of its own. Signed, with each power it uses on [D50].
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, number, plain, words};
 use super::fresh::{self, Need};
@@ -44,7 +44,10 @@ pub(super) fn start(
             outside(cx, c, None)?;
             Path::new(c).is_dir().then_some(true).ok_or(REFUSED)?
         }
-        (None, None, true) if !f.has("--base") && !local => false,
+        (p, None, true) if !f.has("--base") && !f.has("--carry-changes") && !local => {
+            p.map(|p| cx.project(p)).transpose()?;
+            false
+        }
         _ => return Err(REFUSED),
     };
     plain(f.get("--cid").ok_or(REFUSED)?)?;

@@ -1,5 +1,5 @@
 import { Button as BaseButton } from "@base-ui/react/button";
-import { type ComponentProps, type MouseEvent, type ReactNode } from "react";
+import { type ComponentProps, type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { Plus } from "../../icons";
 import { cx } from "../cx";
@@ -60,6 +60,42 @@ function ComposerTools({ className, ...props }: ComponentProps<"div">) {
   return <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-0.5", className)} {...props} />;
 }
 
+/**
+ * Home's card: one row, + then the field, then its buttons (`children`), till the words take a second line. Then the field
+ * has the card's full width over a row of them, until it's empty again. Its height eases from one to the next (composer-row).
+ */
+function GrowingRow({ field, plus, children }: { field: ReactNode; plus: ReactNode; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const at = row.current!;
+    const [box, buttons] = at.children as unknown as [HTMLElement, HTMLElement];
+    const words = box.querySelector<HTMLElement>("[contenteditable]")!;
+    const fit = () => {
+      const style = getComputedStyle(words);
+      const tall = words.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) > parseFloat(style.lineHeight) * 1.5;
+      const grown = tall || (at.dataset["grown"] !== undefined && Boolean(words.textContent || words.querySelector("[data-lexical-decorator]")));
+      at.toggleAttribute("data-grown", grown);
+      at.dataset["height"] = String(grown ? box.offsetHeight + buttons.offsetHeight : Math.max(box.offsetHeight, buttons.offsetHeight));
+    };
+    fit();
+    // As words change, before they're drawn; and as the card's width does.
+    const typed = new MutationObserver(fit);
+    typed.observe(words, { childList: true, characterData: true, subtree: true });
+    const sized = new ResizeObserver(fit);
+    sized.observe(words);
+    return () => (typed.disconnect(), sized.disconnect());
+  }, []);
+  return (
+    <div ref={row} className="composer-row">
+      <div className="min-w-0">{field}</div>
+      <div data-slot="composer-footer">
+        {plus}
+        <div className="col-start-3 flex items-center gap-1">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 /** The + button that opens the add menu (Files and more). */
 export function PlusButton(props: Omit<TooltipIconButtonProps, "tooltip" | "size" | "children">) {
   return (
@@ -95,8 +131,8 @@ export function PillDivider() {
  * The one composer Home and a session mount [D2108]: the rail over the card, the card's tiles over
  * its field (`children`), and the footer in the old app's order: + and the permission pill side by side, then
  * `status`, the model, the mic and Send [D2106, D2111, D152]. `above` (an approval) takes the card's place
- * while `hidden`; `after` holds its dialogs. With `line` (Home's), the card is one row, + then the field, `status`, the
- * mic and Send, and `line` goes under it.
+ * while `hidden`; `after` holds its dialogs. With `line` (Home's), the card is one row till its words wrap (GrowingRow), and `line`
+ * goes under it.
  */
 export function SharedComposer({
   rail,
@@ -119,16 +155,14 @@ export function SharedComposer({
     <Composer>
       <ComposerRail>{rail}</ComposerRail>
       {above}
-      <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
+      <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", !line && "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
         {tiles}
         {line ? (
-          <div className="flex items-center gap-1">
-            {plus}
-            <div className="min-w-0 flex-1">{children}</div>
+          <GrowingRow field={children} plus={plus}>
             {status}
             {voice}
             {send}
-          </div>
+          </GrowingRow>
         ) : (
           <>
             {children}

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-const USAGE: &str = "usage: space add <json> [project…]|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
+const USAGE: &str = "usage: space add <json> [project…]|edit|order|icon|delete|put|fold …, folder add|edit|move|delete|put …";
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -84,6 +84,20 @@ fn tidy_image(data: &Path, id: &str, saved: bool, old: Option<String>, copied: O
     }
 }
 
+/// The phone's space icon: the image the desktop shows, or null for its own mark.
+fn icon(data: &Path, id: &str) -> io::Result<Value> {
+    let saved = spaces::read(data)?;
+    let inbox = saved.inbox();
+    let Some(space) = saved.spaces.iter().chain([&inbox]).find(|x| x.id == id) else {
+        return err(format!("no space {id}"));
+    };
+    let file = (space.icon.as_deref())
+        .and_then(|i| projects::icon::picked(&spaces::dir(data, &space.id), i));
+    Ok(crate::setup::icon_reply(
+        file.and_then(|f| projects::icon::load(&f)),
+    ))
+}
+
 /// Folders gone, deleted or with their project, take their favorites' pins.
 pub(crate) fn drop_gone_folders(data: &Path) -> io::Result<()> {
     let folders = spaces::read(data)?.folders;
@@ -108,7 +122,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let copied = take_image(data, &id, &mut space.icon)?;
             let saved = spaces::check_look(&space).and_then(|()| {
                 spaces::change(data, |s| {
-                    if s.has(&space.id) {
+                    if s.has(&space.id) || space.id == spaces::INBOX {
                         return err(format!("space id {} is taken", space.id));
                     }
                     for p in moving {
@@ -121,6 +135,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             tidy_image(data, &id, saved.is_ok(), None, copied);
             saved?
         }
+        // The Inbox's look too, by its id.
         ("space", "edit") => {
             let (id, edit) = (arg(args, 2)?, parse::<Value>(arg(args, 3)?, "edit")?);
             spaces::check_id(id)?;
@@ -131,8 +146,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             let mut old = None;
             let saved = spaces::change(data, |s| {
-                let Some(space) = s.spaces.iter_mut().find(|x| x.id == id) else {
-                    return err(format!("no space {id}"));
+                let inbox = s.inbox();
+                let space = match s.spaces.iter_mut().find(|x| x.id == id) {
+                    Some(space) => space,
+                    None if id == spaces::INBOX => s.inbox.insert(inbox),
+                    None => return err(format!("no space {id}")),
                 };
                 let mut next = space.clone();
                 if let Some(name) = field::<String>(&edit, "name")? {
@@ -173,6 +191,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 Ok(())
             })?
         }
+        ("space", "icon") => return icon(data, arg(args, 2)?),
         // All it holds goes to the space before it, the first one's to the next.
         ("space", "delete") => {
             let id = arg(args, 2)?;

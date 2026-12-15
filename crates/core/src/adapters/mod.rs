@@ -23,7 +23,7 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
     change, counts, denied, drop_lines, encode, fill_random, own_file, own_home, question, repeat,
-    sha1, stopped, under, uuid, uuid_of,
+    sha1, stopped, under, up_to_repo, uuid, uuid_of,
 };
 pub use model::{
     Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, iso_ms, map_effort,

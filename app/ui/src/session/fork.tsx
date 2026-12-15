@@ -12,6 +12,7 @@ import { startFork } from "../home/start";
 import { errorText, run } from "../onboarding/api";
 import type { Item } from "../thread/item";
 import type { SessionRow } from "../sidebar/words";
+import { leavePlace } from "../sidebar/in-place";
 import { asGroups } from "./model";
 import { SetUpAgentDialog } from "./set-up";
 
@@ -141,7 +142,7 @@ export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }
     <ForkedFrom
       origin={{ source: source ? { id: source.id, title: source.title } : null, where: item.where, summary: item.summary, leftOut: item.leftOut ?? [] }}
       chat={item.where === null}
-      onOpen={(id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)}
+      onOpen={(id) => (leavePlace(), (window.location.hash = `#thread/${encodeURIComponent(id)}`))}
     />
   );
 }

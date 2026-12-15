@@ -103,7 +103,9 @@ pub(super) fn rollback_restore(
     }
     if let Some(freed) = brought {
         let _repo_lock = super::names::repo_lock(&repo)?;
-        let _ = super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit]);
+        if !freed.dropped {
+            let _ = super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit]);
+        }
         if has_branch(&repo, &freed.branch) {
             let _ = super::prune::git_ref(&repo, &["branch", "-D", &freed.branch]);
         }
@@ -125,6 +127,10 @@ pub(super) struct Freed {
     /// a squash-merge, or when a parent branch was deleted).
     #[serde(default)]
     base_at: Option<String>,
+    /// It had no commit of its own, so no ref of ours keeps it and its name is free for others:
+    /// a ref of that name isn't its.
+    #[serde(default)]
+    dropped: bool,
 }
 
 impl Freed {
@@ -136,7 +142,7 @@ impl Freed {
     /// (`base_at` none) or whose base was reset past the commit that proved it landed.
     pub(super) fn unmerged(&self, owned: &Owned) -> Option<String> {
         let repo = Path::new(&owned.repo);
-        if git(repo, &["rev-parse", "--verify", "--quiet", &self.name()]).is_err() {
+        if self.dropped || git(repo, &["rev-parse", "--verify", "--quiet", &self.name()]).is_err() {
             return None;
         }
         if landing::oid(&owned.base_commit)
@@ -177,6 +183,9 @@ impl Freed {
 
     /// Takes the ref; one gone, its repository too, is done.
     pub(super) fn forget(&self, repo: &Path) -> io::Result<()> {
+        if self.dropped {
+            return Ok(());
+        }
         match git(repo, &["rev-parse", "--verify", "--quiet", &self.name()]) {
             Ok(_) => super::prune::git_ref(repo, &["update-ref", "-d", &self.name()]).map(drop),
             Err(_) => Ok(()),
@@ -205,8 +214,9 @@ fn open_pr(dir: &Path, branch: &str) -> bool {
 /// Tucks a freed worktree's branch away under `REFS`, merged or not, so `git branch` shows only the
 /// user's: a PR's or another session's stays, or one another works from [D181, D703]. Restore makes
 /// it again; delete asks about work its base doesn't hold. Recorded before it goes, so one cut short
-/// runs again. The caller holds `lock`.
-pub fn shed(dir: &Path) -> io::Result<()> {
+/// runs again. `drop`: one with no commit of its own goes outright, with no ref. The caller holds
+/// `lock`.
+pub fn shed(dir: &Path, drop: bool) -> io::Result<()> {
     let Some(mut owned) = read(dir)? else {
         return Ok(());
     };
@@ -231,6 +241,8 @@ pub fn shed(dir: &Path) -> io::Result<()> {
             owned.landing.as_ref(),
         );
         let commit = tip(&repo, &branch)?;
+        let own = ["merge-base", "--is-ancestor", &commit, &owned.base_commit];
+        let dropped = drop && landing::oid(&owned.base_commit) && git(&repo, &own).is_ok();
         let upstream = git(
             &repo,
             &["for-each-ref", "--format=%(upstream:short)", &name],
@@ -240,11 +252,13 @@ pub fn shed(dir: &Path) -> io::Result<()> {
             commit,
             upstream,
             base_at,
+            dropped,
         };
         // A ref there already is kept: one at this commit is ours to reuse; another's (a session's
         // that isn't this one) leaves the branch as it is. A crash retry of ours overwrites its own.
         let there = git(&repo, &["rev-parse", "--verify", "--quiet", &freed.name()]).ok();
         let made = match there {
+            _ if dropped => true,
             Some(c) if c == freed.commit => false,
             Some(_) if owned.freed.is_none() => return Ok(()),
             _ => {
@@ -290,16 +304,23 @@ pub(super) fn settle(dir: &Path, owned: &mut Owned, drop: bool) -> io::Result<()
         .map_or(Ok(()), |f| f.forget(Path::new(&owned.repo)))
 }
 
-/// Makes the branch `shed` dropped again, at the same commit, for restore. Returns `Some(freed)`
+/// Makes the branch `shed` dropped again, at the same commit, for restore: under a fresh name when
+/// it kept no ref and another took its name since. Returns `Some(freed)`
 /// if this call newly created the branch so `restore` can roll it back on failure.
 pub(super) fn bring_back(dir: &Path, owned: &mut Owned) -> io::Result<Option<Freed>> {
-    let Some(freed) = owned.freed.clone() else {
+    let Some(mut freed) = owned.freed.clone() else {
         return Ok(None);
     };
     let repo = Path::new(&owned.repo).to_path_buf();
     let _repo_lock = super::names::repo_lock(&repo)?;
     // Back already, but for the ref.
     let back = (owned.branch.as_ref()).is_some_and(|b| has_branch(&repo, b));
+    let kept = || git(&repo, &["rev-parse", "--verify", "--quiet", &freed.name()]).is_ok();
+    if freed.dropped && !back && (has_branch(&repo, &freed.branch) || kept()) {
+        let at = freed.branch.rfind('/').map_or(0, |i| i + 1);
+        let (prefix, name) = freed.branch.split_at(at);
+        freed.branch = super::names::choose(&repo, Some(prefix), name, None)?;
+    }
     let mut created = false;
     match has_branch(&repo, &freed.branch) {
         _ if back => {}

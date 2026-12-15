@@ -4,7 +4,6 @@ import { flushSync } from "react-dom";
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { allTabs, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
-import { inSettingsWindow, toApp } from "../settings/shell";
 import { changeDev, devOf } from "./dev";
 import { go } from "./layer";
 import { browserPage, closeBrowserPage, pageReady, reopenPage } from "./pages";
@@ -205,7 +204,6 @@ export const tabsOn = (id: string): number => browserTabsOn(id).length;
 
 /** A profile's cookies went: its open pages show that at once, signed out. */
 export function reloadProfileTabs(id: string): void {
-  if (inSettingsWindow) return toApp("reload-profile", id);
   for (const { tab } of browserTabsOn(id)) if (pageReady(tab.id)) go(tab.id, "reload");
 }
 

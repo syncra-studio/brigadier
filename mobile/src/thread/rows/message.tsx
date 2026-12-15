@@ -268,7 +268,7 @@ export function PeerBubble({ item }: { item: Message }) {
 }
 
 /** The agent's message, an image path in it shown when tapped, its files and folders as refs; under a turn's final answer, its marks. */
-export function AssistantMessage({ item, final }: { item: Message; final: boolean }) {
+export function AssistantMessage({ item, final }: { item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt">>; final: boolean }) {
   const said = useMemo(() => tidy(item.text), [item.text]);
   return (
     <View style={{ gap: space(1.5) }}>

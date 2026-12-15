@@ -35,7 +35,7 @@ export function openExtensionsSheet(route: string, way?: string): void {
   sheet.set({ open: true, detail });
 }
 
-/** Opens the Extensions sheet, on Add's `way` where given: in the main window, brought forward from any other. */
+/** Opens the Extensions sheet, on Add's `way` where given: in the main window, brought forward from a device's. */
 export function openExtensions(way?: Way): void {
   openSettingsRoute("plugins", undefined, way);
 }

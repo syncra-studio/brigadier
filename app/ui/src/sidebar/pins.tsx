@@ -1,4 +1,4 @@
-import { type ComponentProps, type DragEvent, type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -20,7 +20,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
-import { GlobeFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useSections } from "../pull-requests/sections";
@@ -28,11 +27,13 @@ import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
+import { useWaitingRuns } from "../scheduled/store";
 import { expanded } from "./groups";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
 import { usePinDrag } from "./pin-drag";
-import { PAGE_TILES, pageIcon, SETTINGS_TONES, tabTile } from "./pins-look";
+import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
+import { SPRINGS, spring } from "./motion";
 import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
 import { editFolder, editSpace, foldProject, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
@@ -62,7 +63,7 @@ const ADD_SLOT = "add";
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-/** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in Settings' own window; Extensions its sheet here (openSettingsRoute). */
+/** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in its sheet, and Extensions has its own (openSettingsRoute). */
 export function openAppPage(page: AppPagePinId): void {
   const { hash } = appPageInfo(page);
   const settings = settingsPageOf(hash);
@@ -70,10 +71,10 @@ export function openAppPage(page: AppPagePinId): void {
   else openSettingsRoute(settings);
 }
 
-function WebFavicon({ src, className, fallback, onFail }: { src: string | null | undefined; className?: string; fallback?: ReactNode; onFail?: (src: string) => void }) {
+function WebFavicon({ src, className, fallback }: { src: string | null | undefined; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || src === failed) return fallback ?? <Globe className={className} />;
-  return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => (setFailed(src), onFail?.(src))} />;
+  return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => setFailed(src)} />;
 }
 
 function AddTileButton(props: ComponentProps<"button">) {
@@ -86,6 +87,9 @@ function AddTileButton(props: ComponentProps<"button">) {
     </Tooltip>
   );
 }
+
+/** A count springs in as it comes. */
+const popIn = (el: HTMLElement | null) => void el?.animate([{ opacity: 0, scale: 0.1 }, { opacity: 1, scale: 1 }], spring(SPRINGS.count));
 
 function PinTile({
   pin,
@@ -104,43 +108,37 @@ function PinTile({
   lifted: boolean;
   hidden: boolean;
   onOpen: () => void;
-  drag: { onDragStart: (event: DragEvent) => void; onDragEnd: () => void };
+  drag: object;
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
   const liveDevice = useDeviceName(pin.kind === "device" ? pin.device : undefined);
   const { rows, projects } = useDaemon();
   const { folders } = useSpaces();
-  const [broken, setBroken] = useState<string | null>(null);
+  const waiting = useWaitingRuns();
   let fullLabel: string;
   let icon: ReactNode;
-  let tone: string | undefined;
   let count = 0;
 
   if (pin.kind === "page") {
     const info = appPageInfo(pin.page);
     fullLabel = info.label;
-    const { icon: Icon, tone: pageTone } = PAGE_TILES[pin.page];
-    icon = <Icon aria-hidden />;
-    tone = pageTone;
+    icon = pageIcon(pin.page, PAGE_LOOKS[pin.page].ink);
     if (pin.page === "pulls") count = reviews;
+    else if (pin.page === "scheduled") count = waiting.length;
   } else if (pin.kind === "web") {
     const host = shownAddress(pin.url, false);
     fullLabel = pin.label && pin.label !== host ? `${pin.label} · ${host}` : host;
-    const src = pin.icon ?? liveIcon;
-    // No favicon, or one that fails to load: the grey globe, on grey.
-    icon = <WebFavicon src={src} fallback={<GlobeFilled aria-hidden />} onFail={setBroken} />;
-    if (!src || src === broken) tone = "bg-group-grey!";
+    // No favicon, or one that fails to load: the grey globe.
+    icon = <WebFavicon src={pin.icon ?? liveIcon} fallback={<Globe className="text-group-grey" />} />;
   } else if (pin.kind === "session") {
     const row = rows?.find((each) => each.id === pin.session);
     const project = projects?.find((each) => each.id === row?.project);
     fullLabel = row?.title || pin.label;
-    icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden />;
-    // A chat in no project is Home's.
-    if (!project) tone = "bg-group-blue!";
+    icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat className="text-group-blue" />;
   } else if (pin.kind === "tab") {
     fullLabel = pin.label;
-    ({ icon, tone } = tabTile(pin.tabKind, pin.label));
+    icon = tabIcon(pin.tabKind, pin.label);
   } else if (pin.kind === "project") {
     const project = projects?.find((each) => each.id === pin.project);
     fullLabel = project?.name || pin.label;
@@ -152,32 +150,28 @@ function PinTile({
   } else if (pin.kind === "settings") {
     fullLabel = pin.label;
     // An extension's page wears the extension's own picture and colour, as its row in the sheet does.
-    const { icon: Icon, tone: pageTone } = pin.route.startsWith("plugins/") ? modStyle(decodeURIComponent(pin.route.slice("plugins/".length)).replace(/^mod:/, "")) : settingsPage(pin.route);
-    icon = <Icon aria-hidden />;
-    tone = SETTINGS_TONES[pageTone];
+    const { icon: Icon, tone } = pin.route.startsWith("plugins/") ? modStyle(decodeURIComponent(pin.route.slice("plugins/".length)).replace(/^mod:/, "")) : settingsPage(pin.route);
+    icon = <Icon className={SETTINGS_INKS[tone]} />;
   } else if (pin.kind === "device") {
     fullLabel = liveDevice || pin.label;
-    icon = <Phone aria-hidden />;
-    tone = "bg-group-indigo!";
+    icon = <Phone className="text-group-indigo" />;
   } else if (pin.kind === "pr") {
     fullLabel = pin.label;
-    icon = <PullRequestFilled aria-hidden />;
-    tone = "bg-group-green!";
+    icon = <PullRequestOpen className="text-group-green" />;
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
     fullLabel = title;
-    icon = emoji ? <span aria-hidden className="text-xl leading-none">{emoji}</span> : <StickyNoteFilled aria-hidden />;
-    if (!emoji) tone = "bg-group-yellow!";
+    icon = emoji ? <span aria-hidden className="text-xl leading-none">{emoji}</span> : <StickyNote className="text-group-yellow" />;
   }
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} hidden={hidden} {...drag} />}>
+      <ContextMenuTrigger render={<div data-tile-slot={pin.id} data-lifted={lifted || undefined} hidden={hidden} {...drag} />}>
         <Tooltip>
-          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} data-coloured={tone ? "" : undefined} className={`sidebar-tile w-full ${tone ?? ""}`} onClick={onOpen} />}>
+          <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} className="sidebar-tile w-full" onClick={onOpen} />}>
             {icon}
-            {count > 0 && <span className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
+            {count > 0 && <span ref={popIn} className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
           </TooltipTrigger>
           <TooltipContent side="bottom">{fullLabel}</TooltipContent>
         </Tooltip>
@@ -293,7 +287,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     } else window.location.hash = prPageHash(pin.ref);
   };
 
-  const { nav, lift, laid, out, onDragOver, onDragLeave, onDrop, tileDrag } = usePinDrag(pins);
+  const { nav, lift, laid, out, zone, tileDrag } = usePinDrag(pins);
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -345,12 +339,10 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       aria-label={PIN_WORDS.listLabel}
       data-count={laid.length + 1}
       className="sidebar-tiles shrink-0"
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      {...zone}
     >
       {/* One taken off the grid stays, hidden, so its drag's end still comes. */}
-      {(out ? [...laid, out] : laid).map((pin, index) => (
+      {(out ? [...laid, out] : laid).map((pin) => (
         <PinTile
           key={pin.id}
           pin={pin}
@@ -360,10 +352,10 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           lifted={lift?.id === pin.id}
           hidden={pin === out}
           onOpen={() => openPin(pin)}
-          drag={tileDrag(pin, index)}
+          drag={tileDrag(pin)}
         />
       ))}
-      <div data-pin-slot={ADD_SLOT}>
+      <div data-tile-slot={ADD_SLOT}>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<AddTileButton />} />
           <DropdownMenuContent align="start">

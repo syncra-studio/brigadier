@@ -17,6 +17,13 @@ fn night(scope: &str) -> Option<u64> {
     since.parse().ok()
 }
 
+/// Whether another session works in this folder: what it changes is in the diff too [D1078]. The
+/// agent that tries a night's result changes nothing.
+fn shared(data: &Path, id: &str, checkout: &git::Checkout) -> bool {
+    let works = |other: &String| other != id && !crate::overnight::tries(data, other);
+    branch::sharing(data, checkout).iter().any(works)
+}
+
 /// Last turn's two moves, a night's the same; None for every other.
 pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
     let (target, at) = super::git::target(args)?;
@@ -56,7 +63,7 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
         let mut review = last::list(&nights)?;
         review["shared"] = (folder::claims(&spec.dir).iter())
             .filter_map(|(name, _)| git::checkout(data, &Target::Repo(id, name)).ok())
-            .any(|c| branch::sharing(data, &c).iter().any(|other| other != id))
+            .any(|c| shared(data, id, &c))
             .into();
         let f = brigadier_core::fold(&spec.dir, true)?.fold;
         let cwd =
@@ -84,10 +91,7 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
         Err("busy") => return Ok(Some(json!({"ok": false, "busy": true, "error": "busy"}))),
         Err(why) => return none(why),
     };
-    // Another session in this folder: its work may be in the turn's diff [D1078].
-    review["shared"] = (branch::sharing(data, &checkout).iter())
-        .any(|other| other != id)
-        .into();
+    review["shared"] = shared(data, id, &checkout).into();
     brief(&spec, &f, &checkout, &mut review);
     Ok(Some(json!({"ok": true, "review": review})))
 }

@@ -5,7 +5,7 @@ import { ask, useDaemon } from "../daemon";
 import { own } from "../shell/tab-store";
 
 /*
- * What the side remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed, its cards (the summary, plan
+ * What the side remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed, its cards (the summary, with the plan,
  * and files, shown together) and whether the device has it to itself (D1287); a chat never toggled starts as the summary was last left, open until hidden [D134]. Its width is
  * one for the whole app. Rust keeps it
  * (crates/cli/src/panel.rs), every chat's read on connect so a chat shows its own from the first frame; this shows each
@@ -13,10 +13,11 @@ import { own } from "../shell/tab-store";
  * again on reconnect: each is safe twice.
  */
 
-export type SideCard = "summary" | "plan" | "files";
+// The plan has no toggle of its own: it shows with the summary. Rust still takes "plan" from an older window.
+export type SideCard = "summary" | "files";
 export type PanelView = SideCard | "device";
 /** The cards in the order they stack. */
-export const CARDS: readonly SideCard[] = ["summary", "plan", "files"];
+export const CARDS: readonly SideCard[] = ["summary", "files"];
 type Chat = { open: boolean; cards: SideCard[]; device: boolean };
 // `known`: Rust's word read since launch.
 type Memory = Chat & { width: number | null; known: boolean };

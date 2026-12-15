@@ -12,7 +12,6 @@ import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { prPageOf, prTabOf } from "../pull-requests/route";
 import { scheduledPageOf } from "../scheduled/route";
-import { morningPageOf } from "../overnight/route";
 import { useSettings } from "../settings/api";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
@@ -133,7 +132,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const file = tabs.find((tab) => tab.id === active && tab.kind === "file")?.target;
   const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
   const hereKey = JSON.stringify(here);
-  useEffect(() => record(here), [hereKey]);
+  // A PR's review draft is its page's, never a place of Home's, which waits under it.
+  useEffect(() => void (here.review || record(here)), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
   const { projects, rows: daemonRows, lid } = useDaemon();
@@ -155,8 +155,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   };
   // The PR list, a PR, Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
   // and ⌘W leaves the list, Notes or Scheduled for the place before it, off this page, or Home; with a PR open it goes back to the list.
-  const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null;
-  const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null;
+  const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
+  const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
   const goTo = (at: number | null) => at !== null && (land(history.get().places[at]!, at), true);
   const toSession = (side: -1 | 1) => goTo(nextOf(side, here, rows, projects, (place) => place.hash.startsWith("#thread/")));
   const leave = () => {
@@ -334,7 +334,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
               look="strip"
               data-slot="awake-bulb"
               tooltip={awakeTip}
-              className="text-glyph-5 hover:text-glyph-5"
+              className="text-group-yellow!"
               onClick={() => openSettings("general", GENERAL_WORDS.keepAwake.label)}
             >
               <Lightbulb />

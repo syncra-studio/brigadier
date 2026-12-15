@@ -1,12 +1,11 @@
 // Overnight, as the desktop's sessions/overnight.ts and overnight-parts.tsx: its pill after the level pill, behind a
-// divider; on the rail in the night how far it is, with I'm back; once all it needs is answered, "Before you go" with
-// Start night, which also waits under the turn's last questions. Each act is signed (power `overnight`) and shown at
+// divider; on the rail in the night what it is at, with I'm back. Each act is signed (power `overnight`) and shown at
 // once once the Mac takes it, till the row has it [D30].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { Overnight, Row } from "../../../app/shared/rows";
 import { duration } from "../../../app/shared/words";
-import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightProgress, nightShown, putNightAct as put } from "../../../app/shared/session/composer";
+import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightShown, nightStep, putNightAct as put } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
 import { Moon } from "../../../app/ui/src/icons";
@@ -49,7 +48,7 @@ export function useNight(id: string, row: Row | undefined) {
 export type Night = ReturnType<typeof useNight>;
 
 
-/** On the rail in the night: how long, how far, and the way back. */
+/** On the rail in the night: how long, what it is at, and the way back. */
 export function OvernightStrip({ night, connected }: { night: Night; connected: boolean }) {
   const now = night.now?.state === "night" ? night.now : null;
   const [tick, setTick] = useState(Date.now);
@@ -64,46 +63,16 @@ export function OvernightStrip({ night, connected }: { night: Night; connected: 
       <Moon width={17} height={17} color={color.tileViolet} />
       <Text style={st.words} numberOfLines={1}>
         {now.since ? `${duration(tick - now.since)} in` : N.pill}
-        <Text style={st.muted}>{nightProgress(now)}</Text>
+        <Text style={st.muted}>{nightStep(now)}</Text>
       </Text>
       <DialogButton title={N.imBack} variant="soft" size="sm" disabled={!connected} onPress={() => night.ask("off")} />
     </View>
   );
 }
 
-/** Start night, after what it says before the user goes. */
-export function StartNight({ label, night, connected }: { label: string; night: Night; connected: boolean }) {
-  return (
-    <View style={st.actions}>
-      <Text style={st.label}>{label}</Text>
-      <DialogButton title={N.start} Icon={Moon} disabled={!connected} onPress={() => night.ask("start")} />
-    </View>
-  );
-}
-
-/** "Before you go": all it needs is answered, what it does alone, and Start night. */
-export function NightReady({ night, connected }: { night: Night; connected: boolean }) {
-  if (night.now?.state !== "ready") return null;
-  return (
-    <View accessibilityLabel={N.beforeYouGo}>
-      <View style={st.ready}>
-        <Text style={st.readyTitle}>{N.ready}</Text>
-        {night.now.words ? <Text style={st.readyWords}>{night.now.words}</Text> : null}
-      </View>
-      <StartNight label={N.awake(false)} night={night} connected={connected} />
-    </View>
-  );
-}
-
-// The strip's px-3.5 py-2 row; Start night in an ActionCardActions row (gap-2 px-4 pt-2 pb-4); I'm back a soft
-// capsule, Start night a filled one; the ready card's words px-4 pt-4 gap-1. iOS sizes: 15 pt words, 13 pt labels.
+// The strip's px-3.5 py-2 row, I'm back a soft capsule. iOS sizes: 15 pt words.
 const st = StyleSheet.create({
   strip: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), paddingVertical: space(2) },
   words: { fontSize: 15, color: color.foreground, flex: 1 },
   muted: { color: color.mutedForeground },
-  label: { fontSize: 13, color: color.mutedForeground, flex: 1 },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
-  ready: { gap: space(1), paddingHorizontal: space(4), paddingTop: space(4) },
-  readyTitle: { fontSize: 15, fontWeight: "600", color: color.foreground },
-  readyWords: { fontSize: 15, color: color.mutedForeground },
 });

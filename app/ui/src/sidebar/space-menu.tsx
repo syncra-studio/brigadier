@@ -1,52 +1,61 @@
 import { type ReactElement, type ReactNode, useState } from "react";
 
-import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { useSidebar } from "../components/sidebar";
-import { ArrowRight, ChatCompose, FolderPlus, Pencil, Plus, Trash, X } from "../icons";
-import { SimpleSmile } from "../icons/note";
+import { ArrowLeft, ArrowRight, ChatCompose, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
 import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
-import { setSpaceHere } from "./here";
+import { ALL, setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
-import { deleteSpace, editSpace, heldIntensity, newFolder, newSpace, putProject, useSpaces } from "./spaces";
-import { LookPopover } from "./space-look";
+import { deleteSpace, editedSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
 import type { Space } from "../../../shared/spaces";
 
 /*
- * A space's menu (rename, icon and colour, delete with its one-line ask), a project's Move to space, a new space's empty
- * list, and the one line after the update saying + makes a space.
+ * A space's menu (add a project, its settings, delete with its one-line ask), a project's Move to space,
+ * and the one line after the update saying + makes a space.
  */
 
-/** The space whose icon picker shows, from its menu's Change icon and colour. */
-export const iconing = store<string | null>(null);
 /** The space whose Delete asks. */
 const deleting = store<string | null>(null);
 
-/** A space's "…": add a project, its name, its icon and colour, then Delete unless it's the only one. */
-export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: boolean; onRename: () => void }) {
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, a move one place left or right, then Delete unless it's the only one. The Inbox's: its settings alone. */
+export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
+  const { list } = useSpaces();
+  const left = spaceStep(list, space.id, -1);
+  const right = spaceStep(list, space.id, 1);
+  const settings = (
+    <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
+      <SettingsSlider />
+      Space settings…
+    </DropdownMenuItem>
+  );
+  if (space.id === ALL) return settings;
   return (
     <>
       <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={onRename}>
-        <Pencil />
-        Rename space
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => iconing.set(space.id)}>
-        <SimpleSmile />
-        Change icon and colour
-      </DropdownMenuItem>
+      {settings}
+      {left && (
+        <DropdownMenuItem onClick={left}>
+          <ArrowLeft />
+          Move left
+        </DropdownMenuItem>
+      )}
+      {right && (
+        <DropdownMenuItem onClick={right}>
+          <ArrowRight />
+          Move right
+        </DropdownMenuItem>
+      )}
       {!only && (
         <>
           <DropdownMenuSeparator />
@@ -61,13 +70,12 @@ export function SpaceMenuItems({ space, only, onRename }: { space: Space; only: 
 }
 
 /**
- * Right-clicked anywhere in a space a row's own menu doesn't take (its header, the gaps, New chat): a new
- * chat, folder or project there, its "⋯" items, then New space. The Inbox's: New space only.
+ * Right-clicked anywhere in a space a row's own menu doesn't take (the pill, the gaps, New chat): a new
+ * chat, folder or project there, its own actions, then New space. The Inbox's: its settings, then New space.
  */
-export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, children }: {
+export function SpaceContextMenu({ space, only, onNewSpace, render, children }: {
   space?: Space;
   only: boolean;
-  onRename: () => void;
   onNewSpace: () => void;
   render: ReactElement;
   children: ReactNode;
@@ -78,13 +86,17 @@ export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, ch
       <ContextMenuContent>
         {space && (
           <>
-            <DropdownMenuItem onClick={() => newSession(null)}>
-              <ChatCompose />
-              New chat
-            </DropdownMenuItem>
-            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
-            <LiveFolderItems space={space.id} />
-            <SpaceMenuItems space={space} only={only} onRename={onRename} />
+            {space.id !== ALL && (
+              <>
+                <DropdownMenuItem onClick={() => newSession(null)}>
+                  <ChatCompose />
+                  New chat
+                </DropdownMenuItem>
+                <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+                <LiveFolderItems space={space.id} />
+              </>
+            )}
+            <SpaceMenuItems space={space} only={only} />
             <DropdownMenuSeparator />
           </>
         )}
@@ -94,24 +106,6 @@ export function SpaceContextMenu({ space, only, onRename, onNewSpace, render, ch
         </DropdownMenuItem>
       </ContextMenuContent>
     </ContextMenu>
-  );
-}
-
-/** The look popover from the space's badge, open, as its menu's Change icon and colour asked. */
-export function SpaceIconAsk({ space }: { space: Space }) {
-  return (
-    <LookPopover
-      open
-      side="bottom"
-      trigger={<span aria-hidden className="absolute inset-y-0 start-0 w-7" />}
-      space={space}
-      onLook={(part) => {
-        heldIntensity.set(null);
-        void editSpace(space.id, part);
-      }}
-      onHold={(intensity) => heldIntensity.set({ id: space.id, intensity })}
-      onOpenChange={(open) => !open && (heldIntensity.set(null), iconing.set(null))}
-    />
   );
 }
 
@@ -135,7 +129,7 @@ export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects:
       onConfirm={() => {
         deleting.set(null);
         if (!space) return;
-        if (to) setSpaceHere(to.id);
+        if (to && spaceHere() === space.id) setSpaceHere(to.id);
         deleteSpace(space.id, list);
       }}
     />
@@ -174,26 +168,6 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-/** A space with nothing in it yet: its badge, one line, New chat and Add project side by side. */
-export function SpaceWelcome({ space }: { space: Space }) {
-  return (
-    <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-10 pb-6 text-center">
-      <SpaceMark space={space} size="size-9 text-sm" glyph="size-1/2" />
-      <p className="text-xs text-quiet-foreground">Start a chat or bring in a project.</p>
-      <div className="flex gap-1.5">
-        <Button size="sm" onClick={() => newSession(null)}>
-          <ChatCompose />
-          New chat
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => openAddProject("", space.id)}>
-          <FolderPlus />
-          Add project
-        </Button>
-      </div>
-    </div>
   );
 }
 

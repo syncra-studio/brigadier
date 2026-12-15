@@ -22,7 +22,7 @@ import { Agent, forget, Providers, reload, useProviders } from "./Providers";
 import { Unlimited } from "./Unlimited";
 import { paidLine, plan } from "../plan";
 import { keptOf, keepSettings, settings } from "./state";
-import { lists } from "../mac/mac";
+import { lists, showing } from "../mac/mac";
 import { GIT_STYLES, KEEP_AWAKE, LINK_TARGETS, NOTIFY_FINISHED, VAULT_AGENT_ACCESS } from "../../../app/shared/settings";
 import { stateOf, standing } from "../../../app/shared/accounts";
 import { REACH_WORDS } from "../../../app/shared/away";
@@ -33,7 +33,6 @@ import { focus, macNow, ways } from "../link";
 import { Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
-import { showing } from "../lists/Sessions";
 import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =

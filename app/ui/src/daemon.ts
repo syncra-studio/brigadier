@@ -280,7 +280,7 @@ function onFrame(frame: Record<string, any>): void {
   // Try it on a computer-use offer card: its page in the Extensions sheet, its switch first on it, even from the
   // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
   if (frame.settings !== undefined && frame.re === undefined) {
-    if (!new URLSearchParams(location.search).has("settings")) void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
+    void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
     return;
   }
   if (frame.status === "running") {
@@ -328,7 +328,7 @@ function onFrame(frame: Record<string, any>): void {
 
 function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
-  if (frame.spaces || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [] }));
+  if (frame.spaces || frame.inbox || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [] }));
   const all = [...rows.values()];
   if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   if (prune) {

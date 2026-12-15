@@ -24,7 +24,6 @@ export type Open =
   | { kind: "pr-sign" | "pr-force"; power: Power; fromTabs?: boolean }
   | { kind: "mockup"; target: string; fromTabs?: boolean }
   | { kind: "workers"; agent?: string; worker?: string; fromTabs?: boolean }
-  | { kind: "morning"; fromTabs?: boolean }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */
 export const sheet = store<(Open & { id: string }) | null>(null);

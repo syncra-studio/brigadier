@@ -4,8 +4,8 @@ import { showToast } from "../components/toast";
 import { useDaemon, type Project, type Row } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { nextProjectTint } from "../projects/adding";
-import { setSpaceHere, spaceHere } from "./here";
-import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
+import { ALL, setSpaceHere, spaceHere } from "./here";
+import { type Folder, type FolderSpot, INBOX, type Live, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -15,6 +15,7 @@ import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type 
 
 type Change = {
   spaces?: (list: Space[]) => Space[];
+  inbox?: Partial<Space>;
   folders?: (list: Folder[]) => Folder[];
   /** A project's or a loose chat's space, by its id. */
   at?: Record<string, string>;
@@ -46,6 +47,8 @@ type Placed = Pick<Row, "id" | "project" | "space" | "within">;
 
 export type Spaces = {
   list: Space[];
+  /** The Inbox's look. */
+  inbox: Space;
   folders: Folder[];
   /** Where a project shows, or a chat (its project's space, a loose chat's own). */
   ofProject: (project: Project) => string;
@@ -55,14 +58,16 @@ export type Spaces = {
 };
 
 export function useSpaces(): Spaces {
-  const { spaces, folders, projects } = useDaemon();
+  const { spaces, inbox: look = INBOX, folders, projects } = useDaemon();
   const pending = changes.use();
   return useMemo(() => {
     let list = spaces?.length ? spaces : ONE;
+    let inbox = look;
     let held = folders ?? NONE;
     const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
     for (const each of pending) {
       if (each.spaces) list = each.spaces(list);
+      if (each.inbox) inbox = { ...inbox, ...each.inbox };
       if (each.folders) held = each.folders(held);
       Object.assign(at, each.at);
       Object.assign(moved, each.moved);
@@ -78,6 +83,7 @@ export function useSpaces(): Spaces {
     const ofProject = (project: Project) => settle(at[project.id] ?? project.space);
     return {
       list,
+      inbox,
       folders: held,
       ofProject,
       ofRow: (row) => {
@@ -87,17 +93,15 @@ export function useSpaces(): Spaces {
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
-  }, [spaces, folders, projects, pending]);
+  }, [spaces, look, folders, projects, pending]);
 }
 
 /** A new space on the Create page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
 export const draftSpace = store<Space | null>(null);
 /** The projects the Create page has picked to move in. */
 export const draftPicks = store<string[]>([]);
-/** A space's intensity while its slider is held: the window shows it before it's sent. */
-export const heldIntensity = store<{ id: string; intensity: number } | null>(null);
-/** The space whose name shows as a field, selected to type over: one just made, or Rename's. */
-export const namingSpace = store<string | null>(null);
+/** The space, or the Inbox, whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
+export const editedSpace = store<Space | null>(null);
 
 /** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
 let cameFrom: string | null = null;
@@ -129,10 +133,28 @@ export function createSpace(): Promise<boolean> {
 }
 
 export const editSpace = (id: string, part: Partial<Space>) =>
-  change(["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+  change(["space", "edit", id, JSON.stringify(part)], id === ALL ? { inbox: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+
+/** Space settings' Save: only what's different from `kept`, the space as it is, is sent. */
+export function saveSpace(kept: Space) {
+  const edited = editedSpace.get();
+  if (!edited?.name.trim()) return;
+  editedSpace.set(null);
+  const next = { ...edited, name: edited.name.trim() };
+  const part = Object.fromEntries((["name", "icon", "colour", "intensity"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
+  if (Object.keys(part).length > 0) void editSpace(kept.id, part);
+}
 
 export const orderSpaces = (ids: string[]) =>
   change(["space", "order", ...ids], { spaces: (list) => list.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }, "Couldn't move the space");
+
+/** Moves a kept space one place along; none at the end it would pass, or for one not kept yet. */
+export function spaceStep(list: Space[], id: string | null, by: -1 | 1): (() => void) | undefined {
+  const at = list.findIndex((each) => each.id === id);
+  const space = list[at];
+  if (!space || !list[at + by]) return undefined;
+  return () => void orderSpaces(list.toSpliced(at, 1).toSpliced(at + by, 0, space).map((each) => each.id));
+}
 
 /** Its projects and chats go to the space before it, the first one's to the next. */
 export function deleteSpace(id: string, list: Space[]) {
