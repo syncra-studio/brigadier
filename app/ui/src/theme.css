@@ -2749,9 +2749,9 @@
   &[data-active] {
     min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all) + var(--chip-share, 0px)) * 1000, var(--spacing-session-tab-front)));
   }
-  /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx), which Chat's keeps. */
+  /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx) and the gaps round them, which Chat's keeps. */
   .tab-scroll > & {
-    --chip-share: calc(var(--chips) * 1px / max(var(--all) - 1, 1));
+    --chip-share: calc((var(--chips) * 1px + min(var(--chips) * 1px, var(--groups) * var(--spacing) * 8)) / max(var(--all) - 1, 1));
   }
   /* Its icon and title centred between two springs, the end one 28 at least with the 6 gap for its × (Chat's "…"),
      the start one 11. */
@@ -3033,7 +3033,7 @@
     height: 20px;
     /* Whole while that leaves each tab 100, its title's least (below); then its name is cut at 120 with "…", whole in
        its tip, so a crowd of groups leaves the tabs room. */
-    max-width: max(120px, max(var(--all) - 1, 1) * (100cqi / var(--all) - 100px) / var(--groups) - 8px);
+    max-width: max(120px, max(var(--all) - 1, 1) * (100cqi / var(--all) - 100px) / var(--groups) - 8px - var(--spacing) * 8);
     transition: max-width var(--duration-session-tab) var(--ease-session-tab);
     padding-inline: 8px;
     border-radius: var(--radius-capsule);
