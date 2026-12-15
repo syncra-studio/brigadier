@@ -187,7 +187,7 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `under`: a page's sheet is over it. */
+/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `under`: a page is over it, its sheet or the Library's Pull requests. */
 export function TabBar({ owner, row, offline, title, under }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string; under?: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
@@ -242,19 +242,19 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   };
   const thaw = () => setSweep(null);
   // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main
-  // closes the window. A page's sheet over it takes ⌘W itself.
+  // closes the window. A page over it takes ⌘W itself.
   const closes = under || !(owner === HOME && active === CHAT);
   useEffect(() => window.brigadier?.closesTab(closes), [closes]);
   useEffect(() => () => window.brigadier?.closesTab(false), []);
   useEffect(
     () =>
       window.brigadier?.onMenu((command) => {
-        if (command !== "close-tab" || tabsBlocked()) return;
+        if (command !== "close-tab" || under || tabsBlocked()) return;
         const front = tabsOf(owner).active;
         if (front === CHAT) leave(row);
         else closeTab(owner, front);
       }),
-    [owner, row],
+    [owner, row, under],
   );
 
   // The tab in front comes into view as it changes, with the tabs' own slide, and as the strip's own room changes [D44];

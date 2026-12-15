@@ -133,7 +133,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const file = tabs.find((tab) => tab.id === active && tab.kind === "file")?.target;
   const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
   const hereKey = JSON.stringify(here);
-  useEffect(() => record(here), [hereKey]);
+  // A PR's review draft is its page's, never a place of Home's, which waits under it.
+  useEffect(() => void (here.review || record(here)), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
   const { projects, rows: daemonRows, lid } = useDaemon();
