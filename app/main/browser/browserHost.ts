@@ -11,6 +11,8 @@ import { installBrowserAudit } from "./browserAudit";
 import { installMockupCheck } from "./mockupCheck";
 import { watchDownloads } from "./browserDownloads";
 import { installBrowserImport } from "./browserImport";
+import { installBrowserLogins, installGuestLogins } from "./browserLogins";
+import { installBrowserPasskeys } from "./browserPasskeys";
 import { installBrowserDevtools, watchDevToolsLinks } from "./browserDevtools";
 import { installDurableStorage, keepStorageOf } from "./durableStorage";
 import { installGuestFavicon } from "./guestFavicon";
@@ -24,6 +26,7 @@ import { isEphemeralProfile, isProfilePartition, profilePartition } from "./prof
 import { keepSessionCookies } from "./sessionCookies";
 
 const guestPasskeyPath = path.join(__dirname, "guestPasskey.js");
+const guestPasswordsPath = path.join(__dirname, "guestPasswords.js");
 
 /** The partitions main has named for a profile: the only sessions a guest may have. */
 const profileSessions = new Set<string>();
@@ -41,6 +44,8 @@ export function installBrowserHost(origin: string): void {
   installBrowserAudit();
   installMockupCheck();
   installBrowserImport();
+  installBrowserLogins();
+  installBrowserPasskeys();
   installLocalCerts();
 
   const ephemeralSessions = new WeakSet<Electron.Session>();
@@ -67,7 +72,8 @@ export function installBrowserHost(origin: string): void {
       keepSessionCookies(created);
       watchProfileCookies(created);
     }
-    if (process.platform === "darwin") created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
+    created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
+    created.registerPreloadScript({ type: "frame", filePath: guestPasswordsPath });
     watchNetwork(created);
     watchDownloads(created);
   };
@@ -89,6 +95,7 @@ export function installBrowserHost(origin: string): void {
       installGuestKeys(contents);
       installGuestSwipe(contents);
       installGuest(contents);
+      installGuestLogins(contents);
       watchGuest(contents);
       watchDevToolsLinks(contents);
     }

@@ -4,6 +4,9 @@
 //! has; a session's agent gets only the agent commands, answered by the daemon; anyone it can't
 //! tell is refused.
 
+#[cfg(not(windows))]
+mod passkey_device;
+
 use brigadier_frames::{procs, wire};
 use serde_json::{Value, json};
 use std::fmt::Display;
@@ -171,6 +174,15 @@ fn main() {
     }
     let args = brigadier::a2ui_input(brigadier::sim::resolve_paths(typed(args)));
     let mut out = match agent_call(&data, &args) {
+        // Only Electron's main process asks this; an agent's call goes to the daemon, which has no such command.
+        #[cfg(not(windows))]
+        None if args
+            .iter()
+            .map(String::as_str)
+            .eq(["browser", "-", "passkey-device"]) =>
+        {
+            passkey_device::run()
+        }
         None => {
             brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
             brigadier::run(&data, &args)
