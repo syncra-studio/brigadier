@@ -23,6 +23,7 @@ export const GENERAL_ROWS = {
   name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
   chatLayout: GENERAL_WORDS.chatLayout,
   a2ui: GENERAL_WORDS.a2ui,
+  livePrFolders: GENERAL_WORDS.livePrFolders,
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
@@ -76,6 +77,7 @@ export function GeneralPage() {
       ) : (
         <div className={cx("flex flex-col gap-10", !daemon && "pointer-events-none opacity-disabled")}>
           <ThreadSection settings={settings} />
+          <SidebarSection settings={settings} />
           <PowerSection settings={settings} />
         </div>
       )}
@@ -142,6 +144,18 @@ function ThreadSection({ settings }: { settings: Settings }) {
           />
         </SettingsRow>
         <SwitchRow row={GENERAL_ROWS.a2ui} checked={settings.a2ui !== false} save={widgets} onChange={(on) => setSetting("a2ui", on)} />
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+/** What the sidebar shows by itself. */
+function SidebarSection({ settings }: { settings: Settings }) {
+  const save = useSave();
+  return (
+    <SettingsSection title="Sidebar">
+      <SettingsCard>
+        <SwitchRow row={GENERAL_ROWS.livePrFolders} checked={settings.live_pr_folders} save={save} onChange={(on) => setSetting("live_pr_folders", on)} />
       </SettingsCard>
     </SettingsSection>
   );

@@ -41,6 +41,8 @@ export type Settings = {
   message_layout: "bubbles" | "stacked";
   /** Whether the agent can add interactive widgets to the thread. */
   a2ui: boolean;
+  /** The sidebar shows a Pull requests folder by itself while chats there have open ones; on unless turned off. */
+  live_pr_folders: boolean;
   /** The models starred in the model picker, as `<agent>/<id>`. */
   models_starred: string[];
   /** Settings › Git, the old app's: how commit messages and pull requests are written, by Brigadier and its agents; Custom's instructions. */
@@ -71,6 +73,7 @@ export type GitStyle = "repository" | "conventional" | "custom";
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   a2ui: { label: "Interactive replies (A2UI)", description: "Let agents add interactive forms, charts, and other widgets to new replies. Existing widgets stay usable.", section: "Thread" },
+  livePrFolders: { label: "Pull request folders", description: "Show a Pull requests folder in the Inbox and each space while chats there have open pull requests", section: "Sidebar" },
   notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },

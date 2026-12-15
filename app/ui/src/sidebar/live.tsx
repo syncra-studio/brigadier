@@ -1,26 +1,32 @@
 import { type ReactNode, useEffect, useState } from "react";
 
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
-import { useDaemon } from "../daemon";
-import { ExternalLink, Folder as FolderIcon, FolderOpen, PauseCircle, PlayCircle, PullRequestOpen } from "../icons";
+import { showToast } from "../components/toast";
+import { type Row, useDaemon } from "../daemon";
+import { ExternalLink, EyeOff, Folder as FolderIcon, FolderOpen, PauseCircle, PlayCircle, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { StateIcon } from "../landing/pr-parts";
-import { openPrPage, prPageHash, type PrRow } from "../pull-requests/route";
+import { errorText, store } from "../onboarding/api";
+import { openPrPage, pastedRef, prPageHash, type PrRow } from "../pull-requests/route";
 import { fetchScopes, type Scopes, useSections } from "../pull-requests/sections";
 import { openScheduled } from "../scheduled/route";
 import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { setSetting, useSettings } from "../settings/api";
 import { placeOf } from "./drop";
 import { stepIn } from "./row";
 import { newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { atWords, flagValue, runTime, runWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
+import type { Pr } from "../../../shared/rows";
 import type { Folder, Live } from "../../../shared/spaces";
 
 /*
  * Live folders fill themselves, and nothing else goes in: a schedule's runs, which Rust puts in as each starts, or a
  * space's pull requests waiting on you, the Pull requests page's search narrowed to the space's projects' repositories.
+ * SessionPullsFolder is no kept folder: it shows by itself while the list's chats have open pull requests.
  */
 
 /** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
@@ -61,6 +67,72 @@ function PullRow({ pull, depth }: { pull: PrRow; depth: number }) {
   );
 }
 
+function OpenPullsItem() {
+  return (
+    <DropdownMenuItem onClick={() => void (window.location.hash = prPageHash())}>
+      <ExternalLink />
+      Open Pull requests
+    </DropdownMenuItem>
+  );
+}
+
+type WithPrs = SessionRow & Pick<Row, "prs">;
+
+/** The open pull requests of `rows`' chats, each once as its newest read has it, the last changed first. */
+function openPulls(rows: WithPrs[]): PrRow[] {
+  const newest = new Map<string, Pr & { ref: string; url: string }>();
+  for (const pr of rows.flatMap((row) => row.prs?.prs ?? [])) {
+    const ref = pr.url && pastedRef(pr.url);
+    if (!ref) continue;
+    const key = ref.toLowerCase();
+    if ((pr.updatedAtMs ?? 0) >= (newest.get(key)?.updatedAtMs ?? 0)) newest.set(key, { ...pr, ref, url: pr.url! });
+  }
+  return [...newest.values()]
+    .filter((each) => each.state === "open")
+    .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0))
+    .map(({ ref, number, title, url, state, draft }) => ({ ref, number, title, url, state, draft }));
+}
+
+const FOLDED = "sidebar.pullsFolded";
+/** The spaces (the Inbox too) whose own Pull requests folder is closed; open till then. */
+const folded = store<string[]>(JSON.parse(localStorage.getItem(FOLDED) ?? "[]") as string[]);
+
+/** The folder of a list's open pull requests, there by itself while it has any: not where the space keeps a Pull requests folder, nor with the setting off. */
+export function SessionPullsFolder({ space, rows }: { space: string; rows: WithPrs[] }) {
+  const on = useSettings().value?.live_pr_folders;
+  const { folders } = useSpaces();
+  const closed = folded.use();
+  const pulls = on && !folders.some((each) => each.live?.kind === "pulls" && each.space === space) ? openPulls(rows) : [];
+  if (!pulls.length) return null;
+  const open = !closed.includes(space);
+  const toggle = () => {
+    const next = open ? [...closed, space] : closed.filter((each) => each !== space);
+    localStorage.setItem(FOLDED, JSON.stringify(next));
+    folded.set(next);
+  };
+  return (
+    <section className="flex shrink-0 flex-col gap-px pb-2">
+      <ContextMenu>
+        <ContextMenuTrigger render={<div className="group/row" />}>
+          <NavRow aria-expanded={open} onClick={toggle}>
+            <LiveIcon live={{ kind: "pulls" }} open={open} />
+            <span className="min-w-0 flex-1 truncate">Pull requests</span>
+            <span className="me-0.5 shrink-0 text-2xs text-faint-foreground">{pulls.length}</span>
+          </NavRow>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <OpenPullsItem />
+          <DropdownMenuItem onClick={() => setSetting("live_pr_folders", false).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }))}>
+            <EyeOff />
+            Hide auto PR folders
+          </DropdownMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      {open && <ul className="flex flex-col gap-px">{pulls.map((each) => <PullRow key={each.ref} pull={each} depth={1} />)}</ul>}
+    </section>
+  );
+}
+
 /** The space's open pull requests whose review waits on you or your team, in its projects' repositories; null till read. */
 function usePulls(space: string, on: boolean): PrRow[] | null {
   const { daemon, projects } = useDaemon();
@@ -95,13 +167,7 @@ export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionR
   if (!live) return null;
   if (live.kind === "pulls") {
     const items = pulls?.length ? pulls.map((each) => <PullRow key={each.ref} pull={each} depth={depth} />) : pulls && <QuietLine depth={depth}>No pull requests waiting</QuietLine>;
-    const menu = (
-      <DropdownMenuItem onClick={() => void (window.location.hash = prPageHash())}>
-        <ExternalLink />
-        Open Pull requests
-      </DropdownMenuItem>
-    );
-    return { count: pulls?.length ?? 0, tip: undefined, items, menu, gone: "No pull request is closed." };
+    return { count: pulls?.length ?? 0, tip: undefined, items, menu: <OpenPullsItem />, gone: "No pull request is closed." };
   }
   const schedule = schedules?.find((each) => each.id === live.schedule);
   // Runs that started no chat, as quiet lines among the chats, short ("Skipped") with the reason on resting; a late
