@@ -336,23 +336,26 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
     Ok(over.then_some((queue, fence)))
 }
 
-/// Whether a mockup it drew still needs its server and worktree: one with a live page, on its
-/// parent's chat and not picked yet, or open in a tab there.
+/// Whether a mockup it drew still needs its server and worktree: one with a live page open in a
+/// tab on its parent's chat, or its latest set there not picked yet.
 fn holds(data: &Path, wid: &str) -> bool {
     let Some(l) = link(data, wid) else {
         return false;
     };
     let parent = core::session_dir(data, &l.parent);
-    let live: Vec<_> = (core::mockup::all(&parent).into_iter())
+    let mine: Vec<_> = (core::mockup::all(&parent).into_iter())
         .filter(|m| m.worker.as_deref() == Some(wid))
+        .collect();
+    let live: Vec<_> = mine
+        .iter()
         .filter(|m| m.items.iter().any(|o| o.kind == core::mockup::Kind::Url))
         .collect();
     if live.is_empty() {
         return false;
     }
-    let open = |m: &core::mockup::Mockup| crate::tabs::mockup_open(data, &l.parent, &m.id);
+    let open = |m: &&core::mockup::Mockup| crate::tabs::mockup_open(data, &l.parent, &m.id);
     live.iter().any(open)
-        || unpicked(&parent).is_none_or(|ids| live.iter().any(|m| ids.contains(&m.id)))
+        || unpicked(&parent).is_none_or(|ids| mine.last().is_some_and(|m| ids.contains(&m.id)))
 }
 
 /// The mockups on `parent`'s chat not picked yet, worked out again only once its log moved: a long

@@ -63,10 +63,10 @@ pub(super) fn capture(url: &str, viewport: Viewport) -> Result<(Vec<u8>, Vec<Str
     Ok((png, warnings))
 }
 
-/// Refuses a PNG that can't be read or is one color all over.
+/// Refuses a PNG that can't be read or is one color all over; lets valid ones too large to unpack through.
 pub(super) fn drawn(bytes: &[u8]) -> Result<(), String> {
     let check = png::inspect(bytes);
-    if check.valid && !check.solid {
+    if check.too_large || (check.valid && !check.solid) {
         return Ok(());
     }
     let why = check.reason.unwrap_or("it is one color".into());
