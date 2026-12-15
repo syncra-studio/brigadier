@@ -195,6 +195,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
   captureRect: (rect: { x: number; y: number; width: number; height: number }): Promise<string | null> =>
     ipcRenderer.invoke("brigadier:capture-rect", rect),
+  mockupPins: (frame: string, ask: unknown) => ipcRenderer.invoke("brigadier:mockup-pins", frame, ask),
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),
   onAgentEvent: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:agent-event", (_event, details) => listener(details)),
 });

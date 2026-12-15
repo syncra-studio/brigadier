@@ -12,6 +12,10 @@ export type MockupPin = {
   /** Fraction of the frame's width (0..h/w), matching `.mockup-at` and `pointIn`. */
   y: number;
   text: string;
+  /** What it's on in the live page, read only by main's browser/mockupPins.ts. */
+  anchor?: string;
+  /** Its place in the saved picture when that isn't `x`, `y`: null where the picture doesn't show it. */
+  rest?: { x: number; y: number } | null;
   /** Live PNG crop captured around the pin when dropped, sent with the message. */
   crop?: Blob | null;
 };

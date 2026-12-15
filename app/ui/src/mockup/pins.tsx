@@ -1,12 +1,13 @@
 // Numbered pin annotations on a mockup frame or Compare card — exact look and behaviour of
 // Brigadier's mockup Annotate layer: ghost pin under the pointer, click drops a numbered teardrop
 // pin with its floating "Add a comment…" pill, and clicking any pin opens it to edit or delete.
-import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ArrowUp, Trash } from "../icons";
 import { capturePinCrop, markerNumber, type MockupPin, notePlacement, pointIn, tokenPx } from "./notes";
+import { anchorAt, type LiveFrame, usePinPlaces } from "./places";
 
 const CLICK_SLOP = 8;
 
@@ -20,12 +21,15 @@ const at = (point: { x: number; y: number }) => ({ "data-x": point.x, "data-y": 
 export function PinLayer({
   variant,
   picture,
+  live = null,
   pins,
   annotating,
   onPins,
 }: {
   variant: string;
   picture?: string | null;
+  /** The live page under it, whose pins move with what they're on. */
+  live?: LiveFrame | null;
   pins: readonly MockupPin[];
   annotating: boolean;
   onPins: (change: (pins: MockupPin[]) => MockupPin[]) => void;
@@ -37,14 +41,26 @@ export function PinLayer({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const down = useRef<{ x: number; y: number } | null>(null);
   const pendingCrop = useRef<Promise<Blob | null> | null>(null);
+  const pendingAnchor = useRef<ReturnType<typeof anchorAt> | null>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const latest = useRef(onPins);
   latest.current = onPins;
+  const { placeOf, seed } = usePinPlaces(live, own, (id, anchor) =>
+    onPins((current) => current.map((pin) => (pin.id === id ? { ...pin, anchor } : pin))),
+  );
+  // An open note keeps where its pin was last in sight, so typing survives a scroll.
+  const opened = useRef({ x: 0, y: 0 });
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => entry && setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    if (layer.current) observer.observe(layer.current);
+    return () => observer.disconnect();
+  }, []);
 
   if (!annotating && draft) setDraft(null);
 
   const local = (event: ReactPointerEvent) => {
     const box = event.currentTarget.getBoundingClientRect();
-    if (box.width !== size.width || box.height !== size.height) setSize({ width: box.width, height: box.height });
     return {
       x: event.clientX - box.left,
       y: event.clientY - box.top,
@@ -57,6 +73,7 @@ export function PinLayer({
 
   return (
     <div
+      ref={layer}
       data-slot="mockup-pins"
       className={cx(
         "@container absolute inset-0 z-10",
@@ -98,26 +115,31 @@ export function PinLayer({
               }
               event.stopPropagation();
               setEditing(null);
-              setDraft(pointIn(end, end));
+              const point = pointIn(end, end);
+              pendingAnchor.current = live && anchorAt(live, point);
+              setDraft(point);
             }
           : undefined
       }
     >
-      {own.map((pin) => (
-        <Marker
-          key={pin.id}
-          at={pin}
-          number={markerNumber(pins, pin)}
-          label={`Edit comment ${markerNumber(pins, pin)}`}
-          selected={editing === pin.id}
-          onClick={(event) => {
-            const box = event.currentTarget.parentElement?.getBoundingClientRect();
-            if (box && (box.width !== size.width || box.height !== size.height)) setSize({ width: box.width, height: box.height });
-            setDraft(null);
-            setEditing(pin.id);
-          }}
-        />
-      ))}
+      {own.map((pin) => {
+        const place = placeOf(pin);
+        return (
+          place && (
+            <Marker
+              key={pin.id}
+              at={place}
+              number={markerNumber(pins, pin)}
+              label={`Edit comment ${markerNumber(pins, pin)}`}
+              selected={editing === pin.id}
+              onClick={() => {
+                setDraft(null);
+                setEditing(pin.id);
+              }}
+            />
+          )
+        );
+      })}
 
       {draft && <Marker at={draft} number={pins.length + 1} label="New comment" selected />}
       {annotating && hover && !draft && !editing && <Marker at={hover} label="" ghost />}
@@ -129,13 +151,20 @@ export function PinLayer({
           onCancel={() => {
             setDraft(null);
             pendingCrop.current = null;
+            pendingAnchor.current = null;
           }}
           onSave={(text) => {
             const id = crypto.randomUUID();
             const cropPromise = pendingCrop.current;
+            const anchorPromise = pendingAnchor.current;
             pendingCrop.current = null;
+            pendingAnchor.current = null;
             onPins((current) => [...current, { id, variant, ...draft, text }]);
+            seed(id, draft);
             setDraft(null);
+            void anchorPromise?.then(
+              (on) => on && latest.current((current) => current.map((pin) => (pin.id === id ? { ...pin, ...on } : pin))),
+            );
             void cropPromise?.then(
               (crop) => crop && latest.current((current) => current.map((pin) => (pin.id === id ? { ...pin, crop } : pin))),
             );
@@ -146,11 +175,12 @@ export function PinLayer({
       {editing &&
         (() => {
           const pin = own.find((entry) => entry.id === editing);
+          if (pin) opened.current = placeOf(pin) ?? opened.current;
           return (
             pin && (
               <NoteBox
                 key={pin.id}
-                at={pin}
+                at={opened.current}
                 surface={size}
                 initial={pin.text}
                 onCancel={() => setEditing(null)}
