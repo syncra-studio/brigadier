@@ -31,6 +31,14 @@ pub(crate) fn browser(data: &Path, session: &str) -> Vec<(String, String, Option
         .collect()
 }
 
+/// Whether mockup `mid` is open in a tab of session `owner`: its Preview, or one option's.
+pub(crate) fn mockup_open(data: &Path, owner: &str, mid: &str) -> bool {
+    read(&file(data, owner)).tabs.iter().any(|t| {
+        let target = t.target.as_deref().unwrap_or("");
+        t.kind == "mockup" && target.split(':').next() == Some(mid)
+    })
+}
+
 /// A browser tab's saved pin; the registry decides whether it is still live.
 pub(crate) fn profile(data: &Path, session: &str, tab: &str) -> Option<String> {
     read(&file(data, session))

@@ -17,6 +17,9 @@ pub struct PngCheck {
     pub width: u32,
     pub height: u32,
     pub blank: bool,
+    /// Every pixel is one color; a nearly empty page with one line of text isn't.
+    #[serde(default)]
+    pub solid: bool,
     pub sha256: String,
     pub reason: Option<String>,
 }
@@ -26,6 +29,7 @@ pub fn inspect_file(path: &Path) -> PngCheck {
         Ok(bytes) => inspect(&bytes),
         Err(e) => PngCheck {
             blank: true,
+            solid: true,
             reason: Some(format!("unreadable screenshot: {e}")),
             ..PngCheck::default()
         },
@@ -85,6 +89,7 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
             width,
             height,
             blank: same,
+            solid: same,
             sha256,
             reason: same.then(|| "screenshot is blank or single-color".into()),
         };
@@ -103,12 +108,13 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
     if raw.len() < row_bytes * (height as usize) {
         return fail(sha256, "truncated PNG scanlines");
     }
-    let blank = is_uniform(&raw, width as usize, height as usize, bpp, color, &palette);
+    let (blank, solid) = uniform(&raw, width as usize, height as usize, bpp, color, &palette);
     PngCheck {
         valid: true,
         width,
         height,
         blank,
+        solid,
         sha256,
         reason: blank.then(|| "screenshot is blank or single-color".into()),
     }
@@ -118,21 +124,29 @@ fn fail(sha256: String, msg: &str) -> PngCheck {
     PngCheck {
         valid: false,
         blank: true,
+        solid: true,
         sha256,
         reason: Some(msg.into()),
         ..PngCheck::default()
     }
 }
 
-/// Unfilters scanlines on the fly and checks whether >= 99.5% of sampled pixels match a single color.
-fn is_uniform(
+/// Whether two pixels look the same: within 8 in all, or both see-through.
+fn near(p: [u8; 4], q: [u8; 4]) -> bool {
+    let diff: u16 = (0..4).map(|i| u16::from(p[i].abs_diff(q[i]))).sum();
+    diff <= 8 || (p[3] < 8 && q[3] < 8)
+}
+
+/// Unfilters scanlines on the fly: whether >= 99.5% of sampled pixels match a single color, and
+/// whether every pixel matches the first.
+fn uniform(
     raw: &[u8],
     width: usize,
     height: usize,
     bpp: usize,
     color: u8,
     palette: &[[u8; 3]],
-) -> bool {
+) -> (bool, bool) {
     let stride = width * bpp;
     let row_bytes = stride + 1;
     let mut prev = vec![0u8; stride];
@@ -140,11 +154,17 @@ fn is_uniform(
     let step_y = (height / GRID).max(1);
     let step_x = (width / GRID).max(1);
     let mut samples: Vec<[u8; 4]> = Vec::with_capacity(GRID * GRID);
+    let mut first = None;
+    let mut solid = true;
     for y in 0..height {
         let off = y * row_bytes;
         let filter = raw[off];
         let src = &raw[off + 1..off + 1 + stride];
         unfilter(filter, src, &prev, &mut curr, bpp);
+        if solid {
+            let first = *first.get_or_insert_with(|| pixel(&curr[..bpp], color, palette));
+            solid = (curr.chunks_exact(bpp)).all(|p| near(pixel(p, color, palette), first));
+        }
         if y % step_y == 0 {
             let mut x = 0;
             while x < width {
@@ -155,23 +175,10 @@ fn is_uniform(
         std::mem::swap(&mut prev, &mut curr);
     }
     let Some(&anchor) = samples.get(samples.len() / 2) else {
-        return true;
+        return (true, true);
     };
-    let same = samples
-        .iter()
-        .filter(|p| {
-            let alpha_diff = p[3].abs_diff(anchor[3]);
-            if p[3] < 8 && anchor[3] < 8 {
-                return true;
-            }
-            let rgb = u16::from(p[0].abs_diff(anchor[0]))
-                + u16::from(p[1].abs_diff(anchor[1]))
-                + u16::from(p[2].abs_diff(anchor[2]))
-                + u16::from(alpha_diff);
-            rgb <= 8
-        })
-        .count();
-    same * 1000 >= samples.len() * 995
+    let same = samples.iter().filter(|p| near(**p, anchor)).count();
+    (same * 1000 >= samples.len() * 995, solid)
 }
 
 fn pixel(p: &[u8], color: u8, palette: &[[u8; 3]]) -> [u8; 4] {

@@ -14,7 +14,7 @@ pub(crate) mod terminal;
 use home::is_home;
 pub use home::{back, carry};
 pub use read::phone;
-pub(crate) use read::{browser, profile};
+pub(crate) use read::{browser, mockup_open, profile};
 
 use crate::{HOME_DRAFT, USAGE, arg};
 use brigadier_core::{self as core, projects, session, worktrees};
