@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ArrowUp, Spinner, X } from "../icons";
 import { Stop } from "../icons/thread";
@@ -17,8 +17,12 @@ import { base64 } from "./files";
 import { type Heard, type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../shared/session/voice";
 
 const BARS = 200;
-/** A level bar's heights, quiet (a dot) to loud. */
-const HEIGHTS = ["h-0.5", "h-1", "h-1.5", "h-2", "h-2.5", "h-3", "h-3.5", "h-4", "h-5", "h-6"];
+/** How often a bar is added, and how far the wave glides meanwhile: a bar and its gap. */
+const TICK = 100;
+const PITCH = 5;
+/** A level bar's heights, quiet (a dot) to loud; nothing between the dot and the first bar, so the mic's hiss stays a flat line. */
+const HEIGHTS = ["h-0.5", "h-1.5", "h-2", "h-2.5", "h-3", "h-3.5", "h-4", "h-5", "h-6"];
+const QUIET = { n: 0, levels: Array<number>(BARS).fill(0) };
 type Recorder = Awaited<ReturnType<typeof recorder>>;
 const call = <T,>(args: readonly string[]) => new Promise<T & { ok: boolean; error?: string }>((done) => ask({ op: "run", args }, (reply) => done(reply as never)));
 
@@ -32,7 +36,9 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
   const [enabled, setEnabled] = useState(false);
   const [mode, setMode] = useState<Recording>("idle");
   const [pct, setPct] = useState(0);
-  const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
+  // `n` counts the bars gone by, so each keeps its own element as it moves left.
+  const [wave, setWave] = useState(QUIET);
+  const strip = useRef<HTMLSpanElement>(null);
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<Recorder | null>(null);
   const clip = useRef<string | null>(null);
@@ -121,11 +127,12 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     opening.current = false;
     rec.current = opened;
     const started = performance.now();
-    setLevels(Array(BARS).fill(0));
+    setWave(QUIET);
     setMode("recording");
     rec.current.every(() => {
       const now = performance.now() - started;
-      setLevels((was) => [...was.slice(1), rec.current?.level() ?? 0]);
+      const level = rec.current?.level() ?? 0;
+      setWave((was) => ({ n: was.n + 1, levels: [...was.levels.slice(1), level] }));
       // Past the limit, or its composer hidden (an approval took its place): the words so far go in.
       if (now >= VOICE_LIMIT_MS || !box.current?.querySelector("[data-slot=voice-bar]")?.checkVisibility()) void finish();
     });
@@ -157,6 +164,12 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     if (model.state === "downloading") return getting();
     setMode("asking");
   };
+
+  // Each new bar slides in from the right, so the wave glides and never steps.
+  useLayoutEffect(() => {
+    if (mode !== "recording" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    strip.current?.animate([{ transform: `translateX(${PITCH}px)` }, { transform: "none" }], { duration: TICK, easing: "linear" });
+  }, [wave, mode]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -195,17 +208,20 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
       </TooltipIconButton>
       {(mode === "recording" || mode === "turning") && (
         <div data-slot="voice-bar" data-pill={empty || undefined} className="absolute inset-0 z-10 flex items-center gap-1 bg-composer">
-          <TooltipIconButton tooltip={W.cancel} look="round" onClick={cancel}>
-            <X />
-          </TooltipIconButton>
-          {/* Newest at the right, older ones scrolling off the left; a dot where it's quiet. */}
-          <span aria-hidden className="flex h-6 min-w-0 flex-1 items-center justify-end gap-0.5 overflow-hidden px-2 mask-x-from-85%">
-            {levels.map((level, i) => (
-              <span key={i} className={cx("w-0.5 shrink-0 rounded-full bg-muted-foreground", HEIGHTS[Math.round(level * (HEIGHTS.length - 1))])} />
-            ))}
+          <Round tip={W.cancel} ring onClick={cancel}>
+            <X className="size-icon-sm" />
+          </Round>
+          {/* Newest at the right, older ones gliding off the left; a dim dot where it's quiet. */}
+          <span aria-hidden className="mx-3 min-w-0 flex-1 overflow-hidden mask-x-from-85%">
+            <span ref={strip} className="flex h-6 items-center justify-end gap-0.75">
+              {wave.levels.map((level, i) => {
+                const height = Math.round(level * (HEIGHTS.length - 1));
+                return <span key={wave.n + i} className={cx("w-0.5 shrink-0 rounded-full", height ? "bg-muted-foreground/70" : "bg-muted-foreground/40", HEIGHTS[height])} />;
+              })}
+            </span>
           </span>
-          <Round tip={W.stop} keys="Esc" variant="soft" busy={mode === "turning"} onClick={() => void finish()}>
-            <Stop className="size-icon-xs" />
+          <Round tip={W.stop} keys="Esc" ring busy={mode === "turning"} onClick={() => void finish()}>
+            <Stop className="size-icon-sm" />
           </Round>
           <Round tip={W.send} disabled={!onSend || mode === "turning"} onClick={() => void finish(onSend)}>
             <ArrowUp />
@@ -247,14 +263,14 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
   );
 }
 
-/** ■ and ↑ while recording: circles as the composer's Send, ■ a spinner while the clip turns into text. */
-function Round({ tip, keys, variant, busy, disabled, onClick, children }: { tip: string; keys?: string; variant?: "soft"; busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+/** ✕, ■ and ↑ while recording: circles as the composer's Send, ✕ and ■ outlined (`ring`), ■ a spinner while the clip turns into text. */
+function Round({ tip, keys, ring, busy, disabled, onClick, children }: { tip: string; keys?: string; ring?: boolean; busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger
         delay={0}
         render={
-          <Button aria-label={tip} size={null} variant={variant} disabled={disabled || busy} onClick={onClick} className="inline-flex size-control-sm shrink-0 rounded-capsule transition-all motion-safe:active:scale-press">
+          <Button aria-label={tip} size={null} {...(ring && { variant: null })} disabled={disabled || busy} onClick={onClick} className={cx("inline-flex size-control-sm shrink-0 rounded-capsule transition-all motion-safe:active:scale-press", ring && "border border-border text-foreground hover:bg-fill")}>
             {busy ? <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" /> : children}
           </Button>
         }
@@ -273,7 +289,8 @@ async function recorder() {
   const context = new AudioContext({ sampleRate: 16_000 });
   const source = context.createMediaStreamSource(stream);
   const meter = context.createAnalyser();
-  meter.fftSize = 512;
+  // As long as a bar's tick, so a bar is that whole stretch of sound and not a sliver of it.
+  meter.fftSize = 2048;
   // shortcut: ScriptProcessor is deprecated, but the page's CSP leaves no blob: worklet; an AudioWorklet file if Chromium drops it.
   const tap = context.createScriptProcessor(4096, 1, 1);
   const chunks: Float32Array[] = [];
@@ -290,10 +307,12 @@ async function recorder() {
     void context.close();
   };
   return {
-    every: (tick: () => void) => void (timer = window.setInterval(tick, 100)),
+    every: (tick: () => void) => void (timer = window.setInterval(tick, TICK)),
+    // Under the gate the room's hiss is 0, a dot; speech is curved up so it fills the height.
     level: () => {
       meter.getFloatTimeDomainData(wave);
-      return Math.min(1, Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) * 8);
+      const loud = Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
+      return Math.min(1, (Math.max(0, loud - 0.01) * 12) ** 0.6);
     },
     end,
     // The buffer being filled comes with the next callback, so the last word isn't cut; a stalled context waits no more than 0.5 s.
