@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://brigadier.sh">Website</a> ·
   <a href="https://brigadier.sh/docs">Docs</a> ·
+  <a href="https://brigadier.sh/benchmarks">Benchmarks</a> ·
   <a href="FEATURES.md">Every Feature</a> ·
   <a href="#install">Download 1.0.0</a> ·
   <a href="https://apps.apple.com/app/id6840001253">iPhone App</a> ·
@@ -30,9 +31,6 @@ One coding agent in a terminal is a start. **Brigadier turns all of your coding 
 
 Bring your existing **Claude Code**, **Codex**, **OpenCode**, and **Google Antigravity** installs (unmodified, on your own subscriptions, API keys, or local models). There is **no Brigadier account, no API markup, and zero telemetry**. Every task runs in its own isolated git worktree, splits big jobs across parallel workers, gets adversarially reviewed by a rival company's model, and keeps running in the background even if you quit, update, or crash the app.
 
-> [!NOTE]
-> Brigadier is in active development and ships frequent pre-1.0 releases.
-
 ---
 
 ## Why developers switch to Brigadier
@@ -46,16 +44,16 @@ Run **Claude Code, Codex, OpenCode, and Google Antigravity** side by side in one
 Never rely on an agent grading its own homework. Risky worker changes (build/dependency edits, removed tests, large diffs, auth/security/billing changes) and plans are automatically sent to a model from **another company** (Anthropic, OpenAI, or Google) tasked with breaking them using real commands and exact line quotes. One review, one fix pass, never an infinite loop.
 
 ### 3. Chats that never hit a wall—or die with the app
-Every chat lives in its own detached background process: quit, update, or crash Brigadier and your agents keep shipping. When context fills up, Brigadier renews **silently** between turns from a deterministic hand-off built straight from your session log—preserving your rules, corrections, card answers, recent work, and live workboard with **zero LLM summary drift** and **never cutting a running turn**.
+Every chat lives in its own detached background process: quit, update, or crash Brigadier and your agents keep shipping. When context fills up, Brigadier renews **silently** between turns from a deterministic hand-off built straight from your session log—preserving your rules, corrections, card answers, recent work, and live workboard with **zero LLM summary drift** and **never cutting a running turn**. In 180-turn runs against the plain CLIs as they ship, Brigadier is **faster and cheaper** on every model—**up to 10% faster**, **27% to 69% lower cost** at list price, **66% to 77% fewer tokens**, and **168 of 168 facts recalled from memory** with 0 invented. [See every figure →](https://brigadier.sh/benchmarks)
 
 ### 4. A built-in browser that's already signed in + encrypted Brigadier Vault
 Stop signing in for your agents. Import profiles **live without quitting** from Safari, Firefox, Chrome, Arc, Brave, Edge, and more (cookies, history, bookmarks, and saved passwords). Store logins and 2FA codes in encrypted **Brigadier Vault** (AES-256-GCM sealed by Keychain, DPAPI, or Secret Service with Touch ID): agents sign in **by reference without ever seeing a plaintext password**. Watch live narration, hand tabs over in one click, take over anytime, or drive the tab from your phone.
 
 ### 5. Real iOS simulators & Android emulators, driven by your agents
-Agents boot real iOS simulators and Android emulators, install your build, tap, type, swipe, and read the UI tree in **38 ms** (29× faster than Android's own tool), proving every action on screen while you watch live at up to 60 fps in the real device body. Click or drag in **Point mode** to drop cropped, named UI elements straight into your prompt. Android sets up in **~4 minutes** with one click—no Android Studio, no JDK.
+Agents boot real iOS simulators and Android emulators, install your build, tap, type, swipe, and read the UI tree in **about 38 ms** (about 29× faster than Android's own tool), proving every action on screen while you watch live at up to 60 fps in the real device body. Click or drag in **Point mode** to drop cropped, named UI elements straight into your prompt. Android sets up in **about 4 minutes** with one click—no Android Studio, no JDK.
 
 ### 6. Background computer use that never steals your mouse
-Need an agent to test a native Mac or Windows app? Brigadier drives apps through **background lanes and accessibility trees** (~370 tokens vs. 1.9k–4.2k for screenshots; 8 clicks + read in 1.3 s). Your cursor stays yours, your own typing pauses the agent automatically, one chat drives at a time, and password fields stay off limits.
+Need an agent to test a native Mac or Windows app? Brigadier drives apps through **background lanes and accessibility trees** (about 370 tokens vs. 1.9k–4.2k for screenshots; 8 clicks + read in about 1.3 s). Your cursor stays yours, your own typing pauses the agent automatically, one chat drives at a time, and password fields stay off limits.
 
 ### 7. Interactive replies (A2UI) & quick inline mockups
 Agents don't just dump walls of markdown. When structured input or data exploration beats plain text, agents embed **interactive forms, searchable/sortable tables, SVG charts, stat grids, and sliders** directly inside chat threads on desktop and iPhone. When exploring a new screen or redesign, type `/mockup` to compare **1 to 6 fast HTML, live localhost preview, or image options inline**—open them live in a Compare tab, drop numbered annotations directly on any option, and click **Build** to hand the winner to your agent.
@@ -65,7 +63,21 @@ Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with liv
 
 ### 9. Hand it the night—or command it from your iPhone
 - **Overnight:** Answer every clarifying question up front, press *Start night*, and walk away. Brigadier runs at Full access, answers its own workers, waits out usage limits, verifies every result with adversarial review, and leaves a **Good morning** card with proof of what shipped.
-- **Brigadier for iPhone (free):** Not a toy remote—start chats, switch local checkout branches, watch workers live, stream live iOS simulators and Android emulators with touch input, follow running tasks on Lock Screen and Dynamic Island Live Activities, dictate on-device, hide question and approval cards while scrolling, drive full-screen rotatable browser tabs and mockups, type in its terminal, interact with A2UI widgets, comment on diff lines, and merge GitHub, GitLab, or Bitbucket pull requests from anywhere. End-to-end encrypted over Wi-Fi, Brigadier's free relay, or Tailscale.
+- **Brigadier for iPhone (free):** Not a toy remote—swipe between colour-tinted Spaces and folders, read Overnight Morning summaries, start chats, switch local checkout branches, watch workers live, stream live iOS simulators and Android emulators with touch input, follow running tasks on Lock Screen and Dynamic Island Live Activities, dictate on-device, hide question and approval cards while scrolling, drive full-screen rotatable browser tabs (with live audio) and mockups, type in its terminal, interact with A2UI widgets, comment on diff lines, and merge GitHub, GitLab, or Bitbucket pull requests from anywhere. End-to-end encrypted over Wi-Fi, Brigadier's free relay, or Tailscale.
+
+---
+
+## Benchmarks
+
+**Faster and cheaper than the plain CLI.** One 180-turn run per model against each unmodified CLI as it ships, with every prompt, transcript, and score saved and reproducible ([full report](https://brigadier.sh/benchmarks) · [methodology](BENCHMARKS.md)):
+
+| Model | Working time (Brigadier vs plain) | List-price cost | Tokens | Recall from memory | Invented |
+| --- | --- | --- | --- | --- | --- |
+| **Claude Code** (`claude-opus-5-5`) | **31.1 min** vs 34.8 min (**10% faster**) | **$20.20** vs $27.88 (**28% lower**) | **29.9M** vs 87.8M (**66% fewer**) | **56/56** vs 56/56 | **0** vs 0 |
+| **Codex** (`gpt-6.2-sol`) | **32.5 min** vs 44.2 min* | **$6.01** vs at least $19.21 (**69% lower**) | **29.2M** vs 103.4M (**72% fewer**) | **56/56** vs 54/56 | **0** vs 2 |
+| **Antigravity** (`gemini-4-neon`) | **88.2 min** vs 93.8 min (**6% faster**) | **$33.44** vs $45.66 (**27% lower**) | **25.6M** vs 113.4M (**77% fewer**) | **56/56** vs 56/56 | **0** vs 0 |
+
+*Plain Codex restarts a fresh `codex exec` process for each message and omits cache-write counts (making its cost a floor); Claude Code and Antigravity run one continuous CLI process timed on identical working time. Every figure comes straight from the saved run files—nothing typed by hand.*
 
 ---
 

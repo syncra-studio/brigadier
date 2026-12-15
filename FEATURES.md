@@ -2,7 +2,7 @@
 
 Everything Brigadier does, on Mac, Windows and Linux, with a free iPhone app on top. Each section links
 to its page in the [docs](https://brigadier.sh/docs); [every feature, per system](https://brigadier.sh/docs/features)
-says where each one runs.
+says where each one runs, and [benchmarks](https://brigadier.sh/benchmarks) shows every saved 180-turn run against the plain CLIs.
 
 - [The brigade](#the-brigade)
 - [Proof, not claims](#proof-not-claims)
@@ -74,7 +74,7 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Start a chat in a new worktree, your checkout (switching its branch directly from the Local
+- Swipe between colour-tinted **Spaces** with your projects, chats and nested folders, and read Overnight **Morning summaries** straight from your phone. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
   model sheet; type, paste clipboard images, or dictate on-device with Apple Speech, and follow workers
   live.
@@ -87,12 +87,12 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 - Review the last turn's diff file by file and comment on lines. Review, approve, comment on and merge
   **GitHub, GitLab and Bitbucket** pull/merge requests from the inbox, or open one from a session.
 - Tap the **Tabs** header button to switch between full-screen rotatable live browser tabs (with
-  collapsible controls, native zoom/fit and Trackpad/Touch modes), Terminal, Background, Plan, Pull
+  live browser audio, collapsible controls, native zoom/fit and Trackpad/Touch modes), Terminal, Background, Plan, Pull
   requests, Sources, Find in chat, full-screen rotatable inline Mockups, and Send feedback; read files
   and PDFs in place.
 - Rich encrypted push notifications with project name and question, approval or reply previews when a
   session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
-  A Live Activity's short line on the Lock Screen is the one thing not sealed: Apple gives no way to.
+  A Live Activity's chat title and short status line on the Lock Screen go through the relay to Apple: Apple gives no way to seal them.
 - Run the night from your phone: start Overnight, see how far it is, and say you're back. Pause, resume
   or end a worker, or all of them at once. Change a session's permission level; Full access asks first.
 - Set up from the phone: install, update and sign in to agents on the computer, with the one-time code
@@ -118,8 +118,8 @@ or 60% of a smaller window, 85k at a clean lull with at least 60k growth after a
 **silently** on your next message in a fresh conversation built from a **deterministic hand-off** rendered
 straight from Brigadier's session log—never cutting a running turn, with no LLM summary turn and no noisy
 divider on routine renewals. **Your rules, corrections, card answers, recent conversation text with tool
-receipts, and a live workboard snapshot stay verbatim across every hand-off.**
-[Never-ending sessions](https://brigadier.sh/docs/never-ending)
+receipts, and a live workboard snapshot stay verbatim across every hand-off.** In 180-turn runs against the plain CLIs as they ship, Brigadier is **faster and cheaper** on every model—up to 10% faster on Claude Code (31.1 vs 34.8 min), 27% to 69% lower cost at list price (Claude Code 28%, Codex 69%, Antigravity 27%), 66% to 77% fewer tokens (Claude Code 66%, Codex 72%, Antigravity 77%), and 168 of 168 facts recalled from memory with 0 invented across all three models (vs 166 of 168 and 2 invented on the plain CLIs).
+[Never-ending sessions](https://brigadier.sh/docs/never-ending) · [Benchmarks](https://brigadier.sh/benchmarks)
 
 - Every session runs in its own process, outside the app. Quitting, updating or a crash leaves your
   agents working; open the app again and every session is where it got to, and idle Linux hosts migrate
@@ -191,7 +191,7 @@ Faster and quieter than the rest. Agents use the other apps on your Mac or Windo
 agents, **in the background**. They read each app through its accessibility tree, taking a screenshot
 only when a window reads empty or is visual: your pointer never moves, the window you're in usually
 keeps focus, and your own input pauses it, so while you're using an app the agent waits for you.
-Eight clicks and a read of the result take 1.3 s, and a read costs about 370 tokens where a screenshot
+Eight clicks and a read of the result take about 1.3 s, and a read costs about 370 tokens where a screenshot
 costs 1.9k to 4.2k. [Computer use](https://brigadier.sh/docs/computer-use)
 
 - On Windows it works in the background too, which an agent vendor's own computer use there can't.
@@ -214,7 +214,7 @@ app, tap, type, swipe, open links, read the screen as a list of elements and rea
 steps in one command. You watch live at up to 60 fps and take over with a click: the agent waits,
 then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
-- A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool. Actions
+- A reader on the device returns the screen in about 38 ms, about 29× faster than Android's own tool. Actions
   settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
   effect is read back: the text in the field, the content moved, the words expected on screen.
 - **Point mode** (⇧⌘P), on a live device in the Devices panel, picture in picture or a detached window:
