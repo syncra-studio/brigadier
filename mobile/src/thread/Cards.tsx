@@ -209,7 +209,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const icon = ICONS[approval.action] ?? Key;
   const activeError = local ?? error;
-  const hasBody = Boolean(shown.body || secureForm || activeError);
+  const hasBody = Boolean(shown.body || secureForm);
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <CardHeader
@@ -236,9 +236,9 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
           {secureForm ? (
             <Text style={st.description}>Enter this secret privately in Brigadier on your computer so it stays sealed in Keychain, or decline below.</Text>
           ) : null}
-          <Problem error={activeError} onDismiss={onDismiss} />
         </ScrollView>
       ) : null}
+      <Problem error={activeError} onDismiss={onDismiss} style={st.problem} />
       {waits ? null : (
         <View style={st.actions}>
           <CardInput label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} />
@@ -306,7 +306,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
     const answers = items.map((_, i) => (i === at ? given : state.answers[i]));
     // On to the first one still open, or the round goes.
     const open = answers.findIndex((each) => each === undefined);
-    if (open >= 0) return keep({ at: open, answers, ...restored(items[open]!, null) });
+    if (open >= 0) return keep({ ...state, at: open, answers, ...restored(items[open]!, null) });
     go(answers);
   };
   const answered = state.answers.filter((each) => each !== undefined).length;
@@ -352,7 +352,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
           hint={item.multiSelect ? "Select one or more" : undefined}
         />
       </View>
-      {pickable || error ? (
+      {pickable ? (
         <ScrollView style={st.scroll} contentContainerStyle={st.options} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
           {item.options.map((option, n) => {
             const look = optionLook(item, n);
@@ -387,9 +387,9 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
               </View>
             );
           })}
-          <Problem error={error} onDismiss={onDismiss} />
         </ScrollView>
       ) : null}
+      <Problem error={error} onDismiss={onDismiss} style={st.problem} />
       {hasField || item.multiSelect ? (
         <View style={[st.footer, (stackFooter || !hasField) && st.footerStack]}>
           {hasField ? (
@@ -431,6 +431,8 @@ const st = StyleSheet.create({
   card: { flexDirection: "column", flexShrink: 1 },
   live: { flexShrink: 0 },
   scroll: { flexShrink: 1 },
+  // Outside the scroll, so a long card never hides why its answer didn't go.
+  problem: { flexShrink: 0, marginHorizontal: space(4), marginBottom: space(3) },
   body: { paddingHorizontal: space(4), paddingBottom: space(3), gap: space(2.5) },
   actions: { flexShrink: 0, gap: space(2.5), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(3.5), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
   buttonStack: { gap: space(2) },

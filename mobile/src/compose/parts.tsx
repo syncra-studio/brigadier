@@ -282,6 +282,7 @@ export const st = StyleSheet.create({
   // The gap above the card is taken back, and the tuck under its top edge.
   rail: { marginHorizontal: spacing.railInset, marginBottom: -spacing.railTuck - 8, paddingBottom: spacing.railTuck, borderTopLeftRadius: radius.overlay, borderTopRightRadius: radius.overlay, overflow: "hidden" },
   ruled: { borderTopWidth: 1, borderTopColor: color.border },
+  problem: { margin: 8 },
   card: { gap: 4, padding: 8, borderRadius: 28 },
   // Idle: one row, + · the field · mic · Send.
   cardLine: { padding: 6 },

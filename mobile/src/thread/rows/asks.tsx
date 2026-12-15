@@ -176,7 +176,8 @@ export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "appro
  * "Asked 3 questions", with the round's title, opening to each question and its answer; unanswered once the turn moved on, withdrawn.
  */
 export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }> }) {
-  const waiting = !item.withdrawn && item.answer === null;
+  // Not by its turn's status: a question to the user ends its turn's block while it waits.
+  const waiting = item.answer === null && !item.withdrawn;
   const round: PendingQuestion | undefined = item.request;
   const items = round?.items ?? [];
   const parent = useParentOf(item.to);
