@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
-use store::{delete_text, fold_into, open_db, reset};
+use store::{delete_text, fold_into, load, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
 /// whether `index.db` is still ours, or is rebuilt from the logs.
@@ -462,28 +462,6 @@ impl Index {
         }
         tx.commit()
     }
-}
-
-/// Each session's stored fold and title: where the next pass carries on from.
-fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
-    let mut q = db.prepare("SELECT id, title, folded FROM sessions")?;
-    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let mut entries = BTreeMap::new();
-    for row in rows {
-        let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
-        let done = folded
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        entries.insert(
-            id,
-            Entry {
-                done: Arc::new(done),
-                title,
-                ..Default::default()
-            },
-        );
-    }
-    Ok(entries)
 }
 
 /// `index [--cold]`: the index brought up to date, or built afresh.
