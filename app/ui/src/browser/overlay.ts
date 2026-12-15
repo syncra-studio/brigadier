@@ -36,7 +36,8 @@ let layer: HTMLDivElement | null = null;
  * What the app shows of a driven tab (its pill, the tab bar's group, its cursor's words): which tabs an agent holds,
  * what it does in each now, and how often the user's click on its page asked for Take over.
  */
-const doings = new Map<string, string | null>();
+const doings = new Map<string, string>();
+const resting = new Map<string, ReturnType<typeof setTimeout>>();
 const lit = new Map<string, number>();
 let held = new Set<string>();
 const listeners = new Set<() => void>();
@@ -53,15 +54,20 @@ export const agentShields = (id: string): boolean => overlays.get(id)?.shielded 
 export const useAgentLit = (id: string): number => useSyncExternalStore(subscribe, () => lit.get(id) ?? 0);
 /** Where tab `id`'s pill goes while an agent holds it: a slot at its page's top, in the app; null when no one holds it. */
 export const useAgentPillSlot = (id: string): HTMLDivElement | null => useSyncExternalStore(subscribe, () => overlays.get(id)?.pill ?? null);
-/** What the agent does in tab `id` now ("Clicking"), while it holds it; null between its steps. */
+/** What the agent does in tab `id` now ("Clicking"), while it holds it; null once it rests between its steps. */
 export const useAgentDoing = (id: string): string | null => useSyncExternalStore(subscribe, () => (held.has(id) ? (doings.get(id) ?? null) : null));
 
-/** The agent does `action` in tab `id` now, or nothing (null). */
+/** The agent does `action` in tab `id` now, or nothing (null): its last one stays a second, so quick calls in a row don't blink. */
 export function agentDoing(id: string, action: string | null): void {
+  clearTimeout(resting.get(id));
+  if (!action) {
+    resting.set(id, setTimeout(() => (resting.delete(id), doings.delete(id), changed()), 1000));
+    return;
+  }
   doings.set(id, action);
   // The cursor says it, as Chrome's; before its first move it waits at the page's bottom left.
   const overlay = overlays.get(id);
-  if (overlay && action) {
+  if (overlay) {
     const cursor = cursorOf(id, overlay, action);
     if (!overlay.at && overlay.placed) at(cursor, (overlay.at = { x: 24, y: overlay.placed.height - 48 }));
   }

@@ -14,7 +14,7 @@ import { findInPage, findLabel, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
 import { giveTabToChat } from "./give";
 import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
-import { stopDriving, takeOver, useAgentDoing, useAgentLit, useAgentPillSlot } from "./overlay";
+import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
 
 /** Back, Forward and Reload: round, and faint while they can't act (the button's own disabled look). */
 const NAV_BUTTON = "rounded-capsule";
@@ -136,14 +136,14 @@ export function Banner({ text, children, onDismiss, slot }: { text: ReactNode; c
 }
 
 /**
- * The floating glass pill at the page's top while an agent holds tab `id`: who works here and what it does now,
- * Take over, and Stop. The user's click on the shielded page focuses and gently nudges Take over [D779 D902].
+ * The floating glass pill at the page's top while an agent holds tab `id`: who works here, Take over, and Stop.
+ * Its words never change, so it sits still; the agent's cursor names each action. The user's click on the shielded
+ * page focuses and gently nudges Take over [D779 D902].
  * Drawn in the app's agent layer (overlay.ts) over any site (theme.css's .brigadier-agent-pill).
  */
 export function AgentPill({ id, driver }: { id: string; driver: string }) {
   const slot = useAgentPillSlot(id);
   const lit = useAgentLit(id);
-  const doing = useAgentDoing(id);
   const take = useRef<HTMLButtonElement>(null);
   const [nudged, setNudged] = useState(false);
   useEffect(() => {
@@ -157,7 +157,7 @@ export function AgentPill({ id, driver }: { id: string; driver: string }) {
   return createPortal(
     <div role="status" data-slot="browser-agent-pill" data-nudged={nudged || undefined}>
       <span aria-hidden data-agent-dot />
-      <span className="min-w-0 truncate">{doing ? `${driver} · ${doing}…` : `${driver} is working here`}</span>
+      <span className="min-w-0 truncate">{driver} is working here</span>
       <button ref={take} type="button" onClick={() => takeOver(id)}>
         Take over
       </button>
