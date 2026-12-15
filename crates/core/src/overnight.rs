@@ -184,7 +184,7 @@ impl Overnight {
             return None;
         }
         if !self.night() {
-            return Some("[Overnight is on: the user goes soon and this job is yours till they're back. Run `brigadier help overnight` and follow it: ask only what they alone can say, in one round with your question tool, or nothing where nothing is open. Then run `brigadier overnight ready`, which starts the night.]".into());
+            return Some("[Overnight is on: the user goes soon and this job is yours till they're back. Run `brigadier help overnight` and follow it: read what the job touches, then ask, in one round with your question tool, only what a wrong guess would spoil (a price, a rule, who it's for). What has a sensible default is yours to pick; nothing to ask, ask nothing. Then run `brigadier overnight ready`, which starts the night.]".into());
         }
         let may = match self.may.is_empty() {
             true => "nothing outside your worktree".into(),

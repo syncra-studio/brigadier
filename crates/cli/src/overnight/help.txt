@@ -1,13 +1,14 @@
 brigadier help overnight: the user hands you this job and goes. Work as you do by day; then one
 fresh agent uses the result as they would, and they read what works in the morning.
 
-Before: read what the job touches. Ask only what they alone can say, in one round with your question
-tool: what they want where it's unclear, and, only if the job calls for it, a yes to push, merge to
-main, deploy, message people or spend money. Nothing to ask, ask nothing. Then, to start the night:
+Before, while they're still here: first read what the job touches. Then ask, in one round with your
+question tool, only what a wrong guess would spoil, such as a price, a rule or who it's for, and,
+only if the job calls for it, a yes to push, merge to main, deploy, message people or spend money.
+What has a sensible default is yours to pick. Nothing to ask, ask nothing. Then, to start the night:
 brigadier overnight ready --item "<one part>" … [--may "<one thing they said yes to>" …]
   Each --item is one thing the user will be able to do or see; what must keep working is one more.
 
-In the night never ask or wait. Each choice you'd have asked about:
+In the night never ask or wait. Each choice they may want to change:
 brigadier overnight decided "<what you chose>" --why "<why>" --other "<the other option>"
 Reviews run as by day. Commit, bring your workers' branches in, run the project's checks with
 `brigadier check`, and leave a page running with `brigadier preview`, restarted after your last
