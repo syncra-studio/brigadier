@@ -155,8 +155,8 @@
   --color-fill-faint: rgb(255 255 255 / 2.9%);
   /* A shade under the page: a hovered row of the Workers and Subagents lists [D80]. */
   --color-surface-under: #141414;
-  /* Behind an open dialog: the page, dimmed a little, so the glass over it reads as glass (the owner's pick). */
-  --color-dialog-backdrop: rgb(0 0 0 / 16%);
+  /* Behind an open dialog: the page, dimmed and blurred (backdrop-motion), so a white page never glares round it (the owner's pick). */
+  --color-dialog-backdrop: rgb(0 0 0 / 48%);
   /* The image viewer's backdrop: near-black, so the image reads as itself. */
   --color-image-viewer: oklch(0 0 0 / 90%);
   /* The folder drop's veil and its dashed edge, the old app's FolderDropZone values. */
@@ -166,8 +166,9 @@
   --color-destructive-border: color-mix(in oklab, var(--color-destructive) 30%, transparent);
   /* Words that act inside a toast, hovered. */
   --color-action-hover: color-mix(in oklab, var(--color-foreground) 80%, transparent);
-  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): the popover at 62%, over `glass`'s blur. */
-  --color-material: color-mix(in oklab, var(--color-popover) 62%, transparent);
+  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): smoked, the popover at 90%, over `glass`'s blur, so
+     its words read over a white page. */
+  --color-material: color-mix(in oklab, var(--color-popover) 90%, transparent);
   /* A row's grey second line, a note, an empty list's words. */
   --color-quiet-foreground: color-mix(in oklab, var(--color-foreground) 65%, transparent);
   /* First launch, from the old theme: its hints and counts (muted-foreground/70), and its raised
@@ -1211,6 +1212,7 @@
   }
 }
 @utility backdrop-motion {
+  backdrop-filter: blur(8px);
   transition-property: opacity;
   transition-duration: var(--duration-popup-fast);
   transition-timing-function: var(--ease-popup);
@@ -1223,14 +1225,14 @@
 /* The one glass: dialogs, ⌘K, menus, popovers and tips. */
 @utility glass {
   background-color: var(--color-material);
-  backdrop-filter: blur(var(--blur-material)) saturate(170%);
+  backdrop-filter: blur(var(--blur-material)) saturate(125%);
   box-shadow: var(--shadow-material);
   /* The composer's card lies on the page, it doesn't float over it: its own quiet edge and no lift. */
   &:where([data-slot="composer-card"]) {
     box-shadow: var(--shadow-composer);
   }
-  /* Glass on glass stacks into a dark slab: a composer's card in a dialog is a field of the dialog's, its glass showing through. */
-  :where(.glass) &:where([data-slot="composer-card"]) {
+  /* Glass on glass stacks into a dark slab: a composer's card in a dialog, or in a schedule's form, is a field of it, what's under showing through. */
+  :where(.glass, [data-slot="schedule-form"]) &:where([data-slot="composer-card"]) {
     background-color: var(--color-fill);
     backdrop-filter: none;
   }
@@ -3240,11 +3242,14 @@
     min-height: 0;
     padding-block: calc(var(--spacing) * 0.5);
   }
-  /* In the schedule's form it's the prompt's page, not a bar: room for a few lines, two once Advanced needs the height. */
-  [data-slot="dialog-content"] & [data-slot="composer-field"] [contenteditable] {
+  /* In the schedule's form it's the prompt's page, not a bar: as wide as the rows under it, room for a few lines, two once Advanced needs the height. */
+  [data-slot="schedule-form"] & {
+    --container-reading: none;
+  }
+  [data-slot="schedule-form"] & [data-slot="composer-field"] [contenteditable] {
     min-height: calc(var(--spacing) * 22);
   }
-  [data-slot="dialog-content"]:has([data-panel-open]) & [data-slot="composer-field"] [contenteditable] {
+  [data-slot="schedule-form"]:has([data-panel-open]) & [data-slot="composer-field"] [contenteditable] {
     min-height: calc(var(--spacing) * 13);
   }
 }

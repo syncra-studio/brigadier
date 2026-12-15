@@ -80,7 +80,7 @@ type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
   top?: string;
 };
 
-/** A centred glass card over the page, dimmed a little. */
+/** A centred glass card over the page, dimmed and blurred. */
 export function DialogContent({ className, children, showCloseButton = true, container, frame, top, ...props }: DialogContentProps) {
   const pin = usePinnedTop(container);
   const ref = useCallback(

@@ -108,7 +108,7 @@ function Pulls({ here, draw }: { here: boolean; draw: DrawPulls }) {
 }
 
 function Scheduled({ here }: { here: boolean }) {
-  return <ScheduledPage picked={useTaken("scheduled", here, "")[0]} />;
+  return <ScheduledPage picked={useTaken("scheduled", here, "")[0]} here={here} />;
 }
 
 function Notes({ here }: { here: boolean }) {
