@@ -3,15 +3,15 @@ import { memo, type MouseEvent, type ReactNode, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { StateDot } from "../components/state-dot";
 import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Chat, Comment, HandRaised, Pin, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking, Unpin } from "../icons";
+import { Chat, Comment, DotsHorizontal, HandRaised, Pin, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking, Unpin } from "../icons";
 import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
-import { pin } from "./actions";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { isApproval } from "../../../shared/rows";
@@ -160,15 +160,15 @@ export function PinAction({ pinned, onClick }: { pinned: boolean; onClick: () =>
 
 // Hovered or focused, a row's mark gives way to its actions over its end, the title making room for them.
 export const HIDE_ON_HOVER = "group-hover/row:hidden group-has-focus-visible/row:hidden group-has-data-popup-open/row:hidden";
-// A session row's Pin and Archive, two 22 squares 6 apart, 8 from the end [D302] (iKtFT).
+// A session row's menu and Archive, two 22 squares 6 apart, 8 from the end [D302] (iKtFT).
 const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16 group-has-data-popup-open/row:pe-16";
 
 /**
  * A session on one line [D31]: with `badged` (the one list) its project's badge first, or without one the chat
  * badge View's menu shows; `indent`, the steps it sits in (stepIn); then its title and its mark. Resting on
  * it, or focusing it, opens a card beside the sidebar with the title, the mark in plain words and the project. The row you
- * are looking at (`active`) draws its thread's mark (`useMark`), its title bold. Hovered or keyboard-focused, Pin (Unpin) then
- * Archive show over its end, in place of the mark (iKtFT); right-click has the rest. A live row drags (ROW_DRAG).
+ * are looking at (`active`) draws its thread's mark (`useMark`), its title bold. Hovered or keyboard-focused, its menu (Pin is in it) then
+ * Archive show over its end, in place of the mark (iKtFT); right-click opens the same menu. A live row drags (ROW_DRAG).
  */
 export const SessionRowItem = memo(function SessionRowItem({
   row,
@@ -217,7 +217,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   // Open in another window: its mark says so, and a click brings that window forward (windows/windows.ts).
   const elsewhere = useElsewhere().has(row.id);
   const title = row.title || SIDEBAR_WORDS.untitled;
-  // Archived rows bring their own menu (Restore, Delete), and no Pin or Archive.
+  // Archived rows bring their own menu (Restore, Delete), and no menu button or Archive.
   const live = !menu && !row.archived;
   const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} onNewFolder={onNewFolder && (() => onNewFolder(row))} />;
   return (
@@ -302,7 +302,12 @@ export const SessionRowItem = memo(function SessionRowItem({
         </Tooltip>
         {live && (
           <RowActionsSlot thread>
-            {canPin && <PinAction pinned={Boolean(row.pinned)} onClick={() => pin(row, !row.pinned)} />}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
+                <DotsHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">{items}</DropdownMenuContent>
+            </DropdownMenu>
             <ArchiveRowAction row={row} />
           </RowActionsSlot>
         )}
