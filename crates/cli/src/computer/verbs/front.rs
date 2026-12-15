@@ -7,12 +7,13 @@
 //! scrolls of the user's while the app is in front would land in it, so the user's app is given
 //! back at once, and the step isn't sent if it hadn't gone yet [D28].
 
-use super::act::{ANY, act, idle};
+use super::act::act;
 #[cfg(not(windows))]
 use super::act::{CLICK, MODIFIER};
+#[cfg(not(windows))]
 use super::apps::app_of;
 use super::asks::{born, name, new_id, note, shown};
-use super::open::{front, own, windows};
+use super::open::{front, own};
 use super::{BUSY, Sess, call, holder, lock, refuse};
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -53,10 +54,19 @@ thread_local! {
 }
 
 const TEST_COPY: &str = "sh.brigadier.dev";
+
+/// Runs a Windows step in the front lane behind the chat's consent card and user-stillness watch.
 #[cfg(windows)]
-const CLICK: u32 = 1;
-#[cfg(windows)]
-const MODIFIER: u32 = 12;
+pub(super) fn run_in_front(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    no: Value,
+    here: &dyn Fn() -> bool,
+    send: &mut dyn FnMut(&mut Sess) -> Result<String, Value>,
+) -> Result<String, Value> {
+    lane(data, me, s, no, here, send)
+}
 
 /// A key the window showed nothing of in the background, sent again with the app in front.
 pub(super) fn key(
@@ -159,10 +169,13 @@ fn lane(
     here: &dyn Fn() -> bool,
     send: &mut dyn FnMut(&mut Sess) -> Result<String, Value>,
 ) -> Result<String, Value> {
-    if cfg!(windows) || IN_FRONT.get() || NO_LANE.get() || s.window == 0 {
+    if IN_FRONT.get() || NO_LANE.get() || s.window == 0 {
         return Err(no);
     }
+    #[cfg(not(windows))]
     let app = app_of(s.pid)?;
+    #[cfg(windows)]
+    let app = super::still::windows_app(data, me, s.pid).map_err(refuse)?;
     let chat = crate::workers::place(data, me).0;
     let yes = match said(data, &chat, &app) {
         Some(yes) => yes,
@@ -197,17 +210,11 @@ fn lane(
         )));
     }
     // The user's app, looked up before their stillness is checked, not after; again if they moved.
-    let users = || {
-        let user = front(data, here).filter(|p| *p != s.pid);
-        let window =
-            user.and_then(|p| Some(windows(data, p, here).ok()?.first()?["window_id"].clone()));
-        (user, window)
-    };
-    let (mut user, mut window) = users();
+    let (mut user, mut window) = watch::user_front(data, s.pid, here);
     // Only while the user's keyboard and mouse are still, anywhere.
     let start = Instant::now();
-    while idle(ANY) < BUSY {
-        (user, window) = users();
+    while watch::idle_any(data, here) < BUSY {
+        (user, window) = watch::user_front(data, s.pid, here);
         if start.elapsed() >= crate::cards::WAIT || !here() {
             return Err(refuse(&format!(
                 "Not sent: {} would have to come to the front, and the user is typing or moving the mouse. Make this same call again in a moment.",
@@ -274,15 +281,19 @@ fn covers(
 }
 
 #[cfg(windows)]
-fn covers(_: &Path, _: &str, _: &mut Sess, _: &dyn Fn() -> bool) -> Option<(String, String)> {
-    None
+fn covers(_: &Path, _: &str, s: &mut Sess, _: &dyn Fn() -> bool) -> Option<(String, String)> {
+    let popup = super::window::roles::popup(s.window)?;
+    Some((
+        popup.to_string(),
+        "A dialog is covering the window. Answer it first, then read again.".into(),
+    ))
 }
 
 /// The user's app `pid` back in front, unless they picked another since (a click, ⌘-Tab).
 fn give_back(data: &Path, s: &Sess, pid: i64, window: Option<Value>, since: Instant) -> String {
     let always = || true;
     let came = format!("{} came to the front for it", s.app);
-    let switched = idle(CLICK).min(idle(MODIFIER)) < since.elapsed().as_secs_f64();
+    let switched = watch::idle_switch(data) < since.elapsed().as_secs_f64();
     // shortcut: the driver puts back the app it found in front, which can undo a switch the user
     // made while it sent; upgrade if the driver reports the app the user picked meanwhile.
     match (front(data, &always) == Some(pid), switched) {

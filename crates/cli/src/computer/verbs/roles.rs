@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GW_ENABLEDPOPUP, GetClassNameW, GetWindow, GetWindowThreadProcessId, IsIconic,
+    EnumChildWindows, GW_ENABLEDPOPUP, GetClassNameW, GetWindow, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible,
 };
 
 pub(crate) const MINIMIZED: &str =
@@ -29,7 +31,7 @@ fn class(window: HWND) -> String {
     String::from_utf16_lossy(&buf[..len as usize])
 }
 
-/// Cua 0.54.0 walks SAL windows through MSAA, which supplies no password flags.
+/// Cua 0.76.3 walks SAL windows through MSAA, which supplies no password flags.
 pub(crate) fn msaa(window: u64) -> bool {
     class(window as HWND).starts_with("SAL")
 }
@@ -40,10 +42,19 @@ pub(crate) fn dialog(window: u64) -> bool {
     class(window as HWND) == "#32770"
 }
 
-/// The native dialog `window` owns and waits on, as a message box over it: it comes first.
+/// The modal dialog `window` owns and waits on: a native `#32770` message box, or any enabled
+/// visible popup while `window` itself is disabled by it.
 pub(crate) fn popup(window: u64) -> Option<u64> {
-    let p = unsafe { GetWindow(window as HWND, GW_ENABLEDPOPUP) } as u64;
-    (p != 0 && p != window && dialog(p)).then_some(p)
+    let w = window as HWND;
+    let p = unsafe { GetWindow(w, GW_ENABLEDPOPUP) };
+    if p.is_null() || p == w {
+        return None;
+    }
+    let modal = dialog(p as u64)
+        || (unsafe { IsWindowEnabled(w) } == 0
+            && unsafe { IsWindowVisible(p) } != 0
+            && unsafe { IsWindowEnabled(p) } != 0);
+    modal.then_some(p as u64)
 }
 
 pub(crate) fn chromium(pid: i64) -> bool {

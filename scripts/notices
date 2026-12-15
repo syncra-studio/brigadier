@@ -120,7 +120,7 @@ section(`Rust crates in Brigadier's binaries (${triple})`, crates(root, ours, [t
 if (helper) {
   // The helper's driver is thinned to its own arch; any toolchain reads the tree.
   const toolchain = /channel\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(root, "rust-toolchain.toml"), "utf8"))[1];
-  section("Rust crates in Cua Driver 0.54.0", crates(cua, ["cua-driver"], [triple], { RUSTUP_TOOLCHAIN: toolchain }));
+  section("Rust crates in Cua Driver 0.76.3", crates(cua, ["cua-driver"], [triple], { RUSTUP_TOOLCHAIN: toolchain }));
   // Cua's own licence, as Brigadier's notices credit it.
   const notices = fs.readFileSync(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
   lines.push(`\n${/^## Cua Driver [\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
