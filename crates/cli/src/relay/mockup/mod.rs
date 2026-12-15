@@ -1,14 +1,18 @@
-//! `brigadier mockup`: lightweight visual mockups (1–6 self-contained HTML pages, static images or
-//! local preview URLs)
-//! stored inside the session folder (`sessions/<owner>/mockups/<mid>/`) and rendered inline in the
-//! chat thread + a clean Preview/Compare tab.
+//! `brigadier mockup`: visual mockups (1–6 live pages of the real app on localhost, static images
+//! or self-contained HTML pages), stored inside the session folder
+//! (`sessions/<owner>/mockups/<mid>/`) and rendered inline in the chat thread + a clean
+//! Preview/Compare tab.
+
+mod detect;
+mod gate;
+mod setup;
+mod words;
 
 use crate::agent::refuse;
-use crate::{browser, owner, workers};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
+use crate::{owner, workers};
 use brigadier_core::mockup::{self as record, Kind, Mockup, OptionItem, Viewport};
 use brigadier_core::{self as core};
+use gate::loopback;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
@@ -16,25 +20,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
+pub use words::HELP;
 
 const KEYS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
 const TITLE_MAX: usize = 60;
-
-/// Agent help text for `brigadier help mockup`.
-pub const HELP: &str = "brigadier mockup --title \"<short name>\" --option \"<name>|<why>|<file or localhost URL>\"… [--viewport desktop|mobile] [--recommended A] [--json]
-brigadier mockup --title \"<short name>\" --file <file> [--name \"<name>\"] [--why \"<line>\"] [--viewport desktop|mobile] [--json]
-brigadier mockup list [--json]
-
-Shows 1 to 6 visual mockup options inline in the chat and in a Preview/Compare tab, from self-contained HTML files (inline CSS/JS, no external network), static image files (.png, .jpg, .webp, .svg), or local preview URLs (http://localhost:<port>/…, 127.0.0.1 or [::1]; other web addresses are refused). A URL option is captured as a picture when posted, so it still shows after the server stops.
-
-When to use:
-- When the user asks for mockups/options (or uses /mockup): build 2-3 contrasting options right away.
-- On a big greenfield screen or major redesign: ask first with your normal question tool (\"Sketch 2-3 quick options first\" vs \"Just build it\").
-- Never for small fixes or routine features in an existing design system: build those directly and preview with `brigadier show <url>`.
-
-Each --option takes \"<name>|<why>|<path or URL>\" (or \"<name>|<path>\" or \"<path>\"). Read the project's existing tokens/copy first so options feel real. When the project has a dev server and its own component kit, prefer real kit routes: run it with `brigadier preview`, build each option as a page there, and pass its localhost URL. Post each mockup set as soon as it is ready. Don't hold finished sets back to show several at once.
-
-The user annotates with numbered pins or replies in chat; then either post a revised mockup or build the chosen option into the real app using its saved file path or URL as reference.";
 
 /// The session that owns the mockup: for a worker, its lead's session so the card shows in the
 /// user's thread and survives after the worker ends.
@@ -55,21 +44,6 @@ fn new_id(dir: &Path) -> String {
         at = next(at);
     }
     format!("m-{at}")
-}
-
-/// Whether `raw` is an http(s) address on this computer: localhost, 127.0.0.1 or [::1], any port.
-fn loopback(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
-    let (scheme, rest) = lower.split_once("://").unwrap_or_default();
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if !p.ends_with(']') => (h, Some(p)),
-        _ => (authority, None),
-    };
-    matches!(scheme, "http" | "https")
-        && !raw.contains(['\\', ' ', '\t', '\n'])
-        && matches!(host, "localhost" | "127.0.0.1" | "[::1]")
-        && port.is_none_or(|p| p.parse::<u16>().is_ok_and(|n| n > 0))
 }
 
 /// Detects whether a file is an HTML mockup or a static image still, returning `(Kind, ext)`.
@@ -178,36 +152,6 @@ fn save_attachment(
     ))
 }
 
-fn capture_html_shot(
-    session_dir: &Path,
-    owner: &str,
-    mid: &str,
-    key: &str,
-    url: &str,
-    viewport: Viewport,
-    at: u64,
-) -> (Option<(String, String)>, Vec<String>) {
-    let vp = match viewport {
-        Viewport::Desktop => "desktop",
-        Viewport::Mobile => "mobile",
-    };
-    let checked = browser::check(url, vp);
-    let warnings: Vec<String> = checked["errors"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(String::from))
-        .collect();
-    let Some(b64) = checked["png"].as_str().filter(|s| !s.is_empty()) else {
-        return (None, warnings);
-    };
-    let Ok(png) = B64.decode(b64) else {
-        return (None, warnings);
-    };
-    let shot = save_attachment(session_dir, owner, mid, key, "png", &png, at).ok();
-    (shot, warnings)
-}
-
 /// Agent command: `brigadier mockup …`.
 pub(super) fn run(
     data: &Path,
@@ -231,6 +175,9 @@ pub(super) fn run(
         return refuse("Could not load your session.");
     };
     let cwd = PathBuf::from(&spec.cwd);
+    if arg == Some("setup") {
+        return setup::run(&cwd, value("--dir").as_deref());
+    }
 
     // Collect options from `--option`, `--file`, or positional arg.
     let trimmed = |k| {
@@ -271,6 +218,20 @@ pub(super) fn run(
     if parsed.len() > KEYS.len() {
         return refuse("At most 6 mockup options per set.");
     }
+    let app = detect::detect_app(&cwd);
+    let html = |o: &ParsedOption| {
+        !o.file.contains("://") && matches!(detect_kind(Path::new(&o.file)), Ok((Kind::Html, _)))
+    };
+    if value("--standalone").is_none()
+        && let Some(app) = app.as_ref().filter(|_| parsed.iter().any(html))
+    {
+        return refuse(&gate::standalone(app));
+    }
+    let fixtures = match trimmed("--fixtures").map(|f| cwd.join(f)) {
+        Some(f) if !f.is_dir() => return refuse(&format!("No folder at {}.", f.display())),
+        Some(f) => Some(f),
+        None => setup::existing(&cwd, app.as_ref()),
+    };
 
     let title = match value("--title").map(|t| core::title::clean(&t)) {
         Some(Ok(t)) if t.chars().count() <= TITLE_MAX => t,
@@ -324,6 +285,11 @@ pub(super) fn run(
                 let (kind, ext) = detect_kind(&src)?;
                 let bytes =
                     fs::read(&src).map_err(|e| format!("Could not read {}: {e}", src.display()))?;
+                if ext == "png" {
+                    gate::drawn(&bytes).map_err(|e| {
+                        format!("Option {key} was refused: {}.", e.trim_end_matches('.'))
+                    })?;
+                }
                 let file_name = format!("{key}.{ext}");
                 let dest = dest_dir.join(&file_name);
                 fs::write(&dest, &bytes)
@@ -343,13 +309,18 @@ pub(super) fn run(
             let (shot, warnings) = if shot.is_some() {
                 (shot, Vec::new())
             } else {
-                let (saved, warnings) =
-                    capture_html_shot(&owner_dir, &owner, &mid, &key, &url, viewport, at);
+                let (png, warnings) = gate::capture(&url, viewport).map_err(|e| {
+                    let e = e.trim_end_matches(['.', ' ']);
+                    format!("Option {key} ({url}) was refused: {e}. Fix it and post the set again.")
+                })?;
+                let (att_id, att) =
+                    save_attachment(&owner_dir, &owner, &mid, &key, "png", &png, at)
+                        .map_err(|e| format!("Could not save option {key}'s picture: {e}"))?;
+                created_atts.push(att_id);
                 if !warnings.is_empty() {
                     summary_warnings.push(format!("{key}: {}", warnings.join("; ")));
                 }
-                created_atts.extend(saved.as_ref().map(|(att_id, _)| att_id.clone()));
-                (saved.map(|(_, att_url)| att_url), warnings)
+                (Some(att), warnings)
             };
             let recommended = recommended
                 .as_deref()
@@ -374,6 +345,8 @@ pub(super) fn run(
             viewport,
             items,
             at,
+            worker: (me != owner).then(|| me.to_string()),
+            fixtures: fixtures.map(|f| f.to_string_lossy().into_owned()),
         };
         record::write(&owner_dir, &mockup)
             .map_err(|e| format!("Could not save mockup record: {e}"))?;
@@ -420,9 +393,24 @@ pub(super) fn run(
     json!({"ok": true, "mockup": mockup, "text": lines.join("\n")})
 }
 
+/// A call's mockup id and option key, checked: they name files.
+fn named(args: &[String]) -> io::Result<(&str, &str)> {
+    let mid = args.get(3).map(String::as_str).unwrap_or("");
+    let key = args.get(4).map(String::as_str).unwrap_or("");
+    let digits = mid.strip_prefix("m-").unwrap_or("");
+    if !(1..=20).contains(&digits.len()) || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(io::Error::other("Invalid mockup id."));
+    }
+    if !KEYS.contains(&key) {
+        return Err(io::Error::other("Invalid option key."));
+    }
+    Ok((mid, key))
+}
+
 /// App & mobile RPC:
 /// - `brigadier mockup <session>` -> list session's mockups
 /// - `brigadier mockup <session> page <mid> <key>` -> return raw HTML of an HTML option (mobile)
+/// - `brigadier mockup <session> alive <mid> <key>` -> whether a live option's server still answers
 /// - `brigadier mockup <session> send <text> --cid <cid>` -> Build's message, as `send`
 pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let session = args.get(1).map(String::as_str).unwrap_or("");
@@ -431,26 +419,22 @@ pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     match args.get(2).map(String::as_str) {
         None => Ok(json!({"ok": true, "mockups": record::all(&dir)})),
         Some("page") => {
-            let mid = args.get(3).map(String::as_str).unwrap_or("");
-            let key = args.get(4).map(String::as_str).unwrap_or("");
-            if !mid.starts_with("m-")
-                || mid.len() <= 2
-                || mid.len() > 22
-                || !mid[2..].chars().all(|c| c.is_ascii_digit())
-            {
-                return Err(io::Error::other("Invalid mockup id."));
-            }
-            if !KEYS.contains(&key) {
-                return Err(io::Error::other("Invalid option key."));
-            }
+            let (mid, key) = named(args)?;
             let file = record::files_dir(&dir, mid).join(format!("{key}.html"));
             let html = fs::read_to_string(&file)?;
             Ok(json!({"ok": true, "html": html}))
         }
-        // Build's message: never the answer to a question waiting on its own card, which stays open.
+        Some("alive") => {
+            let (mid, key) = named(args)?;
+            let mockup = record::read(&record::path(&dir, mid));
+            let alive = (mockup.as_ref().and_then(|m| m.option(key)))
+                .is_some_and(|o| o.kind == Kind::Url && gate::alive(&o.url));
+            Ok(json!({"ok": true, "alive": alive}))
+        }
+        // Build's message from older clients: as any plain message, it answers a question waiting, never queues behind it.
         Some("send") => {
             let send = [&["send".into(), session.into()], &args[3..]].concat();
-            crate::send::message(data, &send, false)
+            crate::send::message(data, &send, true)
         }
         Some(other) => Err(io::Error::other(format!(
             "Unknown mockup subcommand: {other}"

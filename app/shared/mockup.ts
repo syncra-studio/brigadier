@@ -24,6 +24,9 @@ export type Mockup = {
   viewport: MockupViewport;
   items: MockupOption[];
   at: number;
+  /** The worker that built the options in the real app, and the folder of fixtures they render from. */
+  worker?: string | null;
+  fixtures?: string | null;
   /** The thread row of this set's card, to go back to it. */
   n?: number;
   /** The option a Build message picked, from the thread. */
@@ -51,7 +54,7 @@ export function optionPicture(option: MockupOption): string | null {
 /** Plain user message sent into chat when the user clicks Build on an option. */
 export function buildOptionMessage(mockup: Mockup, option: MockupOption): string {
   const label = option.name ? `option ${option.key} (${option.name})` : `option ${option.key}`;
-  const source = option.path || option.url;
+  const source = option.path || (mockup.fixtures ? `${mockup.fixtures} (${option.url})` : option.url);
   const ref = source ? ` Reference: ${source}` : "";
   return `Build ${label} from "${mockup.title}" into the app.${ref}`;
 }

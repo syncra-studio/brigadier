@@ -101,8 +101,10 @@ into the folder since this chat started is on the map from its next start.",
                 "--why",
                 "--viewport",
                 "--recommended",
+                "--fixtures",
+                "--dir",
             ],
-            &[],
+            &["--standalone"],
         ),
         "instructions" => (
             "brigadier instructions [--json]\n\nThe user's global rule files (Claude Code's CLAUDE.md, Codex's AGENTS.md, and OpenCode's for an OpenCode agent) and this project's CLAUDE.md and AGENTS.md from its repo root down to your folder, each whole with the files it names by @path. Run it before your first step on a task and follow them as if written in your instructions.",
@@ -170,6 +172,10 @@ pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
         args[i] = match before {
             "--file" => full(&args[i], true),
             "--option" => full(&args[i], false),
+            "--dir" | "--fixtures" if here.join(&args[i]).is_dir() => {
+                here.join(&args[i]).to_string_lossy().into_owned()
+            }
+            _ if i == 1 && matches!(args[i].as_str(), "setup" | "list") => continue,
             _ if !args[i].starts_with('-') && !values.contains(&before) => full(&args[i], false),
             _ => continue,
         };
