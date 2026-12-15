@@ -48,6 +48,8 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     show: !behind,
     title: kit.title,
     backgroundColor: kit.background,
+    // Clear under its native screen, as main.ts's window.
+    ...(process.platform === "darwin" ? { transparent: true } : {}),
     titleBarStyle: "hidden",
     // The lights sit in the page's own header (device/window.tsx), on its middle line.
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 }, acceptFirstMouse: true } : {}),

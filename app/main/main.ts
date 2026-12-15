@@ -156,7 +156,7 @@ function serveUi(): void {
 }
 
 function openWindow(route = "", replay = false, near: BrowserWindow | null = null): void {
-  // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
+  // On macOS a first launch holds the window clear for the intro.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
   // a replay is the user's own press, so it stages there too. Only the first window plays it.
   const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || (!behind && mainCount() === 0));
@@ -171,7 +171,9 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     backgroundColor: hold ? introColours.clear : themeBackground,
     // Shown at its first paint, the launch screen, so an empty window never shows before it [D285].
     show: false,
-    ...(hold ? { transparent: true } : {}),
+    // Clear for the intro and under native screens (screens.ts), which needs it transparent from birth: an opaque window
+    // isn't cleared between frames, so every shadow over a screen is drawn on top of its last and darkens.
+    ...(process.platform === "darwin" ? { transparent: true } : {}),
     titleBarStyle: "hidden",
     // The lights' centre is y + 7: this puts it on the titlebar's middle line (theme's --spacing-titlebar). The
     // sidebar moves them onto the tab bar's line once it shows (traffic-lights).
