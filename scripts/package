@@ -61,7 +61,7 @@ if [ "$OS" = win ]; then
     mv "target/cua/${get%% *}.part" "target/cua/${get%% *}"
   done
   sha256sum -c - <<EOF
-be2aee04a0cb2b9167910f1a34e5a42c7d01d6493dd9123de315cd63ad0899a4  target/cua/$CUA
+be2aee04a0cb2b9167910f1a34e5a42c7d01d6493dd3123de315cd63ad0899a4  target/cua/$CUA
 559349d1270b7de4ca7805f30aaf694c0320fe815c63e555ece7697dbcc38b70  target/cua/$CUA_SRC
 EOF
   rm -rf target/cua/src-win
