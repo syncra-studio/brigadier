@@ -65,7 +65,8 @@ function AgentSignIn({ grants, fills }: { grants: number; fills: number }) {
 /** Settings › Brigadier Vault: the vault with its import and export, Agent sign-in, then Security & Autofill. */
 export function VaultPage() {
   const settings = useSettings().value;
-  const { items, grants, activity } = useLoadedVault();
+  const { items, passkeys, grants, activity } = useLoadedVault();
+  const saved = items.length + passkeys.length;
   const open = useVaultModal();
   const save = useSave();
   const close = () => setOpen(null);
@@ -89,7 +90,7 @@ export function VaultPage() {
           <SettingsRow label={VAULT_ROWS.use.label} description={VAULT_ROWS.use.description} error={save.error}>
             <Switch aria-label={VAULT_ROWS.use.label} checked={settings?.vault_enabled !== false} onCheckedChange={(next) => save.run(() => setSetting("vault_enabled", next))} />
           </SettingsRow>
-          <SettingsRow label={VAULT_ROWS.open.label} description={items.length > 0 ? `${items.length} saved · ${VAULT_ROWS.open.description}` : "Imported browser passwords and saved logins live here"}>
+          <SettingsRow label={VAULT_ROWS.open.label} description={saved > 0 ? `${saved} saved · ${VAULT_ROWS.open.description}` : "Imported browser passwords and saved logins live here"}>
             <Button variant="soft" size="sm" onClick={() => setOpen("explorer")}>
               Open Vault
             </Button>

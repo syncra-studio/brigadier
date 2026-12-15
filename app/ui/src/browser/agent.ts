@@ -65,7 +65,7 @@ export function installBrowserAgent(): void {
       if (!(tab in paused) && driverOf(tab)) agentDrive(tab, true, true).catch(holdChangeFailed);
     }
   });
-  onProfileChanged(({ tabId }) => profileChanged(tabId));
+  onProfileChanged(({ tabId, reason }) => profileChanged(tabId, reason));
 }
 
 /**
@@ -110,27 +110,28 @@ function closeAskedTab(owner: string, tab: string, keep: boolean): Result {
   return { result: keep ? "keptByUser" : "closed", tab };
 }
 
-const PROFILE_CHANGED = "profile_changed: this tab's profile was deleted, so it moved to the user's default profile. Your refs are void and what it's signed in to may differ. Nothing was done: read it again before going on, and don't assume you are still the same user on the site.";
+type Moved = "switched" | "deleted";
+const profileWords = (reason: Moved) =>
+  `profile_changed: ${reason === "switched" ? "the user switched this tab to another profile" : "this tab's profile was deleted, so it moved to the user's default profile"}. Your refs are void and what it's signed in to may differ. Nothing was done: read it again before going on, and don't assume you are still the same user on the site.`;
 
-/** The calls under way on a tab, cancelled when its profile goes. */
-const underWay = new Map<string, Set<(result: Result) => void>>();
-/** Tabs whose agent has yet to hear that the profile changed, which it hears once. */
-const moved = new Set<string>();
+/** The calls under way on a tab, each with its agent, cancelled when its profile changes. */
+const underWay = new Map<string, Map<(result: Result) => void, string>>();
+/** Tabs whose agent has yet to hear that the profile changed, and why, which it hears once. */
+const moved = new Map<string, Moved>();
 
 /**
  * A move takes tab `tab` to another profile, about to close its page. Calls under way end now, the hold goes, and the
- * agent's next call hears it once if none was under way to hear it: it mustn't carry on as someone else.
+ * agent's next call, in this turn or a later one, hears it once if none of its own was under way to hear it: it
+ * mustn't carry on as someone else.
  */
-function profileChanged(tab: string): void {
-  if (!driverOf(tab)) return;
+function profileChanged(tab: string, reason: Moved): void {
+  const driver = driverOf(tab)?.driver;
+  if (!driver) return;
   agentDrive(tab, false).catch(() => {});
   const calls = underWay.get(tab);
-  if (!calls?.size) {
-    moved.add(tab);
-    return;
-  }
-  for (const end of calls) end(failed(PROFILE_CHANGED));
-  calls.clear();
+  if (![...(calls?.values() ?? [])].includes(driver)) moved.set(tab, reason);
+  for (const end of calls?.keys() ?? []) end(failed(profileWords(reason)));
+  calls?.clear();
 }
 
 const TAKEN_BACK = "taken_back: the user took this tab back, so it's theirs now and nothing more was done. You may read it, not act in it.";
@@ -138,7 +139,7 @@ const TAKEN_BACK = "taken_back: the user took this tab back, so it's theirs now 
 /** The user took tab `tab` back from its agent [D775]: the hold goes, and what was under way there ends now. */
 export function takenBack(tab: string): void {
   agentDrive(tab, false).catch(() => {});
-  for (const end of underWay.get(tab) ?? []) end(failed(TAKEN_BACK));
+  for (const end of underWay.get(tab)?.keys() ?? []) end(failed(TAKEN_BACK));
   underWay.get(tab)?.clear();
 }
 
@@ -160,11 +161,15 @@ const activeCalls = new Map<string, number>();
 async function runCall(call: Call): Promise<Result> {
   const tab: string | null = typeof call.op.tab === "string" ? tabOf(call.op.tab) : null;
   const closes = call.op.op === "close";
-  if (tab !== null && !closes && moved.delete(tab)) return failed(PROFILE_CHANGED);
+  const change = tab !== null && !closes && driverOf(tab)?.driver === call.driver ? moved.get(tab) : undefined;
+  if (tab !== null && change) {
+    moved.delete(tab);
+    return failed(profileWords(change));
+  }
   let end: (result: Result) => void = notCancelled;
   const cancelled = new Promise<Result>((resolve) => { end = resolve; });
   // A close that makes the tab the user's cancels the other calls on it.
-  if (tab !== null && !closes) underWay.set(tab, (underWay.get(tab) ?? new Set()).add(end));
+  if (tab !== null && !closes) underWay.set(tab, (underWay.get(tab) ?? new Map()).set(end, call.driver));
   if (tab !== null) activeCalls.set(tab, (activeCalls.get(tab) ?? 0) + 1);
   try {
     return await Promise.race([perform(call), cancelled]);

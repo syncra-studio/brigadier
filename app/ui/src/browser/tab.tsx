@@ -30,6 +30,8 @@ import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
 import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
 import { BrowserAutofillButton } from "./autofill";
+import { PasskeyPrompt } from "./passkey-prompt";
+import { SavePrompt } from "./save-prompt";
 
 /**
  * A Browser tab: one page, such as the app a worker is running on localhost. The page is a <webview> in the layer
@@ -443,6 +445,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
       <PickLayer id={id} owner={owner} area={area} active={active} />
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className="browser-device flex min-h-0 w-full flex-1">
+          {active && made && <SavePrompt tab={id} anchor={area} />}
+          {active && made && <PasskeyPrompt tab={id} anchor={area} />}
           {!made &&
             (children ?? (
               <div className="m-auto p-6 text-center text-sm text-muted-foreground">

@@ -22,6 +22,7 @@ const MAX_ACTIVITY: usize = 200;
 
 mod cli;
 mod grants;
+mod passkeys;
 mod totp;
 
 pub(super) use cli::run;
@@ -81,6 +82,9 @@ struct VaultData {
     items: Vec<CredentialItem>,
     grants: Vec<CredentialGrant>,
     activity: Vec<CredentialActivity>,
+    /// Sites whose sign-ins are never offered a save, as `site_of` writes them.
+    never_save: Vec<String>,
+    passkeys: Vec<passkeys::PasskeyItem>,
 }
 
 fn vault_file(data: &Path) -> PathBuf {
@@ -367,6 +371,33 @@ pub(crate) fn save_item(data: &Path, body: &Value) -> io::Result<Value> {
         item
     })?;
     Ok(summary(&item))
+}
+
+/// What a sign-in that just worked calls for: `ignore`, `save`, or `update` with the login it changes. Never a secret.
+fn offer_check(data: &Path, body: &Value) -> io::Result<Value> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let vault = load_unlocked(data)?;
+    let site = site_of(str_of(body, "origin").unwrap_or(""));
+    let username = str_of(body, "username").unwrap_or("").trim();
+    let secret = str_of(body, "secret").unwrap_or("");
+    let same_user = |i: &CredentialItem| i.username.eq_ignore_ascii_case(username);
+    let mut logins = vault.items.iter().filter(|i| i.kind == "login");
+    // A page that names no one (a "confirm your password" step) is known by its password alone.
+    let known = logins.clone().any(|i| {
+        same_site(&site_of(&i.origin), &site)
+            && i.secret == secret
+            && (username.is_empty() || same_user(i))
+    });
+    if site.is_empty() || secret.is_empty() || known || vault.never_save.contains(&site) {
+        return Ok(json!({"ok": true, "status": "ignore", "site": site}));
+    }
+    // Only the very same host updates: a subdomain's login may be another account with the same name.
+    Ok(
+        match logins.find(|i| site_of(&i.origin) == site && same_user(i)) {
+            Some(i) => json!({"ok": true, "status": "update", "itemId": i.id, "site": site}),
+            None => json!({"ok": true, "status": "save", "site": site}),
+        },
+    )
 }
 
 /// Changes the fields `body` names on item `id`; its summary, or `None` when there's no such item.
