@@ -400,7 +400,8 @@ export const closeSearch = () => opened.set(false);
 export function GlobalSearch() {
   const { daemon, rows, projects } = useDaemon();
   // An archived worker is its parent's, no chat of its own [D3012].
-  const shown = useShown(rows)?.filter((row) => !(row.archived && row.worker));
+  const every = useShown(rows);
+  const shown = every?.filter((row) => !(row.archived && row.worker));
   const open = opened.use();
   const only = open === "commands";
   const [kept, keep] = useStored<Mode>("commander.mode", "search");
@@ -450,7 +451,7 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      commands={open ? commandsNow(shown ?? [], projects?.find((each) => each.id === inFront), spaces.list) : []}
+      commands={open ? commandsNow(every ?? [], projects?.find((each) => each.id === inFront), spaces.list) : []}
       only={only}
       onAdd={(candidate) => void addAndLand(candidate)}
     />
