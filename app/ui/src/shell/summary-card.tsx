@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
-import { threadSource, useDaemon, useRow } from "../daemon";
+import { type Row, threadSource, useDaemon, useRow } from "../daemon";
 import { useStart } from "../home/start";
 import { BackgroundCard } from "../panel/background";
 import { AttachmentsCard, type CardFile, ChangesCard, FolderChanges, summaryReady, type TouchedRepo } from "../panel/card";
@@ -11,21 +11,28 @@ import { frontBranch } from "../panel/create-pr";
 import { SourcesCard } from "../panel/card-sources";
 import { isWorking, pickRepo, useRepoPick } from "../panel/git";
 import { daemonRun } from "../session/composer";
+import { useMark } from "../session/turn";
 import { Plan } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
 import { openAttachment } from "./tab-store";
 
+/** Renders the plan card once the session has steps, matching the sidebar and Chat tab's working mark. */
+function PlanBody({ owner, row, card, className }: { owner: string; row: Row; card: string; className?: string }) {
+  const working = useMark(row, true) === "working";
+  return (
+    <section aria-label="Plan" className={cx("flex min-h-0 shrink-0 flex-col rounded-content-card p-3", card, className)}>
+      <Plan owner={owner} plan={row.plan!} working={working} />
+    </section>
+  );
+}
+
 /** The plan's own card at the side (pen ZaIZ3), on with the summary; nothing while the session has no plan. */
 export function PlanCard({ owner, card, className }: { owner: string; card: string; className?: string }) {
   const row = useRow(owner);
   if (!row?.plan?.length) return null;
-  return (
-    <section aria-label="Plan" className={cx("flex min-h-0 shrink-0 flex-col rounded-content-card p-3", card, className)}>
-      <Plan owner={owner} plan={row.plan} working={isWorking(row)} />
-    </section>
-  );
+  return <PlanBody owner={owner} row={row} card={card} className={className} />;
 }
 
 /** `owner`'s checkout as the card's Changes row shows it, and what its branch menu acts with: the card's and the
