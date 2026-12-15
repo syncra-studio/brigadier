@@ -1,10 +1,10 @@
 // The sessions list's rows (Sessions.tsx): projects, sessions and their shared styles.
-import { memo, type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useMemo, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
-import { hasBackground, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
+import { hasBackground, hueOf, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, CheckCircle, ChevronDown, ChevronRight, Folder, FolderPlus, Pin, Plus, SidebarSpinner } from "../../../app/ui/src/icons";
@@ -15,7 +15,9 @@ import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import { getProjectLogo, logoSvg, logoUri, macOf, subscribeLogos } from "./logos";
-import { spaceTintColor } from "./ground";
+
+// The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
+const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
 
 /**
  * An SVG logo as the desktop's <img> draws it, which react-native-svg doesn't on its own: a root sized but with no
@@ -33,34 +35,37 @@ function asImage(xml: string) {
  * A project's logo, as the desktop's `/project-icon/` gives it: a picked image, else one its folder has [D27]. Read from
  * the device's kept logos on the first frame (`logos.ts`), which asks the computer again once it is in.
  */
-function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
+export function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
   // A project of All's carries its computer; else the one in front's, or whichever has it.
   const mac = useSyncExternalStore(computers.subscribe, () => project && macOf(project));
   const logo = useSyncExternalStore(subscribeLogos, () => (project && mac ? getProjectLogo(mac, project) : null));
-  return logo && mac ? { kind: logo.kind, uri: logoUri(mac, logo), svg: logo.kind === "svg" ? logoSvg(mac, logo) : null } : null;
+  const svg = logo && mac && logo.kind === "svg" ? logoSvg(mac, logo) : null;
+  return logo && mac && (svg || logo.kind !== "svg") ? { uri: logoUri(mac, logo), svg } : null;
+}
+
+/** A kept logo at `size`, a project's or a space's. */
+export function LogoImage({ logo, size = spacing.iconMd }: { logo: NonNullable<ReturnType<typeof useLogo>>; size?: number }) {
+  const svg = useMemo(() => (logo.svg ? asImage(logo.svg) : null), [logo.svg]);
+  const box = [st.badge, { width: size, height: size, borderRadius: size * (radius.badge / spacing.iconMd) }];
+  if (svg) return <View style={box}><SvgCss {...svg} width={size} height={size} /></View>;
+  return <Image accessibilityIgnoresInvertColors source={{ uri: logo.uri }} style={box} resizeMode="cover" />;
 }
 
 /**
  * A project's badge, the desktop's ProjectBadge: its logo (`useLogo`), else an emoji picked in its settings, else its
  * initials on its colour, picked or from its name; no project, the chat bubble its tab shows [D62 D214].
  */
-export const ProjectBadge = memo(function ProjectBadge({ project, size }: { project: Pick<Project, "id" | "name" | "icon" | "colour"> & { mac?: string } | undefined; size?: number }) {
+export const ProjectBadge = memo(function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon" | "colour"> & { mac?: string } | undefined }) {
   const logo = useLogo(project);
-  const svg = useMemo(() => (logo?.svg ? asImage(logo.svg) : null), [logo?.svg]);
-  const [broken, setBroken] = useState<string>();
   if (!project) return <Chat className="size-icon-md" />;
-  const badge = size ? [st.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28) }] : st.badge;
-  const side = size ?? spacing.iconMd;
-  if (svg) return <View style={badge}><SvgCss {...svg} width={side} height={side} /></View>;
-  if (logo && logo.kind !== "svg" && broken !== logo.uri) return <Image accessibilityIgnoresInvertColors source={{ uri: logo.uri }} style={badge} resizeMode="cover" onError={() => setBroken(logo.uri)} />;
-  if (project.icon?.startsWith("emoji:")) return (
-    <View style={[badge, { backgroundColor: color.fill }]}>
-      <Text style={[text.base, { lineHeight: side }, size !== undefined && { fontSize: Math.round(size * 0.78) }]}>{project.icon.slice(6)}</Text>
-    </View>
-  );
+  if (logo) return <LogoImage logo={logo} />;
+  const at = project.icon?.indexOf(":") ?? -1;
+  const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
+  if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
+  const hue = TILES[project.colour ?? hueOf(project.name, TILES.length)] ?? TILES[0];
   return (
-    <View style={[badge, { backgroundColor: spaceTintColor(project) }]}>
-      <Text style={[text.badge, { color: color.tileInk }, size !== undefined && { fontSize: Math.max(9, Math.round(size * 0.45)), lineHeight: size }]} numberOfLines={1}>{projectInitials(project.name)}</Text>
+    <View style={[st.badge, { backgroundColor: hue }]}>
+      <Text style={{ ...text.badge, color: color.tileInk }}>{projectInitials(project.name)}</Text>
     </View>
   );
 });

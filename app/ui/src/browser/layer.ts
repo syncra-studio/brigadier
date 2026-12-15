@@ -37,7 +37,7 @@ declare global {
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
       onGuestShortcut(listener: (key: string) => void): void;
       answerPermission(request: number, answer: "once" | "visiting" | "never" | "dismiss"): Promise<void>;
-      openPermissionSettings(device: "camera" | "microphone" | "location"): Promise<void>;
+      openPermissionSettings(device: "camera" | "microphone" | "location" | "bluetooth"): Promise<void>;
       /** DevTools' panes and the element picker (main's browser/browserDevtools.ts), by the guest's id. */
       devtools(op: string, args: { guest: number } & Record<string, unknown>): Promise<unknown>;
       /** A profile's Chromium data (main's browser/profileStore.ts): remove, counts, clear. */
@@ -172,7 +172,6 @@ export function installTabLayer(): void {
   window.brigadierShell.onGuestShortcut(pressGuestKey);
   window.brigadierShell.onBrowserDates(recordDates);
   window.brigadierShell.onLocalCert(trustLocalCert);
-  // shortcut: no passkey notice until that section lands (guestPasskey's refusal); the passkey preload already fails a request at once.
   window.brigadierShell.onGuestSignIn(({ from, ...seen }) => {
     const page = pageOf(from);
     if (page) signInSeen(page.id, seen);

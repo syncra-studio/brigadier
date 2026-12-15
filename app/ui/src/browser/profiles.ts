@@ -1,11 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
-import { allTabs, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
-import { inSettingsWindow, toApp } from "../settings/shell";
+import { allTabs, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
+import { changeDev, devOf } from "./dev";
 import { go } from "./layer";
-import { closeBrowserPage, pageReady, reopenPage } from "./pages";
+import { browserPage, closeBrowserPage, pageReady, reopenPage } from "./pages";
+import { devToolsChanged } from "./pause";
 import { pickOff } from "./pick";
 
 /*
@@ -139,9 +141,8 @@ const pickSession = (session: string, profile: string) =>
 
 /**
  * Picks `profile` from the toolbar or a key: the tab in front reopens on it and the session's new tabs follow; other
- * tabs stay. A tab an agent drives isn't pulled from under it: a New tab opens instead, and the agent's next tabs
- * follow. A partition can't change on a live page, so the page is made again at its address. `keyboard`: the page
- * had the keyboard, and keeps it.
+ * tabs stay. A partition can't change on a live page, so the page is made again at its address; an agent working the
+ * tab keeps it and hears of the move (agent.ts). `keyboard`: the page had the keyboard, and keeps it.
  */
 export async function switchProfile(owner: string, profile: string, { keyboard = false } = {}): Promise<void> {
   if (!known(profile)) {
@@ -158,14 +159,12 @@ export async function switchProfile(owner: string, profile: string, { keyboard =
     return;
   }
   if (current === profile) return;
-  if (tab.driver) {
-    if (!tab.profile) setTabProfile(owner, tab.id, current);
-    openTab(owner, "new");
-    return;
-  }
   pickOff(tab.id);
-  profileChanged({ tabId: tab.id, from: current, to: profile });
+  profileChanged({ tabId: tab.id, from: current, to: profile, reason: "switched" });
   setTabProfile(owner, tab.id, profile);
+  // Its address now, which the tab may not have followed yet (8192: tabs.rs's URL_MAX).
+  const url = browserPage(tab.id)?.url;
+  if (url && /^https?:/i.test(url) && url.length <= 8192 && url !== tab.target) setTabUrl(owner, tab.id, url);
   reopenPage(tab.id, keyboard);
 }
 
@@ -205,7 +204,6 @@ export const tabsOn = (id: string): number => browserTabsOn(id).length;
 
 /** A profile's cookies went: its open pages show that at once, signed out. */
 export function reloadProfileTabs(id: string): void {
-  if (inSettingsWindow) return toApp("reload-profile", id);
   for (const { tab } of browserTabsOn(id)) if (pageReady(tab.id)) go(tab.id, "reload");
 }
 
@@ -213,7 +211,7 @@ export function reloadProfileTabs(id: string): void {
 export const canDelete = (id: string): boolean => allProfiles().length > 1 && id !== places.defaultId;
 
 /** A tab an agent may be working was moved to another profile. Said once per tab, before its page goes. */
-type ProfileChange = { tabId: string; from: string; to: string };
+type ProfileChange = { tabId: string; from: string; to: string; reason: "switched" | "deleted" };
 const profileChangeListeners = new Set<(change: ProfileChange) => void>();
 
 /** For the agent's side of the browser: its refs and page state don't survive the move. */
@@ -223,6 +221,9 @@ export function onProfileChanged(listener: (change: ProfileChange) => void): () 
 }
 
 function profileChanged(change: ProfileChange): void {
+  // DevTools closes while its page is still here: the page's own word of it comes too late. A pause stays until Continue.
+  if (devOf(change.tabId).devtools) flushSync(() => changeDev(change.tabId, { devtools: false }));
+  devToolsChanged(change.tabId, false);
   for (const listener of profileChangeListeners) listener(change);
 }
 
@@ -249,7 +250,7 @@ export async function deleteProfile(id: string): Promise<void> {
 function moveTabsOff(id: string): void {
   const to = defaultOf().id;
   for (const { owner, tab } of browserTabsOn(id)) {
-    profileChanged({ tabId: tab.id, from: id, to });
+    profileChanged({ tabId: tab.id, from: id, to, reason: "deleted" });
     setTabProfile(owner, tab.id, to);
     closeBrowserPage(tab.id);
   }

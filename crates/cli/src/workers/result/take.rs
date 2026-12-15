@@ -2,7 +2,7 @@
 //! next message takes those held for it [D329].
 
 use super::{Res, all, fresh, holds, path_of, unsaid, unsent, woken, write, write_ended};
-use crate::workers::{Link, link, read_json, write_json};
+use crate::workers::{Link, Record, link, read_json, record, write_json};
 use crate::{owner, queue};
 use brigadier_core::{self as core, fold::Fold, message::Message};
 use serde_json::{Value, json};
@@ -275,7 +275,7 @@ pub fn going(data: &Path, wid: &str, l: &Link, f: &Fold, direct: bool) -> bool {
         |t: &String| holds(f, t) && (woken(f, t) || !path_of(data, &l.parent, wid, t).exists());
     (reported(l, f).iter()).any(|t| match f.cids.contains_key(t) {
         true => f.turns().any(|x| &x.id == t) || held(t),
-        false => !off(data, wid, t),
+        false => !off(data, &l.parent, wid, t),
     }) || (direct && super::told::turns(f).iter().any(held))
 }
 
@@ -287,18 +287,22 @@ pub fn told(data: &Path, pid: &str, wid: &str, l: &Link) -> bool {
             path_of(data, pid, wid, t).exists()
                 && unsaid(data, l, wid, f, t, false, false).is_empty()
         }
-        false => off(data, wid, t),
+        false => off(data, pid, wid, t),
     };
     f.is_ok_and(|f| reported(l, &f).iter().all(|t| told(&f, t)))
 }
 
 /// Whether the message a turn would start with isn't on its way: removed from the worker's queue,
-/// or waiting in one the user's Stop holds. Nothing waits on it till it goes.
-fn off(data: &Path, wid: &str, turn: &str) -> bool {
+/// waiting in one the user's Stop holds, or the brief of a start that failed or was stopped before
+/// it went. Nothing waits on it till it goes.
+fn off(data: &Path, pid: &str, wid: &str, turn: &str) -> bool {
     let dir = core::session_dir(data, wid);
     let held = || queue::pending(&dir, turn) && queue::row(&dir)["paused"] == true;
     let rec = dir.join("peers/in").join(format!("{turn}.json"));
-    held() || read_json::<Value>(&rec).is_some_and(|r| r["state"] == "dropped")
+    let unsent = |r: Record| r.cid == turn && matches!(&*r.state, "failed" | "stopped");
+    held()
+        || read_json::<Value>(&rec).is_some_and(|r| r["state"] == "dropped")
+        || record(data, pid, wid).is_some_and(unsent)
 }
 
 /// A held worker the user ended before it ever ran: its one result, quiet as any the user ended,

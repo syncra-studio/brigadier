@@ -4,7 +4,7 @@ import Reanimated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from "r
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
-import { needsYou } from "../../../app/shared/rows";
+import { listedIn, needsYou } from "../../../app/shared/rows";
 import { deleteAsk, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -17,7 +17,7 @@ import { barIcon } from "../desk";
 import { haptic } from "../haptics";
 import { focus, linkOf, macNow } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
-import { computers, type Listed, type ListedProject, type ListedSpace, openThread, shown, useSessions } from "../mac/mac";
+import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
 import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
@@ -33,13 +33,6 @@ import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 import { view } from "./view";
 
-const SHOWING_KEY = "picked-computer";
-const readShowing = () => {
-  if (Link.screen) return "all";
-  try { return localStorage.getItem(SHOWING_KEY) || "all"; } catch { return "all"; }
-};
-export const showing = store(readShowing());
-showing.subscribe(() => { if (!Link.screen) try { localStorage.setItem(SHOWING_KEY, showing.get()); } catch {} });
 export function reconcileShowing(macs: readonly { pk: string }[]) {
   const pick = showing.get();
   if (pick !== "all" && !macs.some((mac) => mac.pk === pick)) showing.set("all");
@@ -298,7 +291,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     const key = `${sp.mac}:${sp.id}`;
     return {
       projects: projects.filter((p) => meta.spaceKeyOfProject(p) === key).length,
-      chats: rows.filter((r) => shown(r) && !r.project && meta.spaceKeyOfRow(r) === key).length,
+      chats: rows.filter((r) => shown(r) && !r.project && listedIn("space", r) && meta.spaceKeyOfRow(r) === key).length,
     };
   }, [projects, rows, meta]);
 

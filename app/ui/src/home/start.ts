@@ -18,7 +18,7 @@ import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { flushChips } from "../panel/chips";
 import { carryHome, CHAT, dropTabs, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
-import { prName, prPageHash, reviewChats } from "../pull-requests/route";
+import { prName, reviewChats, showPr } from "../pull-requests/route";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
@@ -64,8 +64,8 @@ export type HomeDraft = {
   existing?: string;
   /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
   review?: string;
-  /** A draft of its own's place in its project, never saved as the project's (a schedule's). */
-  place?: { project: string; workIn: WorkIn; worktree?: string; carry?: boolean };
+  /** No checkout picked here, for that project: a draft of its own's (a schedule's) only. */
+  scratch?: string;
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
@@ -125,7 +125,8 @@ const anywhere = (tab: Tab, project: string | null) => tab.kind === "new" || tab
 
 /**
  * A draft's own project picker: another project's draft, or Chats'. What's typed here goes along when that one is
- * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left.
+ * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left,
+ * but for the model picked here, which always goes along.
  */
 export async function pickHomeProject(project: string | null): Promise<void> {
   const [from, to] = [draftKey(), keyOf(project)];
@@ -134,16 +135,15 @@ export async function pickHomeProject(project: string | null): Promise<void> {
   const theirs = draftOf(to);
   // Moved on meanwhile, or Rust hasn't said what's in that one.
   if (draftKey() !== from || !theirs) return;
+  const now = draft.get();
   if (isEmpty(theirs) && there.tabs.length === 0) {
-    const now = draft.get();
     // Its model and the like go along; a chat's worktree is this project's only.
-    const own = { ...now, once: undefined };
-    kept.set(to, own);
+    kept.set(to, { ...now, once: undefined });
     moveWords(from, to);
     takeTabs(from, to, here.tabs.filter((tab) => anywhere(tab, now.project)).map((tab) => tab.id));
     draft.set({ ...now, pickedModel: undefined, accounts: undefined, once: undefined });
   }
-  setHomeDraft({ project });
+  setHomeDraft({ project, ...(now.pickedModel && { pickedModel: now.pickedModel, model: now.pickedModel }) });
 }
 
 /**
@@ -316,11 +316,11 @@ async function restore(key: string): Promise<void> {
 }
 
 export { sessionId };
-/** Where a project's session works: `base` for a new worktree, `worktree` for an existing one. */
-export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean };
+/** Where a project's session works: `base` for a new worktree, `worktree` for an existing one; `scratch`, in no checkout. */
+export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean; scratch?: boolean };
 
-const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
-  workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
+const placeArgs = ({ workIn, base, worktree, carry, scratch }: Place): string[] =>
+  scratch ? ["--scratch"] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
 
 /** What a start from the draft says of its chat, without its session id, `--cid`, `--home` and `--carry-tabs`: a schedule's `start`. */
 export function startArgs(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): string[] {
@@ -355,7 +355,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
   const kept = keepSpace(); // A new space is kept by its first chat, before the chat opens and starts in it.
-  window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
+  if (place.review) showPr(place.review); else window.location.hash = `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => void kept.then(() => runStart(entry)));
   if (!place.review) {
     carryViews(key, id);

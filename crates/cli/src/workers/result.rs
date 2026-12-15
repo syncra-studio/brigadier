@@ -406,6 +406,7 @@ pub(super) fn failed(data: &Path, pid: &str, r: &Record) {
         parent: pid.into(),
         title: r.title.clone(),
         ran: json!({"agent": r.backend, "model": r.model, "effort": r.effort}),
+        asked: r.asked.clone(),
         review: r.review.clone(),
         ..Default::default()
     };

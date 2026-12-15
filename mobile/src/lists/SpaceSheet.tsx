@@ -30,7 +30,7 @@ function LookEditor({
   space,
   onChange,
 }: {
-  space: Pick<Space, "name" | "icon" | "colour" | "intensity">;
+  space: Pick<Space, "name" | "icon" | "colour" | "intensity"> & { id?: string; mac?: string };
   onChange: (patch: Partial<Pick<Space, "icon" | "colour" | "intensity">>) => void;
 }) {
   const kind = space.icon?.startsWith("glyph:") ? "icons" : "emoji";

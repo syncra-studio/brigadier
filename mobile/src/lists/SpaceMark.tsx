@@ -5,7 +5,8 @@ import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedSt
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle } from "@expo/ui/swift-ui";
 import { accessibilityLabel, aspectRatio, frame, resizable } from "@expo/ui/swift-ui/modifiers";
-import type { Space } from "../../../app/shared/spaces";
+import { projectInitials } from "../../../app/shared/rows";
+import { INBOX, type Space } from "../../../app/shared/spaces";
 import {
   BarChart, Bell, Bolt, Bug, Chat, Code, ComposeEditSquare, Cursor, Desktop, Document, Folder, Globe, House, Key,
   Lightbulb, Moon, Nodes, Phone, Pin, Plug, Plus, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools, Tray, TrayFilled,
@@ -18,9 +19,8 @@ import { haptic } from "../haptics";
 import type { ListedProject } from "../mac/mac";
 import { color, fontWeight, opacity, shadow, space as sp } from "../theme";
 import { archived, noted, undoArchive } from "./actions";
-import { INBOX_SPACE, spaceTintColor } from "./ground";
-import { spaceLogoId } from "./logos";
-import { ProjectBadge } from "./rows";
+import { INBOX_SPACE, spaceTintColor, useInboxLook } from "./ground";
+import { LogoImage, useLogo } from "./rows";
 import { setView, type View as ListView } from "./view";
 
 export const SPACE_GLYPHS: Record<string, React.ComponentType<{ width?: number; height?: number; color?: string }>> = {
@@ -34,15 +34,37 @@ const SLOT_W = 38;
 const SLOT_GAP = 4;
 const SLOT_STEP = SLOT_W + SLOT_GAP;
 
-type Mark = Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string };
-
-export function SpaceMark({ space, size = 20 }: { space: Mark; size?: number }) {
-  const Glyph = space.icon?.startsWith("glyph:") ? SPACE_GLYPHS[space.icon.slice(6)] : undefined;
-  if (!Glyph) return <ProjectBadge project={{ ...space, id: spaceLogoId(space.id ?? "") }} size={size} />;
-  const g = Math.round(size * 0.75);
+/** A space's badge, the desktop's SpaceMark: its picked image, its emoji, one of our icons or its initials on its colour. The Inbox's
+ *  own icon is the tray (`filled` where it's the one showing); with no colour its icon stands bare, `bare` its size then. */
+export function SpaceMark({ space, size = 20, filled, bare = Math.round(size * 0.9) }: { space: Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string }; size?: number; filled?: boolean; bare?: number }) {
+  const icon = space.icon;
+  const logo = useLogo(space.id !== undefined && icon?.startsWith("image:") ? { id: space.id, icon, mac: space.mac } : undefined);
+  if (logo) return <LogoImage logo={logo} size={size} />;
+  if (icon?.startsWith("emoji:")) {
+    return (
+      <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: color.fill }]}>
+        <Text style={{ fontSize: Math.round(size * 0.78), lineHeight: size, textAlign: "center" }}>{icon.slice(6)}</Text>
+      </View>
+    );
+  }
+  const tile = spaceTintColor(space);
+  const rad = Math.round(size * 0.28);
+  const inbox = space.id === INBOX.id;
+  const Glyph = (icon?.startsWith("glyph:") ? SPACE_GLYPHS[icon.slice(6)] : undefined) ?? (inbox ? (filled ? TrayFilled : Tray) : undefined);
+  if (Glyph && inbox && space.colour == null) return <Glyph width={bare} height={bare} color={color.foreground} />;
+  if (Glyph) {
+    const g = Math.round(size * 0.62);
+    return (
+      <View style={[s.badge, { width: size, height: size, borderRadius: rad, backgroundColor: tile }]}>
+        <Glyph width={g} height={g} color={color.tileInk} />
+      </View>
+    );
+  }
   return (
-    <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: spaceTintColor(space) }]}>
-      <Glyph width={g} height={g} color={color.tileInk} />
+    <View style={[s.badge, { width: size, height: size, borderRadius: rad, backgroundColor: tile }]}>
+      <Text style={[s.initials, { fontSize: Math.max(9, Math.round(size * 0.45)) }]} numberOfLines={1}>
+        {projectInitials(space.name)}
+      </Text>
     </View>
   );
 }
@@ -97,6 +119,7 @@ export function SpaceDock({
   });
 
   const onInbox = active === INBOX_SPACE;
+  const inbox = useInboxLook();
   return (
     <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.wrap}>
       <View pointerEvents="box-none" style={s.row}>
@@ -105,7 +128,7 @@ export function SpaceDock({
             <Reanimated.View pointerEvents="none" style={[s.activePill, indicatorStyle]} />
             <Pressable
               accessibilityRole="tab"
-              accessibilityLabel="Inbox"
+              accessibilityLabel={inbox.name}
               accessibilityState={{ selected: onInbox }}
               onPress={() => {
                 if (!onInbox) haptic.select();
@@ -114,7 +137,7 @@ export function SpaceDock({
               style={({ pressed }) => [s.slot, pressed && s.slotPressed]}
             >
               <DockSlotIcon index={0} progress={progress}>
-                {onInbox ? <TrayFilled width={18} height={18} color={color.foreground} /> : <Tray width={18} height={18} color={color.foreground} />}
+                <SpaceMark space={inbox} filled={onInbox} />
               </DockSlotIcon>
               {!onInbox && inboxWaiting > 0 ? (
                 <View style={s.countBadge}>
@@ -257,6 +280,7 @@ export function ActionToasts() {
 
 const s = StyleSheet.create({
   badge: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  initials: { fontWeight: fontWeight.semibold, color: color.tileInk },
   wrap: { position: "absolute", left: 0, right: 0, bottom: 64, paddingHorizontal: sp(4), paddingBottom: sp(2) },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp(2.5) },
   pill: { flexShrink: 1, borderRadius: 999, paddingHorizontal: 5, paddingVertical: 4 },

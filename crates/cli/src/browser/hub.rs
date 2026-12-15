@@ -269,6 +269,11 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
             Err(e) => return e,
         }
     }
+    // The agent that tries a night's result never goes on in a page another left open: that may be
+    // from before the last change.
+    if w.action == "open" && crate::overnight::tries(data, me) {
+        op["anew"] = true.into();
+    }
     // `$BROWSER`'s open (core::agent's shim): a local page, and only while local links open here.
     if w.action == "open" && w.flags.contains("--dev-url") {
         let url = w.rest.first().copied().unwrap_or_default();

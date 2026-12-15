@@ -19,6 +19,7 @@ export function LevelPicker({
   held,
   onChange,
   asked,
+  select,
 }: {
   /** Going up opens its menu: the chat's /permissions [D54]. */
   asked?: number;
@@ -27,9 +28,11 @@ export function LevelPicker({
   level: PermissionLevel | null;
   held: boolean;
   onChange: (level: PermissionLevel) => void;
+  /** Drawn as a select named this, in a form's row. */
+  select?: string;
 }) {
   if (levels.length === 0) return null;
-  return <PermissionPicker value={level ?? levels[0]!} levels={levels} untrusted={held} onChange={onChange} asked={asked} />;
+  return <PermissionPicker value={level ?? levels[0]!} levels={levels} untrusted={held} onChange={onChange} asked={asked} select={select} />;
 }
 
 /**

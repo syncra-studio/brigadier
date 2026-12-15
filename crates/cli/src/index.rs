@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
-use store::{delete_text, fold_into, open_db, reset};
+use store::{delete_text, fold_into, load, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
 /// whether `index.db` is still ours, or is rebuilt from the logs.
@@ -322,8 +322,7 @@ impl Index {
                     .filter(|&(_, at)| at > sent)
                     .map(|(key, _)| key)
             );
-            // A worker's images, which its parent's thread shows too [D289].
-            row["images"] = json!(f.fold.images);
+            row["images"] = json!(f.fold.images); // a worker's images, which its parent's thread shows too [D289]
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.
             let waits = |m: &&Value| crate::peers::held::kept(&self.data, m);
             row["arriving"] = json!(e.held.1.iter().filter(waits).collect::<Vec<_>>());
@@ -352,6 +351,9 @@ impl Index {
                 &self.projects.list
             ));
             row["noteChat"] = json!(e.spec.as_ref().is_some_and(|s| s.opts.contains_key("note"))); // in its note's tab, not the sidebar [D281]
+            // The schedule whose run it is, while it's kept: a deleted one's are chats like any other.
+            let schedule = e.spec.as_ref().and_then(|s| s.opts.get("schedule"));
+            row["schedule"] = json!(schedule.filter(|id| crate::schedules::kept(&self.data, id)));
             row["limits"] = json!(f.fold.limits); // its CLI's newest usage report, for the store [D2039]
             // A summary turn's end, which `finished` leaves out: the daemon's turn-end work sees it.
             let summary = (f.fold.last.as_ref()).filter(|l| l["origin"] == "summary");
@@ -460,28 +462,6 @@ impl Index {
         }
         tx.commit()
     }
-}
-
-/// Each session's stored fold and title: where the next pass carries on from.
-fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
-    let mut q = db.prepare("SELECT id, title, folded FROM sessions")?;
-    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let mut entries = BTreeMap::new();
-    for row in rows {
-        let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
-        let done = folded
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        entries.insert(
-            id,
-            Entry {
-                done: Arc::new(done),
-                title,
-                ..Default::default()
-            },
-        );
-    }
-    Ok(entries)
 }
 
 /// `index [--cold]`: the index brought up to date, or built afresh.

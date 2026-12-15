@@ -13,7 +13,7 @@
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>This app needs access to audio capture</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>This app needs access to Bluetooth</string>
+	<string>Brigadier uses Bluetooth to connect to your phone or tablet when you sign in with a passkey QR code.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>This app needs access to Bluetooth</string>
 	<key>NSCameraUsageDescription</key>

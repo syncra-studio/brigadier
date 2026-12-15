@@ -54,8 +54,9 @@ export const newFolderId = () => fresh("f");
 /**
  * `run [...]`, each answering `{ ok, rev }` after the push:
  *   ["space", "add", <Space json>, <project id>...]   made, those projects moved in
- *   ["space", "edit", id, <partial Space json>]
+ *   ["space", "edit", id, <partial Space json>]          the Inbox's look too, by its id
  *   ["space", "order", id...]                 ["space", "delete", id]
+ *   ["space", "icon", id]                     its picked image, for the phone: `{ ok, icon: { kind, data } | null }`
  *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
  *   ["space", "fold", <project id>, "on" | "off"]            a project's group, closed or open
  *   ["folder", "add", <{ id, name, live? } & FolderSpot json>, <chat id>...]     made holding those chats;
@@ -68,11 +69,14 @@ export const newFolderId = () => fresh("f");
  */
 export type SpacesReply = { ok: true; rev: number } | { ok: false; error: string };
 
-/** What the app holds of them, as the list frames carry it. */
-export type SpacesHeld = { spaces: Space[]; folders: Folder[] };
+/** The Inbox as it looks till its settings change it: the app's tray, with no colour. Its id is never a space's. */
+export const INBOX: Space = { id: "all", name: "Inbox" };
 
-/** A list frame's `spaces` and `folders` are each the whole list whenever one changed, the first frame's always. */
+/** What the app holds of them, as the list frames carry it. `inbox`: the Inbox's look; none from an older daemon. */
+export type SpacesHeld = { spaces: Space[]; inbox?: Space; folders: Folder[] };
+
+/** A list frame's `spaces`, `inbox` and `folders` are each whole whenever one changed, the first frame's always. */
 export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): SpacesHeld {
-  if (!frame.spaces && !frame.folders) return held;
-  return { spaces: (frame.spaces as Space[] | undefined) ?? held.spaces, folders: (frame.folders as Folder[] | undefined) ?? held.folders };
+  if (!frame.spaces && !frame.inbox && !frame.folders) return held;
+  return { spaces: (frame.spaces as Space[] | undefined) ?? held.spaces, inbox: (frame.inbox as Space | undefined) ?? held.inbox, folders: (frame.folders as Folder[] | undefined) ?? held.folders };
 }

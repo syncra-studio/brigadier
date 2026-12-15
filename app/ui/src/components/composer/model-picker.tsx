@@ -99,8 +99,8 @@ export function ModelPicker({
     <Popover
       open={open}
       onOpenChange={(next, details) => {
-        // The Switch confirm takes the focus without closing it.
-        if (details.reason === "focus-out") return;
+        // The Switch confirm takes the focus without closing it. Cancelled, or the popover takes it as shut and misses the next click outside.
+        if (details.reason === "focus-out") return details.cancel();
         if (next) setOpen(true);
         else close(details.reason === "escape-key");
       }}

@@ -38,7 +38,7 @@ pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
 pub(crate) use line::live as live_line;
 pub(crate) use plan::{plan_gone, plan_held};
-pub(crate) use task::{at, elsewhere, plan};
+pub(crate) use task::{elsewhere, plan};
 
 use super::{Link, git, link, records, refuse, result, write_json};
 use crate::{owner, routing};

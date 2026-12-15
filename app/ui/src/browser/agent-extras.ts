@@ -104,7 +104,10 @@ export async function runFillSecret(
   if (error) return failed(error);
   const sentAt = Number((answer as { sentAt?: unknown } | null)?.sentAt ?? started);
   const left = await settled(tab, sentAt, op.submit === true);
-  return readPage(left);
+  const after = await readPage(left);
+  if ((answer as { partial?: unknown } | null)?.partial !== "username") return after;
+  const note = "Only the username was filled: this page asks for the password on its next step. Go on to it, then fill again.";
+  return { ...after, note: [after.note, note].filter(Boolean).join(" ") };
 }
 
 export function sameAddress(a: string | undefined, b: string): boolean {

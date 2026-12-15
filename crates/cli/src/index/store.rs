@@ -3,6 +3,7 @@
 use super::{Entry, Row, row};
 use brigadier_core::{self as core, Folded};
 use rusqlite::{Connection, params};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -217,4 +218,26 @@ pub(super) fn fold_into(
         Err(err) => e.error = Some(err.to_string()),
     }
     Ok(())
+}
+
+/// Each session's stored fold and title: where the next pass carries on from.
+pub(super) fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
+    let mut q = db.prepare("SELECT id, title, folded FROM sessions")?;
+    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let mut entries = BTreeMap::new();
+    for row in rows {
+        let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
+        let done = folded
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        entries.insert(
+            id,
+            Entry {
+                done: Arc::new(done),
+                title,
+                ..Default::default()
+            },
+        );
+    }
+    Ok(entries)
 }

@@ -63,13 +63,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   },
   focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
   openChat: (session: string) => ipcRenderer.send("device-window-chat", session),
-  // Settings' own window (settings-window.ts): opened at a route and row, told where to go next, and its asks of the app.
-  openSettings: (open: { route: string; row?: string; view?: string }) => ipcRenderer.send("open-settings", open),
-  onSettingsOpen: (listener: (open: { route: string; row?: string; view?: string }) => void) => {
-    const heard = (_event: unknown, open: { route: string; row?: string; view?: string }) => listener(open);
-    ipcRenderer.on("settings-open", heard);
-    return () => void ipcRenderer.off("settings-open", heard);
-  },
+  // A device's window asks something of the app (main.ts's toMain).
   toMain: (command: string, args?: string[]) => ipcRenderer.send("to-main", command, args),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
@@ -188,6 +182,10 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   devtools: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:devtools", op, args),
   profiles: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:profiles", op, args),
   browserImport: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:browser-import", op, args),
+  logins: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:logins", op, args),
+  onGuestLogin: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-login", (_event, details) => listener(details)),
+  passkeys: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:passkeys", op, args),
+  onGuestPasskey: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-passkey", (_event, details) => listener(details)),
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),

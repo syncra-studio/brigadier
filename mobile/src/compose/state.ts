@@ -38,7 +38,7 @@ const NO_LOST: readonly ToLost[] = [];
 /** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
-/** Words a card puts in a session's composer, or takes back out of it (the morning card's Change to this). */
+/** Words a card puts in a session's composer, or takes back out of it (the morning's Change to this). */
 export const wordsInto = store<{ id: string; put?: string; take?: string } | null>(null);
 /** The field once a card's words are put above what's typed, or taken out where they still are; null when nothing changes. */
 export const withWords = (typed: Draft["parts"], given: { put?: string; take?: string }): Draft["parts"] | null =>

@@ -33,12 +33,12 @@ import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
 import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeOver } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
-import { NightReady, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
+import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
 export type { Runner } from "../../../shared/session/run";
-import { COMPOSER_WORDS, forgetQueued, messageTo, NIGHT_WORDS, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
+import { COMPOSER_WORDS, forgetQueued, messageTo, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
 import { VoiceInput } from "./voice";
 export { failure };
 export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "run", args }, resolve));
@@ -396,7 +396,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         <>
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
-          {!worker && <NightReady id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} />
           <QueueCard
             items={items}
@@ -413,7 +412,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
             onMove={move}
           />
-          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking" ? (round) => <StartNight id={id} label={NIGHT_WORDS.startNow} {...round} /> : undefined} />
+          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
       above={<SessionApprovals id={id} run={run} source={source} />}

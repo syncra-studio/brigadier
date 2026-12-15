@@ -12,7 +12,6 @@ import { Primary } from "./vault-modals";
 
 const DAY = 86_400_000;
 const PLATFORM = window.brigadier?.platform;
-const MAC = PLATFORM === "darwin";
 
 function when(atMs: number | undefined): string {
   if (atMs === undefined) return "Not imported yet";
@@ -104,7 +103,7 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
       <p className="text-xs text-quiet-foreground">
         {PLATFORM === "win32" ? `Close ${source.name} first. ` : `${source.name} can stay open while importing. `}
         Your computer may ask you to allow access to its saved data.{" "}
-        {MAC ? "Passkeys aren't copied: they stay on your device, and on this Mac they can't be used here yet." : "Passkeys aren't copied: they stay on your device and work here when a site asks."}
+        Passkeys aren't copied: use them from your phone, or save a new one in Brigadier Vault, when a site asks.
       </p>
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel}>

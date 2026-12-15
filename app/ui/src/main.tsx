@@ -16,13 +16,13 @@ import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
 import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
-import { prPageOf, reviewChats } from "./pull-requests/route";
+import { prInPane, prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf } from "./scheduled/route";
-import { morningPageOf } from "./overnight/route";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { Chat } from "./icons";
+import { cx } from "./components/cx";
 import { EmptyState } from "./components/empty-state";
 import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -52,18 +52,18 @@ import { TabBar } from "./shell/tab-bar";
 import { HOME } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
 import { FakeCaption, TitlebarNav } from "./shell/titlebar";
-import { loadSettings } from "./settings/api";
+import { loadSettings, useSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { appPlace, inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
+import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { tintOf } from "./sidebar/row";
+import { spaceTint } from "./sidebar/space-mark";
 import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
-import { draftSpace, heldIntensity, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
-import { INBOX } from "./sidebar/space";
+import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { Library, useLibrary } from "./sidebar/library";
+import { type DrawPulls, PrCards } from "./sidebar/library-pages";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
@@ -73,12 +73,10 @@ import { installLinks } from "./browser/links";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default: m.PrCards })));
 const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
 const ScheduledPage = lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage })));
-const MorningPage = lazy(() => import("./overnight/morning-page").then((m) => ({ default: m.MorningPage })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
@@ -88,20 +86,24 @@ const onHash = (listener: () => void) => {
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and Settings is a
-// window of its own, so the main window never opens on either.
+// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and a night's morning.
 if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
-if (window.location.hash === "#accounts" || (!inSettingsWindow && window.location.hash.startsWith("#settings"))) window.location.hash = "";
+if (/^#(accounts$|morning)/.test(window.location.hash)) window.location.hash = "";
+// A link to a Settings page opens its sheet over New chat; the hash is dropped without a hashchange, which would close it.
+const linked = settingsPageOf(window.location.hash);
+if (linked !== null) {
+  history.replaceState(null, "", location.pathname + location.search);
+  openSettingsRoute(linked);
+}
 // A project's settings were a page; they're a dialog now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
-// The Settings window's routes aren't the main window's to reopen on.
-window.addEventListener("hashchange", () => window.location.hash.startsWith("#settings") || localStorage.setItem("route", window.location.hash));
+window.addEventListener("hashchange", () => localStorage.setItem("route", window.location.hash));
 
 function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
   // Pull Requests, Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
-  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null;
+  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
   const under = onSheet ? appPlace() : hash;
   const open = under.startsWith("#thread/") ? decodeURIComponent(under.slice("#thread/".length)) : null;
   // Its last page, held while it fades out.
@@ -110,6 +112,7 @@ function App() {
   // Rust's rows, with the sessions Home is still starting [D30].
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
+  const inPane = prInPane.use();
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
@@ -176,30 +179,34 @@ function App() {
   const prs = prPageOf(sheetHash.current);
   const notes = notesPageOf(sheetHash.current);
   const scheduled = scheduledPageOf(sheetHash.current);
-  const morning = morningPageOf(sheetHash.current);
-  // The PR picked with its review chat floating over it [D237].
-  const chat = prs ? chats[prs] : undefined;
-  // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
-  const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
+  // A PR's review chat. Before the rows are read it's taken as live, so a send in that moment can't start a second one.
+  const liveOf = (pr: string | null) => {
+    const chat = pr ? chats[pr] : undefined;
+    return chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
+  };
+  // The list [D243], and the PR picked with its review chat floating over it [D237], on the sheet and in the Library.
+  const pulls: DrawPulls = (pr, shown = true) => {
+    const chat = liveOf(pr);
+    return (
+      <PrCards current={pr}>
+        {pr && (
+          <Suspense fallback={<main className="page-card flex-1" />}>
+            <PrPage key={pr} target={pr} chat={chat}>
+              {shown && (chat ? <SessionThread id={chat} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={pr} />)}
+            </PrPage>
+          </Suspense>
+        )}
+      </PrCards>
+    );
+  };
   const sheet = (
-    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : morning !== null ? "Morning summary" : "Notes"} page>
+    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : "Notes"} page>
       <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
           {prs !== null ? (
-            // The list [D243], and the PR picked.
-            <PrCards current={prs}>
-              {prs && (
-                <Suspense fallback={<main className="page-card flex-1" />}>
-                  <PrPage key={prs} target={prs} chat={live}>
-                    {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
-                  </PrPage>
-                </Suspense>
-              )}
-            </PrCards>
+            pulls(prs)
           ) : notes !== null ? (
             <NotesPage open={notes || null} />
-          ) : morning !== null ? (
-            <MorningPage focused={morning} />
           ) : (
             scheduled !== null && <ScheduledPage picked={scheduled} />
           )}
@@ -207,16 +214,16 @@ function App() {
       </div>
     </Sheet>
   );
-  // One thread is open at a time: a review chat's in the sheet leaves the chat under it undrawn.
+  // One thread is open at a time: a review chat's, on the sheet or in the Library, leaves the chat under it undrawn.
   if (open !== null) {
     return (
-      <Shell hash={hash} active={open} rows={rows} sheet={sheet}>
-        {!(onSheet && live) && <SessionThread id={open} rows={rows} offline={daemon === null} />}
+      <Shell hash={hash} active={open} rows={rows} sheet={sheet} pulls={pulls}>
+        {!liveOf(onSheet ? prs : inPane) && <SessionThread id={open} rows={rows} offline={daemon === null} />}
       </Shell>
     );
   }
   return (
-    <Shell hash={hash} active={null} rows={rows} sheet={sheet}>
+    <Shell hash={hash} active={null} rows={rows} sheet={sheet} pulls={pulls}>
       <Home>
         <HomeDraft />
       </Home>
@@ -227,7 +234,7 @@ function App() {
 // The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
 // launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both.
-function Shell({ hash, active, rows, sheet, children }: { hash: string; active: string | null; rows: Row[] | undefined; sheet: ReactNode; children: ReactNode }) {
+function Shell({ hash, active, rows, sheet, pulls, children }: { hash: string; active: string | null; rows: Row[] | undefined; sheet: ReactNode; pulls: DrawPulls; children: ReactNode }) {
   const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -241,9 +248,10 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   const draft = draftSpace.use();
   const old = projects?.find((project) => project.id === kept);
   const space = kept === ALL ? ALL : draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
-  const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
-  const held = heldIntensity.use();
-  const intensity = held && held.id === here?.id ? held.intensity : here?.intensity;
+  const here = space === ALL ? seen.inbox : draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  // Space settings show the look they'd keep.
+  const edited = editedSpace.use();
+  const worn = edited && edited.id === here?.id ? edited : here;
   // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
   useEffect(() => void (listed && projects && space !== kept && setSpaceHere(space)), [listed, projects, space, kept]);
   const setSpace = setSpaceHere;
@@ -275,11 +283,12 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
   const home = active === null;
-  useWindowShows(active, here?.name ?? INBOX, home ? "New chat" : titled?.title || "Untitled");
+  useWindowShows(active, here?.name ?? "", home ? "New chat" : titled?.title || "Untitled");
   // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const { pane } = useLibrary();
+  const inPane = prInPane.use();
   return (
     <div
       className="fixed inset-0"
@@ -288,7 +297,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-intensity={here ? (intensity ?? undefined) : undefined} data-library={pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
@@ -304,10 +313,10 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} pulls={pulls} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null} />
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || Boolean(inPane)} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour opens and closes the Library. */}
@@ -359,6 +368,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   const state = useThread();
   const sending = useSending(id);
   const sides = useSidePending(id);
+  const full = useSettings().value?.thread_width === "full";
   const arriving = useArriving(id, answeringSource);
   const picking = useModelPick(id);
   const line =
@@ -375,7 +385,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
           {missing ? (
             <EmptyState variant="centered" icon={Chat} title="This conversation isn’t available" detail="Brigadier has no conversation by this name. Pick another in the sidebar." className="m-auto" />
           ) : (
-            <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${offline ? "opacity-disabled" : ""}`}>
+            <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", full && "reading-full", offline && "opacity-disabled")}>
               {/* A load error leaves the thread's place empty: its notice and Retry are on the composer's rail. */}
               {/* Fresh for each session [D490], keyed apart from the composer beside it: React loses one of two siblings sharing a key, and its rows stay on screen. */}
               <DrawBoundary key={`thread:${id}`} summary="This conversation couldn’t be shown" className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">
@@ -428,8 +438,8 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   );
 }
 
-// View › Add project… and File › Open Folder… (⇧⌘O) [D165], the main window's.
-if (!inSettingsWindow) listenToMenu();
+// View › Add project… and File › Open Folder… (⇧⌘O) [D165].
+listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();
 // The Review diff's engine loads at idle, so the first diff opened draws at once (the old app's warmCode).
@@ -437,14 +447,14 @@ void import("./review/diff-view").then((view) => view.warmReview());
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
-if (Screen || inSettingsWindow || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
+if (Screen || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
 
 // The platform the window is drawn for, which the `win:` styles read [new-design].
 if (window.brigadier) document.documentElement.dataset.platform = window.brigadier.platform;
 // A device's own window (D57) is that device alone: no tabs layer, and never agents' browser calls.
 const deviceWindow = new URLSearchParams(location.search).get("device");
 // The browser's pages, under the app, and the agents' calls on them.
-if (window.brigadier && !deviceWindow && !inSettingsWindow) {
+if (window.brigadier && !deviceWindow) {
   installTabLayer();
   installBrowserAgent();
 }
@@ -456,12 +466,6 @@ createRoot(document.getElementById("root")!).render(
       <Suspense>
         <Screen />
       </Suspense>
-    ) : inSettingsWindow ? (
-      <>
-        <SettingsWindow />
-        <Toaster className="top-titlebar pt-2" />
-        <ImageViewerHost />
-      </>
     ) : deviceWindow ? (
       <>
         <DeviceWindowPage device={deviceWindow} />
@@ -477,6 +481,7 @@ createRoot(document.getElementById("root")!).render(
         <Splash />
         <GlobalSearch />
         <ExtensionsSheet />
+        <SettingsSheet />
         <AddProjectSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />

@@ -2,6 +2,7 @@ import { type ComponentType, lazy, type ReactNode, Suspense, useEffect, useLayou
 
 import { useSidebar } from "../components/sidebar";
 import type { OpenNote } from "../notes/route";
+import { prInPane } from "../pull-requests/route";
 import { ExtensionsInside } from "../settings/plugins-sheet";
 import { closesPlace, takeOpens } from "./in-place";
 import { spring, SPRINGS } from "./motion";
@@ -19,10 +20,12 @@ function early<P extends object>(load: () => Promise<ComponentType<P>>) {
     return <Page {...props} />;
   };
 }
-const PrCards = early(() => import("../pull-requests/list").then((m) => m.PrCards));
+export const PrCards = early(() => import("../pull-requests/list").then((m) => m.PrCards));
 const NotesPage = early(() => import("../notes/page").then((m) => m.NotesPage));
 const ScheduledPage = early(() => import("../scheduled/page").then((m) => m.ScheduledPage));
 
+/** The Pull requests page with `pr` open ("" for none), its review chat drawn only while `shown`. */
+export type DrawPulls = (pr: string, shown?: boolean) => ReactNode;
 export type PagePane = "pulls" | "scheduled" | "notes" | "extensions";
 
 /**
@@ -63,10 +66,10 @@ export function KeptPanes<P extends string>({ panes, pane, children }: { panes: 
 
 /**
  * Pull requests, Scheduled, Notes and Extensions in the Library's pane: the page their sheet shows, in place. What it
- * picks stays in the pane while it shows (in-place.ts); anything that goes elsewhere (a chat, a pull request's review)
- * leaves the Library.
+ * picks stays in the pane while it shows (in-place.ts), a pull request with its review chat too; anything that goes
+ * elsewhere (a chat's own page) leaves the Library.
  */
-export function PagePaneView({ pane, shown }: { pane: PagePane; shown: boolean }) {
+export function PagePaneView({ pane, shown, pulls }: { pane: PagePane; shown: boolean; pulls: DrawPulls }) {
   const { library, setLibrary } = useSidebar();
   const here = library && shown;
   useEffect(() => {
@@ -79,7 +82,7 @@ export function PagePaneView({ pane, shown }: { pane: PagePane; shown: boolean }
   return (
     <div className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 ps-3 py-2.5">
       <Suspense fallback={null}>
-        {pane === "pulls" ? <PrCards current="" /> : pane === "scheduled" ? <Scheduled here={here} /> : pane === "notes" ? <Notes here={here} /> : <Extensions here={here} />}
+        {pane === "pulls" ? <Pulls here={here} draw={pulls} /> : pane === "scheduled" ? <Scheduled here={here} /> : pane === "notes" ? <Notes here={here} /> : <Extensions here={here} />}
       </Suspense>
     </div>
   );
@@ -91,6 +94,17 @@ function useTaken<T>(page: Parameters<typeof takeOpens>[0], here: boolean, first
   const set = (next: T) => setTo(() => next);
   useEffect(() => (here ? takeOpens(page, set) : undefined), [here, page]);
   return [to, set];
+}
+
+function Pulls({ here, draw }: { here: boolean; draw: DrawPulls }) {
+  const [pr] = useTaken("pulls", here, "");
+  // Before the paint: the chat under the Library gives way to a review chat here, and comes back as it goes.
+  useLayoutEffect(() => {
+    if (!here) return;
+    prInPane.set(pr);
+    return () => prInPane.set(null);
+  }, [here, pr]);
+  return draw(pr, here);
 }
 
 function Scheduled({ here }: { here: boolean }) {

@@ -39,7 +39,7 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
     case "approval":
       return <ApprovalRow item={item} turn={turn} />;
     case "question":
-      return <QuestionRow item={item} turn={turn} />;
+      return <QuestionRow item={item} />;
     case "childAgent":
       return <SubagentRow items={batch ?? [item]} />;
     case "compaction":

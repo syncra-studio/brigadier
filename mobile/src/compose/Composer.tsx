@@ -372,7 +372,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       />
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
-  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, asked, queue });
+  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue });
   const railRows = rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>);
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
