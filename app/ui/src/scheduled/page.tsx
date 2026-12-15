@@ -35,6 +35,9 @@ import { deleteSchedule, dismissFailed, rereadScheduled, runSchedule, setSchedul
 
 const STARTER_ICONS = [ListBullets, Bug, Branch, Globe, BarChart, Eye];
 
+/** One function for good: a new one each render would scroll the list back to the picked row every time. */
+const reveal = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
+
 /**
  * The Scheduled page, laid out as Notes: the schedules in a list card, then the chosen one, its form, or the starters
  * while there are none. `here` is the Library's, whether its pane shows; a hidden one leaves New schedule to the sheet.
@@ -45,7 +48,7 @@ export function ScheduledPage({ picked, here = true }: { picked: string; here?: 
   const now = useNow();
   const waiting = useWaitingRuns();
   const [query, setQuery] = useState("");
-  const [folded, setFolded] = useStored<string[]>("scheduled.folded", []);
+  const [folded, setFolded] = useStored<string[]>("scheduled.sections.folded", []);
   // Kept, hidden, while another schedule is looked at, so nothing typed is lost.
   const [form, setForm] = useState<Seed | null>(null);
   const [made, setMade] = useState("");
@@ -105,7 +108,7 @@ export function ScheduledPage({ picked, here = true }: { picked: string; here?: 
               <NavSection key={title} title={title} open={!folded.includes(title)} onOpenChange={(on) => setFolded(on ? folded.filter((each) => each !== title) : [...folded, title])}>
                 <NavList>
                   {list.map((each) => (
-                    <li key={each.id} ref={each.id === picked ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}>
+                    <li key={each.id} ref={each.id === picked ? reveal : undefined}>
                       <NavRow title={whenWords(each.when, now)} aria-current={each === chosen ? "page" : undefined} onClick={() => openScheduled(each.id)}>
                         <span aria-hidden className="flex w-icon-md shrink-0 justify-center">
                           <span className={cx("size-1.5 rounded-capsule", each.on ? "bg-group-green" : "bg-fill-active")} />
