@@ -31,6 +31,17 @@ const guestPasswordsPath = path.join(__dirname, "guestPasswords.js");
 /** The partitions main has named for a profile: the only sessions a guest may have. */
 const profileSessions = new Set<string>();
 
+/** Electron's own agent, naming Brigadier and Electron. */
+let appAgent = "";
+
+/** Pages see plain Chrome, its version reduced as Chrome's is: sites treat an "Electron" or "Brigadier" agent as an
+ * embedded app, and Google drops an imported or active session when UA/Client-Hints contradict [D728]. The fallback, not a
+ * session's agent: service and shared workers only take this one. Before ready, so every session starts with it. */
+export function usePlainAgent(): void {
+  appAgent = app.userAgentFallback;
+  app.userAgentFallback = appAgent.replace(/ (Electron|Brigadier)\/\S+/g, "").replace(/Chrome\/(\d+)[\d.]*/, "Chrome/$1.0.0.0");
+}
+
 /** Before the window opens, so its page's will-attach-webview is guarded. `origin` is the app's page. */
 export function installBrowserHost(origin: string): void {
   refuseUnsafeSwitches();
@@ -51,11 +62,6 @@ export function installBrowserHost(origin: string): void {
   const ephemeralSessions = new WeakSet<Electron.Session>();
   const configureProfileSession = (created: Electron.Session, ephemeral: boolean) => {
     applyPermissionPolicy(created);
-    // Pages see plain Chrome: sites treat an "Electron" or "Brigadier" agent as an embedded app, and Google drops an
-    // imported or active session when UA/Client-Hints contradict [D728].
-    const agent = created.getUserAgent();
-    const cleanAgent = agent.replace(/ (Electron|Brigadier)\/\S+/g, "");
-    created.setUserAgent(cleanAgent);
     // Only send the untouched Electron UA on fresh, unauthenticated Google sign-in pages — NEVER on cookie-bearing
     // sessions or background RotateCookies/ListAccounts/CheckCookie endpoints, which triggers GAIA revocation.
     created.webRequest.onBeforeSendHeaders({ urls: ["https://accounts.google.com/*"] }, ({ url, requestHeaders }, done) => {
@@ -63,7 +69,7 @@ export function installBrowserHost(origin: string): void {
       const hasSession = /\b(SID|__Secure-1PSID|__Secure-3PSID|LSID|__Host-1PLSID)=/.test(cookie);
       const isSignInPath = /^https:\/\/accounts\.google\.com\/(v3\/signin|signin|o\/oauth2|ServiceLogin|InteractiveLogin)/i.test(url);
       if (!hasSession && isSignInPath) {
-        done({ requestHeaders: { ...requestHeaders, "User-Agent": agent } });
+        done({ requestHeaders: { ...requestHeaders, "User-Agent": appAgent } });
         return;
       }
       done({ requestHeaders });
@@ -113,8 +119,8 @@ export function installBrowserHost(origin: string): void {
       preferences.sandbox = true;
       preferences.webSecurity = true;
       preferences.allowRunningInsecureContent = false;
-      // The app's own page shows PDFs (main.ts); a web page's plugins stay off.
-      preferences.plugins = false;
+      // Chromium's PDF viewer, the only plugin there is.
+      preferences.plugins = true;
     });
   });
 

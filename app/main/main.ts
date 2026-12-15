@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { attachmentFile, noteImage, PLAIN, projectLogo, sentRaster } from "./assets";
 
-import { installBrowserHost } from "./browser/browserHost";
+import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
@@ -62,6 +62,7 @@ const shortcuts: { id: string; keys: string[] }[] = JSON.parse(readFileSync(path
 const keysOf = (id: string) => shortcuts.find((shortcut) => shortcut.id === id)!.keys[0];
 
 app.setName(APP_NAME);
+usePlainAgent();
 // Windows ties notices and the taskbar's badge to the app by this id [D2].
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -191,7 +192,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      // The browser's pages are <webview>s of this page, guarded by browser/browserHost.ts; plugins: the page's own PDF viewer, never a webview's [D146].
+      // The browser's pages are <webview>s of this page, guarded by browser/browserHost.ts; plugins: the page's own PDF viewer [D146].
       webviewTag: true, plugins: true,
     },
   });

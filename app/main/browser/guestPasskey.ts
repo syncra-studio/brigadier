@@ -1,7 +1,7 @@
-// Passkeys on every page (browserHost.ts lets it into subframes): Electron has no chooser of its own, so the page's
-// `navigator.credentials` comes here, and goes on to main (browserPasskeys.ts), which names the site itself and asks
-// the user. What the page gets back is built to look like the browser's own answer. Nothing here is trusted: a page
-// can change all that runs beside it, and learns nothing by it.
+// Passkeys on every page, and in a frame its page lets use them (browserHost.ts lets it into subframes): Electron has no
+// chooser of its own, so the page's `navigator.credentials` comes here, and goes on to main (browserPasskeys.ts), which
+// names the site itself and asks the user. What the page gets back is built to look like the browser's own answer. Nothing
+// here is trusted: a page can change all that runs beside it, and learns nothing by it.
 import { contextBridge, ipcRenderer } from "electron";
 
 type Answer = { response?: any; error?: { name: string; message: string }; native?: true };
@@ -12,7 +12,8 @@ function allowed(create: boolean): boolean {
   return featurePolicy?.allowsFeature(`publickey-credentials-${create ? "create" : "get"}`) ?? window.top === window;
 }
 
-contextBridge.executeInMainWorld({
+// A frame that may not ask keeps the browser's own, which refuses by itself.
+if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
   func: (ask: (id: number, create: boolean, options: string) => Promise<Answer>, cancel: (id: number) => void) => {
     const credentials = navigator.credentials;
     // None on a page that isn't secure.
