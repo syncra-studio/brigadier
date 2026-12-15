@@ -321,7 +321,7 @@ function Shell({ hash, active, rows, sheet, pulls, children }: { hash: string; a
           rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} pulls={pulls} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null || inPane !== null} />
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null || Boolean(inPane)} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour opens and closes the Library. */}
