@@ -16,10 +16,15 @@ pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
 
-/// The line a conversation is compacted or reborn at, after a turn ends: 150k tokens (or 60% of a
-/// smaller window) for deterministic skeleton renewal; 200k / 70% for the legacy note.
-/// `BRIGADIER_REBIRTH_AT` overrides it for drills.
-pub fn threshold(window: Option<u64>) -> u64 {
+/// Where agent `b`'s chats renew under skeleton renewal, in tokens: at a clean lull, and at the line.
+fn lines(b: &str) -> (u64, u64) {
+    crate::adapters::get(b).map_or(crate::adapters::RENEW_AT, |a| a.renew_at())
+}
+
+/// The line a conversation on agent `b` is compacted or reborn at, after a turn ends: its adapter's
+/// (115k by default, or 60% of a smaller window) for deterministic skeleton renewal; 200k / 70% for
+/// the legacy note. `BRIGADIER_REBIRTH_AT` overrides it for drills.
+pub fn threshold(b: &str, window: Option<u64>) -> u64 {
     if let Some(at) = std::env::var("BRIGADIER_REBIRTH_AT")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -27,16 +32,17 @@ pub fn threshold(window: Option<u64>) -> u64 {
         return at;
     }
     if crate::handoff::skeleton::on() {
-        return window.map_or(150_000, |w| (w / 10 * 6).min(150_000));
+        let at = lines(b).1;
+        return window.map_or(at, |w| (w / 10 * 6).min(at));
     }
     window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
-/// past the line: ~195k (never above 85% of a smaller window) for skeleton renewal, or 1.2 × line
-/// (never above 90%) for legacy mode.
-pub fn ceiling(window: Option<u64>) -> u64 {
-    let t = threshold(window);
+/// past the line: the line plus 45k (never above 85% of a smaller window) for skeleton renewal, or
+/// 1.2 × line (never above 90%) for legacy mode.
+pub fn ceiling(b: &str, window: Option<u64>) -> u64 {
+    let t = threshold(b, window);
     if crate::handoff::skeleton::on() {
         let c = (t + 45_000).max(t / 5 * 6);
         return window.map_or(c, |w| c.min(w / 20 * 17));
@@ -55,8 +61,7 @@ fn idle_renew_ms() -> u64 {
         .unwrap_or(IDLE_RENEW_MS)
 }
 
-/// Soft ceiling for lull renewal (150k default, the line itself, or 45% of a smaller window; at 85k
-/// an Opus drill renewed three times as often and cost a quarter more for the same recall); disabled when
+/// Soft ceiling for lull renewal (its adapter's, 85k by default, or 45% of a smaller window); disabled when
 /// `BRIGADIER_REBIRTH_AT` is set unless `BRIGADIER_LULL_AT` is also set.
 fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
     if !crate::handoff::skeleton::on() {
@@ -72,10 +77,12 @@ fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
         return None;
     }
     let c = f.context.clone().unwrap_or_default();
-    let w = c["window"]
-        .as_u64()
-        .or_else(|| listed(spec, f, backend(spec, f), None));
-    Some(w.map_or(150_000, |w| (w * 45 / 100).min(150_000)))
+    let b = backend(spec, f);
+    let (w, at) = (
+        c["window"].as_u64().or_else(|| listed(spec, f, b, None)),
+        lines(b).0,
+    );
+    Some(w.map_or(at, |w| (w * 45 / 100).min(at)))
 }
 
 /// True when the session is at a clean quiescence point between tasks: no live subagents/wakes,
@@ -252,12 +259,8 @@ pub fn reading(was: Option<&Value>, item: &Value) -> Value {
 
 /// The renewal line of the conversation's window, as the fold last read it.
 pub fn line(spec: &Spec, f: &Fold) -> u64 {
-    let c = f.context.clone().unwrap_or_default();
-    threshold(
-        c["window"]
-            .as_u64()
-            .or_else(|| listed(spec, f, backend(spec, f), None)),
-    )
+    let (c, b) = (f.context.clone().unwrap_or_default(), backend(spec, f));
+    threshold(b, c["window"].as_u64().or_else(|| listed(spec, f, b, None)))
 }
 
 /// The renewal line a fresh conversation on `to` starts under, on `model` where one was picked:
@@ -266,7 +269,7 @@ pub fn line_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> u64 {
     let runs = as_run(spec, f, to, None).model;
     match to == backend(spec, f) && model.is_none_or(|m| runs.as_deref() == Some(m)) {
         true => line(spec, f),
-        false => threshold(listed(spec, f, to, model)),
+        false => threshold(to, listed(spec, f, to, model)),
     }
 }
 

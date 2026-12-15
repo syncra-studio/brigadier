@@ -182,6 +182,9 @@ impl Adapter for Claude {
     fn confirm_ms(&self) -> u64 {
         30_000
     }
+    fn renew_at(&self) -> (u64, u64) {
+        control::RENEW_AT
+    }
 
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();

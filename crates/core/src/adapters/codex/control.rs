@@ -140,7 +140,8 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     // rebirth comes first, and its own catches one turn that keeps growing [D7, D31].
     // A summary turn has none: it compacts only at its model's own limit.
     if !spec.opts.contains_key("summary") {
-        open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling(None).into();
+        open["config"]["model_auto_compact_token_limit"] =
+            crate::rebirth::ceiling("codex", None).into();
     }
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
     open["config"]["tools.update_plan.enabled"] = crate::rebirth::todo().into();
