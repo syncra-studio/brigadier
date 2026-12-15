@@ -36,6 +36,7 @@ import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
+import { Problem } from "../thread/CardParts";
 export function Composer({ id, onHeight }: { id: string; onHeight?: (height: number) => void }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
@@ -373,6 +374,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
   const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, asked, queue });
+  // A send given back while a card hides the field: why shows on the rail, its words wait under the card.
+  const railed = cards && error && items.length === 0 ? [...rail, <Problem key="error" error={error} onDismiss={() => setError(null)} style={st.problem} />] : rail;
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
@@ -441,8 +444,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               setTo({ id: target.id, name: target.name ?? target.label });
             }}
           />
-        ) : rail.length > 0 ? (
-          <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
+        ) : railed.length > 0 ? (
+          <Glass style={st.rail}>{railed.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}

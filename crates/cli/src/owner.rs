@@ -124,11 +124,13 @@ pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
             {
                 thread::sleep(Duration::from_millis(20));
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(silent(e, "Try again in a moment.")),
         }
     };
     if matches!(req["op"].as_str(), Some("input" | "spawn")) && !req["parts"]["a2ui"].is_null() {
-        let ping = conn.call(&json!({"op": "ping"}))?;
+        let ping = conn
+            .call(&json!({"op": "ping"}))
+            .map_err(|e| silent(e, "Try again in a moment."))?;
         if let Err(why) = crate::a2ui::guard(&dir, &mut req, &ping) {
             return Ok(
                 json!({"ok": false, "result": "refused", "error": "widget_action",
@@ -136,7 +138,24 @@ pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
             );
         }
     }
-    conn.call(&req)
+    // A frozen host still reads what it was sent once it runs again.
+    let next = if req["op"] == "ping" {
+        "Try again in a moment."
+    } else {
+        "It may still act on this, so check before trying again."
+    };
+    conn.call(&req).map_err(|e| silent(e, next))
+}
+
+/// A host that gave no answer, in plain words and what to do `next`, its kind kept; a host's own refusal as it is.
+fn silent(e: io::Error, next: &str) -> io::Error {
+    match e.kind() {
+        io::ErrorKind::Other => e,
+        kind => io::Error::new(
+            kind,
+            format!("Brigadier on your computer isn't responding. {next}"),
+        ),
+    }
 }
 
 /// The host's ping, none when no host holds the session: a refusal, or a host holding it that
@@ -151,7 +170,7 @@ pub fn ping(data: &Path, id: &str) -> io::Result<Option<Value>> {
 /// After a call to its host `failed`: the session's lock, proof no host owns it, held till dropped
 /// so none starts meanwhile. A host that holds it, or a lock that can't be taken, is an error.
 pub fn unowned(data: &Path, id: &str, failed: &io::Error) -> io::Result<fs::File> {
-    let refused = || io::Error::other(format!("its host runs but can't be reached: {failed}"));
+    let refused = || io::Error::other(failed.to_string());
     take_lock(&session_dir(data, id).join("owner.lock"))?.ok_or_else(refused)
 }
 

@@ -2,8 +2,8 @@
 import { type Given, type PendingQuestion, withMessage } from "../../../app/shared/cards";
 import { answering, send } from "./answers";
 
-/** An answer per question (undefined still open, null skipped), and the marks and words on the one shown. */
-export type Kept = { at: number; answers: (Given | undefined)[]; marked: number[]; typed: string };
+/** An answer per question (undefined still open, null skipped), and the marks and words on the one shown. `build`: Build's message, once put among them. */
+export type Kept = { at: number; answers: (Given | undefined)[]; marked: number[]; typed: string; build?: string };
 /** By `keptKey`, so leaving the thread and coming back finds the card as it was. */
 export const kept = new Map<string, Kept>();
 export const FRESH: Kept = { at: 0, answers: [], marked: [], typed: "" };
@@ -36,7 +36,7 @@ export const openCards = new Map<string, { question: PendingQuestion; show: () =
 /**
  * Build's message as the open card's answer, in its open question, with the answers already given, as the desktop's
  * `answerWith`: a plain send would end the card with the message alone. False with no card to take it. Refused, the
- * card comes back as it was; `onStale`: the card closed first, so the message answered nothing.
+ * card comes back with the message in its field; `onStale`: the card closed first, so the message answered nothing.
  */
 export function answerWith(session: string, message: string, onStale: () => void): boolean {
   const card = openCards.get(session);
@@ -50,15 +50,21 @@ export function answerWith(session: string, message: string, onStale: () => void
   const pick = picks.get(key);
   if (pick !== undefined) {
     picks.delete(key);
-    now = { at, answers: question.items.map((_, i) => (i === at ? pick : now.answers[i])), ...restored(item, pick) };
+    now = { ...now, at, answers: question.items.map((_, i) => (i === at ? pick : now.answers[i])), ...restored(item, pick) };
     kept.set(key, now);
   }
-  const { answers, typed, marked } = now;
+  const { answers, typed, marked, build } = now;
+  // A refused Build's message is already among them: this one takes its place.
+  const bare = (given: Given) => (build && typeof given === "string" ? given.replace(build, "").trim() || null : given);
   // The shown question as it stands: its words, else its marks, else its pick (a refused one comes back with no words), as the desktop's `current`.
   const given = answers[at];
-  const shown = typed.trim() || markedLabels(item, marked) || (!item.multiSelect && item.options.some((option) => option.label === given) ? given! : null);
-  const standing = question.items.map((_, i) => (i === at ? shown : (answers[i] ?? null)));
-  void sendAnswers(session, question, withMessage(standing, answers, at, message), onStale).then(() => {
+  const shown = bare(typed.trim() || markedLabels(item, marked) || (!item.multiSelect && item.options.some((option) => option.label === given) ? given! : null));
+  const standing = question.items.map((_, i) => (i === at ? shown : bare(answers[i] ?? null)));
+  const sent = withMessage(standing, answers, at, message);
+  // Kept as it went, the message in its field and what's open still open, for a refusal to bring back; taken, `sendAnswers` drops it.
+  const slot = sent.findIndex((each, i) => each !== standing[i]);
+  kept.set(key, { at: slot, answers: sent.map((each, i) => (answers[i] === undefined ? undefined : each)), ...restored(question.items[slot]!, sent[slot]!), build: message });
+  void sendAnswers(session, question, sent, onStale).then(() => {
     if (answering.get().get(session)?.get(question.id)?.error !== undefined) card.show();
   });
   return true;
