@@ -37,7 +37,9 @@ pub fn ensure(data: &Path, spec: &Spec) -> io::Result<()> {
         match wire::connect(&dir.join("s"), Duration::from_secs(2)) {
             Ok(_) if lock_held(&dir.join("owner.lock")) => return Ok(()),
             Err(e) if Instant::now() > deadline => {
-                return Err(io::Error::other(format!("host did not answer: {e}")));
+                return Err(io::Error::other(
+                    silent(e, "Try again in a moment.").to_string(),
+                ));
             }
             _ => thread::sleep(Duration::from_millis(20)),
         }

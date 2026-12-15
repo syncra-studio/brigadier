@@ -179,6 +179,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const going = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) => {
     const sub: Sub = { draft: { parts: field.current?.parts() ?? [], attachmentIds: [...files.tileIds] }, rev: revOf(id), chips: sent };
     const pulled = editing.current;
+    // Why the last one didn't go; this one brings its own if it's refused.
+    setError(null);
     files.sent(into ? [] : sub.draft.parts); // Its tabs are its agent's before it goes [D775].
     if (!into) send(pulled, sub);
     take();
