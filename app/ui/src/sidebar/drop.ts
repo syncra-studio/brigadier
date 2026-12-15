@@ -6,6 +6,7 @@ import { pinProject } from "../projects/projects";
 import { pin, place } from "./actions";
 import type { Entry } from "./folders";
 import { held, ROW_DRAG } from "./row";
+import { grab, land } from "./motion";
 import { editFolder, moveFolder, putInFolder } from "./spaces";
 import type { SessionRow } from "./words";
 import type { Folder } from "../../../shared/spaces";
@@ -108,9 +109,11 @@ export function useDropZones(all: SessionRow[]): DropZone {
       onDragOver: (event: DragEvent<HTMLElement>) => {
         const id = taken(event);
         if (!id) return;
-        event.preventDefault();
         // The innermost level takes it.
         event.stopPropagation();
+        // Over itself there's nowhere to go: no line, and let go it flies back.
+        if (grab.el?.contains(event.target as Node)) return show(null);
+        event.preventDefault();
         const head = (event.target as Element).closest<HTMLElement>("[data-folder-head]");
         const folder = head?.parentElement;
         if (!pinning && head && folder?.parentElement === event.currentTarget && folder.dataset.folderId !== id && folder.dataset.live === undefined) {
@@ -129,13 +132,16 @@ export function useDropZones(all: SessionRow[]): DropZone {
         show({ zone, before: next ? (next.dataset.rowId ?? next.dataset.folderId ?? next.dataset.groupId!) : null, y });
       },
       onDragLeave: (event: DragEvent) => !event.currentTarget.contains(event.relatedTarget as Node) && drop?.zone === zone && show(null),
-      onDrop: (event: DragEvent) => {
+      onDrop: (event: DragEvent<HTMLElement>) => {
         if (!drop || drop.zone !== zone) return;
         event.stopPropagation();
         show(null);
         const project = event.dataTransfer.getData(PROJECT_DRAG);
         const id = event.dataTransfer.getData(ROW_DRAG) || project || event.dataTransfer.getData(FOLDER_DRAG);
         const dropped = all.find((each) => each.id === id);
+        const list = event.currentTarget;
+        const key = CSS.escape(id);
+        land(() => list.querySelector<HTMLElement>(`[data-row-id="${key}"], [data-folder-id="${key}"], [data-group-id="${key}"]`), event);
         if (zone === "groups") {
           if (dropped) pin(dropped, false);
           else if (project) void pinProject(view.projects!.find((each) => each.id === project)!, false);

@@ -29,7 +29,7 @@ import { lay, Slide, snoozedOpen } from "./slide";
 import { ALL, finished, type Space, TopPill } from "./space";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, keepDraft, namingSpace, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
-import { nextMove, press, spring, SPRINGS } from "./motion";
+import { nextMove, press, rowMove, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
@@ -212,7 +212,7 @@ export function AppSidebar({
   );
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
-  // Rows moving to their place or coming in inside the active space, on the row spring; not as the space changes.
+  // Rows moving to their place or coming in inside the active space; not as the space changes.
   const spots = useRef<{ id: string; tops: Map<string, number> } | null>(null);
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
@@ -220,7 +220,7 @@ export function AppSidebar({
     const was = spots.current?.id === current.id && spots.current.tops.size > 0 ? spots.current.tops : null;
     const tops = new Map<string, number>();
     // A folder opening or closing moves them its own way, once.
-    const motion = nextMove.how ?? spring(SPRINGS.row);
+    const motion = nextMove.how ?? rowMove();
     nextMove.how = undefined;
     // Each row, and each folder's and group's own row.
     for (const row of el.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
