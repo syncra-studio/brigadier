@@ -16,9 +16,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const HELP: &str = "brigadier preview [--json]
-brigadier preview <name> -- <command> [--json]
-brigadier preview <name> --restart [-- <command>]
-brigadier preview <name> [--stop]
+brigadier preview <name> [--restart] [--json] [-- <command>]
+brigadier preview <name> --stop
 
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
@@ -91,7 +90,13 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     }
     // Alone: this worktree's previews, yours and other sessions', each how it is [D23].
     if command.is_empty() && flags.iter().all(|f| f == "--json") {
-        return Ok(list(dir));
+        let mut v = list(dir);
+        if has("--json")
+            && let Some(v) = v.as_object_mut()
+        {
+            v.remove("text");
+        }
+        return Ok(v);
     }
     let name = flags.first().filter(|n| !n.starts_with('-'));
     let valid = |n: &&String| {

@@ -1,7 +1,7 @@
 // Numbered pin annotations on a mockup frame or Compare card — exact look and behaviour of
 // Brigadier's mockup Annotate layer: ghost pin under the pointer, click drops a numbered teardrop
 // pin with its floating "Add a comment…" pill, and clicking any pin opens it to edit or delete.
-import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -58,6 +58,7 @@ export function PinLayer({
   }, []);
 
   if (!annotating && draft) setDraft(null);
+  if (!annotating && hover) setHover(null);
 
   const local = (event: ReactPointerEvent) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -83,10 +84,13 @@ export function PinLayer({
         annotating
           ? (event) => {
               const p = local(event);
-              setHover(pointIn(p, p));
+              // Over a note or a pin there's nothing to drop.
+              setHover(event.target === event.currentTarget ? pointIn(p, p) : null);
             }
           : undefined
       }
+      // A click here leaves the typing in the open note.
+      onMouseDown={(event) => event.preventDefault()}
       onPointerLeave={annotating ? () => setHover(null) : undefined}
       onPointerDown={
         annotating
@@ -141,7 +145,7 @@ export function PinLayer({
         );
       })}
 
-      {draft && <Marker at={draft} number={pins.length + 1} label="New comment" selected />}
+      {draft && <Marker at={draft} number={pins.length + 1} label="New comment" selected fresh />}
       {annotating && hover && !draft && !editing && <Marker at={hover} label="" ghost />}
 
       {draft && (
@@ -207,6 +211,7 @@ function Marker({
   label,
   selected = false,
   ghost = false,
+  fresh = false,
   onClick,
 }: {
   at?: { x: number; y: number };
@@ -214,11 +219,14 @@ function Marker({
   label: string;
   selected?: boolean;
   ghost?: boolean;
+  /** Not saved yet, so it stays out of pictures, as its note does. */
+  fresh?: boolean;
   onClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
   const className = cx(
     "mockup-at absolute flex size-mockup-marker shrink-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin transition-transform duration-150 ease-enter motion-reduce:transition-none",
     selected && "scale-105",
+    fresh && "in-data-mockup-shot:opacity-0",
     ghost ? "pointer-events-none opacity-70" : "pointer-events-auto",
     onClick && "cursor-pointer hover:scale-105",
   );
@@ -286,7 +294,18 @@ function NoteBox({
   const stop = {
     onPointerUp: (event: ReactPointerEvent) => event.stopPropagation(),
     onPointerDown: (event: ReactPointerEvent) => event.stopPropagation(),
+    onMouseDown: (event: ReactMouseEvent) => event.stopPropagation(),
     onClick: (event: ReactMouseEvent) => event.stopPropagation(),
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onCancel();
+    },
+    // One note is open at a time: another card's takes its place.
+    onBlur: ({ currentTarget, relatedTarget }: ReactFocusEvent) => {
+      const next = relatedTarget?.closest("[data-slot=mockup-note]");
+      if (next && next !== currentTarget) onCancel();
+    },
   };
 
   if (!editing) {
@@ -299,7 +318,7 @@ function NoteBox({
           event.preventDefault();
           save();
         }}
-        className="note-at pointer-events-auto absolute z-20 flex h-mockup-note-input w-mockup-note cursor-auto items-center gap-2 rounded-capsule bg-popover py-2 ps-4 pe-2 text-foreground shadow-mockup-control"
+        className="note-at pointer-events-auto absolute z-20 flex in-data-mockup-shot:opacity-0 h-mockup-note-input w-mockup-note cursor-auto items-center gap-2 rounded-capsule bg-popover py-2 ps-4 pe-2 text-foreground shadow-mockup-control"
       >
         <input
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- opens right after the user drops a pin
@@ -308,12 +327,6 @@ function NoteBox({
           placeholder="Add a comment…"
           value={text}
           onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              onCancel();
-            }
-          }}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
         {text.trim() && (
@@ -334,7 +347,7 @@ function NoteBox({
       {...stop}
       data-slot="mockup-note"
       {...placed}
-      className="note-at pointer-events-auto absolute z-20 flex h-mockup-note-edit w-mockup-note cursor-auto flex-col overflow-hidden rounded-xl bg-popover text-foreground shadow-mockup-control"
+      className="note-at pointer-events-auto absolute z-20 flex in-data-mockup-shot:opacity-0 h-mockup-note-edit w-mockup-note cursor-auto flex-col overflow-hidden rounded-xl bg-popover text-foreground shadow-mockup-control"
     >
       <textarea
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- opens right after the user clicks a pin
@@ -347,10 +360,6 @@ function NoteBox({
             event.preventDefault();
             event.stopPropagation();
             save();
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onCancel();
           }
         }}
         className="min-h-0 flex-1 resize-none bg-transparent px-4 pt-3 text-sm outline-none"
