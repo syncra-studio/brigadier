@@ -14,7 +14,7 @@ import { addSchedule, type Given, runSchedule } from "./store";
 import { ready, usePicking, WhenPicker, whenOf } from "./when";
 
 /** Home's composer's Schedule, the moon's twin beside it: how often and when, then Schedule. Nothing starts now. With no prompt yet it only says, in its tip, to write one. */
-export function ScheduleChip({ enabled, onSchedule }: { enabled: boolean; onSchedule: (when: When) => void }) {
+export function ScheduleChip({ enabled, from, onSchedule }: { enabled: boolean; from?: string | null; onSchedule: (when: When) => void }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = usePicking();
   const go = () => {
@@ -38,6 +38,7 @@ export function ScheduleChip({ enabled, onSchedule }: { enabled: boolean; onSche
       </Tooltip>
       <PopoverContent side="top" align="end" className="flex w-96 flex-col gap-3 p-3" onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && (event.preventDefault(), go())}>
         <WhenPicker value={picked} onChange={setPicked} />
+        {from && <p className="truncate text-xs text-muted-foreground">{W.from(from)}</p>}
         <Button className="self-end" disabled={!ready(picked)} onClick={go}>
           {W.schedule}
           <Kbd>↵</Kbd>

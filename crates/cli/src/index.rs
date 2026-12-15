@@ -351,7 +351,9 @@ impl Index {
                 &self.projects.list
             ));
             row["noteChat"] = json!(e.spec.as_ref().is_some_and(|s| s.opts.contains_key("note"))); // in its note's tab, not the sidebar [D281]
-            row["schedule"] = json!(e.spec.as_ref().and_then(|s| s.opts.get("schedule"))); // the schedule whose run it is
+            // The schedule whose run it is, while it's kept: a deleted one's are chats like any other.
+            let schedule = e.spec.as_ref().and_then(|s| s.opts.get("schedule"));
+            row["schedule"] = json!(schedule.filter(|id| crate::schedules::kept(&self.data, id)));
             row["limits"] = json!(f.fold.limits); // its CLI's newest usage report, for the store [D2039]
             // A summary turn's end, which `finished` leaves out: the daemon's turn-end work sees it.
             let summary = (f.fold.last.as_ref()).filter(|l| l["origin"] == "summary");

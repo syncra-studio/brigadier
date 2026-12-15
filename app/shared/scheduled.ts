@@ -32,6 +32,8 @@ export const SCHEDULE_WORDS = {
   days: "Days",
   noCheckout: "No checkout",
   noCheckoutTip: "Each run works in an empty folder of its own, with no copy of the project.",
+  /** Under Home's when: where its runs work, as the picker beside it speaks of the chat's. */
+  from: (branch: string) => `Each run works in a new copy of ${branch}.`,
   /** The form's line on Ask. */
   asks: "On Ask, a run stops at its first edit or command and waits for you.",
   /** The raised hand on a schedule. */

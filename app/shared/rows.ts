@@ -70,7 +70,7 @@ export type Row = {
   local?: boolean;
   /** A note's side chat: shown in its note's tab, never as a row, a notice or in the Dock's count [D281]. */
   noteChat?: boolean;
-  /** The schedule whose run it is, by id; null for any other chat. */
+  /** The schedule whose run it is, by id; null for any other chat, a deleted schedule's runs too. */
   schedule?: string | null;
   /** The session it was forked from, which its row sits under [D48]. */
   forkOf?: string | null;
@@ -322,6 +322,13 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
 
 /** Its row sits in the sidebar's "Needs you" group: waiting on you, or failed [D79]. */
 export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.mark === "amber";
+
+/**
+ * Whether a chat is listed in the Inbox, or in its space. A schedule's run is its schedule's, not one of the chats: only
+ * a pinned one is in both, one that needs you in the Inbox, and one in a folder or, of a project, waiting in its space.
+ */
+export const listedIn = (at: "inbox" | "space", row: Pick<Row, "schedule" | "pinned" | "mark" | "project" | "within">, within = row.within): boolean =>
+  !row.schedule || Boolean(row.pinned) || (at === "inbox" ? needsYou(row) : Boolean(within) || (row.project !== null && row.mark === "needs"));
 
 /** Whether a session (or its workers) has live background processes or monitorings. */
 export const hasBackground = (row: Pick<Row, "state" | "background" | "watches" | "workerBg">): boolean =>

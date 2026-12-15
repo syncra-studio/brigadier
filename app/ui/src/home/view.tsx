@@ -99,6 +99,8 @@ type HomeProps = {
   focus?: number;
   /** Home's Schedule beside the moon: the draft as a schedule, `done` once it's made, which empties the field. */
   onSchedule?: (text: string, parts: string | undefined, when: When, done: () => void) => void;
+  /** The branch a schedule's runs start from, which its popover says. */
+  scheduleFrom?: string | null;
   /** A draft of its own in a form (New schedule): the composer alone, no Send; the form's button calls this. */
   submit?: { current: (() => void) | null };
 };
@@ -204,7 +206,7 @@ export function HomeView(props: HomeProps) {
   // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
   const slim = !props.review;
   const night = props.level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
-  const chip = props.onSchedule && <ScheduleChip enabled={!empty} onSchedule={(when) => send(field.current?.parts() ?? [], when)} />;
+  const chip = props.onSchedule && <ScheduleChip enabled={!empty} from={props.scheduleFrom} onSchedule={(when) => send(field.current?.parts() ?? [], when)} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
       <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />

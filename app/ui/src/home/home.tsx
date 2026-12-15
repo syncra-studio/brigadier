@@ -289,6 +289,9 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const level = pick ?? agent?.level ?? undefined;
   useEffect(() => mine?.onLevel(level), [level]);
   const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry, scratch };
+  // Home's Schedule saves what New schedule does, a branch: the one picked here or the picked worktree's, else the default.
+  const onBranch = workIn === "existing" ? repo.info?.worktrees.find((each) => each.path === worktree)?.branch : workIn === "worktree" ? base : null;
+  const from = onBranch ?? repo.info?.default ?? repo.info?.current ?? null;
 
   return (
     <>
@@ -343,11 +346,12 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         focus={draft.focus}
         onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
         // Home's own draft as a schedule: it empties as a send does, and nothing starts now.
-        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, when, done) => model && !accountBlocked && scheduleDraft({ name: "", when, start: startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
+        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, when, done) => model && !accountBlocked && scheduleDraft({ name: "", when, start: startArgs(id ?? null, { workIn: "worktree", base: from, worktree: null }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
           keepDraft(daemonRun, key, EMPTY_DRAFT);
           setHomeDraft({ overnight: undefined });
           done();
         })}
+        scheduleFrom={project ? from : null}
         submit={mine?.submit}
       />
       <SetUpAgentDialog

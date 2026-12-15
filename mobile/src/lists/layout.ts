@@ -2,7 +2,7 @@
 // - Inbox: pinned chats on top (no heading), Needs you, Working, Quiet, collapsible Snoozed, collapsible Archived, + New chat.
 // - Space: quiet + New chat row (with Add project), pinned chats/folders/projects on top (no PINNED heading), subtle hairline divider,
 //   then loose "Chats" group (when any) and each Project directly as a top-level collapsible group (no PROJECTS heading, no "No chats" clutter, no Archived clutter).
-import { isHelper, needsYou } from "../../../app/shared/rows";
+import { isHelper, listedIn, needsYou } from "../../../app/shared/rows";
 import { archivedOf, deleting } from "../../../app/shared/session/actions";
 import type { Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
@@ -110,7 +110,7 @@ export function buildSlides({
     { key: INBOX_SPACE, space: null, waiting: rows.filter((r) => shown(r) && !r.snoozed && needsYou(r)).length },
     ...spaceList.map((s) => {
       const key = `${s.mac}:${s.id}`;
-      return { key, space: s, waiting: rows.filter((r) => shown(r) && !r.snoozed && needsYou(r) && spaceKeyOfRow(r) === key).length };
+      return { key, space: s, waiting: rows.filter((r) => shown(r) && !r.snoozed && needsYou(r) && listedIn("space", r) && spaceKeyOfRow(r) === key).length };
     }),
   ];
 
@@ -149,7 +149,7 @@ export function buildSlideSections(
 
   const visible = rows.filter((row) => shown(row) && show(row));
   const active = visible.filter((row) => !row.snoozed);
-  const snoozed = visible.filter((row) => row.snoozed).sort((a, b) => a.snoozed! - b.snoozed!);
+  const snoozed = visible.filter((row) => row.snoozed && listedIn("inbox", row)).sort((a, b) => a.snoozed! - b.snoozed!);
   const archived = archivedOf(rows.filter((row) => !deleting(row) && show(row)));
   const away = pc !== "all" ? everyRows.filter((row) => row.mac !== pc && connectedSet.has(row.mac) && shown(row) && needsYou(row)).sort(byTime) : [];
 
@@ -181,8 +181,9 @@ export function buildSlideSections(
 
   // --- INBOX SLIDE (matches desktop slide.tsx:125-160) ---
   if (!slideSpace) {
-    const pinned = active.filter((row) => row.pinned).sort(byPin);
-    const rest = active.filter((row) => !row.pinned);
+    const inbox = active.filter((row) => listedIn("inbox", row));
+    const pinned = inbox.filter((row) => row.pinned).sort(byPin);
+    const rest = inbox.filter((row) => !row.pinned);
     const needs = rest.filter(needsYou).sort(byTime);
     const working = rest.filter((row) => !needsYou(row) && row.mark === "working").sort(byTime);
     const quiet = rest.filter((row) => !needsYou(row) && row.mark !== "working").sort(byTime);
@@ -205,7 +206,7 @@ export function buildSlideSections(
   }
 
   // --- SPACE SLIDE (exact desktop slide.tsx:161-188 + groups.tsx — NO PINNED/PROJECTS headers, NO "No chats", NO Archived) ---
-  const inSpaceRows = active.filter((r) => meta.spaceKeyOfRow(r) === slideKey);
+  const inSpaceRows = active.filter((r) => listedIn("space", r) && meta.spaceKeyOfRow(r) === slideKey);
   const inSpaceProjects = projects.filter((p) => !v.hidden.includes(`${p.mac}:${p.id}`) && meta.spaceKeyOfProject(p) === slideKey);
   const inSpaceFolders = folders.filter((f) => f.mac === slideSpace.mac && f.space === slideSpace.id);
 

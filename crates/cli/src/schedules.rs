@@ -488,3 +488,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     })?;
     Ok(reply(&read(data)?))
 }
+
+/// Whether schedule `id` is still there; a list that can't be read says yes.
+pub fn kept(data: &Path, id: &str) -> bool {
+    read(data).map_or(true, |saved| saved.schedules.iter().any(|s| s.id == id))
+}

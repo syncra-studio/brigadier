@@ -8,8 +8,7 @@ import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
 import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
-import { needsYou } from "../../../shared/rows";
-import { useIsRun } from "../scheduled/store";
+import { listedIn } from "../../../shared/rows";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
@@ -133,25 +132,21 @@ export function AppSidebar({
     const all = shown ?? NO_ROWS;
     return projects.filter((project) => !leaving.has(project.id)).map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }));
   }, [shown, projects, leaving]);
-  const isRun = useIsRun();
   // The Inbox, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
-  // A schedule's runs stay on its page, but for one pinned; the Inbox has those that need you too, a space those put in
-  // a folder or that its Scheduled folder says wait for you.
   const slides = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
     const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
     const hidden = (row: SessionRow) => row.project !== null && !listed.some((each) => each.id === row.project);
-    const own = (row: SessionRow) => !isRun(row) || row.pinned;
     return [
-      { id: ALL, rows: all.filter((row) => own(row) || needsYou(row)) },
+      { id: ALL, rows: all.filter((row) => listedIn("inbox", row)) },
       ...(draft ? [...seen.list, draft] : seen.list).map((each) => ({
         id: each.id,
         space: each,
         projects: listed.filter((project) => seen.ofProject(project) === each.id),
-        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id && (own(row) || seen.within(row) || (row.project !== null && row.mark === "needs"))),
+        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id && listedIn("space", row, seen.within(row))),
       })),
     ];
-  }, [shown, everyProject, seen, draft, isRun]);
+  }, [shown, everyProject, seen, draft]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
   const current = slides[spaceAt]!;
@@ -169,7 +164,7 @@ export function AppSidebar({
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   const snoozeOpen = snoozedOpen.use();
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, isRun, snoozeOpen)), [slides, active, more, seen, isRun, snoozeOpen]);
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);

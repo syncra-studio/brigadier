@@ -33,9 +33,9 @@ export const snoozedOpen = store(false);
 
 /**
  * A slide's sorted parts and its keyboard order, top to bottom as drawn; the Inbox's Snoozed in it while `open`. In
- * a space a schedule's run (`isRun`) is its schedule's, not a chat here, unless pinned or put in a folder.
+ * a space a waiting run is marked by the Scheduled folder, not listed, unless pinned or put in a folder.
  */
-export function lay(each: Space, active: string | null, more: string[], seen: Spaces, isRun: (row: SessionRow) => boolean, open = false): Lay {
+export function lay(each: Space, active: string | null, more: string[], seen: Spaces, open = false): Lay {
   const sorted = each.rows.toSorted(byLastSend);
   const chats = sorted.filter((row) => row.pinned).toSorted(byPin);
   if (!each.space) {
@@ -52,7 +52,7 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
     ];
     return { sections, snoozed, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), groups: [], order: [...chats, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
   }
-  const rest = sorted.filter((row) => !row.pinned && (!isRun(row) || seen.within(row)));
+  const rest = sorted.filter((row) => !row.pinned && (!row.schedule || seen.within(row)));
   // A pinned folder leaves its list, however deep, its chats with it.
   const folders: FolderEntry[] = [];
   const nested = (project: string | null) => pluck(nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project), folders);

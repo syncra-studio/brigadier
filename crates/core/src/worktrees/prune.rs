@@ -268,7 +268,12 @@ pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
     let current = git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
     let default = git(
         repo,
-        &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+        &[
+            "symbolic-ref",
+            "--quiet",
+            "--short",
+            "refs/remotes/origin/HEAD",
+        ],
     )
     .ok();
     let format = "--format=%(refname:lstrip=2)%00%(upstream:short)%00%(upstream:track)";

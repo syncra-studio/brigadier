@@ -4,7 +4,7 @@ import Reanimated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from "r
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
-import { needsYou } from "../../../app/shared/rows";
+import { listedIn, needsYou } from "../../../app/shared/rows";
 import { deleteAsk, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -300,7 +300,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     const key = `${sp.mac}:${sp.id}`;
     return {
       projects: projects.filter((p) => meta.spaceKeyOfProject(p) === key).length,
-      chats: rows.filter((r) => shown(r) && !r.project && meta.spaceKeyOfRow(r) === key).length,
+      chats: rows.filter((r) => shown(r) && !r.project && listedIn("space", r) && meta.spaceKeyOfRow(r) === key).length,
     };
   }, [projects, rows, meta]);
 
