@@ -5,7 +5,8 @@ import { loopback } from "./mockupCheck";
  * Where a note's pin is on a live mockup, as its page scrolls. The page is another origin's, so the app can't read its
  * scroll: main runs one fixed, read-only script in that frame alone. `at` answers the thing at a point as an `anchor`
  * the app hands back unread, and the point's `rest`, its place before any scrolling, as the saved picture shows it.
- * `anchors` answers each one's point now, null while it's out of sight, once that isn't `last` or a second went by.
+ * `anchors` answers each one's point now, null while it's out of sight or under something solid, once that isn't
+ * `last` or a second went by.
  */
 type Point = [number, number];
 type Ask = { at: Point; settle?: boolean } | { anchors: string[]; last: (Point | null)[] };
@@ -94,6 +95,20 @@ const SCRIPT = `(async (ask) => {
     return { anchor, rest: restOf(element, x, y) };
   }
 
+  // Whether a thing paints a solid colour: a picture, a gradient or a see-through colour doesn't count.
+  const solid = (element) => {
+    const color = getComputedStyle(element).backgroundColor;
+    let alpha = /^rgba|\\//.test(color) ? parseFloat(color.split(/[,/]/).at(-1)) : 1;
+    for (let at = element; at && alpha; at = up(at)) alpha *= getComputedStyle(at).opacity;
+    return alpha >= 0.9;
+  };
+  const stuck = (element, inside) => {
+    for (let at = element; at && at !== inside; at = up(at)) if (/sticky|fixed/.test(getComputedStyle(at).position)) return true;
+    return false;
+  };
+  // What's drawn over the pin's thing hides it. Its own content doesn't, unless that's stuck in place over the rest.
+  const covers = (over, element) => !over.contains(element) && (!element.contains(over) || stuck(over, element)) && solid(over);
+
   const pointOf = (anchor) => {
     const { page: on, path, x: right, y: down } = JSON.parse(anchor);
     let element = kept.get(anchor);
@@ -110,7 +125,9 @@ const SCRIPT = `(async (ask) => {
     // A page behind its own dialog may take no pointer: what holds it still says whether it shows.
     let seen = element;
     while (seen && getComputedStyle(seen).pointerEvents === "none") seen = up(seen);
-    const shows = within(x, y, view) && (!seen || seen.getRootNode().elementsFromPoint(x, y).includes(seen));
+    const stack = within(x, y, view) ? (seen ?? element).getRootNode().elementsFromPoint(x, y) : [];
+    const depth = seen ? stack.indexOf(seen) : 0;
+    const shows = within(x, y, view) && depth >= 0 && !stack.slice(0, depth).some((over) => covers(over, element));
     return shows ? [Math.round(x * 10) / 10, Math.round(y * 10) / 10] : null;
   };
   const read = () => ask.anchors.map(pointOf);

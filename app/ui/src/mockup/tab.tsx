@@ -126,12 +126,14 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     if (!active) setAnnotating(false);
   }, [active]);
 
-  // Escape leaves Annotate mode; ⌘↩ sends waiting notes from anywhere in the active tab.
+  // Escape leaves Annotate mode, after closing the open note; ⌘↩ sends waiting notes from anywhere in the active tab.
   useEffect(() => {
     if (!active || !mockup) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && annotating && !document.querySelector("[data-slot=mockup-note]")) {
-        setAnnotating(false);
+      if (event.key === "Escape" && !event.defaultPrevented && annotating) {
+        const note = document.querySelector("[data-slot=mockup-note]");
+        if (note) note.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        else setAnnotating(false);
       }
       if (
         event.key === "Enter" &&

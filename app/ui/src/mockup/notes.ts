@@ -116,7 +116,13 @@ export async function capturePinCrop(
     const cy = Math.max(0, px.y - CROP_HALF_H);
     const cw = Math.max(1, Math.min(layer.width, px.x + CROP_HALF_W) - cx);
     const ch = Math.max(1, Math.min(layer.height, px.y + CROP_HALF_H) - cy);
+    // An open note isn't part of the mockup: it's out of sight while the picture is taken, once that has been drawn.
+    const root = document.documentElement;
+    const open = document.querySelector("[data-slot=mockup-note]");
+    root.toggleAttribute("data-mockup-shot", true);
+    for (let frame = 0; open && frame < 2; frame++) await new Promise(requestAnimationFrame);
     const b64 = await capture({ x: layer.left + cx, y: layer.top + cy, width: cw, height: ch }).catch(() => null);
+    root.toggleAttribute("data-mockup-shot", false);
     if (b64) {
       const image = await loadImage(`data:image/png;base64,${b64}`);
       if (image) {
