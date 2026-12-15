@@ -1,40 +1,31 @@
 // ⌘K: search over projects and sessions, the old app's palette with message text from Rust [D196, D197]; Tab makes it a new session.
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
-import { NavBadge } from "../components/nav";
 import { ask, useDaemon } from "../daemon";
-import { Folder, MagnifyingGlassSmSearch, Pin, PlayTriangle, Terminal } from "../icons";
+import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
 import { HomeDraft } from "../home/home";
 import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
-import { startTour } from "../onboarding/tour";
-import { openFeedback } from "../feedback/state";
-import { openMorning } from "../overnight/route";
 import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
-import { openAddProject, showProject } from "../projects/store";
-import { prCommands, runPrCommand } from "../panel/create-pr";
-import { toggleSummary } from "../shell/right-panel";
+import { showProject } from "../projects/store";
 import { matches } from "../shortcuts";
-import { settingsPage } from "../settings/pages";
-import { openSettings } from "../settings/shell";
-import { openAppPage, PageChip, pinCommands, runPinCommand } from "../sidebar/pins";
 import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
+import { useSpaces } from "../sidebar/spaces";
 import { RowMark } from "../sidebar/row";
 import { type Project, type SessionRow, statusWords } from "../sidebar/words";
 import { ADD_WORDS } from "../../../shared/projects";
 import type { Hit } from "../../../shared/rows";
-import { APP_PAGES, type AppPagePinId } from "../../../shared/pins";
+import { type Command, commandsNow } from "./commands";
 
-;
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
 type TextSearch = (q: string) => Promise<Hit[]>;
 /** ⌘K lists an archived row last, tagged [D197]. */
@@ -84,20 +75,9 @@ function Marked({ text, at }: { text: string; at: [number, number][] }) {
 type Result =
   | { kind: "project"; id: string; project: Project; at: [number, number][]; count: number }
   | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit }
-  | { kind: "command"; id: string; title: string; page?: AppPagePinId; at?: [number, number][] }
+  | { kind: "command"; id: string; command: Command; at: [number, number][] }
   | { kind: "add"; id: string; candidate: Candidate };
 type Group = { value: "Projects" | "Chats" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
-
-/** What ⌘K runs besides opening things [D3109], the app's pages as their pins; the session in front's PR commands join them [D170]. */
-const COMMANDS: { id: string; title: string; page?: AppPagePinId; also?: string }[] = [
-  { id: "tour", title: "Take the tour" },
-  { id: "feedback", title: "Send feedback", also: "bug report issue problem idea" },
-  { id: "summary", title: "Toggle summary" },
-  { id: "morning", title: "Morning summary", also: "overnight compare receipt verdict" },
-  { id: "settings", title: "Settings" },
-  { id: "add-project", title: "Add project…", also: "repo folder clone github" },
-  ...APP_PAGES.map((each) => ({ id: `page:${each.page}`, title: each.label, page: each.page })),
-];
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
 const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
@@ -107,13 +87,13 @@ const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(
  * sessions by message text as Rust answers, each once; archived ones last [D196, D197]. Commands come last, all of
  * them when empty, else those whose title matches [D3109].
  */
-function results(rows: PaletteRow[], projects: Project[], query: string, hits: Hit[] | undefined): Group[] {
+function results(rows: PaletteRow[], projects: Project[], all: Command[], query: string, hits: Hit[] | undefined): Group[] {
   const commands: Group = {
     value: "Commands",
-    items: [...COMMANDS, ...prCommands(), ...pinCommands()].flatMap((command) => {
+    items: all.flatMap((command) => {
       // Its other words find it too; only the title's are marked.
-      const at = query.trim() ? wordStarts(`${command.title} ${"also" in command ? command.also : ""}`, query)?.filter(([start]) => start < command.title.length) : [];
-      return at ? [{ kind: "command" as const, ...command, at }] : [];
+      const at = query.trim() ? wordStarts(`${command.title} ${command.also ?? ""}`, query)?.filter(([start]) => start < command.title.length) : [];
+      return at ? [{ kind: "command" as const, id: command.id, command, at }] : [];
     }),
   };
   if (!query.trim()) {
@@ -198,8 +178,8 @@ const end = (detail: ReactNode, verb = "Open") => (
 function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") {
-    const icon = result.page ? <PageChip page={result.page} /> : result.id === "settings" ? <SettingsChip /> : result.id.startsWith("pin:") ? <Pin /> : <PlayTriangle />;
-    return <MenuRow icon={icon} title={<Marked text={result.title} at={result.at ?? []} />} hint={end(null)} />;
+    const { command, at } = result;
+    return <MenuRow icon={command.icon ?? <PlayTriangle />} title={<Marked text={command.title} at={at} />} hint={end(command.keys && <Kbd>{command.keys}</Kbd>, "Run")} />;
   }
   if (result.kind === "project") {
     const { project, at, count } = result;
@@ -235,8 +215,10 @@ type PaletteProps = {
   search: TextSearch;
   onOpenSession: (id: string) => void;
   onOpenProject: (id: string) => void;
-  /** Runs a command; none listed without it. */
-  onCommand?: (id: string) => void;
+  commands: Command[];
+  onCommand: (command: Command) => void;
+  /** Lists the commands alone: ⇧⌘P. */
+  only: boolean;
   /** Adds a project not added yet and lands in it; none listed without it. */
   onAdd?: (candidate: Candidate) => void;
   /** At the field's end, before esc: the switch to the other mode. */
@@ -244,17 +226,17 @@ type PaletteProps = {
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, onCommand, onAdd, hint }: PaletteProps) {
+function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, commands, onCommand, only, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
-  const text = useTextSearch(query, search, offline);
+  const text = useTextSearch(only ? "" : query, search, offline);
   // Typed, the projects not added yet by that name come last.
-  const more = useCandidates(onAdd ? query : "", false).order.slice(0, 5);
-  const adds: Group[] = onAdd && query && more.length > 0 ? [{ value: ADD_WORDS.notAdded, items: more.map((candidate) => ({ kind: "add", id: candidate.key, candidate })) }] : [];
-  const groups = rows ? [...results(rows, projects, q, text.hits).filter((group) => onCommand || group.value !== "Commands"), ...adds] : [];
+  const more = useCandidates(onAdd && !only ? query : "", false).order.slice(0, 5);
+  const adds: Group[] = onAdd && !only && query && more.length > 0 ? [{ value: ADD_WORDS.notAdded, items: more.map((candidate) => ({ kind: "add", id: candidate.key, candidate })) }] : [];
+  const groups = rows ? [...results(rows, projects, commands, q, text.hits).filter((group) => !only || group.value === "Commands"), ...adds] : [];
   const projectOf = new Map(projects.map((project) => [project.id, project]));
   const choose = (result: Result) =>
-    result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand?.(result.id) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
+    result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand(result.command) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
   return (
     <Autocomplete.Root
       open
@@ -272,7 +254,7 @@ function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenPro
         <MagnifyingGlassSmSearch className="size-icon-lg shrink-0 text-muted-foreground" />
         <Autocomplete.Input
           aria-label="Search"
-          placeholder="Search projects, chats and commands"
+          placeholder={only ? "Search commands" : "Search projects, chats and commands"}
           className="min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
         />
         {hint}
@@ -297,13 +279,13 @@ function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenPro
         )}
         {rows === undefined ? (
           <p className={NOTE}>Loading chats…</p>
-        ) : query && offline ? (
+        ) : query && offline && !only ? (
           <p className={NOTE}>Searching titles only · reconnecting…</p>
         ) : text.slow ? (
           <p className={NOTE}>Searching…</p>
         ) : (
           groups.length === 0 &&
-          (text.settled || !query) && (
+          (text.settled || only || !query) && (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">{query ? `Nothing matches “${query}”.` : "Nothing here yet."}</p>
           )
         )}
@@ -347,42 +329,63 @@ function NewSession({ hint }: { hint: ReactNode }) {
   );
 }
 
+/** The mode's field takes focus two frames on: the dialog puts it on itself, a frame on, as the old field leaves. */
+const focusField = () => {
+  const field = () => document.querySelector<HTMLElement>("[data-slot=dialog-content] :is(input:not([type=file]), [contenteditable=true])")?.focus();
+  requestAnimationFrame(() => requestAnimationFrame(field));
+};
+/** Whether Tab is New chat's own: a `/` or `@` menu is open, the caret is in a list, or the keyboard is on a picker, not in the message. */
+const tabIsComposers = (target: EventTarget) =>
+  !(target instanceof HTMLElement && target.isContentEditable) || document.querySelector('[role="listbox"]:not(:empty)') !== null || Boolean(getSelection()?.anchorNode?.parentElement?.closest("[contenteditable] li"));
+
 /**
  * The palette as a glass bar a fifth of the way down the window; choosing a result closes it. It is there at once: a
- * glass fading in shows the sharp page through it until the fade ends. With `onMode`, Tab switches it to a new session.
+ * glass fading in shows the sharp page through it until the fade ends. Tab switches it to a new session and back.
  */
-function SearchPalette({ open, onOpenChange, mode = "search", onMode, ...props }: PaletteProps & { open: boolean; onOpenChange: (open: boolean) => void; mode?: Mode; onMode?: () => void }) {
+function SearchPalette({ open, onOpenChange, mode, onMode, ...props }: Omit<PaletteProps, "onCommand" | "hint"> & { open: boolean; onOpenChange: (open: boolean) => void; mode: Mode; onMode: () => void }) {
   const close = <T,>(then: (id: T) => void) => (id: T) => {
     onOpenChange(false);
     then(id);
   };
-  // The mode's field takes focus two frames on: the dialog puts it on itself, a frame on, as the old field leaves.
-  const field = () => document.querySelector<HTMLElement>("[data-slot=dialog-content] :is(input, [contenteditable=true])")?.focus();
-  const swap = onMode && (() => (onMode(), requestAnimationFrame(() => requestAnimationFrame(field))));
-  const hint = swap && <ModeHint mode={mode} onSwitch={swap} />;
+  // A command runs once the palette is gone and the keyboard is back where it was: some put it in a field, and no key
+  // works under a dialog.
+  const chosen = useRef<Command>(undefined);
+  const swap = () => (onMode(), focusField());
+  const hint = <ModeHint mode={mode} onSwitch={swap} />;
   // Taken before the field or the dialog's focus trap moves focus with it.
   const tab = (event: KeyPress) => {
-    if (!swap || event.key !== "Tab" || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey || event.nativeEvent.isComposing) return;
+    if (event.key !== "Tab" || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey || event.nativeEvent.isComposing) return;
+    if (mode === "new" && tabIsComposers(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
     swap();
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(now) => {
+        if (now) return;
+        const command = chosen.current;
+        chosen.current = undefined;
+        // A frame on, the dialog is out of the page: still in it, the tab and archive keys stay off.
+        if (command) requestAnimationFrame(command.run);
+      }}
+    >
       {/* New session's field first, not the + before it. */}
       <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab} initialFocus={() => document.querySelector<HTMLElement>(".commander-composer [contenteditable]") ?? true}>
         <DialogTitle className="sr-only">{mode === "new" ? "New chat" : "Search"}</DialogTitle>
         <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a chat in the project." : "Find projects and chats by title or by what was said in them."}</DialogDescription>
-        {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={props.onCommand && close(props.onCommand)} onAdd={props.onAdd && close(props.onAdd)} />)}
+        {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={close((command) => (chosen.current = command))} onAdd={props.onAdd && close(props.onAdd)} />)}
       </DialogContent>
     </Dialog>
   );
 }
 
-// Open, in the mode Tab last left it.
-const opened = store(false);
+// Open, in the mode Tab last left it, or on the commands alone.
+const opened = store<false | "search" | "commands">(false);
 /** Opens the palette: ⌘K, or the sidebar's Search. */
-export const openSearch = () => opened.set(true);
+export const openSearch = () => opened.set("search");
 /** Closes it: ⌘N on Home, where the hash doesn't change. */
 export const closeSearch = () => opened.set(false);
 
@@ -395,15 +398,22 @@ export function GlobalSearch() {
   // An archived worker is its parent's, no chat of its own [D3012].
   const shown = useShown(rows)?.filter((row) => !(row.archived && row.worker));
   const open = opened.use();
-  const [mode, keep] = useStored<Mode>("commander.mode", "search");
+  const only = open === "commands";
+  const [kept, keep] = useStored<Mode>("commander.mode", "search");
+  const mode = only ? "search" : kept;
+  const spaces = useSpaces();
+  const home = useHomeDraft().project;
   const onboarded = useProfile().value?.onboarded;
   useEffect(() => {
     if (!onboarded) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!matches(event, "search")) return;
+      const to = matches(event, "search") ? "search" : matches(event, "command-palette") ? "commands" : null;
+      if (!to) return;
       event.preventDefault();
-      // Open, it closes, the draft kept as on Esc.
-      opened.set(!opened.get());
+      const now = opened.get();
+      // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns an open one to the commands.
+      opened.set(now === to || (now && to === "search") ? false : to);
+      if (now && opened.get()) focusField();
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
@@ -416,14 +426,16 @@ export function GlobalSearch() {
     return () => removeEventListener("hashchange", close);
   }, [open]);
   if (!onboarded) return null;
+  const { hash } = window.location;
+  const inFront = hash.startsWith("#thread/") ? shown?.find((row) => hash === `#thread/${encodeURIComponent(row.id)}`)?.project : hash === "" ? home : null;
   return (
     <SearchPalette
-      open={open}
-      onOpenChange={opened.set}
+      open={open !== false}
+      onOpenChange={(now) => opened.set(now && "search")}
       mode={mode}
       onMode={() => {
         keep(mode === "new" ? "search" : "new");
-        opened.set(true);
+        opened.set("search");
       }}
       rows={shown}
       projects={projects ?? []}
@@ -434,16 +446,10 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      onCommand={(id) =>
-        runPrCommand(id) || runPinCommand(id) || (id === "feedback" ? void openFeedback() : id === "morning" ? openMorning() : id === "add-project" ? openAddProject() : id === "summary" ? toggleSummary() : id === "settings" ? openSettings("general") : id.startsWith("page:") ? openAppPage(id.slice(5) as AppPagePinId) : startTour())
-      }
+      commands={open ? commandsNow(shown ?? [], projects?.find((each) => each.id === inFront), spaces.list) : []}
+      only={only}
       onAdd={(candidate) => void addAndLand(candidate)}
     />
   );
 }
 
-// Looked up on draw: SETTINGS_PAGES is not built yet when this module loads (import cycle).
-function SettingsChip() {
-  const { icon, tone } = settingsPage("general");
-  return <NavBadge icon={icon} tone={tone} />;
-}

@@ -1,19 +1,20 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { SidebarPanel } from "../components/sidebar";
+import { SidebarPanel, useSidebar } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
-import { askRename, pin, rename, unread, useShown } from "./actions";
+import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
 import { placeOf, useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
+import { spaceToAdd } from "./here";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
@@ -306,6 +307,21 @@ export function AppSidebar({
     askRename.addEventListener("ask", open);
     return () => askRename.removeEventListener("ask", open);
   }, []);
+
+  // ⌘K's New folder: the sidebar shown, and from the Inbox the space its adds go to.
+  const { setOpen, setLibrary } = useSidebar();
+  useEffect(() => {
+    const add = () => {
+      const { current, slides } = latestRef.current;
+      const to = current.space ? current.id : (slides.find((each) => each.id === spaceToAdd()) ?? slides[1])!.id;
+      setLibrary(false);
+      setOpen(true);
+      onSpace(to);
+      void newFolder({ space: to, project: null, parent: null, place: Date.now() }, []);
+    };
+    askFolder.addEventListener("ask", add);
+    return () => askFolder.removeEventListener("ask", add);
+  }, [setOpen, setLibrary, onSpace]);
 
   useNewChatInFolder(active);
   // New Folder from a chat's menu: where the chat is, holding it.

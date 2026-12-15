@@ -20,6 +20,8 @@ export const keptUnread = store<string | null>(null);
 export const unread = (row: SessionRow, on: boolean) => (keptUnread.set(on ? row.id : null), actions.unread(row, on));
 /** Opens the open session's rename form: its `/rename` [D54]. */
 export const askRename = new EventTarget();
+/** Makes a new folder in the space showing, its name to type: ⌘K's New folder. */
+export const askFolder = new EventTarget();
 
 const moving = sentRows(goingOf);
 export const sendDropped = moving.dropped;

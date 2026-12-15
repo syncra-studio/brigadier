@@ -2,6 +2,7 @@
   { "id": "settings", "keys": ["CmdOrCtrl+,"], "name": "Settings", "line": "Open Settings" },
   { "id": "shortcuts", "keys": ["CmdOrCtrl+/"], "name": "Keyboard shortcuts", "line": "Show every shortcut" },
   { "id": "search", "keys": ["CmdOrCtrl+K"], "name": "Search", "line": "Search projects and chats, or close it again; Tab starts a new chat instead, and it opens as Tab last left it" },
+  { "id": "command-palette", "keys": ["CmdOrCtrl+Shift+P"], "name": "Command palette", "line": "Open Search on its commands: everything the app does, by name" },
   { "id": "new-session", "keys": ["CmdOrCtrl+N"], "name": "New chat", "line": "Start a chat in the space you are in, from anywhere; on Home, go to its composer" },
   { "id": "new-window", "keys": ["CmdOrCtrl+Shift+N"], "name": "New window", "line": "Open another window on the space you are in" },
   { "id": "open-folder", "keys": ["CmdOrCtrl+Shift+O"], "name": "Open folder", "line": "Add a folder as a project" },
