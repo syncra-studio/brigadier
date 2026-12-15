@@ -39,7 +39,7 @@ export function PinLayer({
   const [editing, setEditing] = useState<string | null>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const down = useRef<{ x: number; y: number } | null>(null);
+  const down = useRef<{ x: number; y: number; crop: Promise<Blob | null> } | null>(null);
   const pendingCrop = useRef<Promise<Blob | null> | null>(null);
   const pendingAnchor = useRef<ReturnType<typeof anchorAt> | null>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -99,9 +99,8 @@ export function PinLayer({
           ? (event) => {
               if (event.button !== 0 || event.target !== event.currentTarget) return;
               const p = local(event);
-              down.current = p;
               // Start capturing live pixels before pointerUp opens the draft pin and comment pill.
-              pendingCrop.current = capturePinCrop(p, p, picture);
+              down.current = { x: p.x, y: p.y, crop: capturePinCrop(p, p, picture) };
             }
           : undefined
       }
@@ -110,18 +109,14 @@ export function PinLayer({
           ? (event) => {
               const start = down.current;
               down.current = null;
-              if (!start || event.target !== event.currentTarget) {
-                pendingCrop.current = null;
-                return;
-              }
+              if (!start || event.target !== event.currentTarget) return;
               const end = local(event);
-              if (Math.hypot(end.x - start.x, end.y - start.y) > CLICK_SLOP) {
-                pendingCrop.current = null;
-                return;
-              }
+              if (Math.hypot(end.x - start.x, end.y - start.y) > CLICK_SLOP) return;
               event.stopPropagation();
-              if (editing) leave.current?.();
+              // The open note saves with its own crop and anchor, before this one's take their place.
+              leave.current?.();
               const point = pointIn(end, end);
+              pendingCrop.current = start.crop;
               pendingAnchor.current = live && anchorAt(live, point);
               setDraft(point);
             }
@@ -153,6 +148,7 @@ export function PinLayer({
 
       {draft && (
         <NoteBox
+          key={`${draft.x}:${draft.y}`}
           at={draft}
           surface={size}
           leave={leave}
