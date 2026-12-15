@@ -78,11 +78,6 @@ struct Open {
     /// A worker's result or the agent's own wake opened it, no message since: the next wake carries it on.
     #[serde(default)]
     wake: bool,
-    /// Its questions to the user answered so far, and whether one closed its work and waits [Option A].
-    #[serde(default)]
-    phase: usize,
-    #[serde(default)]
-    phase_closed: bool,
 }
 
 impl Open {
@@ -257,7 +252,6 @@ impl Thread {
                 self.unwait_row(at);
             }
             self.end_wait(ts);
-            self.reopen(None, ts);
         } else if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
@@ -365,11 +359,6 @@ impl Thread {
                 self.step_changed(at);
                 self.children.retain(|_, &mut c| c != at);
             }
-        }
-        // Ended while its question waited: its block already settled there [Option A].
-        if o.phase_closed {
-            self.ended = None;
-            return;
         }
         let denied = (self.items.range(o.from..self.items.len()))
             .filter(|r| r["kind"] == "approval" && r["decision"] == "denied")

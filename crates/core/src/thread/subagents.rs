@@ -127,24 +127,17 @@ impl Thread {
 
     /// While its turn still runs, its header counts the subagents it waits on too [D114, D118].
     pub(super) fn count_helpers(&mut self, turn: &str) {
-        let root = super::work::root(turn);
-        if let Some(at) = (self.open.as_ref())
-            .filter(|o| super::work::root(&o.id) == root)
-            .map(|o| o.at)
-        {
+        if let Some(at) = self.open.as_ref().filter(|o| o.id == turn).map(|o| o.at) {
             self.turns[at]["helpers"] = self.helpers(turn).into();
             self.changed_turns.insert(at);
         }
     }
 
     fn held_left(&mut self, turn: &str, ts: u64) {
-        let Some(turn) = self.held_key(turn) else {
+        let Some(at) = self.held.get(turn).map(|(o, _)| o.at) else {
             return;
         };
-        let Some(at) = self.held.get(&turn).map(|(o, _)| o.at) else {
-            return;
-        };
-        let left = self.helpers(&turn);
+        let left = self.helpers(turn);
         self.turns[at]["helpers"] = left.into();
         self.turns[at]["endedAt"] = ts.into();
         self.changed_turns.insert(at);
@@ -325,8 +318,8 @@ impl Thread {
 
     /// A held turn's subagent did something: its quiet clock starts again [D114].
     fn heard(&mut self, row: usize, ts: u64) {
-        let turn = self.held_key(self.items[row]["turnId"].as_str().unwrap_or(""));
-        if let Some(at) = turn.and_then(|t| self.held.get(&t)).map(|(o, _)| o.at) {
+        let turn = self.items[row]["turnId"].as_str().unwrap_or("");
+        if let Some(at) = self.held.get(turn).map(|(o, _)| o.at) {
             self.turns[at]["heardAt"] = ts.into();
             self.changed_turns.insert(at);
         }

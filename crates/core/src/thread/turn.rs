@@ -110,8 +110,6 @@ impl Thread {
             joins: None,
             after: None,
             wake: !t.quiet && (t.origin == "agent" || t.origin.starts_with("result:")),
-            phase: 0,
-            phase_closed: false,
         });
     }
 

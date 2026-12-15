@@ -40,11 +40,11 @@ const ends = (item: Item) => (item.kind === "notice" && "reason" in item && item
 /** A step or a reply: where the work of a turn with no input starts. */
 const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "childAgent", "approval", "question", "team", "team_step", "team_still"].includes(item.kind) || (item.kind === "message" && item.role === "assistant");
 
-/** A running turn's rows from `at` did real work: a step, or a reply another followed; never thinking, an empty group, a lone reply or a worker's end alone. */
-const worked = (items: readonly Item[], at: number, turnId: string) => {
+/** A running turn's rows from `at` did real work: a step, or a reply another followed; never thinking, an empty group, a lone or `kept` reply or a worker's end alone. */
+const worked = (items: readonly Item[], at: number, turnId: string, kept: readonly number[] = []) => {
   let said = 0;
   for (const item of items.slice(at)) {
-    if (item.turnId !== turnId || item.hidden) continue;
+    if (item.turnId !== turnId || item.hidden || kept.includes(item.n!)) continue;
     if (["tool", "fileChange", "childAgent", "approval", "compaction", "peer", "team_step", "team_still"].includes(item.kind) || (item.kind === "team" && item.word === "started")) return true;
     if (item.kind === "message" && item.role === "assistant" && ++said > 1) return true;
   }
@@ -157,7 +157,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
     // A turn's work starts right after its input, unless the answer comes straight away: a note before its
     // first step is work too, so a turn that isn't done (running, stopped, failed) or one Rust gave work always has the header.
     // A Stop the turn went on from, by Continue, is no end of it: its line starts the work [D82, D154].
-    if (turn && (wakes || (opens(before) && before!.turnId === item.turnId)) && (!ends(item) || live || turn.status === "done") && (live ? worked(items, at, turn.id) : turn.status !== "done" || done !== undefined || Boolean(turn.denied))) {
+    if (turn && (wakes || (opens(before) && before!.turnId === item.turnId)) && (!ends(item) || live || turn.status === "done") && (live ? worked(items, at, turn.id, turn.kept) : turn.status !== "done" || done !== undefined || Boolean(turn.denied))) {
       const key = workKey(turn.id);
       const foldable = done !== undefined && !live;
       const opened = foldable ? open.has(key) : live ? !open.has(shutKey(turn.id)) : null;
@@ -166,7 +166,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       const again = seenWork.has(key);
       const id = again ? `${key}:${item.id}` : key;
       seenWork.add(id);
-      push({ type: "work", id, gap: out.length === 0 ? "first" : wakes && before?.kind !== "question" ? "input" : "turn", turn, work: foldable ? done : undefined, open: opened });
+      push({ type: "work", id, gap: out.length === 0 ? "first" : wakes ? "input" : "turn", turn, work: foldable ? done : undefined, open: opened });
       // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
       fold = foldable && !opened ? done.folded : live && !opened ? [item.n ?? 0, Number.MAX_SAFE_INTEGER] : null;
       kept = (live ? turn.kept : done?.kept) ?? [];

@@ -260,9 +260,9 @@ const ENDED: Record<Turn["status"], string> = {
 
 /** "Working for 12s" while the turn runs (from `now`), "Worked for 3m 4s" once it's done. */
 function workWords(turn: Turn, work: Work | undefined, now: number): string {
-  // Live, one clock from the turn's start that never resets [D128]; ended, like Rust's `Work.ms`, its waits on the user don't count.
-  const live = turn.status === "running" || turn.held;
-  const ms = work?.ms ?? (live ? now - turn.startedAt : (turn.endedAt ?? now) - turn.startedAt - (turn.waitedMs ?? 0));
+  // One clock from the turn's start that never resets [D128]; like Rust's `Work.ms`, its waits on the user don't count, so it stands still through one.
+  const end = turn.status === "running" || turn.held ? now : (turn.endedAt ?? now);
+  const ms = work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
   // Answered, it still waits on what it started, counting on [D114]; WorkHeader says on what.
   if (turn.held) return `Working for ${duration(ms)}`;
   if (turn.status === "running" && ms < 1000) return "Working";
