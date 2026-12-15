@@ -1,7 +1,7 @@
 // Numbered pin annotations on a mockup frame or Compare card — exact look and behaviour of
 // Brigadier's mockup Annotate layer: ghost pin under the pointer, click drops a numbered teardrop
 // pin with its floating "Add a comment…" pill, and clicking any pin opens it to edit or delete.
-import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -50,6 +50,8 @@ export function PinLayer({
   );
   // An open note keeps where its pin was last in sight, so typing survives a scroll.
   const opened = useRef({ x: 0, y: 0 });
+  // Closes the open note for another one, keeping what was typed in it.
+  const leave = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => entry && setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
@@ -118,7 +120,7 @@ export function PinLayer({
                 return;
               }
               event.stopPropagation();
-              setEditing(null);
+              if (editing) leave.current?.();
               const point = pointIn(end, end);
               pendingAnchor.current = live && anchorAt(live, point);
               setDraft(point);
@@ -137,7 +139,8 @@ export function PinLayer({
               label={`Edit comment ${markerNumber(pins, pin)}`}
               selected={editing === pin.id}
               onClick={() => {
-                setDraft(null);
+                if (editing === pin.id) return;
+                leave.current?.();
                 setEditing(pin.id);
               }}
             />
@@ -152,6 +155,7 @@ export function PinLayer({
         <NoteBox
           at={draft}
           surface={size}
+          leave={leave}
           onCancel={() => {
             setDraft(null);
             pendingCrop.current = null;
@@ -186,6 +190,7 @@ export function PinLayer({
                 key={pin.id}
                 at={opened.current}
                 surface={size}
+                leave={leave}
                 initial={pin.text}
                 onCancel={() => setEditing(null)}
                 onDelete={() => {
@@ -262,6 +267,7 @@ function NoteBox({
   at: point,
   surface,
   initial,
+  leave,
   onSave,
   onCancel,
   onDelete,
@@ -269,6 +275,7 @@ function NoteBox({
   at: { x: number; y: number };
   surface: { width: number; height: number };
   initial?: string;
+  leave: RefObject<(() => void) | null>;
   onSave: (text: string) => void;
   onCancel: () => void;
   onDelete?: () => void;
@@ -291,6 +298,13 @@ function NoteBox({
   const save = () => {
     if (text.trim()) onSave(text.trim());
   };
+  useLayoutEffect(() => {
+    const close = () => (text.trim() && text.trim() !== initial ? save() : onCancel());
+    leave.current = close;
+    return () => {
+      if (leave.current === close) leave.current = null;
+    };
+  });
   const stop = {
     onPointerUp: (event: ReactPointerEvent) => event.stopPropagation(),
     onPointerDown: (event: ReactPointerEvent) => event.stopPropagation(),
@@ -304,7 +318,7 @@ function NoteBox({
     // One note is open at a time: another card's takes its place.
     onBlur: ({ currentTarget, relatedTarget }: ReactFocusEvent) => {
       const next = relatedTarget?.closest("[data-slot=mockup-note]");
-      if (next && next !== currentTarget) onCancel();
+      if (next && next !== currentTarget) leave.current?.();
     },
   };
 
