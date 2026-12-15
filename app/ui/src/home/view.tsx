@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 
 import type { PickerUsage } from "../accounts/usage-menu";
 import { Button } from "../components/button";
-import { SharedComposer } from "../components/composer/composer";
+import { PillDivider, SharedComposer } from "../components/composer/composer";
 import { type Draft, isEmpty, plainText } from "../components/composer/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
@@ -30,7 +30,7 @@ import { HOME_WORDS } from "../../../shared/words";
 import type { When } from "../../../shared/schedules";
 import { ScheduleChip } from "../scheduled/chip";
 
-/** Inside ⌘K's bar (New session): the composer alone, `end` after its field. */
+/** Inside ⌘K's bar (New session): the composer alone, `end` before its buttons. */
 export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 
@@ -72,6 +72,8 @@ type HomeProps = {
   usageFor?: (provider: string) => PickerUsage;
   pickerProvider?: string;
   accountBlocked?: string;
+  /** Why Send is drawn off for the agent or model: `accountBlocked` and no model, steady while they're read again. */
+  sendHeld?: string;
   accountWarning?: string;
   /** The permission level pill, 1t's LevelPicker, mounted by the caller. */
   level?: ReactNode;
@@ -113,7 +115,8 @@ export function HomeView(props: HomeProps) {
   const noModel = props.groups !== null && !props.model;
   const noWorktree = project && props.workIn === "existing" && !props.worktree;
   const holder = project ? props.localHolder : undefined;
-  const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
+  const blockedBy = (agent: string | undefined) => offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : agent ?? (noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
+  const blocked = blockedBy(props.accountBlocked ?? (props.model ? undefined : HOME_WORDS.pickModel));
   const field = useRef<ComposerFieldHandle>(null);
   // The hero's mark runs on its own clock from the moment Home shows.
   const [markClock] = useState(() => {
@@ -187,6 +190,7 @@ export function HomeView(props: HomeProps) {
       setEmpty(false);
     });
   }, []);
+  const sendOff = blockedBy(props.sendHeld) ?? files.hold(typed.current);
   const setUp = props.groups?.find((group) => group.unavailable);
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
@@ -205,9 +209,10 @@ export function HomeView(props: HomeProps) {
   );
   const composer = (
     <SharedComposer
+      // One at a time, the most pressing: there's room for one over the card without covering the greeting.
       rail={
         <>
-          {refused && (
+          {refused ? (
             <RailItem label="Notices">
               <ul aria-live="polite">
                 {/* PROPOSED (C65) */}
@@ -225,8 +230,7 @@ export function HomeView(props: HomeProps) {
                 >{`${HOME_WORDS.couldntStart} ${refused.error}`}</NoticeRow>
               </ul>
             </RailItem>
-          )}
-          {(props.modelError || props.accountWarning) && (
+          ) : props.modelError || props.accountWarning ? (
             <RailItem label="Notices">
               <ul aria-live="polite">
                 <NoticeRow level={props.modelError ? "error" : "warning"} action={props.accountWarning && !modelDisabled && pickerModel && (
@@ -236,8 +240,7 @@ export function HomeView(props: HomeProps) {
                 </NoticeRow>
               </ul>
             </RailItem>
-          )}
-          {!props.modelError && !props.accountWarning && noModel && (
+          ) : noModel ? (
             <RailItem label="Notices">
               <ul aria-live="polite">
                 <NoticeRow
@@ -255,8 +258,7 @@ export function HomeView(props: HomeProps) {
                 </NoticeRow>
               </ul>
             </RailItem>
-          )}
-          {holder && (
+          ) : holder && (
             <RailItem label="Notices">
               <ul aria-live="polite">
                 <NoticeRow
@@ -284,7 +286,7 @@ export function HomeView(props: HomeProps) {
       tiles={files.tilesRow}
       plus={extras.plus}
       level={slim ? undefined : <>{props.level}{night}</>}
-      status={slim ? <>{night}{chip}</> : undefined}
+      status={slim ? <>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</> : undefined}
       model={slim ? undefined : modelPill}
       line={slim && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
@@ -294,45 +296,40 @@ export function HomeView(props: HomeProps) {
           {modelPill}
         </div>
       )}
-      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={!props.submit && (blocked ?? files.hold(typed.current)) === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
-      send={!props.submit && <SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={blocked ?? files.hold(typed.current)} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
+      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={!props.submit && sendOff === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
+      send={!props.submit && <SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={sendOff} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
-      {/* In the bar, its row: the field, then the hint and esc. */}
-      <div className={bar ? "flex items-center gap-3" : "contents"}>
-        <ComposerField
-          ref={field}
-          initial={props.initial}
-          placeholder={props.review ? "Ask about this pull request" : props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
-          autoFocus
-          attachments={files.attachments}
-          onAttach={files.attach}
-          mentions={files.mentions}
-          commands={extras.commands}
-          onOpen={extras.onOpen}
-          onChange={(parts) => {
-            typed.current = parts;
-            setEmpty(isEmpty({ parts, attachmentIds: [] }));
-            props.onDraft?.({ parts, attachmentIds: files.tileIds });
-          }}
-          onSubmit={() => send(field.current?.parts() ?? [])}
-        />
-        {bar?.end}
-      </div>
+      <ComposerField
+        ref={field}
+        initial={props.initial}
+        placeholder={props.review ? "Ask about this pull request" : props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
+        autoFocus
+        attachments={files.attachments}
+        onAttach={files.attach}
+        mentions={files.mentions}
+        commands={extras.commands}
+        onOpen={extras.onOpen}
+        onChange={(parts) => {
+          typed.current = parts;
+          setEmpty(isEmpty({ parts, attachmentIds: [] }));
+          props.onDraft?.({ parts, attachmentIds: files.tileIds });
+        }}
+        onSubmit={() => send(field.current?.parts() ?? [])}
+      />
     </SharedComposer>
   );
   // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
   if (props.review || bar || props.submit) return composer;
   return (
     <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a quarter of the room above them, the rest below. */}
-      <div className="flex min-h-fit flex-1 flex-col items-center gap-6 px-4 py-8">
-        <span aria-hidden className="-mb-6 flex-1" />
-        <h1 className="flex items-center justify-center gap-3 text-center font-display text-hero font-normal tracking-hero select-none">
+      {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a share of the page above them, never of the room they leave, so the composer only grows down. */}
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-6 px-4 py-8">
+        <span aria-hidden className="-mb-6 shrink-0 basis-1/5" />
+        <h1 className="mb-4 flex items-center justify-center gap-3 text-center font-display text-hero font-normal tracking-hero select-none">
           <IntroMark clock={markClock} settled={false} loop still={matchMedia("(prefers-reduced-motion: reduce)").matches} className="size-9.5 shrink-0 overflow-visible text-foreground" />
           {HOME_WORDS.greeting(new Date().getHours())}
         </h1>
         <div className="home-composer -mb-3 w-full">{composer}</div>
-        <span aria-hidden className="-mt-6 flex-3" />
       </div>
     </div>
   );
