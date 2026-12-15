@@ -41,8 +41,8 @@ export const KEYS = {
 } as const;
 export type KeyName = keyof typeof KEYS;
 
-/** Opaque, so neither the menu row nor the device's cut-out shows through over a live screen. */
-export const SURFACE = "bg-popover!";
+/** Opaque with no backdrop filter, so neither the menu row nor the device's cut-out shows or blurs over a live screen. */
+export const SURFACE = "bg-popover! backdrop-filter-none!";
 /** Whether the view is the one shown: its menus close as another tab comes to the front or the panel closes. */
 export const MenusShown = createContext(true);
 function DropdownMenu(props: ComponentProps<typeof Menu>) {
@@ -475,7 +475,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
   );
 }
 
-/** The pill's More (the pen's simulators design has no room for the rest): Screenshot and Record, then Edit, Device and View; off its screen, only Open in's places. */
+/** The pill's More: Edit, Device and View (Screenshot and Record live on the bottom dock); off its screen, only Open in's places. */
 export function MoreMenu({ live, ios, action, flags, apps, app, place, on, run, className }: MenuProps & { live: boolean; action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; className?: string }) {
   return (
     <DropdownMenu>
@@ -485,9 +485,6 @@ export function MoreMenu({ live, ios, action, flags, apps, app, place, on, run, 
       <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-56", SURFACE)}>
         {!live ? places(place, on) : (
           <>
-            {item(W.screenshot, () => run("screenshot"), SHOWN.screenshot)}
-            {item(flags.recording ? W.stopRecording : W.record, () => run("record"), SHOWN.record)}
-            <DropdownMenuSeparator />
             <EditMenu ios={ios} flags={flags} on={on} run={run} />
             <DeviceMenu ios={ios} action={action} flags={flags} apps={apps} app={app} on={on} run={run} />
             <ViewMenu place={place} on={on} run={run} />

@@ -5,6 +5,7 @@ mod dates;
 mod history;
 mod hub;
 mod imports;
+pub mod passkeys;
 pub(crate) mod profiles;
 mod store;
 pub(crate) mod vault;

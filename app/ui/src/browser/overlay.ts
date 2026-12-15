@@ -36,7 +36,8 @@ let layer: HTMLDivElement | null = null;
  * What the app shows of a driven tab (its pill, the tab bar's group, its cursor's words): which tabs an agent holds,
  * what it does in each now, and how often the user's click on its page asked for Take over.
  */
-const doings = new Map<string, string | null>();
+const doings = new Map<string, string>();
+const resting = new Map<string, ReturnType<typeof setTimeout>>();
 const lit = new Map<string, number>();
 let held = new Set<string>();
 const listeners = new Set<() => void>();
@@ -53,19 +54,27 @@ export const agentShields = (id: string): boolean => overlays.get(id)?.shielded 
 export const useAgentLit = (id: string): number => useSyncExternalStore(subscribe, () => lit.get(id) ?? 0);
 /** Where tab `id`'s pill goes while an agent holds it: a slot at its page's top, in the app; null when no one holds it. */
 export const useAgentPillSlot = (id: string): HTMLDivElement | null => useSyncExternalStore(subscribe, () => overlays.get(id)?.pill ?? null);
-/** What the agent does in tab `id` now ("Clicking"), while it holds it; null between its steps. */
+/** What the agent does in tab `id` now ("Clicking"), while it holds it; null once it rests between its steps. */
 export const useAgentDoing = (id: string): string | null => useSyncExternalStore(subscribe, () => (held.has(id) ? (doings.get(id) ?? null) : null));
 
-/** The agent does `action` in tab `id` now, or nothing (null). */
+/** The agent does `action` in tab `id` now, or nothing (null): its last one stays a second, so quick calls in a row don't blink. */
 export function agentDoing(id: string, action: string | null): void {
+  clearTimeout(resting.get(id));
+  resting.delete(id);
+  if (!action) {
+    if (!doings.has(id)) return;
+    resting.set(id, setTimeout(() => (resting.delete(id), doings.delete(id), changed()), 1000));
+    return;
+  }
+  const same = doings.get(id) === action;
   doings.set(id, action);
   // The cursor says it, as Chrome's; before its first move it waits at the page's bottom left.
   const overlay = overlays.get(id);
-  if (overlay && action) {
+  if (overlay) {
     const cursor = cursorOf(id, overlay, action);
     if (!overlay.at && overlay.placed) at(cursor, (overlay.at = { x: 24, y: overlay.placed.height - 48 }));
   }
-  changed();
+  if (!same) changed();
 }
 
 /** Take over, from the pill: the tab is the user's until they hand it back. */
@@ -95,25 +104,30 @@ function at(element: HTMLElement, { x, y }: { x: number; y: number }): void {
   element.dataset.y = String(y);
 }
 
+const setData = (el: HTMLElement, key: string, value: string) => {
+  if (el.dataset[key] !== value) el.dataset[key] = value;
+};
+
 function placeFrame({ frame, placed }: Overlay): void {
-  frame.toggleAttribute("data-shown", placed !== null);
+  const shown = placed !== null;
+  if (frame.hasAttribute("data-shown") !== shown) frame.toggleAttribute("data-shown", shown);
   if (!placed) return;
-  frame.dataset.left = String(placed.x);
-  frame.dataset.top = String(placed.y);
-  frame.dataset.width = String(placed.width);
-  frame.dataset.height = String(placed.height);
+  setData(frame, "left", String(placed.x));
+  setData(frame, "top", String(placed.y));
+  setData(frame, "width", String(placed.width));
+  setData(frame, "height", String(placed.height));
   const { tl, tr, br, bl } = surfaceCorners(placed);
-  frame.dataset.tl = String(tl);
-  frame.dataset.tr = String(tr);
-  frame.dataset.br = String(br);
-  frame.dataset.bl = String(bl);
+  setData(frame, "tl", String(tl));
+  setData(frame, "tr", String(tr));
+  setData(frame, "br", String(br));
+  setData(frame, "bl", String(bl));
 }
 
 const syncGroupColor = (id: string, element: HTMLElement) => {
   const found = tabAnywhere(id);
   const color = found?.tab.driver ? tabsOf(found.owner).groups[found.tab.driver]?.color : undefined;
-  if (color) element.dataset.groupColor = color;
-  else delete element.dataset.groupColor;
+  if (color) setData(element, "groupColor", color);
+  else if ("groupColor" in element.dataset) delete element.dataset.groupColor;
 };
 
 /** A driven tab's overlay: `onUsed` hears Take over, `onStop` Stop, `onWheel` the user's scrolling. */
@@ -166,6 +180,8 @@ export function raiseShield(id: string, page: HTMLElement, bounds: BrowserBounds
  */
 export function dropOverlay(id: string, fade = false): void {
   const overlay = overlays.get(id);
+  clearTimeout(resting.get(id));
+  resting.delete(id);
   doings.delete(id);
   if (!overlay) return;
   if (fade && overlay.frame.hasAttribute("data-shown") && !stillMotion()) {

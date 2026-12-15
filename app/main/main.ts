@@ -14,7 +14,7 @@ import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
-import { captureFile, serveCaptures } from "./captures";
+import { captureFile, captureResponse, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { isSettingsWindow, openSettingsWindow, serveSettingsWindow, toMain } from "./settings-window";
@@ -119,9 +119,9 @@ function serveUi(): void {
       return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
     if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
-      // A device's screenshot or recording on the Desktop; a video's player asks for parts of it.
+      // A device's screenshot or recording on the Desktop; serve ranges so <video> thumbnails seek cleanly.
       const file = captureFile(url.pathname);
-      return file ? net.fetch(pathToFileURL(file).toString(), { headers: request.headers }) : new Response(null, { status: 404 });
+      return file ? captureResponse(file, request) : new Response(null, { status: 404 });
     }
     if (url.host === APP_ID && url.pathname.startsWith("/note-image/")) {
       const file = await noteImage(dataDir, url.pathname);
@@ -157,7 +157,7 @@ function serveUi(): void {
 }
 
 function openWindow(route = "", replay = false, near: BrowserWindow | null = null): void {
-  // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
+  // On macOS a first launch holds the window clear for the intro.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
   // a replay is the user's own press, so it stages there too. Only the first window plays it.
   const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || (!behind && mainCount() === 0));
@@ -172,7 +172,9 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     backgroundColor: hold ? introColours.clear : themeBackground,
     // Shown at its first paint, the launch screen, so an empty window never shows before it [D285].
     show: false,
-    ...(hold ? { transparent: true } : {}),
+    // Clear for the intro and under native screens (screens.ts), which needs it transparent from birth: an opaque
+    // macOS window isn't cleared over alpha=0 holes between frames, so shadows darken and flicker on every repaint.
+    ...(process.platform === "darwin" ? { transparent: true } : {}),
     titleBarStyle: "hidden",
     // The lights' centre is y + 7: this puts it on the titlebar's middle line (theme's --spacing-titlebar). The
     // sidebar moves them onto the tab bar's line once it shows (traffic-lights).

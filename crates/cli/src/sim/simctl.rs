@@ -209,6 +209,7 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
 /// Shuts `udid` down; one still booting or shutting down (CoreSimulator's 405) is asked again
 /// for up to 15 s, and one already down or gone is done.
 pub(super) fn shutdown(udid: &str) -> Result<(), String> {
+    super::control::stop_for_shutdown(udid);
     super::live::shutting_down(udid);
     lock(&SETTLED).get_or_insert_default().remove(udid);
     let until = Instant::now() + Duration::from_secs(15);

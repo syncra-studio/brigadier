@@ -967,21 +967,39 @@
         const shows = (e) => {
           const r = e.getBoundingClientRect();
           const s = getComputedStyle(e);
-          return r.width >= 6 && r.height >= 6 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0;
+          // An own aria-hidden box is a decoy for password managers, as name-first pages keep.
+          return e.getAttribute("aria-hidden") !== "true" && r.width >= 6 && r.height >= 6 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0;
         };
         const findInput = (want) => {
           if (op.target && want !== "username") {
             const found = target();
-            if (!found.error) return found.element;
+            if (!found.error && (op.field !== "both" || isPassword(found.element))) return found.element;
           }
           const inputs = [...each(document)].filter((e) => e.localName === "input" && !e.disabled && !e.readOnly && shows(e));
           if (want === "password") return inputs.find((e) => isPassword(e)) ?? null;
           if (want === "username") {
             const passIdx = inputs.findIndex((e) => isPassword(e));
-            const before = passIdx > 0 ? inputs.slice(0, passIdx).reverse() : inputs;
-            return before.find((e) => ["email", "text", "tel", ""].includes(e.type) && !isPassword(e)) ?? null;
+            const texts = (passIdx > 0 ? inputs.slice(0, passIdx).reverse() : inputs).filter((e) => ["email", "text", "tel", ""].includes(e.type) && !isPassword(e));
+            // With no password box after it, only a box that says it takes a name: never a page's search.
+            const named = texts.find((e) => /\busername\b/.test(e.autocomplete)) ?? texts.find((e) => e.type === "email" || /user|login|email|identifier|account/i.test(`${e.name} ${e.id}`));
+            return passIdx > 0 ? texts[0] ?? null : named ?? (op.field === "username" ? texts[0] : null) ?? null;
           }
           return null;
+        };
+        /** The boxes a one-time code goes in: one for each digit, or one for all. */
+        const codeBoxes = () => {
+          const texts = [...each(document)].filter((e) => e.localName === "input" && !e.disabled && !e.readOnly && shows(e) && ["text", "tel", "number", "password"].includes(e.type));
+          const single = texts.filter((e) => e.maxLength === 1);
+          if (single.length === op.value.length) return single;
+          const hint = (e) => [e.name, e.id, e.getAttribute("aria-label"), e.placeholder].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
+          const other = /zip|postal|post.?code|promo|coupon|discount|country|csrf|search/i;
+          const named = (words) => texts.find((e) => words.test(hint(e)) && !other.test(hint(e)));
+          const focused = deepFocused();
+          const one = texts.find((e) => /\bone-time-code\b/.test(e.autocomplete))
+            ?? named(/otp|mfa|2fa|two.?factor|one.?time|verif|auth\w*.?code|passcode/i)
+            ?? named(/(^|[^a-z])(code|pin|token)([^a-z]|$)/i)
+            ?? (texts.includes(focused) && focused.type !== "password" && !other.test(hint(focused)) && !/user|e-?mail|login|account/i.test(hint(focused)) && !texts.some(isPassword) ? focused : null);
+          return one ? [one] : [];
         };
         const fillOne = (el, text) => {
           el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
@@ -996,10 +1014,26 @@
         };
         const sentAt = Date.now();
         let filled = false;
+        if (op.field === "totp") {
+          const boxes = codeBoxes();
+          if (!op.value || !boxes.length) return { error: "Could not find a one-time code field on this page." };
+          if (boxes.length === 1) fillOne(boxes[0], op.value);
+          else boxes.forEach((box, at) => fillOne(box, op.value[at]));
+          watchEffect();
+          return { done: true, sentAt };
+        }
+        // Looked for before the username goes in, so a page without one is left alone unless it's a name-first step.
+        const noPassword = op.field === "both" && op.value && !findInput("password");
+        if (noPassword && !op.nameStep) return { error: "Could not find a password or secret field on this page." };
         if ((op.field === "username" || op.field === "both") && op.username) {
           const userEl = op.field === "username" && op.target ? (() => { const f = target(); return f.error ? null : f.element; })() : findInput("username");
           if (userEl) { fillOne(userEl, op.username); filled = true; }
-          else if (op.field === "username") return { error: "Could not find a username field on this page." };
+          else if (op.field === "username" || noPassword) return { error: "Could not find a username field on this page." };
+        }
+        if (noPassword) {
+          if (!filled) return { error: "Could not find a password or secret field on this page." };
+          watchEffect();
+          return { done: true, partial: "username", sentAt };
         }
         if ((op.field === "password" || op.field === "both") && op.value) {
           const passEl = findInput("password");

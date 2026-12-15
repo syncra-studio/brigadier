@@ -3772,8 +3772,8 @@
     padding: 5px 6px 5px 12px;
     border-radius: var(--radius-capsule);
     background: color-mix(in oklab, var(--color-popover) 84%, transparent);
-    backdrop-filter: var(--blur-material);
-    -webkit-backdrop-filter: var(--blur-material);
+    backdrop-filter: blur(var(--blur-material));
+    -webkit-backdrop-filter: blur(var(--blur-material));
     color: var(--color-foreground);
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--group, var(--color-group-orange)) 42%, transparent),
@@ -3877,6 +3877,7 @@
   align-items: flex-start;
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+  will-change: transform;
   transition: left 200ms ease-out, top 200ms ease-out;
   & svg {
     width: 20px;

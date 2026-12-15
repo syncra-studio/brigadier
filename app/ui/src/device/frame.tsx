@@ -156,7 +156,11 @@ export function DeviceFrame({
     const node = box.current;
     if (!node) return;
     // Its size as laid out, fractions kept: a Pixel accurate body may be 643.5 pixels wide.
-    const seen = new ResizeObserver(([each]) => each && setRoom({ w: each.contentRect.width, h: each.contentRect.height }));
+    const seen = new ResizeObserver(([each]) => {
+      if (!each) return;
+      const { width: w, height: h } = each.contentRect;
+      setRoom((was) => (was.w === w && was.h === h ? was : { w, h }));
+    });
     seen.observe(node);
     return () => seen.disconnect();
   }, []);

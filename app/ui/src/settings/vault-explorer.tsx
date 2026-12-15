@@ -16,15 +16,17 @@ import { RowText, SettingsCard } from "../components/settings-card";
 import { Textarea } from "../components/textarea";
 import { showToast } from "../components/toast";
 import { cx } from "../components/cx";
-import { Eye, EyeOff, Pencil, Plus, Search, Trash } from "../icons";
+import { Eye, EyeOff, Key, Pencil, Plus, Search, Trash } from "../icons";
 import { Lock } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
-import { loadVault, unlockVault, useLoadedVault, type VaultItem } from "./vault-modals";
+import { ago } from "../panel/words";
+import { loadVault, unlockVault, useLoadedVault, type VaultItem, type VaultPasskey } from "./vault-modals";
 
-type Tab = "all" | "login" | "secret" | "card";
+type Tab = "all" | "login" | "passkey" | "secret" | "card";
 const TABS = [
   { value: "all", label: "All" },
   { value: "login", label: "Logins" },
+  { value: "passkey", label: "Passkeys" },
   { value: "secret", label: "Secrets" },
   { value: "card", label: "Cards" },
 ] as const;
@@ -179,6 +181,66 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
   );
 }
 
+/** A passkey's page: whose it is, and Delete. Its key is never shown, nor copied out. */
+function PasskeyDetail({ passkey }: { passkey: VaultPasskey }) {
+  const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const now = Date.now();
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await run(["browser", "-", "credentials", "passkey-delete", passkey.id]);
+      await loadVault();
+      showToast(`Deleted the passkey for ${passkey.rpId}`);
+    } catch (cause: unknown) {
+      showToast(errorText(cause), { tone: "error" });
+      setRemoving(false);
+      setDeleting(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <div className="flex">
+        <RowText title={<span className="text-base">{passkey.rpName || passkey.rpId}</span>} line="Passkey" />
+      </div>
+      <SettingsCard>
+        <Field label="Website">
+          <span className="truncate">{passkey.rpId}</span>
+        </Field>
+        {passkey.userName && (
+          <Field label="Username">
+            <span className="min-w-0 flex-1 truncate">{passkey.userName}</span>
+            <CopyButton text={passkey.userName} tooltip="Copy username" />
+          </Field>
+        )}
+        {passkey.userDisplayName && passkey.userDisplayName !== passkey.userName && (
+          <Field label="Name">
+            <span className="truncate">{passkey.userDisplayName}</span>
+          </Field>
+        )}
+        <Field label="Created">{ago(passkey.createdAtMs, now)}</Field>
+        <Field label="Last used">{ago(passkey.lastUsedMs, now)}</Field>
+      </SettingsCard>
+      <div className="mt-auto flex justify-end">
+        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleting(true)}>
+          <Trash className="size-icon-sm" />
+          Delete
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete the passkey for ${passkey.rpId}?`}
+        description="You can no longer sign in with it, so make sure you have another way into this account. This can't be undone."
+        confirm="Delete"
+        destructive
+        busy={removing}
+        onConfirm={() => void remove()}
+      />
+    </div>
+  );
+}
+
 type Draft = { kind: VaultItem["kind"]; label: string; origin: string; username: string; secret: string; notes: string; otpauth: string };
 
 function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | null) => void }) {
@@ -246,7 +308,7 @@ function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | 
 
 /** The whole vault: search, kinds, the list, and the picked item's page or its form. */
 export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { items, loaded, error } = useLoadedVault();
+  const { items, passkeys, loaded, error } = useLoadedVault();
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [picked, setPicked] = useState<string | null>(null);
@@ -256,7 +318,15 @@ export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose:
   }, [open]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((i) => (tab === "all" || i.kind === tab) && words.every((w) => `${i.label} ${i.site} ${i.username}`.toLowerCase().includes(w)));
-  const item = items.find((i) => i.id === picked) ?? (editing ? null : shown[0]) ?? null;
+  const shownPasskeys = passkeys.filter((p) => (tab === "all" || tab === "passkey") && words.every((w) => `${p.rpName} ${p.rpId} ${p.userName} ${p.userDisplayName} passkey`.toLowerCase().includes(w)));
+  const empty = items.length + passkeys.length === 0;
+  const passkey = editing ? null : (passkeys.find((p) => p.id === picked) ?? (shown.length === 0 && !items.some((i) => i.id === picked) ? shownPasskeys[0] : null) ?? null);
+  const item = passkey ? null : (items.find((i) => i.id === picked) ?? (editing ? null : shown[0]) ?? null);
+  const rows = [
+    ...shown.map((i) => ({ id: i.id, Icon: Lock, title: i.label, line: i.username || i.site || i.kind })),
+    ...shownPasskeys.map((p) => ({ id: p.id, Icon: Key, title: p.rpName || p.rpId, line: p.userName || p.userDisplayName || p.rpId })),
+  ];
+  const current = item?.id ?? passkey?.id;
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent frame="max-w-wide-dialog gap-4 p-6" showCloseButton={false}>
@@ -280,21 +350,21 @@ export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose:
         <ErrorLine error={error} />
         <div className="flex h-96 gap-4">
           <SettingsCard split={false} className="w-64 shrink-0 overflow-y-auto">
-            {loaded && shown.length === 0 && <EmptyState variant="card" title={items.length === 0 ? "Nothing saved yet" : "Nothing matches"} />}
-            {shown.map((each) => (
+            {loaded && rows.length === 0 && <EmptyState variant="card" title={empty ? "Nothing saved yet" : "Nothing matches"} />}
+            {rows.map(({ id, Icon, title, line }) => (
               <button
-                key={each.id}
+                key={id}
                 type="button"
                 onClick={() => {
-                  setPicked(each.id);
+                  setPicked(id);
                   setEditing(null);
                 }}
-                className={cx("flex cursor-pointer items-center gap-3 px-3 py-2.5 text-start not-last:border-b not-last:border-divider", each.id === item?.id && !editing ? "bg-fill-active" : "hover:bg-fill-hover")}
+                className={cx("flex cursor-pointer items-center gap-3 px-3 py-2.5 text-start not-last:border-b not-last:border-divider", id === current && !editing ? "bg-fill-active" : "hover:bg-fill-hover")}
               >
                 <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-quiet-foreground">
-                  <Lock className="size-icon-sm" />
+                  <Icon className="size-icon-sm" />
                 </span>
-                <RowText title={each.label} line={each.username || each.site || each.kind} truncate />
+                <RowText title={title} line={line} truncate />
               </button>
             ))}
           </SettingsCard>
@@ -309,8 +379,10 @@ export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose:
             />
           ) : item ? (
             <Detail item={item} onEdit={() => setEditing("edit")} />
+          ) : passkey ? (
+            <PasskeyDetail key={passkey.id} passkey={passkey} />
           ) : (
-            <EmptyState variant="centered" icon={Lock} title="Nothing picked" detail={items.length === 0 ? "Import a browser or a password manager, or add a login." : "Choose an item, or add one."} className="flex-1" />
+            <EmptyState variant="centered" icon={Lock} title="Nothing picked" detail={empty ? "Import a browser or a password manager, or add a login." : "Choose an item, or add one."} className="flex-1" />
           )}
         </div>
       </DialogContent>
