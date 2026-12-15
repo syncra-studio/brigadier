@@ -9,7 +9,7 @@ export type FillSecretCall = {
   call: "fillSecret";
   guest: number;
   target?: string | null;
-  field: "password" | "username" | "both";
+  field: "password" | "username" | "both" | "totp";
   username?: string;
   value: string;
   expectedSite?: string;
@@ -32,10 +32,12 @@ function sameSite(a: string, b: string): boolean {
   return false;
 }
 
-async function fillInFrame(frame: WebFrameMain, payload: object): Promise<{ done?: boolean; error?: string; sentAt?: number } | null> {
+type FillAnswer = { done?: boolean; partial?: "username"; error?: string; sentAt?: number } | null;
+
+async function fillInFrame(frame: WebFrameMain, payload: object): Promise<FillAnswer> {
   if (frame.isDestroyed()) return null;
   const code = `(${agentScriptBody})(${JSON.stringify(payload)})`;
-  return (await frame.executeJavaScript(code).catch(() => null)) as { done?: boolean; error?: string; sentAt?: number } | null;
+  return (await frame.executeJavaScript(code).catch(() => null)) as FillAnswer;
 }
 
 export async function fillSecretInPage(
@@ -59,25 +61,30 @@ export async function fillSecretInPage(
     username: call.username ?? "",
     value: call.value,
   };
-  let res = (await runScript(guest, payload)) as { done?: boolean; error?: string; sentAt?: number } | null;
-  // If the top frame had no matching field, try subframes (e.g. embedded login iframes).
-  if (!res || res.error) {
+  const fill = async (op: object): Promise<FillAnswer> => {
+    const top = (await runScript(guest, op)) as FillAnswer;
+    if (top && !top.error) return top;
+    // If the top frame had no matching field, try subframes (e.g. embedded login iframes).
     const subframes = guest.mainFrame.framesInSubtree.filter((f) => f !== guest.mainFrame && !f.isDestroyed());
     for (const frame of subframes) {
       if (expected) {
         const frameSite = siteOfUrl(frame.url);
         if (frameSite && !sameSite(frameSite, expected)) continue;
       }
-      const sub = await fillInFrame(frame, { ...payload, target: undefined });
-      if (sub?.done) {
-        res = sub;
-        break;
-      }
+      const sub = await fillInFrame(frame, { ...op, target: undefined });
+      if (sub?.done) return sub;
     }
+    return top;
+  };
+  let res = await fill(payload);
+  // No frame has a password box: a name-first step, such as Google's, takes the username alone.
+  if (res?.error && call.field === "both" && call.username) {
+    const step = await fill({ ...payload, nameStep: true });
+    if (step?.done) res = step;
   }
   if (!res || res.error) return res ?? { error: "Could not fill the field." };
   if (call.submit && !guest.isDestroyed() && submitEnter) {
     await submitEnter(guest).catch(() => {});
   }
-  return { done: true, sentAt: res.sentAt ?? Date.now() };
+  return { done: true, partial: res.partial, sentAt: res.sentAt ?? Date.now() };
 }

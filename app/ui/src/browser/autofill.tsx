@@ -15,7 +15,8 @@ import { isLocalHost } from "./address";
 import { guestOf } from "./layer";
 import { userUsed } from "./pause";
 
-const seen = new Map<string, { count: number; items: VaultItem[] }>();
+/** Each origin's logins, as of one load of the vault: any later load asks again. */
+const seen = new Map<string, { vault: VaultItem[]; items: VaultItem[] }>();
 const MAX_SEEN = 128;
 
 /** The address bar's autofill key for tab `id` showing `url`; nothing when no saved login matches. */
@@ -30,7 +31,7 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
       return null;
     }
   }, [url]);
-  const vaultCount = useVault().items.length;
+  const vault = useVault().items;
   const secure = page?.protocol === "https:" || isLocalHost(page?.hostname ?? "") || settings?.vault_allow_insecure === true;
   const enabled = settings?.vault_enabled !== false && settings?.vault_autofill !== false;
   const origin = page && enabled && secure ? page.origin : "";
@@ -41,7 +42,7 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
       return;
     }
     const cached = seen.get(origin);
-    if (cached && cached.count === vaultCount) {
+    if (cached && cached.vault === vault) {
       setLogins(cached.items);
       return;
     }
@@ -53,7 +54,7 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
         (reply) => {
           const items = (reply.items ?? []) as VaultItem[];
           if (seen.size >= MAX_SEEN) seen.delete(seen.keys().next().value as string);
-          seen.set(origin, { count: vaultCount, items });
+          seen.set(origin, { vault, items });
           if (live) setLogins(items);
         },
         () => {},
@@ -63,35 +64,46 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
       live = false;
       clearTimeout(timer);
     };
-  }, [origin, vaultCount, active]);
+  }, [origin, vault, active]);
   if (!origin || logins.length === 0) return null;
 
+  const fillPage = async (field: "both" | "password" | "totp", value: string, username = "") =>
+    (await window.brigadierShell.agent({
+      call: "fillSecret",
+      guest: guestOf(id),
+      field,
+      username,
+      value,
+      expectedSite: page?.hostname.replace(/^www\./i, "").toLowerCase() ?? "",
+      submit: settings?.vault_auto_submit === true,
+    })) as { done?: boolean; partial?: "username"; error?: string } | null;
   const fill = async (item: VaultItem) => {
     setOpen(false);
     userUsed(id);
     try {
       const got = await run(["browser", "-", "credentials", "user-fill", item.id]);
-      const done = (await window.brigadierShell.agent({
-        call: "fillSecret",
-        guest: guestOf(id),
-        field: got.username ? "both" : "password",
-        username: got.username ?? "",
-        value: got.secret ?? "",
-        expectedSite: page?.hostname.replace(/^www\./i, "").toLowerCase() ?? "",
-        submit: settings?.vault_auto_submit === true,
-      })) as { done?: boolean; error?: string } | null;
+      const done = await fillPage(got.username ? "both" : "password", got.secret ?? "", got.username ?? "");
       if (!done?.done) throw new Error(done?.error ?? "No sign-in field on this page.");
-      showToast(`Filled ${item.username || item.label}`);
+      showToast(done.partial ? "Filled the username. Fill again when the page asks for the password." : `Filled ${item.username || item.label}`);
     } catch (cause: unknown) {
       showToast(errorText(cause), { tone: "error" });
     }
   };
-  const copyCode = async (item: VaultItem) => {
-    if (!(await unlockVault(`copy the one-time code for ${item.label}`))) return;
+  /** The one-time code goes into the page; with no box for it there, it's copied. */
+  const fillCode = async (item: VaultItem) => {
+    setOpen(false);
+    userUsed(id);
+    const code = () => run(["browser", "-", "credentials", "totp", item.id]);
     try {
-      const reply = await run(["browser", "-", "credentials", "totp", item.id]);
+      const done = await fillPage("totp", (await code()).code).catch(() => null);
+      if (done?.done) {
+        showToast("Filled the one-time code");
+        return;
+      }
+      if (!(await unlockVault(`copy the one-time code for ${item.label}`))) return;
+      const reply = await code();
       await navigator.clipboard.writeText(reply.code);
-      showToast(`Copied the code, good for ${reply.remaining}s`, { id: "copied" });
+      showToast(`No code field on this page. Copied the code, good for ${reply.remaining}s`, { id: "copied" });
     } catch (cause: unknown) {
       showToast(errorText(cause), { tone: "error" });
     }
@@ -110,7 +122,7 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
               <RowText title={item.username || item.label} line={item.username ? item.label : undefined} truncate />
             </button>
             {item.hasTotp && (
-              <TooltipIconButton tooltip="Copy one-time code" onClick={() => void copyCode(item)}>
+              <TooltipIconButton tooltip="Fill one-time code" onClick={() => void fillCode(item)}>
                 <span className="text-2xs font-medium">123</span>
               </TooltipIconButton>
             )}

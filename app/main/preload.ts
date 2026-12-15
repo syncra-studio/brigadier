@@ -188,6 +188,8 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   devtools: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:devtools", op, args),
   profiles: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:profiles", op, args),
   browserImport: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:browser-import", op, args),
+  logins: (op: string, args: unknown) => ipcRenderer.invoke("brigadier:logins", op, args),
+  onGuestLogin: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-login", (_event, details) => listener(details)),
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
