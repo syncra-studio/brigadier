@@ -335,8 +335,12 @@ const focusField = () => {
   requestAnimationFrame(() => requestAnimationFrame(field));
 };
 /** Whether Tab is New chat's own: a `/` or `@` menu is open, the caret is in a list, or the keyboard is on a picker, not in the message. */
-const tabIsComposers = (target: EventTarget) =>
-  !(target instanceof HTMLElement && target.isContentEditable) || document.querySelector('[role="listbox"]:not(:empty)') !== null || Boolean(getSelection()?.anchorNode?.parentElement?.closest("[contenteditable] li"));
+const tabIsComposers = (target: EventTarget) => {
+  // In an empty item the caret is on the item itself, not in its text.
+  const caret = getSelection()?.anchorNode;
+  const inList = (caret instanceof Element ? caret : caret?.parentElement)?.closest("[contenteditable] li");
+  return !(target instanceof HTMLElement && target.isContentEditable) || document.querySelector('[role="listbox"]:not(:empty)') !== null || Boolean(inList);
+};
 
 /**
  * The palette as a glass bar a fifth of the way down the window; choosing a result closes it. It is there at once: a

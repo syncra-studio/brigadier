@@ -42,6 +42,7 @@ export function commandsNow(rows: SessionRow[], project: Project | undefined, sp
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
   const owner = thread ?? (hash === "" ? HOME : null);
   const front = owner && tabsOf(owner).active;
+  const archived = rows.some((row) => row.id === thread && row.archived);
   const here = spaceHere();
   return [
     { id: "new-chat", title: "New chat", also: "start", keys: keysOf("new-session")[0], run: newChat },
@@ -57,7 +58,7 @@ export function commandsNow(rows: SessionRow[], project: Project | undefined, sp
     ...(owner
       ? [
           press("new-tab", "New tab"),
-          press("terminal", "New terminal", "tab shell"),
+          ...(archived ? [] : [press("terminal", "New terminal", "tab shell"), press("new-note", "New note", "write")]),
           ...(front && front !== CHAT ? [{ id: "close", title: "Close tab", keys: keysOf("close")[0], run: () => closeTab(owner, front) }] : []),
           press("close-others", "Close other tabs"),
           press("reopen", "Reopen closed tab", "undo"),
@@ -69,7 +70,6 @@ export function commandsNow(rows: SessionRow[], project: Project | undefined, sp
     press("sidebar", "Toggle sidebar", "show hide left"),
     press("focus-sidebar", "Go to the sidebar", "focus keyboard"),
     press("library", "Library", "projects archive"),
-    press("new-note", "New note", "write"),
     { id: "new-folder", title: "New folder", also: "group chats", run: () => void askFolder.dispatchEvent(new Event("ask")) },
     ...(here && here !== ALL ? [press("clear", "Clear finished chats", "archive space")] : []),
     press("previous-space", "Previous space", "left"),
