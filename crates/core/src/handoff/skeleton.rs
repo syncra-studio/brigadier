@@ -35,6 +35,13 @@ pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
 /// Section 1: authoritative primacy items not already verbatim in Sections 2–4: worker brief,
 /// opening user goal if it fell off Section 2, explicit `brigadier keep` lines, and card answers
 /// that Section 4's 8-answer user board doesn't carry.
+fn user_range(id: &str, p: &Past) -> String {
+    match (p.entries.first(), p.entries.last()) {
+        (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {} --user", a.at, b.at),
+        _ => format!("brigadier read {id} --user"),
+    }
+}
+
 fn rules(spec: &Spec, p: &Past, pin_goal: bool, cap: usize) -> String {
     let id = spec.id.as_str();
     let mut out = String::from("\n=== 1. USER RULES & CORRECTIONS (AUTHORITATIVE) ===\n");
@@ -98,7 +105,8 @@ fn rules(spec: &Spec, p: &Past, pin_goal: bool, cap: usize) -> String {
     for (_, line) in extra.into_iter().rev() {
         if line.len() > left {
             out += &format!(
-                "(older instructions omitted — run `brigadier read {id} --user` for the full list)\n"
+                "(older instructions omitted — run `{}` oldest first)\n",
+                user_range(id, p)
             );
             break;
         }
@@ -258,8 +266,12 @@ fn render(
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if !spilled.is_empty() {
         let last_spilled = spilled.last().map_or(0, |b| b.turn);
+        let range = match (p.entries.first(), p.entries.last()) {
+            (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {}", a.at, b.at),
+            _ => format!("brigadier read {id} --last 1000"),
+        };
         out += &format!(
-            "(turns 1–{last_spilled} archived to Fact Bank above; full log: `brigadier read {id} --last 1000`)\n"
+            "(turns 1–{last_spilled} archived to Fact Bank above; full log oldest first: `{range}`)\n"
         );
     }
     out += &recent;
@@ -280,8 +292,9 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
             ""
         };
         format!(
-            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `brigadier read {id} --user` for full history and rules.]{tail}",
-            reason(ctx.why, ctx.from)
+            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `{}` for full history and rules.]{tail}",
+            reason(ctx.why, ctx.from),
+            user_range(id, p)
         )
     };
     if room == 0 {

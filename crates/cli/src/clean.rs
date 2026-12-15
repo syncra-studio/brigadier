@@ -13,6 +13,7 @@ pub fn startup(data: PathBuf) {
     std::thread::spawn(move || {
         os::purge_trash(&data);
         sweep_temp_and_marks(&data);
+        sweep_checkout_locks(&data);
         crate::attach::sweep_home(&data);
         crate::workers::prune_reviews(&data);
         crate::sim::startup_sweep(&data);
@@ -72,6 +73,38 @@ fn sweep_temp_and_marks(data: &Path) {
             {
                 let _ = os::remove_tree(&entry.path());
             }
+        }
+    }
+}
+
+/// Prunes unheld `locks/checkout-*.lock` files older than an hour; `rewind::shared::lock_path`
+/// verifies inode identity after locking, so removing idle files is race-free.
+fn sweep_checkout_locks(data: &Path) {
+    let cutoff = SystemTime::now() - Duration::from_secs(60 * 60);
+    for entry in fs::read_dir(data.join("locks"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("checkout-") || !name.ends_with(".lock") {
+            continue;
+        }
+        let path = entry.path();
+        if entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t >= cutoff)
+        {
+            continue;
+        }
+        let Ok(file) = fs::OpenOptions::new().write(true).open(&path) else {
+            continue;
+        };
+        if file.try_lock().is_ok()
+            && os::file_id(&path).is_some_and(|at| os::open_id(&file) == Some(at))
+        {
+            let _ = fs::remove_file(&path);
         }
     }
 }

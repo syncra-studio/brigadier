@@ -225,7 +225,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     {
         use std::io::Write;
         let line = json!({"name": name, "port": p.port, "url": url(&p), "at": brigadier_frames::log::now_ms()});
-        let _ = writeln!(hist, "{line}");
+        let _ = hist.write_all(format!("{line}\n").as_bytes());
     }
     Ok(reply(
         &p,

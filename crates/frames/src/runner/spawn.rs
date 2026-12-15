@@ -250,12 +250,20 @@ impl Runner {
     /// so the child blocks on a full pipe rather than its output being lost.
     fn pump(&self, kind: u8, mut stream: File) {
         let mut buf = vec![0u8; 64 << 10];
+        let mut scrubber = (kind == log::OUT).then(super::redact::OutScrubber::default);
         loop {
             let n = match stream.read(&mut buf) {
                 Ok(0) | Err(_) => return,
                 Ok(n) => n,
             };
-            while self.append(kind, &buf[..n], false).is_err() {
+            let bytes = match scrubber.as_mut() {
+                Some(s) => s.scrub(&buf[..n]),
+                None => Cow::Borrowed(&buf[..n]),
+            };
+            if bytes.is_empty() {
+                continue;
+            }
+            while self.append(kind, &bytes, false).is_err() {
                 thread::sleep(Duration::from_millis(500));
             }
         }

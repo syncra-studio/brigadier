@@ -76,3 +76,45 @@ pub fn kept_for(dir: &Path, cmds: &[String]) -> Option<i64> {
     let exits = (cmds.iter()).map(exit).collect::<Option<Vec<i64>>>()?;
     (!exits.is_empty()).then(|| exits.into_iter().find(|&e| e != 0).unwrap_or(0))
 }
+
+/// Like `kept_for`, falling back to checks kept by `wid` in another checkout (e.g. a sibling repo
+/// or folder-chat worktree it `cd`'d into), still verifying that checkout's HEAD hasn't moved.
+pub fn kept_for_worker(dir: &Path, wid: &str, cmds: &[String]) -> Option<i64> {
+    if let Some(code) = kept_for(dir, cmds) {
+        return Some(code);
+    }
+    if cmds.is_empty() || wid.is_empty() {
+        return None;
+    }
+    let found: Vec<(std::path::PathBuf, String, i64)> = {
+        let cache = CACHE.0.lock().unwrap();
+        cmds.iter()
+            .map(|cmd| {
+                (cache.values())
+                    .filter_map(|s| match s {
+                        Slot::Done {
+                            by,
+                            top,
+                            head,
+                            what: (_, _, c),
+                            exit,
+                            at,
+                            ..
+                        } if by == wid && c == cmd => Some((*at, top.clone(), head.clone(), *exit)),
+                        _ => None,
+                    })
+                    .max_by_key(|x| x.0)
+                    .map(|(_, top, head, exit)| (top, head, exit))
+            })
+            .collect::<Option<Vec<_>>>()?
+    };
+    let fresh = found
+        .iter()
+        .all(|(top, head, _)| top_and_head(top).is_some_and(|(_, h, _)| h == *head));
+    fresh.then(|| {
+        found
+            .iter()
+            .find_map(|(_, _, e)| (*e != 0).then_some(*e))
+            .unwrap_or(0)
+    })
+}

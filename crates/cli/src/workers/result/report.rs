@@ -297,7 +297,8 @@ pub(in crate::workers) fn write_as(
     // A late wake's own words only: its turn's were in that turn's result already.
     let turns = || last_by(data, wid, turn, until).filter(|_| !of.late);
     let own = last_by(data, wid, &said, until).or_else(turns);
-    let last = (review::batch(l).or(held)).or_else(|| own.clone());
+    let batch = (!of.late).then(|| review::batch(l).or(held)).flatten();
+    let last = batch.or_else(|| own.clone());
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
@@ -336,7 +337,7 @@ pub(in crate::workers) fn write_as(
         turn,
         review::held(l, turn),
         (ended.as_ref()).filter(|e| e["id"] == turn),
-        crate::check::kept_for,
+        |d, c| crate::check::kept_for_worker(d, wid, c),
     );
     text += &said;
     text.insert_str(head, &checks);

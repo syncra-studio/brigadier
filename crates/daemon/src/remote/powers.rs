@@ -7,11 +7,13 @@ use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LOG: &str = "remote-log.jsonl";
 const MOST: u64 = 1 << 20;
 const SHOWN: usize = 500;
+static LOG_LOCK: Mutex<()> = Mutex::new(());
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -30,9 +32,12 @@ pub(super) fn log(data: &Path, device: &str, power: &str, argv: &[String]) {
     {
         *config = "<plugin configuration>".into();
     }
-    let line = json!({"at": now_ms(), "device": device, "power": power, "argv": argv});
+    let mut buf =
+        json!({"at": now_ms(), "device": device, "power": power, "argv": argv}).to_string();
+    buf.push('\n');
+    let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(file, "{line}");
+        let _ = file.write_all(buf.as_bytes());
     }
     if fs::metadata(&path).is_ok_and(|m| m.len() > MOST)
         && let Ok(text) = fs::read_to_string(&path)

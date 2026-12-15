@@ -9,9 +9,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::{Duration, Instant};
 
 // Unknown after a daemon restart; a failed fetch never advances a successful fetch's time.
 static FETCHED: Mutex<BTreeMap<(PathBuf, String), u64>> = Mutex::new(BTreeMap::new());
+type FetchKey = (PathBuf, String);
+type FetchFail = (String, u32, Instant, String);
+
+/// Failed remotes backed off per `(common_dir, remote)`: `(remote_url, fails, retry_after, last_err)`.
+static FAILED: Mutex<BTreeMap<FetchKey, FetchFail>> = Mutex::new(BTreeMap::new());
 
 fn common(checkout: &Checkout) -> Option<PathBuf> {
     let out = read(
@@ -91,11 +97,27 @@ fn fetch(
     let mut command = net(checkout, false);
     command.args(["fetch", "--quiet", "--prune", "--", remote]);
     run(command, stop)?;
+    let key = (common_dir, remote.into());
+    FAILED.lock().unwrap().remove(&key);
     FETCHED
         .lock()
         .unwrap()
-        .insert((common_dir, remote.into()), brigadier_frames::log::now_ms());
+        .insert(key, brigadier_frames::log::now_ms());
     Ok(())
+}
+
+fn permanent_fetch_err(msg: &str) -> bool {
+    let low = msg.to_ascii_lowercase();
+    [
+        "repository not found",
+        "does not appear to be a git repository",
+        "could not read username",
+        "authentication failed",
+        "permission denied",
+        "access rights",
+    ]
+    .iter()
+    .any(|p| low.contains(p))
 }
 
 /// Auto-fetch [D1026]: each remote a published branch follows, once per repository, every session's
@@ -154,11 +176,36 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
                         if stop.load(Ordering::SeqCst) {
                             break;
                         }
+                        let url =
+                            config(&checkout, &format!("remote.{remote}.url")).unwrap_or_default();
+                        let key = (common_dir.clone(), remote.clone());
+                        let skip = FAILED
+                            .lock()
+                            .unwrap()
+                            .get(&key)
+                            .is_some_and(|(u, _, until, _)| *u == url && Instant::now() < *until);
+                        if skip {
+                            continue;
+                        }
                         if let Err(e) = fetch(&checkout, common_dir.clone(), &remote, stop) {
-                            eprintln!(
-                                "brigadier: fetching {remote} in {}: {e}",
-                                checkout.root.display()
-                            );
+                            let msg = e.to_string();
+                            let mut failed = FAILED.lock().unwrap();
+                            let prev = failed.get(&key).filter(|(u, ..)| *u == url);
+                            let n = prev.map_or(0, |(_, n, ..)| n.saturating_add(1));
+                            let same = prev.is_some_and(|(_, _, _, last)| last == &msg);
+                            let wait = if permanent_fetch_err(&msg) {
+                                Duration::from_secs((3600u64 << n.min(3)).min(6 * 3600))
+                            } else {
+                                Duration::from_secs((300u64 << n.min(4)).min(3600))
+                            };
+                            failed.insert(key, (url, n, Instant::now() + wait, msg.clone()));
+                            drop(failed);
+                            if !same {
+                                eprintln!(
+                                    "brigadier: fetching {remote} in {}: {msg}",
+                                    checkout.root.display()
+                                );
+                            }
                         }
                     }
                 }

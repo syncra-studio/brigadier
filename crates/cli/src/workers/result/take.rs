@@ -157,12 +157,12 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
     format!("{how}:{}{merge}{tail}", r.wid)
 }
 
-/// The hop a result carries, by its command id in the parent.
-pub fn hop(data: &Path, pid: &str, id: &str) -> Option<u64> {
+/// The hop and timestamp a result carries, by its command id in the parent.
+pub fn hop(data: &Path, pid: &str, id: &str) -> Option<(u64, u64)> {
     all(data, pid)
         .into_iter()
         .find(|(_, r)| r.id == id)
-        .map(|(_, r)| r.hop)
+        .map(|(_, r)| (r.hop, r.at))
 }
 
 /// The turns a worker reports, each one a limit switch carried on followed to the switch's own

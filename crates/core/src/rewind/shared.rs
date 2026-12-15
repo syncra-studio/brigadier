@@ -52,19 +52,29 @@ pub(crate) fn checkout_lock_path(data: &Path, folder: &Path) -> io::Result<PathB
     Ok(dir.join(format!("checkout-{h:016x}.lock")))
 }
 
+/// Locks `path` (shared or exclusive), retrying if a concurrent sweep unlinked the inode before
+/// the lock was acquired, so idle lock files can be safely pruned.
+fn lock_path(path: &Path, exclusive: bool) -> io::Result<File> {
+    loop {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)?;
+        if exclusive {
+            file.lock()?;
+        } else {
+            file.lock_shared()?;
+        }
+        if crate::os::file_id(path).is_some_and(|at| crate::os::open_id(&file) == Some(at)) {
+            return Ok(file);
+        }
+    }
+}
+
 /// Acquires a shared or exclusive checkout lock for a single `folder`.
 pub(crate) fn checkout_lock_for(data: &Path, folder: &Path, exclusive: bool) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(checkout_lock_path(data, folder)?)?;
-    if exclusive {
-        file.lock()?;
-    } else {
-        file.lock_shared()?;
-    }
-    Ok(file)
+    lock_path(&checkout_lock_path(data, folder)?, exclusive)
 }
 
 /// Acquires shared or exclusive checkout locks for `spec`'s folder and any claimed repo worktrees
@@ -83,17 +93,7 @@ pub(crate) fn checkout_locks(
     }
     let mut held = Vec::with_capacity(paths.len());
     for p in paths {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(p)?;
-        if exclusive {
-            file.lock()?;
-        } else {
-            file.lock_shared()?;
-        }
-        held.push(file);
+        held.push(lock_path(&p, exclusive)?);
     }
     Ok(CheckoutLocks(held))
 }

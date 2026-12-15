@@ -157,10 +157,9 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
     // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
-    // or not, the rebirth goes on [D31]. Under skeleton renewal its CLI's net, read to have left
-    // little, is a fresh start: it renews only past the line again, not for the compaction alone.
-    let fresh = crate::handoff::skeleton::on() && c.after.is_some();
-    if c.early.is_some() || c.asked.is_some() || little || (c.done > most && !fresh) {
+    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0), any emergency mid-turn CLI
+    // compaction renews on the next turn so lossy compactions never stack.
+    if c.early.is_some() || c.asked.is_some() || little || c.done > most {
         return Some("rebirth");
     }
     if !full(spec, f) {

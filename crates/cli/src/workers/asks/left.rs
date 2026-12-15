@@ -45,6 +45,9 @@ impl Left {
 pub(super) const IDLE: Duration = Duration::from_secs(30 * 60);
 /// One closes at a time.
 pub(super) static CLOSING: Mutex<()> = Mutex::new(());
+/// Throttles `end` retries while a worker still has live waking tasks.
+static END_TRY: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+const END_GAP: Duration = Duration::from_secs(10);
 
 /// Ends what its finished worker left running, then, idle, its agent.
 pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
@@ -69,6 +72,20 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     let mut jobs = (row["background"].as_array().into_iter().flatten())
         .filter_map(|j| Some((j["pid"].as_i64()? as i32, j["start_us"].as_u64()?)));
     if finished && !jobs.all(|j| left.leaves(j)) {
+        let recent = END_TRY
+            .lock()
+            .unwrap()
+            .get_or_insert_default()
+            .get(wid)
+            .is_some_and(|at| at.elapsed() < END_GAP);
+        if recent {
+            return;
+        }
+        END_TRY
+            .lock()
+            .unwrap()
+            .get_or_insert_default()
+            .insert(wid.into(), Instant::now());
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
             if let Err(e) = end(&data, &wid, &path) {
@@ -76,6 +93,9 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
             }
         });
         return;
+    }
+    if let Some(m) = END_TRY.lock().unwrap().as_mut() {
+        m.remove(wid);
     }
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let running = row["background"].as_array().is_some_and(|l| !l.is_empty());
@@ -318,6 +338,10 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
         return false;
     }
     if !result::told(data, &l.parent, wid, l) {
+        return false;
+    }
+    // Live background tasks or subagents that will wake the worker keep it open (:wakes).
+    if core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| result::wakes(&f.fold)) {
         return false;
     }
     // Written isn't in: a parent at work or waiting on the user takes it after. A held one is.
