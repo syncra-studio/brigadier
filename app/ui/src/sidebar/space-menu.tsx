@@ -5,7 +5,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { useSidebar } from "../components/sidebar";
-import { ArrowRight, ChatCompose, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
+import { ArrowLeft, ArrowRight, ChatCompose, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
 import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
@@ -14,7 +14,7 @@ import { NewFolderItem } from "./folders";
 import { ALL, setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
-import { deleteSpace, editedSpace, newFolder, newSpace, putProject, useSpaces } from "./spaces";
+import { deleteSpace, editedSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
 import type { Space } from "../../../shared/spaces";
 
 /*
@@ -25,8 +25,11 @@ import type { Space } from "../../../shared/spaces";
 /** The space whose Delete asks. */
 const deleting = store<string | null>(null);
 
-/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, then Delete unless it's the only one. The Inbox's: its settings alone. */
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, a move one place left or right, then Delete unless it's the only one. The Inbox's: its settings alone. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
+  const { list } = useSpaces();
+  const left = spaceStep(list, space.id, -1);
+  const right = spaceStep(list, space.id, 1);
   const settings = (
     <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
       <SettingsSlider />
@@ -41,6 +44,18 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
         Add a project…
       </DropdownMenuItem>
       {settings}
+      {left && (
+        <DropdownMenuItem onClick={left}>
+          <ArrowLeft />
+          Move left
+        </DropdownMenuItem>
+      )}
+      {right && (
+        <DropdownMenuItem onClick={right}>
+          <ArrowRight />
+          Move right
+        </DropdownMenuItem>
+      )}
       {!only && (
         <>
           <DropdownMenuSeparator />

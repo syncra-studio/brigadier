@@ -148,6 +148,14 @@ export function saveSpace(kept: Space) {
 export const orderSpaces = (ids: string[]) =>
   change(["space", "order", ...ids], { spaces: (list) => list.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }, "Couldn't move the space");
 
+/** Moves a kept space one place along; none at the end it would pass, or for one not kept yet. */
+export function spaceStep(list: Space[], id: string | null, by: -1 | 1): (() => void) | undefined {
+  const at = list.findIndex((each) => each.id === id);
+  const space = list[at];
+  if (!space || !list[at + by]) return undefined;
+  return () => void orderSpaces(list.toSpliced(at, 1).toSpliced(at + by, 0, space).map((each) => each.id));
+}
+
 /** Its projects and chats go to the space before it, the first one's to the next. */
 export function deleteSpace(id: string, list: Space[]) {
   const at = list.findIndex((each) => each.id === id);

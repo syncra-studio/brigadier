@@ -1,4 +1,4 @@
-import { type ComponentProps, type DragEvent, type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -108,7 +108,7 @@ function PinTile({
   lifted: boolean;
   hidden: boolean;
   onOpen: () => void;
-  drag: { onDragStart: (event: DragEvent) => void; onDragEnd: () => void };
+  drag: object;
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
@@ -167,7 +167,7 @@ function PinTile({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div draggable data-pin-slot={pin.id} data-lifted={lifted || undefined} hidden={hidden} {...drag} />}>
+      <ContextMenuTrigger render={<div data-tile-slot={pin.id} data-lifted={lifted || undefined} hidden={hidden} {...drag} />}>
         <Tooltip>
           <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} className="sidebar-tile w-full" onClick={onOpen} />}>
             {icon}
@@ -287,7 +287,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     } else window.location.hash = prPageHash(pin.ref);
   };
 
-  const { nav, lift, laid, out, onDragOver, onDragLeave, onDrop, tileDrag } = usePinDrag(pins);
+  const { nav, lift, laid, out, zone, tileDrag } = usePinDrag(pins);
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -339,12 +339,10 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       aria-label={PIN_WORDS.listLabel}
       data-count={laid.length + 1}
       className="sidebar-tiles shrink-0"
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      {...zone}
     >
       {/* One taken off the grid stays, hidden, so its drag's end still comes. */}
-      {(out ? [...laid, out] : laid).map((pin, index) => (
+      {(out ? [...laid, out] : laid).map((pin) => (
         <PinTile
           key={pin.id}
           pin={pin}
@@ -354,10 +352,10 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           lifted={lift?.id === pin.id}
           hidden={pin === out}
           onOpen={() => openPin(pin)}
-          drag={tileDrag(pin, index)}
+          drag={tileDrag(pin)}
         />
       ))}
-      <div data-pin-slot={ADD_SLOT}>
+      <div data-tile-slot={ADD_SLOT}>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<AddTileButton />} />
           <DropdownMenuContent align="start">

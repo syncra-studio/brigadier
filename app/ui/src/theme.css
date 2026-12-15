@@ -1989,7 +1989,7 @@
   font-size: var(--text-xs);
 }
 /* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
-   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pin-drag.ts moves each
+   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
    tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
@@ -2260,28 +2260,10 @@
   &:focus-visible {
     @apply focus-ring;
   }
-  /* A chat held over it would join it; a project held beside it goes before or after it. */
+  /* A chat or a project held over it would join it. */
   &[data-drop="join"] {
     background-color: var(--color-fill-active);
     box-shadow: inset 0 0 0 1.5px var(--color-link);
-  }
-  &[data-drop="before"],
-  &[data-drop="after"] {
-    &::after {
-      content: "";
-      position: absolute;
-      inset-block: calc(var(--spacing) * 1);
-      width: 2px;
-      border-radius: var(--radius-capsule);
-      background-color: var(--color-link);
-      pointer-events: none;
-    }
-  }
-  &[data-drop="before"]::after {
-    inset-inline-start: -2px;
-  }
-  &[data-drop="after"]::after {
-    inset-inline-end: -2px;
   }
 }
 /* Something in that space waits on you: a blue dot on its corner, ringed in the ground. */

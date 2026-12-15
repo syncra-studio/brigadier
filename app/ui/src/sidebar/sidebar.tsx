@@ -28,7 +28,7 @@ import { lay, Slide, snoozedOpen } from "./slide";
 import { ALL, finished, type Space, TopPill } from "./space";
 import { spaceTint } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
-import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, orderSpaces, putChat, putProject, useSpaces } from "./spaces";
+import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { nextMove, press, rowMove, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
@@ -441,7 +441,6 @@ export function AppSidebar({
             active={active}
             onSpace={pickSpace}
             onNewSpace={makeSpace}
-            onOrder={(ids) => void orderSpaces(ids)}
             onChat={(id, to) => {
               const held = shown?.find((each) => each.id === id);
               if (!held) return undefined;

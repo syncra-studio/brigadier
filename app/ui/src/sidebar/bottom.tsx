@@ -19,7 +19,7 @@ import { FootButton, openLibrary } from "./library";
 import { heldProject, PROJECT_DRAG } from "./drop";
 import { heldLabel } from "./held";
 import { held, ROW_DRAG } from "./row";
-import { nameOf, type Space, SpaceBadge } from "./space";
+import { nameOf, type Space, SpaceBadge, useSpaceDrag } from "./space";
 import { useUpdatesWaiting } from "./updates";
 import { NewFolderItem } from "./folders";
 import { spaceHere } from "./here";
@@ -48,33 +48,25 @@ function LibraryButton() {
   );
 }
 
-/** What a dragged space icon carries: its id, let go beside another to go there. */
-const SPACE_DRAG = "application/x-brigadier-space";
-
-type Drop = { id: string; as: "join" | "before" | "after" | "refused" };
+type Drop = { id: string; as: "join" | "refused" };
 
 /**
  * The Inbox, its tray or the icon picked counting what waits, then each space's icon, the one showing lit and the rest dimmed; a blue dot
- * where something waits on you (erUtr). A space drags to its place among them; a loose chat or a project let go on one
+ * where something waits on you (erUtr). A space drags to its place among them (`drag`); a loose chat or a project let go on one
  * moves there, and a chat in a project is refused with its tip saying why. A new space's icon shows lit at the end.
  */
-function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, onProject }: FootProps) {
+function SpaceIcons({ spaces, current, draft, active, onSpace, onChat, onProject, drag }: FootProps & { drag: ReturnType<typeof useSpaceDrag> }) {
   const [drop, setDrop] = useState<Drop | null>(null);
   const [tip, setTip] = useState<string | null>(null);
-  const strip = useRef<HTMLDivElement>(null);
+  const at = spaces.findIndex((each) => each.id === current);
   useEffect(() => {
-    strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [current]);
-  const ids = spaces.flatMap((each) => (each.space ? [each.id] : []));
+    drag.nav.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [current, at]);
   const over = (each: Space) => (event: DragEvent<HTMLElement>) => {
     const types = event.dataTransfer.types;
     let as: Drop["as"];
     let label: string | null = null;
-    if (types.includes(SPACE_DRAG)) {
-      if (each.id === draft) return;
-      const box = event.currentTarget.getBoundingClientRect();
-      as = event.clientX < box.left + box.width / 2 ? "before" : "after";
-    } else if (types.includes(PROJECT_DRAG) && heldProject.id) {
+    if (types.includes(PROJECT_DRAG) && heldProject.id) {
       if (heldProject.space === each.id) return;
       as = "join";
       label = `Move ${heldProject.name} to ${nameOf(each)}`;
@@ -97,58 +89,44 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, 
   };
   const dropped = (each: Space) => (event: DragEvent) => {
     leave();
-    const moved = event.dataTransfer.getData(SPACE_DRAG);
-    if (moved && moved !== each.id) {
-      const rest = ids.filter((id) => id !== moved);
-      const at = rest.indexOf(each.id) + (drop?.as === "after" ? 1 : 0);
-      onOrder(rest.toSpliced(at, 0, moved));
-    }
     const project = event.dataTransfer.getData(PROJECT_DRAG);
     if (project) onProject(project, each.id);
     const session = event.dataTransfer.getData(ROW_DRAG);
     if (session) onChat(session, each.id);
   };
   return (
-    <div ref={strip} className="hide-scrollbar scroll-edge-fade-x flex h-7.5 min-w-0 items-center gap-0.75 overflow-x-auto motion-safe:scroll-smooth">
-      {spaces.map((each) => {
+    <div ref={drag.nav} className="hide-scrollbar scroll-edge-fade-x flex h-7.5 min-w-0 items-center gap-0.75 overflow-x-auto motion-safe:scroll-smooth">
+      {drag.shown.map((each) => {
         const pressed = each.id === current;
-        const lit = drop?.id === each.id && drop.as !== "refused" ? drop.as : undefined;
+        const lit = drop?.id === each.id && drop.as === "join" ? drop.as : undefined;
         const waiting = pressed ? 0 : each.rows.filter((row) => attentionOf([row], active)).length;
-        // The space's own drags: kept spaces only, a new one's icon waits to be kept.
         const look = each.space ?? each.inbox;
-        const own = each.space && each.id !== draft && {
-          draggable: true,
-          onDragStart: (event: DragEvent) => event.dataTransfer.setData(SPACE_DRAG, each.id),
-        };
         return (
           // A kept space's icon right-clicked: its own menu, as the pill's; the Inbox's too. A new space has none.
-          <ContextMenu key={each.id} disabled={!own && !each.inbox} onOpenChange={(open) => open && setTip(null)}>
-            {/* The one left closes after the next opens: it clears only its own tip. */}
-            <Tooltip open={!drop && tip === each.id} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
-              <TooltipTrigger
-                render={
-                  <ContextMenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={nameOf(each)}
-                        aria-pressed={pressed}
-                        data-drop={lit}
-                        data-space-icon={each.id}
-                        className="sidebar-space-icon"
-                        onClick={() => onSpace(each.id)}
-                        {...(each.space && { onDragOver: over(each), onDragLeave: leave, onDrop: dropped(each) })}
-                        {...own}
-                      />
-                    }
-                  />
-                }
-              >
-                <SpaceBadge space={each} size="size-4.25 text-badge" filled={pressed} />
-                {waiting > 0 && (each.space ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
-              </TooltipTrigger>
-              <TooltipContent side="top">{nameOf(each)}</TooltipContent>
-            </Tooltip>
+          <ContextMenu key={each.id} disabled={each.id === draft} onOpenChange={(open) => open && setTip(null)}>
+            <ContextMenuTrigger render={<div className="w-6.75 shrink-0 data-lifted:*:invisible" onDragStartCapture={() => setTip(null)} {...drag.own(each)} />}>
+              {/* The one left closes after the next opens: it clears only its own tip. */}
+              <Tooltip open={!drop && tip === each.id} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={nameOf(each)}
+                      aria-pressed={pressed}
+                      data-drop={lit}
+                      data-space-icon={each.id}
+                      className="sidebar-space-icon"
+                      onClick={() => onSpace(each.id)}
+                      {...(each.space && { onDragOver: over(each), onDragLeave: leave, onDrop: dropped(each) })}
+                    />
+                  }
+                >
+                  <SpaceBadge space={each} size="size-4.25 text-badge" filled={pressed} />
+                  {waiting > 0 && (each.space ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
+                </TooltipTrigger>
+                <TooltipContent side="top">{nameOf(each)}</TooltipContent>
+              </Tooltip>
+            </ContextMenuTrigger>
             {look && (
               <ContextMenuContent side="top">
                 <SpaceMenuItems space={look} only={spaces.length === 2} />
@@ -169,7 +147,6 @@ type FootProps = {
   draft: string | null;
   active: string | null;
   onSpace: (id: string) => void;
-  onOrder: (ids: string[]) => void;
   /** A chat let go on a space (`to`); with none, only asks where it is and whether it may move alone. */
   onChat: (session: string, to: string | null) => { at: string; loose: boolean } | undefined;
   onProject: (project: string, to: string) => void;
@@ -250,12 +227,14 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
   // Gone while a new space shows, its icon lit at the end in its place.
   const fresh = props.draft !== null && props.draft === props.current;
   const space = props.spaces.find((each) => each.id === props.current)?.space;
+  const drag = useSpaceDrag(props.spaces);
   return (
-    // The Library and + out at the sidebar's edges, the spaces centred between them.
-    <div className="-mx-2 flex h-7.5 shrink-0 items-center">
+    // The Library and + out at the sidebar's edges, the spaces centred between them. It reaches over the gaps above and
+    // below, so a space dragged a little off the icons keeps its place.
+    <div className="-mx-2 -my-2.5 flex h-12.5 shrink-0 items-center" {...drag.zone}>
       <LibraryButton />
       <span className="min-w-2.5 flex-1" />
-      <SpaceIcons {...props} />
+      <SpaceIcons {...props} drag={drag} />
       <span className="min-w-2.5 flex-1" />
       <PlusMenu space={space} active={props.active} hidden={fresh} onNewSpace={onNewSpace} />
     </div>

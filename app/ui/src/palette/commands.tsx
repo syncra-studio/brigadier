@@ -20,7 +20,7 @@ import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
 import { ALL, spaceHere } from "../sidebar/here";
 import { pinCommands, runPinCommand } from "../sidebar/pins";
-import { newSpace, useSpaces } from "../sidebar/spaces";
+import { newSpace, spaceStep, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { openHome, showSidebar } from "./places";
 
@@ -45,6 +45,8 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
   const here = spaceHere();
+  const left = spaceStep(spaces, here, -1);
+  const right = spaceStep(spaces, here, 1);
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
   const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
   const tab = (kind: "background" | "mockups" | "pr" | "review" | "workers", title: string, also: string, run: () => void): Command => {
@@ -102,6 +104,8 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
     press("previous-space", "Previous space", <ArrowLeft />, "left"),
     press("next-space", "Next space", <ArrowRight />, "right"),
+    ...(left ? [{ id: "space-left", title: "Move space left", also: "reorder order", icon: <ArrowLeft />, run: left }] : []),
+    ...(right ? [{ id: "space-right", title: "Move space right", also: "reorder order", icon: <ArrowRight />, run: right }] : []),
     { id: "add-project", title: "Add project…", also: "repo open folder clone github", icon: <FolderOpen />, keys: keysOf("open-folder")[0], run: () => openAddProject() },
     ...(window.brigadier ? [{ id: "new-window", title: "New window", icon: <ExternalLink />, keys: keysOf("new-window")[0], run: () => window.brigadier!.openWindow({ space: here ?? undefined }) }] : []),
     { id: "feedback", title: "Send feedback", also: "bug report issue problem idea", icon: <Bug />, run: () => void openFeedback() },

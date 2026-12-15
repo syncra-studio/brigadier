@@ -21,6 +21,8 @@ import { keysOf } from "../shortcuts";
 import { ProjectBadge } from "./row";
 import { SpaceMark } from "./space-mark";
 import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
+import { draftSpace, orderSpaces } from "./spaces";
+import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
 import type { Space as UserSpace } from "../../../shared/spaces";
@@ -40,12 +42,57 @@ export const finished = (row: SessionRow) => row.mark === null && !row.running &
 export type Space = { id: string; space?: UserSpace; inbox?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
 export const nameOf = (each: Space) => (each.space ?? each.inbox ?? each.project)?.name ?? "";
 
+/** The spaces moved by drag (tile-drag.ts), at the foot and in the switcher: `shown` as they'd land, the Inbox first and one not kept yet last; `own` a space's slot, none of those two's dragged. */
+export function useSpaceDrag(spaces: Space[]) {
+  const draft = draftSpace.use()?.id;
+  const kept = spaces.filter((each) => each.space && each.id !== draft);
+  const { nav, lift, laid, zone, tileDrag } = useTileDrag(kept, "application/x-brigadier-space", (ids) => void orderSpaces(ids), { lead: 1 });
+  return {
+    nav,
+    zone,
+    shown: [...spaces.filter((each) => !each.space), ...laid, ...spaces.filter((each) => each.space && each.id === draft)],
+    own: (each: Space) => ({ "data-tile-slot": each.id, "data-lifted": lift?.id === each.id || undefined, ...(kept.includes(each) && tileDrag(each)) }),
+  };
+}
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 /** What a switcher row says it holds: a space its projects and loose chats, the Inbox what needs you. */
 const holds = (each: Space) => {
   if (!each.space) return each.project ? String(each.rows.length || "") : each.rows.filter(needsYou).length ? `${each.rows.filter(needsYou).length} need you` : "";
   return `${plural(each.projects?.length ?? 0, "project")} · ${plural(each.rows.filter((row) => !row.project).length, "chat")}`;
 };
+
+/** The switcher's spaces, each dragged to its place. */
+function SpaceRows({ spaces, current, active, onSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void }) {
+  const { nav, zone, shown, own } = useSpaceDrag(spaces);
+  const ctrl = keysOf("show-space")[0]!;
+  return (
+    <div ref={nav} {...zone}>
+      {shown.map((each, at) => {
+        const here = each.id === current.id;
+        return (
+          <div key={each.id} className="data-lifted:*:invisible" {...own(each)}>
+            <DropdownMenuItem
+              label={nameOf(each)}
+              aria-current={here || undefined}
+              className={cx(here && "bg-fill-hover font-semibold")}
+              onClick={() => onSpace(each.id)}
+              // Its own would cancel the press a drag starts from; the field takes the keyboard back as the mouse moves.
+              onMouseDown={(event) => event.preventBaseUIHandler()}
+            >
+              <SpaceBadge space={each} />
+              <span className="min-w-0 truncate text-xs">{nameOf(each)}</span>
+              <span className="shrink-0 text-2xs text-faint-foreground">{holds(each)}</span>
+              <span className="flex-1" />
+              {here ? <Check className="size-icon-xs!" /> : attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
+              {at < 9 && <span className="shrink-0 text-2xs text-quiet-foreground">{ctrl.replace("1–9", String(at + 1))}</span>}
+            </DropdownMenuItem>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
  * The top pill: the space showing, a click on it opening the spaces to jump to and its own actions; then Search and New
@@ -55,7 +102,6 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
   const pill = useRef<HTMLDivElement>(null);
   const only = spaces.length === 2;
   const look = current.space ?? current.inbox;
-  const ctrl = keysOf("show-space")[0]!;
   return (
     <SpaceContextMenu space={look} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
       <DropdownMenuFilter autoHighlight>
@@ -70,19 +116,7 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
             <DropdownMenuInput aria-label="Jump to a space" placeholder="Jump to a space" className="h-7.5 w-full bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground" />
             <DropdownMenuSeparator />
             <DropdownMenuList className="outline-none">
-              {spaces.map((each, at) => {
-                const here = each.id === current.id;
-                return (
-                  <DropdownMenuItem key={each.id} label={nameOf(each)} aria-current={here || undefined} className={cx(here && "bg-fill-hover font-semibold")} onClick={() => onSpace(each.id)}>
-                    <SpaceBadge space={each} />
-                    <span className="min-w-0 truncate text-xs">{nameOf(each)}</span>
-                    <span className="shrink-0 text-2xs text-faint-foreground">{holds(each)}</span>
-                    <span className="flex-1" />
-                    {here ? <Check className="size-icon-xs!" /> : attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
-                    {at < 9 && <span className="shrink-0 text-2xs text-quiet-foreground">{ctrl.replace("1–9", String(at + 1))}</span>}
-                  </DropdownMenuItem>
-                );
-              })}
+              <SpaceRows spaces={spaces} current={current} active={active} onSpace={onSpace} />
               <DropdownMenuItem onClick={onNewSpace}>
                 <Plus />
                 New space
