@@ -11,6 +11,7 @@ import { SearchField } from "./archived-toolbar";
 import { ExtensionsPage, matches, PLUGINS_ROWS, type Plugins, usePlugins } from "./plugins";
 import { rowsOf } from "./plugins-list";
 import { modStyle, setCapsView, sheet, useCapsView } from "./plugins-nav";
+import { Visits } from "./visits";
 
 /*
  * Extensions in the main window: a large glass sheet over whatever is open (owner, 12 Dec). At its left a search and
@@ -33,7 +34,7 @@ export function ExtensionsSheet() {
   return (
     <Sheet open={open} onClose={() => sheet.set({ open: false, detail })} title="Extensions">
       <div className="flex min-h-0 flex-1">
-        <ExtensionsInside detail={detail} onDetail={(to) => sheet.set({ open: true, detail: to })} />
+        <ExtensionsInside detail={detail} onDetail={(to) => sheet.set({ open: true, detail: to })} arrows />
       </div>
     </Sheet>
   );
@@ -41,7 +42,7 @@ export function ExtensionsSheet() {
 
 /** The sheet's inside, and the Library's Extensions pane: its list card and page card, mounted only while it shows, what
  *  it reads asked for then. */
-export function ExtensionsInside({ detail, onDetail }: { detail: string | null; onDetail: (to: string | null) => void }) {
+export function ExtensionsInside({ detail, onDetail, arrows = false }: { detail: string | null; onDetail: (to: string | null) => void; /** The sheet's Back and Forward; the Library has its own way back. */ arrows?: boolean }) {
   const { show, add } = useCapsView();
   const plugins = usePlugins();
   const [query, setQuery] = useState("");
@@ -89,7 +90,10 @@ export function ExtensionsInside({ detail, onDetail }: { detail: string | null; 
   return (
     <>
       <nav aria-label="Extensions" className="page-card w-62 shrink-0 gap-2 px-2 pt-2 pb-3">
-        <h2 className="px-2 pb-1 text-nav-title font-semibold">Extensions</h2>
+        <div className="flex shrink-0 items-center justify-between ps-2">
+          <h2 className="text-nav-title font-semibold">Extensions</h2>
+          {arrows && <Visits here={{ detail, show, browse: add === "catalog" }} go={(to) => (setCapsView({ show: to.show, add: to.browse ? "catalog" : null }), onDetail(to.detail))} />}
+        </div>
         <div className="flex shrink-0">
           <SearchField label="Search extensions" value={query} onChange={setQuery} />
         </div>

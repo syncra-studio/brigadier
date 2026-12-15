@@ -19,6 +19,7 @@ import { usePinsFromRust } from "../sidebar/pin-store";
 import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
 import { openExtensionsSheet, sheet } from "./plugins-nav";
+import { Visits } from "./visits";
 
 /*
  * Settings, a large glass sheet over whatever is open, as Extensions (owner, 2026-12-15): its nav at the left (a search
@@ -128,7 +129,7 @@ function reveal(label: string): void {
 
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
 
-/** The sheet's nav: its title, the search, then the pages; typing lists the rows found. */
+/** The sheet's nav: its title, Back and Forward, the search, then the pages; typing lists the rows found. */
 export function SettingsNav({ current }: { current: string }) {
   usePinsFromRust();
   const [query, setQuery] = useState("");
@@ -141,7 +142,10 @@ export function SettingsNav({ current }: { current: string }) {
   };
   return (
     <>
-      <h2 className="px-2 pb-1 text-nav-title font-semibold">Settings</h2>
+      <div className="flex shrink-0 items-center justify-between ps-2">
+        <h2 className="text-nav-title font-semibold">Settings</h2>
+        <Visits here={current} go={(route) => openSettingsRoute(route)} />
+      </div>
       <div className="flex shrink-0">
         <label data-slot="settings-search" className="flex h-nav-search min-w-0 flex-1 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
           <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
