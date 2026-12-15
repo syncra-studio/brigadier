@@ -10,6 +10,7 @@
   { "id": "focus-sidebar", "keys": ["CmdOrCtrl+Shift+B"], "name": "Go to the sidebar", "line": "Put the keyboard on the open chat in the sidebar; again, or Esc, puts it back where it was" },
   { "id": "walk-sidebar", "keys": ["Up", "Down"], "name": "Move in the sidebar", "line": "Go to the row above or below; Enter opens it", "where": "In the sidebar" },
   { "id": "fold", "keys": ["Left", "Right"], "name": "Fold or open", "line": "Fold or open a folder or project, or go out to it and into it", "where": "In the sidebar" },
+  { "id": "open-menu", "keys": ["CmdOrCtrl+Shift+."], "other": ["CmdOrCtrl+Shift+.", "Shift+F10"], "name": "Open menu", "line": "Open the menu of the row, pin, tab or file the keyboard is on, as a right-click does" },
   { "id": "back", "keys": ["CmdOrCtrl+["], "name": "Back", "line": "Go back to the place shown before" },
   { "id": "forward", "keys": ["CmdOrCtrl+]"], "name": "Forward", "line": "Go forward again" },
 

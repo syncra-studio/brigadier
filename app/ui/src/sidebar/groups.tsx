@@ -1,5 +1,6 @@
 import type { DragEvent, ReactNode } from "react";
 
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
@@ -83,51 +84,54 @@ export function Group({ laid, space, active, under, className, children }: { lai
   const { key, project, rows, open, more } = laid;
   const name = project?.name ?? "Chats";
   const newChat = project ? `New chat in ${project.name}` : "New chat, no project";
+  const menu = project && <ProjectMenuItems project={project} chats={rows} />;
   return (
     <section className={cx("flex flex-col gap-px", className)} data-group-id={key}>
-      <div data-flip={`g:${key}`} className="group/row relative">
-        <NavRow
-          aria-expanded={open}
-          draggable={Boolean(project)}
-          onDragStart={(event: DragEvent) => {
-            if (!project) return;
-            event.dataTransfer.setData(PROJECT_DRAG, project.id);
-            Object.assign(heldProject, { id: project.id, name: project.name, space, pinned: Boolean(project.pinned) });
-          }}
-          onClick={() => void (project ? foldProject(project, open) : editSpace(space, { folded: open }))}
-          className={cx(
-            project?.pinned ? "group-hover/row:pe-22 group-has-data-popup-open/row:pe-22 group-has-focus-visible/row:pe-22" : project ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15 group-has-focus-visible/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8 group-has-focus-visible/row:pe-8",
-          )}
-        >
-          {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />}
-          <span className="min-w-0 truncate text-xs font-semibold">{name}</span>
-          <Chevron open={open} />
-          <span className="flex-1" />
-          <span className={cx("me-0.5 flex shrink-0 items-center gap-1", HIDE_ON_HOVER)}>
-            <span className="text-2xs text-faint-foreground">{rows.length || ""}</span>
-            {!open && <Rolled rows={rows} active={active} />}
-          </span>
-        </NavRow>
-        <RowActionsSlot thread className="end-1">
-          {project?.pinned && <PinAction pinned onClick={() => void pinProject(project, false)} />}
-          <Tooltip>
-            <TooltipTrigger render={<RowAction thread aria-label={newChat} onClick={() => newSession(project?.id ?? null)} />}>
-              <Plus />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{newChat}</TooltipContent>
-          </Tooltip>
-          {project && (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger render={<RowAction thread aria-label={`${project.name} actions`} />}>
-                <DotsHorizontal />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <ProjectMenuItems project={project} chats={rows} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </RowActionsSlot>
-      </div>
+      {/* Chats has no menu of its own: a right-click there is the space's. */}
+      <ContextMenu disabled={!project}>
+        <ContextMenuTrigger render={<div data-flip={`g:${key}`} className="group/row relative" />}>
+          <NavRow
+            aria-expanded={open}
+            draggable={Boolean(project)}
+            onDragStart={(event: DragEvent) => {
+              if (!project) return;
+              event.dataTransfer.setData(PROJECT_DRAG, project.id);
+              Object.assign(heldProject, { id: project.id, name: project.name, space, pinned: Boolean(project.pinned) });
+            }}
+            onClick={() => void (project ? foldProject(project, open) : editSpace(space, { folded: open }))}
+            className={cx(
+              project?.pinned ? "group-hover/row:pe-22 group-has-data-popup-open/row:pe-22 group-has-focus-visible/row:pe-22" : project ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15 group-has-focus-visible/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8 group-has-focus-visible/row:pe-8",
+            )}
+          >
+            {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />}
+            <span className="min-w-0 truncate text-xs font-semibold">{name}</span>
+            <Chevron open={open} />
+            <span className="flex-1" />
+            <span className={cx("me-0.5 flex shrink-0 items-center gap-1", HIDE_ON_HOVER)}>
+              <span className="text-2xs text-faint-foreground">{rows.length || ""}</span>
+              {!open && <Rolled rows={rows} active={active} />}
+            </span>
+          </NavRow>
+          <RowActionsSlot thread className="end-1">
+            {project?.pinned && <PinAction pinned onClick={() => void pinProject(project, false)} />}
+            <Tooltip>
+              <TooltipTrigger render={<RowAction thread aria-label={newChat} onClick={() => newSession(project?.id ?? null)} />}>
+                <Plus />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{newChat}</TooltipContent>
+            </Tooltip>
+            {project && (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger render={<RowAction thread aria-label={`${project.name} actions`} />}>
+                  <DotsHorizontal />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">{menu}</DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </RowActionsSlot>
+        </ContextMenuTrigger>
+        <ContextMenuContent>{menu}</ContextMenuContent>
+      </ContextMenu>
       {under}
       {laid.entries.length > 0 && children}
       {more > 0 && (
