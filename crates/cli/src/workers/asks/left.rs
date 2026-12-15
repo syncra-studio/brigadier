@@ -361,7 +361,8 @@ fn holds(data: &Path, wid: &str) -> bool {
 /// The mockups on `parent`'s chat not picked yet, worked out again only once its log moved: a long
 /// one takes seconds to read. None when it can't be read: it may still wait on a pick.
 fn unpicked(parent: &Path) -> Option<Vec<String>> {
-    static READ: Mutex<Option<HashMap<PathBuf, (u64, Vec<String>)>>> = Mutex::new(None);
+    type UnpickedCache = HashMap<PathBuf, (u64, Vec<String>)>;
+    static READ: Mutex<Option<UnpickedCache>> = Mutex::new(None);
     let len = fs::metadata(parent.join("log")).ok()?.len();
     let mut read = READ.lock().unwrap();
     let read = read.get_or_insert_default();
