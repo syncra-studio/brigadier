@@ -1,7 +1,7 @@
 // Clean Preview tab for lightweight visual mockups (HTML or static images).
 // One quiet header bar (title, All | A | B | C, Annotate, Build), full-bleed live preview
 // respecting the mockup's own viewport, and numbered pin annotations sent straight to chat.
-import { useEffect, useState } from "react";
+import { type SyntheticEvent, useEffect, useState } from "react";
 
 import {
   type Mockup,
@@ -31,6 +31,9 @@ import { clearMockupPins, formatNotesMessage, type MockupPin, updateMockupPins, 
 import { PinLayer } from "./pins";
 import { sendBuild } from "./card";
 import { useMockupById, useSessionMockups } from "./store";
+
+/** The size each viewport's saved picture is taken at; a live page is laid out at it too, so a pin stays on its element. */
+const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 393, height: 852 } };
 
 function listed(letters: readonly string[]): string {
   if (letters.length <= 1) return letters[0] ?? "";
@@ -108,7 +111,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
 
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
-  const [ratio, setRatio] = useState<number>();
+  // Each saved picture's own shape, once loaded, by its address.
+  const [ratios, setRatios] = useState<Readonly<Record<string, number>>>({});
 
   const singleOnly = mockup?.items.length === 1;
   const effective = (singleOnly ? mockup?.items[0]?.key : parsed.key) ?? "compare";
@@ -155,6 +159,12 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   }
 
   const isMobile = mockup.viewport === "mobile";
+  const page = SIZES[isMobile ? "mobile" : "desktop"];
+  const ratioOf = (picture?: string | null) => (picture && ratios[picture]) || page.width / page.height;
+  const measure = (picture: string) => (event: SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (naturalWidth && naturalHeight) setRatios((now) => ({ ...now, [picture]: naturalWidth / naturalHeight }));
+  };
 
   const goTo = (id: string, key?: string) => {
     openTab(owner, "mockup", mockupTarget(id, key));
@@ -176,6 +186,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
 
   const activePicture = activeOption && optionPicture(activeOption);
   const snapshot = preview.state !== "live" && Boolean(activePicture);
+  const live = preview.state === "live" && activeOption?.kind !== "image";
   const retryLive = (
     <Button size="xs" variant="outline" disabled={preview.state === "checking"} onClick={preview.retry}>
       {preview.state === "checking" ? "Checking…" : "Retry live"}
@@ -302,7 +313,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                   <div
                     className={cx(
                       "relative block w-full overflow-hidden rounded-control border border-border",
-                      isMobile ? "aspect-9/16 max-h-96 bg-fill-subtle" : "aspect-16/10 bg-mockup-shot",
+                      isMobile ? "device-pips aspect-9/16 max-h-96 bg-fill-subtle" : "aspect-16/10 bg-mockup-shot",
                     )}
                   >
                     <button
@@ -315,6 +326,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                           src={picture}
                           alt={`${option.key} · ${option.name}`}
                           draggable={false}
+                          onLoad={measure(picture)}
                           className={cx("size-full select-none", isMobile ? "object-contain" : "object-cover object-top")}
                         />
                       ) : (
@@ -328,13 +340,19 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                       <span>{option.key}</span>
                       {option.recommended && <span className="text-muted-foreground">· Recommended</span>}
                     </span>
-                    <PinLayer
-                      variant={option.key}
-                      picture={picture}
-                      pins={pins}
-                      annotating={annotating}
-                      onPins={onPins}
-                    />
+                    {/* On the phone picture's own box, not the space beside it. */}
+                    <div
+                      data-ratio={ratioOf(picture)}
+                      className={isMobile ? "device-point-plane absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" : "contents"}
+                    >
+                      <PinLayer
+                        variant={option.key}
+                        picture={picture}
+                        pins={pins}
+                        annotating={annotating}
+                        onPins={onPins}
+                      />
+                    </div>
                   </div>
                   <div className="flex min-w-0 flex-col gap-1">
                     <h3 className="truncate text-sm font-medium text-foreground">{option.name}</h3>
@@ -374,18 +392,18 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                   ? "h-full w-full max-w-100"
                   : "size-full"
                 : "max-h-full max-w-full",
-              snapshot && "device-pips justify-center",
+              (snapshot || live) && "device-pips justify-center",
             )}
           >
-            {/* A snapshot's box is the picture's own, so its pins and crops stay on it. */}
-            <div data-ratio={ratio} className={snapshot ? "device-point-plane relative self-start" : "contents"}>
+            {/* A live page's box and its snapshot's are the picture's own, so its pins and crops stay on it. */}
+            <div data-ratio={ratioOf(snapshot ? activePicture : null)} className={snapshot || live ? "device-point-plane relative self-start" : "contents"}>
               {preview.state !== "live" ? (
                 activePicture ? (
                   <img
                     src={activePicture}
                     alt={`${activeOption.key} · ${activeOption.name}`}
                     draggable={false}
-                    onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setRatio(naturalWidth / naturalHeight)}
+                    onLoad={measure(activePicture)}
                     className="size-full object-contain select-none"
                   />
                 ) : (
@@ -393,13 +411,15 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                     Loading preview…
                   </span>
                 )
-              ) : activeOption.kind !== "image" ? (
+              ) : live ? (
                 <iframe
                   key={activeOption.url}
                   src={activeOption.url}
                   title={`${activeOption.key} · ${activeOption.name}`}
                   sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
-                  className="size-full border-0 bg-background"
+                  data-width={page.width}
+                  data-height={page.height}
+                  className="mockup-page absolute top-0 left-0 border-0 bg-background"
                 />
               ) : (
                 <img

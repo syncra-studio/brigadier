@@ -60,7 +60,8 @@ type Box = { width: number; height: number };
 export function notePlacement(point: { x: number; y: number }, box: Box, surface: Box, gap: number, margin: number): { left: number; top: number } {
   const fitsX = (left: number) => left >= margin && left + box.width <= surface.width - margin;
   const fitsY = (top: number) => top >= margin && top + box.height <= surface.height - margin;
-  const keep = (value: number, size: number, room: number) => Math.max(margin, Math.min(value, room - margin - size));
+  // Centred over a surface too small for it, as a phone picture in Compare.
+  const keep = (value: number, size: number, room: number) => (size + 2 * margin > room ? (room - size) / 2 : Math.max(margin, Math.min(value, room - margin - size)));
   const middle = point.y - box.height / 2;
   if (fitsX(point.x + gap)) return { left: point.x + gap, top: keep(middle, box.height, surface.height) };
   if (fitsX(point.x - gap - box.width)) return { left: point.x - gap - box.width, top: keep(middle, box.height, surface.height) };
