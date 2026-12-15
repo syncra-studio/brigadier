@@ -28,17 +28,20 @@ impl Adapter for Codex {
     fn uninstall(&self, data: &Path) -> std::io::Result<()> {
         rules::uninstall(data)
     }
-
     fn name(&self) -> &'static str {
         "codex"
     }
-
     fn label(&self) -> &'static str {
         "Codex"
     }
-
     fn seeds(&self) -> &'static [Seed] {
-        &[("code", "gptsol", None, 20), ("debug", "gptsol", None, 30), ("web", "gptterra", None, 20), ("drive", "gptluna", None, 20), ("review", "gptsol", None, 20)]
+        &[
+            ("code", "gptsol", None, 20),
+            ("debug", "gptsol", None, 30),
+            ("web", "gptterra", None, 20),
+            ("drive", "gptluna", None, 20),
+            ("review", "gptsol", None, 20),
+        ]
     }
 
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).

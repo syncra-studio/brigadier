@@ -187,9 +187,9 @@ pub(super) fn place_in(
     }
     with_room.sort_by_key(|r| r.1);
     let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room
-        .iter()
-        .find(|r| r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5);
+    let kept = with_room.iter().find(|r| {
+        r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5
+    });
     Ok(kept.unwrap_or(first).0.clone())
 }
 
@@ -254,9 +254,9 @@ pub(super) fn place(
     }
     with_room.sort_by_key(|r| r.1);
     let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room
-        .iter()
-        .find(|r| r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5);
+    let kept = with_room.iter().find(|r| {
+        r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5
+    });
     let (id, _, quota) = kept.unwrap_or(first).clone();
     if auto && !wid.is_empty() {
         // One per worker: an answer tried again, or a move, replaces its last.

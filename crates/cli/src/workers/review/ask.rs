@@ -183,7 +183,12 @@ pub(crate) fn asked(
     if link(data, me).is_some() {
         // Its own ask goes with the switch; the user's, below, runs either way [D48, D53].
         return (of == "session").then(|| match routing::review_on(data) {
-            true => early(data, me, flags("--again").is_some(), "its author asked for one"),
+            true => early(
+                data,
+                me,
+                flags("--again").is_some(),
+                "its author asked for one",
+            ),
             false => refuse("Reviews are off in Settings › Routing: none runs."),
         });
     }

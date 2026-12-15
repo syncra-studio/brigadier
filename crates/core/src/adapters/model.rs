@@ -221,7 +221,12 @@ pub fn map_effort<'a>(supported: &'a [String], want: &str) -> Option<&'a str> {
             let r = canonical_effort_rank(e)?;
             // Avoid snapping medium/high/xhigh down to "none" when a non-none option exists.
             let penalty = usize::from(r == 0 && supported.len() > 1);
-            Some((penalty, r.abs_diff(target), usize::from(r < target), e.as_str()))
+            Some((
+                penalty,
+                r.abs_diff(target),
+                usize::from(r < target),
+                e.as_str(),
+            ))
         })
         .min_by_key(|(p, d, below, _)| (*p, *d, *below))
         .map(|(_, _, _, e)| e)

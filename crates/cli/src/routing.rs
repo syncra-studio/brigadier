@@ -426,8 +426,8 @@ pub(crate) fn why(asked: &Value, ran: &Value, retry: &Value) -> String {
         },
         _ => "the model asked for".into(),
     };
-    let base = (ran["note"].as_str().or(ran["capped"].as_str()).or(step))
-        .map_or(named, String::from);
+    let base =
+        (ran["note"].as_str().or(ran["capped"].as_str()).or(step)).map_or(named, String::from);
     match ran["effort_source"].as_str() {
         Some("pinned") if ran["effort"].is_string() => {
             format!("{base}; effort pinned in Routing")

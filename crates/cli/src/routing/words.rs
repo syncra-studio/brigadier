@@ -94,7 +94,9 @@ pub(crate) fn said(t: &Value) -> String {
             now(j)
         );
     }
-    if let Some(r) = jobs::by_id(&jobs, jobs::REVIEW_ID).or_else(|| jobs::named(&jobs, jobs::REVIEW)) {
+    if let Some(r) =
+        jobs::by_id(&jobs, jobs::REVIEW_ID).or_else(|| jobs::named(&jobs, jobs::REVIEW))
+    {
         text += &format!(
             "  {}, for --reviewing and Adversarial review, on another company than the author:\n    {}\n{}",
             jobs::REVIEW,
@@ -102,7 +104,9 @@ pub(crate) fn said(t: &Value) -> String {
             now(r)
         );
     }
-    if let Some(img) = jobs::by_id(&jobs, jobs::IMAGES_ID).or_else(|| jobs::named(&jobs, jobs::IMAGES)) {
+    if let Some(img) =
+        jobs::by_id(&jobs, jobs::IMAGES_ID).or_else(|| jobs::named(&jobs, jobs::IMAGES))
+    {
         text += &format!(
             "  {}, for --images:\n    {}\n{}",
             jobs::IMAGES,

@@ -249,7 +249,8 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
             let done = steer_one(&data, &sid);
             if done {
                 let mut seen = CHECKED.lock().unwrap();
-                seen.get_or_insert_with(BTreeMap::new).insert(sid.clone(), cur);
+                seen.get_or_insert_with(BTreeMap::new)
+                    .insert(sid.clone(), cur);
             }
             SYNCING.lock().unwrap().as_mut().map(|s| s.remove(&sid));
         });
@@ -288,10 +289,7 @@ fn steer_one(data: &Path, sid: &str) -> bool {
     let in_flight = reconcile(data, sid, &mut state);
     // Read saved jobs directly when present so daemon ticks never probe provider CLIs.
     let saved = super::read(&data.join(FILE));
-    let saved_jobs = saved["jobs"]
-        .as_array()
-        .filter(|a| !a.is_empty())
-        .cloned();
+    let saved_jobs = saved["jobs"].as_array().filter(|a| !a.is_empty()).cloned();
     let all = match saved_jobs {
         Some(list) => list,
         None => super::current(data)["jobs"]
@@ -310,15 +308,8 @@ fn steer_one(data: &Path, sid: &str) -> bool {
     }
     let cid = format!("rt-{}", &adapters::uuid()[..8]);
     let note = diff_note(&was, &now, &all);
-    let reply = crate::control::steer_turn(
-        data,
-        &spec,
-        &note,
-        &Value::Null,
-        &cid,
-        "system",
-        "next",
-    );
+    let reply =
+        crate::control::steer_turn(data, &spec, &note, &Value::Null, &cid, "system", "next");
     match reply {
         Ok(v) if v["ok"] == true => {
             state["sent"] = json!({"cid": cid, "jobs": now});
@@ -326,7 +317,14 @@ fn steer_one(data: &Path, sid: &str) -> bool {
             true
         }
         // Backends without live steer or older hosts: don't spin; `updated()` syncs on next turn.
-        Ok(v) if matches!(v["error"].as_str(), Some("unsupported" | "host_too_old" | "unknown_backend")) => true,
+        Ok(v)
+            if matches!(
+                v["error"].as_str(),
+                Some("unsupported" | "host_too_old" | "unknown_backend")
+            ) =>
+        {
+            true
+        }
         _ => false,
     }
 }

@@ -114,10 +114,8 @@ pub(super) fn barred(rules: &[Value], agent: &str, id: &str) -> bool {
 /// - User pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
 /// - When on Auto (`entry_pin == None`), orchestrator's semantic `--effort` (`low|medium|high|max`)
 ///   or Review diff-size effort maps cleanly onto `efforts` (or `None` when the model has no efforts).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_effort(
-    efforts: &[String],
-    default_effort: Option<&str>,
+    m: &Value,
     explicit_model: bool,
     is_review: bool,
     entry_pin: Option<&str>,
@@ -125,13 +123,19 @@ pub(super) fn resolve_effort(
     review_size: Option<&str>,
     model_id: &str,
 ) -> Result<(Option<String>, &'static str), Value> {
-    let mapped = |want: &str| adapters::map_effort(efforts, want).map(String::from);
+    let efforts: Vec<String> = (m["efforts"].as_array().into_iter().flatten())
+        .filter_map(|x| x.as_str().map(String::from))
+        .collect();
+    let default_effort = m["default_effort"].as_str();
+    let mapped = |want: &str| adapters::map_effort(&efforts, want).map(String::from);
     if explicit_model {
         let Some(req) = asked_effort else {
             return Ok((None, "auto"));
         };
         if efforts.is_empty() {
-            return Err(workers::refuse(&format!("{model_id} has no effort levels.")));
+            return Err(workers::refuse(&format!(
+                "{model_id} has no effort levels."
+            )));
         }
         if let Some(exact) = efforts.iter().find(|e| e.eq_ignore_ascii_case(req)) {
             return Ok((Some(exact.clone()), "orchestrator"));
@@ -160,7 +164,9 @@ pub(super) fn resolve_effort(
     match asked_effort {
         Some(req) => Ok((mapped(req), "orchestrator")),
         None => Ok((
-            default_effort.map(String::from).or_else(|| mapped("medium")),
+            default_effort
+                .map(String::from)
+                .or_else(|| mapped("medium")),
             "auto",
         )),
     }

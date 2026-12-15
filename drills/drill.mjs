@@ -5467,14 +5467,15 @@ async function l2Drill() {
     }
     // Each on its job's first entry, as the routing now stands: one set here, one as seeded.
     const now_ = (cli(['routing', '--json']).out.jobs ?? [])
-    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Quick actions']]) {
+    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Drive apps & quick actions']]) {
       const want = now_.find((j) => j.name === job)?.entries?.[0]
       send('t1', `${n} brigadier:start+--job+"${job.replaceAll(' ', '+')}"+--title+${n}+'${n}w+say:1'`)
       await waitFor(() => workerOf(`${n}w`) && l2Of(workerOf(`${n}w`)).setups.length, 60000, 300)
       const w = workerOf(`${n}w`), s = w && l2Of(w).setups.at(-1)
       const said = items('t1').filter((i) => i.kind === 'text').at(-1)?.text?.slice(0, 300) ?? null
-      got.push({ start: `worker --job "${job}"`, want: want ? `${want.agent}/${want.model}/${want.effort}` : null, model: s?.b ?? null, effort: s?.c ?? null, said,
-        ok: !!s && want?.agent === 'fake' && s.b === want.model && s.c === (want.effort ?? '-') })
+      const wantEffort = want?.effort ?? (want?.model === 'fake-large' ? 'high' : 'medium')
+      got.push({ start: `worker --job "${job}"`, want: want ? `${want.agent}/${want.model}/${want.effort ?? 'auto'}` : null, model: s?.b ?? null, effort: s?.c ?? null, said,
+        ok: !!s && want?.agent === 'fake' && s.b === want.model && s.c === wantEffort })
       await idle('t1', 60000)
     }
     // A renewal: the same model, effort and account after it.

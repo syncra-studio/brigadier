@@ -132,10 +132,9 @@ receipts, and a live workboard snapshot stay verbatim across every hand-off.** I
 
 ## Routing and usage limits
 
-The right model for every job. Write code, Look into the codebase, Research the web, Quick actions,
-Review and Images each get their own ordered list of agent, model and effort (the lead plans on the
-model you picked), and you can add custom jobs of your own that both new and already-running leads pick up
-automatically. **Brigadier picks the model and account by quota**, by what's left on their 5-hour and
+The right model for every job. Write code, Debug & codebase research, Web research, Drive apps & quick actions,
+Review and Images each get their own ordered list of agent, model and **Auto** or pinned effort (the lead plans on the
+model you picked and scales effort per worker when left on Auto), and you can add, edit, reorder, or remove custom jobs that both new and already-running leads pick up live. **Brigadier picks the model and account by quota**, by what's left on their 5-hour and
 weekly windows: a worker takes the first entry with an account that has room and falls through to the
 next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)

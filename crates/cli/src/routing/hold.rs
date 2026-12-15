@@ -379,7 +379,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             // It keeps its job (or a row from before jobs), its retry and what failed.
             let effort_ran = effort
                 .clone()
-                .or(m["default_effort"].as_str().map(String::from));
+                .or_else(|| m["default_effort"].as_str().map(String::from));
             let now = json!({"agent": backend, "model": e["model"], "effort": effort_ran, "account": account,
                 "name": m.get("name").unwrap_or(&e["model"]), "label": kept["label"], "quota": kept["quota"],
                 "capped": capped, "note": "the user chose this model", "fell_back": why});
@@ -390,10 +390,15 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
         }
         None => {
             let account = ran["account"].as_str().unwrap_or("").to_string();
-            let out = usage::usable(data, &backend, &account) == Some(false);
-            if a.accounts().is_some() && out {
-                let who = if account.is_empty() { "This computer's login" } else { ran["label"].as_str().unwrap_or("Its account") };
-                let why = format!("{who} ({}) is signed out, so this worker waits. Sign in and it goes on.", a.label());
+            if a.accounts().is_some() && usage::usable(data, &backend, &account) == Some(false) {
+                let who = match account.is_empty() {
+                    true => "This computer's login",
+                    false => ran["label"].as_str().unwrap_or("Its account"),
+                };
+                let l = a.label();
+                let why = format!(
+                    "{who} ({l}) is signed out, so this worker waits. Sign in and it goes on."
+                );
                 let key = format!("held:{}", f.hold.as_ref().map_or("", |h| str_of(h, "id")));
                 if ran["signed_out"] != key.as_str() {
                     accounts::told(data, wid, Some(&why), &key)?;

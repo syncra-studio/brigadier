@@ -199,9 +199,10 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
             .chain(seeds(groups))
             .collect(),
     };
-    if let Some(j) = jobs.iter_mut().find(|j| {
-        j["id"] == IMAGES_ID || str_of(j, "name").to_lowercase() == IMAGES.to_lowercase()
-    }) {
+    if let Some(j) = jobs
+        .iter_mut()
+        .find(|j| j["id"] == IMAGES_ID || str_of(j, "name").to_lowercase() == IMAGES.to_lowercase())
+    {
         j["id"] = IMAGES_ID.into();
         j["name"] = IMAGES.into();
     } else {
@@ -324,8 +325,7 @@ pub(super) fn startable(jobs: &[Value]) -> impl Iterator<Item = &Value> {
 
 /// Startable jobs with custom jobs before seeded defaults so custom jobs aren't shadowed.
 pub(super) fn custom_first(jobs: &[Value]) -> Vec<&Value> {
-    let (custom, seeded): (Vec<&Value>, Vec<&Value>) =
-        startable(jobs).partition(|j| !is_seeded(j));
+    let (custom, seeded): (Vec<&Value>, Vec<&Value>) = startable(jobs).partition(|j| !is_seeded(j));
     custom.into_iter().chain(seeded).collect()
 }
 
@@ -369,7 +369,12 @@ fn valid_id(id: &str) -> bool {
 
 /// Validates a new job list: limits, unique names/IDs, and built-in/system jobs preserved.
 pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String> {
-    if jobs.iter().filter(|j| j["id"] != IMAGES_ID && j["name"] != IMAGES).count() > MOST {
+    if jobs
+        .iter()
+        .filter(|j| j["id"] != IMAGES_ID && j["name"] != IMAGES)
+        .count()
+        > MOST
+    {
         return Err(format!("You can have up to {MOST} jobs."));
     }
     let mut seen_names: Vec<String> = vec![];

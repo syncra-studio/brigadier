@@ -96,7 +96,9 @@ pub(crate) fn resolve(
         }
         None => {
             let own = match images {
-                true => jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES)),
+                true => {
+                    jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
+                }
                 false => job.as_ref(),
             };
             let mut list = (own.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default();
@@ -197,12 +199,14 @@ pub(crate) fn resolve(
             }
             continue;
         }
-        let efforts: Vec<String> = (m["efforts"].as_array().into_iter().flatten())
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect();
         let (runs_at, effort_source) = resolve_effort(
-            &efforts, m["default_effort"].as_str(), model.is_some(), review.is_some(),
-            e["effort"].as_str(), effort.as_deref(), flags(super::REVIEW_EFFORT).as_deref(), id,
+            m,
+            model.is_some(),
+            review.is_some(),
+            e["effort"].as_str(),
+            effort.as_deref(),
+            flags(super::REVIEW_EFFORT).as_deref(),
+            id,
         )?;
         let Some(adapter) = adapters::get(a) else {
             continue;
@@ -421,12 +425,14 @@ pub(crate) fn next(
         if same && adapter.accounts().is_none() {
             continue;
         }
-        let efforts: Vec<String> = (m["efforts"].as_array().into_iter().flatten())
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect();
         let Ok((runs_at, effort_source)) = resolve_effort(
-            &efforts, m["default_effort"].as_str(), false, false,
-            e["effort"].as_str(), asked_effort.as_deref(), None, id,
+            m,
+            false,
+            false,
+            e["effort"].as_str(),
+            asked_effort.as_deref(),
+            None,
+            id,
         ) else {
             continue;
         };
