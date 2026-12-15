@@ -135,19 +135,20 @@ export function AppSidebar({
   }, [shown, projects, leaving]);
   const isRun = useIsRun();
   // The Inbox, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
-  // A schedule's runs stay on its page: only one that needs you, is pinned or, in a space, was put in a folder is here.
+  // A schedule's runs stay on its page, but for one pinned; the Inbox has those that need you too, a space those put in
+  // a folder or that its Scheduled folder says wait for you.
   const slides = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
     const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
     const hidden = (row: SessionRow) => row.project !== null && !listed.some((each) => each.id === row.project);
-    const listedRun = (row: SessionRow) => !isRun(row) || row.pinned || needsYou(row);
+    const own = (row: SessionRow) => !isRun(row) || row.pinned;
     return [
-      { id: ALL, rows: all.filter(listedRun) },
+      { id: ALL, rows: all.filter((row) => own(row) || needsYou(row)) },
       ...(draft ? [...seen.list, draft] : seen.list).map((each) => ({
         id: each.id,
         space: each,
         projects: listed.filter((project) => seen.ofProject(project) === each.id),
-        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id && (listedRun(row) || seen.within(row))),
+        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id && (own(row) || seen.within(row) || (row.project !== null && row.mark === "needs"))),
       })),
     ];
   }, [shown, everyProject, seen, draft, isRun]);
