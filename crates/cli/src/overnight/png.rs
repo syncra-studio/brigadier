@@ -17,7 +17,7 @@ pub struct PngCheck {
     pub width: u32,
     pub height: u32,
     pub blank: bool,
-    /// Every pixel is one color; a nearly empty page with one line of text isn't.
+    /// Every pixel is exactly one color; a nearly empty page with one line of text isn't.
     #[serde(default)]
     pub solid: bool,
     /// Valid PNG whose unpacked pixels exceed `MAX_INFLATE`, so pixels weren't checked.
@@ -175,7 +175,7 @@ fn near(p: [u8; 4], q: [u8; 4]) -> bool {
 }
 
 /// Unfilters scanlines on the fly: whether >= 99.5% of sampled pixels match a single color, and
-/// whether every pixel matches the first.
+/// whether every pixel is exactly the first, or all are fully see-through.
 fn uniform(
     raw: &[u8],
     width: usize,
@@ -200,7 +200,9 @@ fn uniform(
         unfilter(filter, src, &prev, &mut curr, bpp);
         if solid {
             let first = *first.get_or_insert_with(|| pixel(&curr[..bpp], color, palette));
-            solid = (curr.chunks_exact(bpp)).all(|p| near(pixel(p, color, palette), first));
+            solid = (curr.chunks_exact(bpp))
+                .map(|p| pixel(p, color, palette))
+                .all(|p| p == first || (p[3] == 0 && first[3] == 0));
         }
         if y % step_y == 0 {
             let mut x = 0;

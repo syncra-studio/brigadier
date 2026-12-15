@@ -68,11 +68,20 @@ pub(super) struct App {
     pub css: Option<PathBuf>,
 }
 
-/// The web app in `cwd` or a usual subfolder of it: the first with its theme, else the first.
+/// The web app in `cwd`, a usual subfolder of it, or a folder right under `apps` or `packages`: the
+/// first with its theme, else the first.
 pub(super) fn detect_app(cwd: &Path) -> Option<App> {
     let mut found: Vec<App> = (ROOTS.iter())
         .filter_map(|r| detect_at(&cwd.join(r), cwd))
         .collect();
+    for group in ["apps", "packages"] {
+        let entries = fs::read_dir(cwd.join(group)).into_iter().flatten();
+        let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        dirs.sort();
+        // Vite alone also builds servers and libraries.
+        let apps = dirs.iter().filter_map(|d| detect_at(d, cwd));
+        found.extend(apps.filter(|a| a.kit != "vite" || a.css.is_some()));
+    }
     let at = found.iter().position(|a| a.css.is_some()).unwrap_or(0);
     (!found.is_empty()).then(|| found.swap_remove(at))
 }
@@ -124,11 +133,12 @@ fn packages(dir: &Path) -> Vec<(String, String)> {
 
 fn kits(packages: &[(String, String)]) -> Vec<&'static str> {
     let has = |name: &str| packages.iter().any(|(n, _)| n == name);
-    // A phone app's React draws no web page.
-    let native = has("react-native") && !has("react-dom") && !has("react-native-web");
+    // A phone app's kit draws no web page.
+    if has("react-native") && !has("react-dom") && !has("react-native-web") {
+        return Vec::new();
+    }
     KITS.into_iter()
         .filter(|k| match *k {
-            "react" => has(k) && !native,
             "storybook" => has(k) || packages.iter().any(|(n, _)| n.starts_with("@storybook/")),
             _ => has(k),
         })
