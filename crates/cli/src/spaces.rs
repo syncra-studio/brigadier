@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-const USAGE: &str = "usage: space add <json> [project…]|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
+const USAGE: &str = "usage: space add <json> [project…]|edit|order|icon|delete|put|fold …, folder add|edit|move|delete|put …";
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -82,6 +82,19 @@ fn tidy_image(data: &Path, id: &str, saved: bool, old: Option<String>, copied: O
     if !saved {
         let _ = std::fs::remove_dir(spaces::dir(data, id));
     }
+}
+
+/// The phone's space icon: the image the desktop shows, or null for its own mark.
+fn icon(data: &Path, id: &str) -> io::Result<Value> {
+    let saved = spaces::read(data)?;
+    let Some(space) = saved.spaces.iter().find(|x| x.id == id) else {
+        return err(format!("no space {id}"));
+    };
+    let file = (space.icon.as_deref())
+        .and_then(|i| projects::icon::picked(&spaces::dir(data, &space.id), i));
+    Ok(crate::setup::icon_reply(
+        file.and_then(|f| projects::icon::load(&f)),
+    ))
 }
 
 /// Folders gone, deleted or with their project, take their favorites' pins.
@@ -173,6 +186,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 Ok(())
             })?
         }
+        ("space", "icon") => return icon(data, arg(args, 2)?),
         // All it holds goes to the space before it, the first one's to the next.
         ("space", "delete") => {
             let id = arg(args, 2)?;
