@@ -7,8 +7,12 @@ export const SCHEDULE_WORDS = {
   new: "New schedule",
   edit: "Edit schedule",
   none: "Nothing scheduled",
-  noneLine: "Give an agent a prompt and a time. It starts a new chat each run.",
-  noSchedules: "No schedules yet",
+  noneLine: "Give an agent a prompt and a time. Pick one to start from, or write your own.",
+  /** The composer's Schedule, in its tip. */
+  chipLine: "Give an agent a prompt and a time. It starts a new chat each run.",
+  schedules: "Schedules",
+  search: "Search",
+  noMatch: "No matches",
   paused: "Paused",
   on: "On",
   runNow: "Run now",
@@ -19,25 +23,37 @@ export const SCHEDULE_WORDS = {
   /** After the schedule's name, in quotes. */
   deleted: "stops running. The chats it started stay.",
   runs: "Runs",
-  noRuns: "No runs yet. Each run starts a new chat.",
+  noRuns: "No runs yet",
   chatGone: "Its chat was deleted",
   foot: "Runs while Brigadier is open or in the menu bar. A run missed while the computer slept runs once when it wakes.",
   name: "Name",
-  named: "Named from the prompt if left empty",
+  named: "From the prompt",
   when: "When",
   often: "How often",
   time: "Time",
   date: "Date",
   minute: "Minute",
   days: "Days",
+  repeat: "Repeat",
+  advanced: "Advanced",
+  project: "Project",
+  noProject: "No project",
+  worksIn: "Works in",
+  copyOf: (branch: string) => `A new copy of ${branch}`,
   noCheckout: "No checkout",
-  noCheckoutTip: "Each run works in an empty folder of its own, with no copy of the project.",
+  noCheckoutTip: "An empty folder each run, with no copy of the project.",
+  noCheckoutSame: "An empty folder its chat keeps, with no copy of the project.",
+  eachRun: "Each run",
+  newChat: "New chat",
+  sameChat: "Same chat",
+  permissions: "Permissions",
   /** Under Home's when: where its runs work, as the picker beside it speaks of the chat's. */
   from: (branch: string) => `Each run works in a new copy of ${branch}.`,
   /** The form's line on Ask. */
   asks: "On Ask, a run stops at its first edit or command and waits for you.",
   /** The raised hand on a schedule. */
   waits: "A run is waiting for you",
+  waiting: "Waiting for you",
   schedule: "Schedule",
   save: "Save",
   view: "View",
@@ -50,27 +66,32 @@ export const SCHEDULE_WORDS = {
   loadFailed: "Couldn't load the schedules.",
   pickMinute: "Pick a minute from 0 to 59.",
   pickTime: "Pick a time as HH:MM.",
+  typeTime: "Type a time",
   retry: "Try again",
   dismiss: "Dismiss",
   offline: "Reconnecting…",
 };
 
-export const OFTEN: { value: When["kind"]; label: string }[] = [
-  { value: "once", label: "Once" },
-  { value: "hourly", label: "Hourly" },
-  { value: "daily", label: "Daily" },
-  { value: "weekdays", label: "Weekdays" },
-  { value: "weekly", label: "Weekly" },
+/** How often: `label` side by side in the composer's popover, `repeat` in the form's menu. */
+export const OFTEN: { value: When["kind"]; label: string; repeat: string }[] = [
+  { value: "once", label: "Once", repeat: "Once" },
+  { value: "hourly", label: "Hourly", repeat: "Every hour" },
+  { value: "daily", label: "Daily", repeat: "Every day" },
+  { value: "weekdays", label: "Weekdays", repeat: "Weekdays" },
+  { value: "weekly", label: "Weekly", repeat: "Every week" },
 ];
 
 /** The days as a week is read, Monday first: each one's number in `days` (0 is Sunday), its letter and its name. */
 export const DAYS = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, letter: "SMTWTFS"[day]!, name: ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][day]! }));
 
-/** Three to start from, while there are none: each opens the form with its prompt and time. */
-export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; when: When }[] = [
+/** Six to start from, while there are none: each opens the form with its prompt and time. One that looks at its last run runs on in one chat. */
+export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; when: When; same?: boolean }[] = [
   { name: "Morning summary", line: "Every morning, what changed since yesterday", prompt: "Sum up what changed on the main branch since yesterday, in a few lines.", when: { kind: "daily", time: "09:00" } },
   { name: "Triage issues", line: "On weekdays, label new issues", prompt: "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top.", when: { kind: "weekdays", time: "09:00" } },
   { name: "Update dependencies", line: "Every Monday, open a pull request", prompt: "Update the dependencies, run the build, and open a pull request if it passes.", when: { kind: "weekly", days: [1], time: "08:00" } },
+  { name: "Post to social", line: "Every day, publish what's ready", prompt: "Look at the social posts that are ready and due today. Publish each one, then list what went out, with links.", when: { kind: "daily", time: "10:00" } },
+  { name: "Weekly report", line: "Every Friday, what shipped and what's stuck", prompt: "Write a short report of this week: what shipped, what's still in progress, and what's stuck and why.", when: { kind: "weekly", days: [5], time: "16:00" } },
+  { name: "Watch a page", line: "Every hour, tell me when it changes", prompt: "Read this page: \nCompare it with the last run and tell me what changed. If nothing did, say so in one line.", when: { kind: "hourly", minute: 0 }, same: true },
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -89,6 +110,27 @@ export function dayWords(at: number, now = Date.now()): string {
   if (diff > 1 && diff < 7) return date.toLocaleDateString(undefined, { weekday: "long" });
   return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
+
+/** A day of runs, as their list is split: "Today", "Yesterday", "Monday" within the week, else "12 Dec". */
+export function dayTitle(at: number, now = Date.now()): string {
+  const diff = dayDiff(at, now);
+  if (diff < -1 && diff > -7) return new Date(at).toLocaleDateString(undefined, { weekday: "long" });
+  const words = dayWords(at, now);
+  return words[0]!.toUpperCase() + words.slice(1);
+}
+
+/** "10:00". */
+export const timeWords = (at: number) => clock(new Date(at));
+
+/** How long a run took: "40 s", "6 min", "1 h 20 min". */
+export function tookWords(ms: number): string {
+  if (ms < 59_500) return `${Math.round(ms / 1000)} s`;
+  const minutes = Math.round(ms / 60_000);
+  return minutes < 60 ? `${minutes} min` : [`${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
+}
+
+/** "Next tomorrow 10:00", a schedule's row. */
+export const nextWords = (at: number, now = Date.now()) => `Next ${dayWords(at, now)} ${clock(new Date(at))}`;
 
 /** "tomorrow at 09:00". */
 export const atWords = (at: number, now = Date.now()) => `${dayWords(at, now)} at ${clock(new Date(at))}`;
@@ -145,9 +187,9 @@ export function firstRun(when: When, now = Date.now()): number | null {
 }
 
 /** The read-back under the When controls: "Weekdays at 09:00. First run tomorrow at 09:00." */
-export function readBack(when: When, now = Date.now()): string {
+export function readBack(when: When, ran = false, now = Date.now()): string {
   const first = firstRun(when, now);
-  return first === null ? (when.kind === "weekly" && !when.days.length ? "Pick a day or more." : "Pick a time that's still to come.") : `${whenWords(when, now)}. First run ${atWords(first, now)}.`;
+  return first === null ? (when.kind === "weekly" && !when.days.length ? "Pick a day or more." : "Pick a time that's still to come.") : `${whenWords(when, now)}. ${ran ? "Next" : "First"} run ${atWords(first, now)}.`;
 }
 
 /** A run that started no chat, or started late, in plain words. */
@@ -160,8 +202,19 @@ export function runWords(run: ScheduleRun): string | null {
   return null;
 }
 
+/** How a run ended that didn't finish, where Rust has no words of its own for it. */
+export const endWords = (how: string) => ({ stopped: "Stopped", interrupted: "Interrupted", limited: "Stopped at a usage limit", out_of_credits: "Out of credits", sign_in: "Needs you to sign in" })[how] ?? "Failed";
+
 /** A start argument's value: `--model`'s, `--text`'s. */
 export function flagValue(args: string[], flag: string): string | undefined {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args[at + 1];
+}
+
+/** Where its runs work: "Brigadier, a new copy of main", "Brigadier, no checkout", "no project". */
+export function placeWords(start: string[], project: { name: string; kind?: string } | undefined): string {
+  if (!project) return start.includes("--project") ? "its project was removed" : "no project";
+  if (project.kind === "folder") return project.name;
+  const base = flagValue(start, "--base");
+  return `${project.name}, ${start.includes("--scratch") ? "no checkout" : base ? `a new copy of ${base}` : "a new copy"}`;
 }

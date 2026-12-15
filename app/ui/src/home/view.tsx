@@ -34,7 +34,7 @@ import { ScheduleChip } from "../scheduled/chip";
 export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 
-type HomeProps = {
+export type HomeProps = {
   /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
   review?: string;
   /** undefined while the projects load. */
@@ -80,6 +80,8 @@ type HomeProps = {
   accountWarning?: string;
   /** The permission level pill, 1t's LevelPicker, mounted by the caller. */
   level?: ReactNode;
+  /** That level is Ask. */
+  asks?: boolean;
   /** Overnight picked for the session it starts. */
   overnight?: boolean;
   onOvernight?: (on: boolean) => void;
@@ -103,7 +105,12 @@ type HomeProps = {
   scheduleFrom?: string | null;
   /** A draft of its own in a form (New schedule): the composer alone, no Send; the form's button calls this. */
   submit?: { current: (() => void) | null };
+  /** The rest of that form, under the composer: it draws where the runs work, the model and the level as rows of its own. */
+  below?: (draft: FormDraft) => ReactNode;
 };
+
+/** What a form's rows pick from: the draft, the model it would start on, and `asked`, up when a notice asks for another agent. */
+export type FormDraft = HomeProps & { pickerModel: ModelChoice | null; modelDisabled: boolean; asked: number };
 
 /**
  * Home: a new session's draft [D161]. The old app's hero ("What should we build in {project}?", the name a
@@ -200,7 +207,7 @@ export function HomeView(props: HomeProps) {
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
     <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
-      <WherePicker place={props.submit ? "form" : bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} scratch={props.scratch} onScratch={props.onScratch} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
+      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
     </div>
   );
   // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
@@ -293,7 +300,7 @@ export function HomeView(props: HomeProps) {
       level={slim ? undefined : <>{props.level}{night}</>}
       status={slim ? <>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</> : undefined}
       model={slim ? undefined : modelPill}
-      line={slim && (
+      line={slim && !props.submit && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
           {where}
           {props.level}
@@ -324,7 +331,15 @@ export function HomeView(props: HomeProps) {
     </SharedComposer>
   );
   // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
-  if (props.review || bar || props.submit) return composer;
+  if (props.review || bar) return composer;
+  if (props.below)
+    return (
+      <>
+        {/* Its column's gutters taken back, so it lines up with the rows below. */}
+        <div className="home-composer -mx-6.5 -mb-3">{composer}</div>
+        {props.below({ ...props, pickerModel, modelDisabled, asked: chooseAsked })}
+      </>
+    );
   return (
     <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a share of the page above them, never of the room they leave, so the composer only grows down. */}

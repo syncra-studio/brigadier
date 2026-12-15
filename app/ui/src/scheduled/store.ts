@@ -75,9 +75,11 @@ export const scheduledNow = () => state.schedules;
 export const dismissFailed = () => draw({ failed: null });
 export const rereadScheduled = () => pending.length === 0 && read();
 
-/** Reads the schedules once Rust is there, again on focus and as sessions come and go: a run starts one. */
+/** Reads the schedules once Rust is there, again on focus, as sessions come and go (a run starts one) and as a run's chat moves. */
 export function useScheduledFromRust(): void {
   const { daemon, rows } = useDaemon();
+  // A run starting, waiting or over changes its chat's row, and with it what Rust says came of it.
+  const moved = rows?.flatMap((row) => (row.schedule ? [`${row.id}:${row.mark}:${row.finished}`] : [])).join(" ");
   const count = rows?.length;
   useEffect(() => {
     if (!daemon) return;
@@ -86,7 +88,7 @@ export function useScheduledFromRust(): void {
     window.addEventListener("focus", rereadScheduled);
     return () => window.removeEventListener("focus", rereadScheduled);
   }, [daemon]);
-  useEffect(() => void (daemon && rereadScheduled()), [count]);
+  useEffect(() => void (daemon && rereadScheduled()), [count, moved]);
 }
 
 /** A schedule's run started this session. */
@@ -100,19 +102,19 @@ export function useWaitingRuns(): Row[] {
 
 const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedule[]) => now.map((each) => (each.id === id ? change(each) : each));
 
-export type Given = { name: string; when: When; start: string[] };
+export type Given = { name: string; when: When; start: string[]; same?: boolean };
 
 /** Adds one, shown at once; `done` has Rust's, or null with why it couldn't. */
 export function addSchedule(given: Given, done?: (made: Schedule | null, error?: string) => void): void {
   const id = `new-${crypto.randomUUID()}`;
   act({
     args: ["add", JSON.stringify(given)],
-    change: (now) => [...now, { id, on: true, next: null, runs: [], ...given, name: given.name || (given.start[given.start.indexOf("--text") + 1] ?? "") }],
+    change: (now) => [...now, { id, on: true, next: null, runs: [], ...given, same: given.same ?? false, name: given.name || (given.start[given.start.indexOf("--text") + 1] ?? "") }],
     then: (reply, before) => done?.(reply.ok ? ((reply.schedules as Schedule[]).find((each) => !before.some((was) => was.id === each.id)) ?? null) : null, reply.ok ? undefined : failure(reply)),
   });
 }
 
-export const editSchedule = (id: string, given: Given) => act({ args: ["edit", id, JSON.stringify(given)], change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })) });
+export const editSchedule = (id: string, given: Given & { same: boolean }) => act({ args: ["edit", id, JSON.stringify(given)], change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })) });
 export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? each.next : null })) });
 export const runSchedule = (id: string) => act({ args: ["run", id], change: (now) => now });
 export const deleteSchedule = (id: string) => act({ args: ["delete", id], change: (now) => now.filter((each) => each.id !== id) });

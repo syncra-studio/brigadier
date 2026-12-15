@@ -32,7 +32,7 @@ export function ScheduleChip({ enabled, from, onSchedule }: { enabled: boolean; 
         <TooltipContent side="bottom">
           <span className="flex flex-col gap-0.5">
             <span>{W.schedule}</span>
-            <span className="text-xs text-muted-foreground">{enabled ? W.noneLine : W.prompt}</span>
+            <span className="text-xs text-muted-foreground">{enabled ? W.chipLine : W.prompt}</span>
           </span>
         </TooltipContent>
       </Tooltip>

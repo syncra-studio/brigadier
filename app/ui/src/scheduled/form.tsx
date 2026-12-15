@@ -3,20 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { type Draft, isEmpty } from "../components/composer/draft";
 import type { PermissionLevel } from "../components/composer/pickers";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
-import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
 import { HomeDraft } from "../home/home";
-import { HandRaised } from "../icons";
+import { ChevronDown } from "../icons";
+import { ChevronUp } from "../icons/thread";
 import { type HomeDraft as DraftState, useHomeDraft } from "../home/start";
 import { dropTiles } from "../session/files";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import type { Schedule, When } from "../../../shared/schedules";
-import { flagValue, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
-import { openScheduled } from "./route";
+import { flagValue, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { Advanced } from "./advanced";
 import { addSchedule, editSchedule } from "./store";
-import { ready, usePicking, WhenPicker, whenOf } from "./when";
+import { ready, usePicking, WhenRows, whenOf } from "./when";
 
 /** What the form opens on: a schedule to edit, or a starter's name, prompt and when, or nothing. */
 export type Seed = {
@@ -24,6 +25,7 @@ export type Seed = {
   name?: string;
   prompt?: string;
   when?: When;
+  same?: boolean;
 };
 
 // Its composer's own key, for its files only: its words stay in the form, Home's draft untouched.
@@ -66,16 +68,17 @@ const wordsOf = (start: string[]): Draft => {
 // What Rust's check_start refuses: a tile, an image or paste in the text, a note kept as sent.
 const carriesFiles = (draft: Draft) => draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && ("attachmentId" in part || "kept" in part));
 
-/** New schedule and Edit: a name, Home's own composer on a draft of its own, and when, as wide as Home's composer. */
+/** New schedule and Edit: what each run does, in Home's own composer on a draft of its own, and when; the rest is folded away. */
 export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => void }) {
   const home = useHomeDraft().project;
   const editing = seed.schedule;
   const [name, setName] = useState(editing?.name ?? seed.name ?? "");
   const [draft, setDraft] = useState(() => stateOf(editing?.start, home));
   const words = useRef<Draft | undefined>(editing ? wordsOf(editing.start) : seed.prompt ? { parts: [seed.prompt], attachmentIds: [] } : undefined);
-  const [picked, setPicked] = usePicking(editing?.when ?? seed.when);
+  const [picked, setPicked] = usePicking(editing?.when ?? seed.when ?? { kind: "daily", time: "10:00" });
+  const [same, setSame] = useState(editing?.same ?? seed.same ?? false);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [level, setLevel] = useState<PermissionLevel>();
   const submit = useRef<(() => void) | null>(null);
   // Its files go with it, so a cancelled form's don't turn up in the next.
   useEffect(() => () => dropTiles(KEY), []);
@@ -84,9 +87,9 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
   const onStart = (start: string[]) => {
     const when = whenOf(picked);
     if (!when || !ready(picked)) return;
-    const given = { name: name.trim(), when, start };
+    const given = { name: name.trim(), when, start, same };
     if (editing) editSchedule(editing.id, given);
-    else addSchedule(given, (made) => made && openScheduled(made.id));
+    else addSchedule(given);
     onClose();
   };
   const schedule = () => {
@@ -95,42 +98,52 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
     setError(null);
     submit.current?.();
   };
+  const when = whenOf(picked);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent frame="box-content max-w-card-one-row gap-4 p-5">
+      <DialogContent
+        frame="max-w-install-dialog gap-4 overflow-x-hidden overflow-y-auto p-5"
+        // Enter in a plain field schedules, as it does in the prompt; a list's own search keeps its Enter.
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+          event.preventDefault();
+          if (ready(picked)) schedule();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{editing ? W.edit : W.new}</DialogTitle>
         </DialogHeader>
-        <div className="grid gap-1.5">
-          <label htmlFor="schedule-name" className="text-xs text-muted-foreground">
-            {W.name}
-          </label>
-          <Input id="schedule-name" value={name} placeholder={W.named} onChange={(event) => setName(event.target.value)} />
-        </div>
-        {/* Home's composer at Home's width, its column's gutters taken back so it lines up with the rows above and below. */}
-        <div className="home-composer -mx-6.5 -mb-3">
-          <HomeDraft
-            own={{
-              draft,
-              set: (change) => setDraft((now) => ({ ...now, ...change })),
-              key: KEY,
-              words: words.current,
-              onWords: (next) => ((words.current = next), setError(carriesFiles(next) ? W.files : null)),
-              onStart,
-              held: words.current && carriesFiles(words.current) ? W.files : undefined,
-              onLevel: setLevel,
-              submit,
-            }}
-          />
-        </div>
-        {level === "ask" && (
-          <p className="flex items-center gap-1.5 text-sm text-quiet-foreground">
-            <HandRaised aria-hidden className="size-icon-md shrink-0 text-group-yellow" />
-            {W.asks}
-          </p>
-        )}
-        <WhenPicker value={picked} onChange={setPicked} />
+        <HomeDraft
+          own={{
+            draft,
+            set: (change) => setDraft((now) => ({ ...now, ...change })),
+            key: KEY,
+            words: words.current,
+            onWords: (next) => ((words.current = next), setError(carriesFiles(next) ? W.files : null)),
+            onStart,
+            held: words.current && carriesFiles(words.current) ? W.files : undefined,
+            submit,
+            below: (from) => (
+              <>
+                <WhenRows value={picked} onChange={setPicked} />
+                {when && <p className="text-sm text-quiet-foreground">{readBack(when, !!editing?.runs.length)}</p>}
+                <Collapsible open={open} onOpenChange={setOpen}>
+                  <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 rounded-control text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring">
+                    {W.advanced}
+                    {open ? <ChevronUp aria-hidden className="size-icon-sm" /> : <ChevronDown aria-hidden className="size-icon-sm" />}
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <div className="pt-4">
+                      <Advanced draft={from} same={same} onSame={setSame} name={name} onName={setName} />
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
+                <Opens asked={from.asked} onOpen={() => setOpen(true)} />
+              </>
+            ),
+          }}
+        />
         <ErrorLine size="sm" error={error} />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
@@ -144,4 +157,10 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
       </DialogContent>
     </Dialog>
   );
+}
+
+/** A notice's "Choose agent" opens Advanced, where the model is. */
+function Opens({ asked, onOpen }: { asked: number; onOpen: () => void }) {
+  useEffect(() => void (asked && onOpen()), [asked]);
+  return null;
 }

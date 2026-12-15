@@ -28,7 +28,8 @@ import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
 import { scheduleDraft } from "../scheduled/chip";
 import { useRepo } from "./branch";
-import { barOpen, HomeView, InBar } from "./view";
+import { barOpen, type HomeProps, HomeView, InBar } from "./view";
+import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { HOME_WORDS } from "../../../shared/words";
 import { dropWarm, warmFor } from "./warm";
 import { prName } from "../pull-requests/route";
@@ -47,8 +48,8 @@ export type OwnDraft = {
   onStart: (args: string[]) => void;
   /** Why its send is held, as the composer holds Home's. */
   held?: string;
-  /** Told the level it would start at. */
-  onLevel: (level: PermissionLevel | undefined) => void;
+  /** The rest of the form, under its composer, with what the draft holds to pick from. */
+  below: NonNullable<HomeProps["below"]>;
   submit: { current: (() => void) | null };
 };
 
@@ -287,7 +288,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const other = agent?.level && !levels.includes(agent.level) ? levels[0] : undefined;
   const pick = !agent || agent.held ? undefined : levels.includes(draft.level!) ? draft.level : other;
   const level = pick ?? agent?.level ?? undefined;
-  useEffect(() => mine?.onLevel(level), [level]);
   const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry, scratch };
   // Home's Schedule saves what New schedule does, a branch: the one picked here or the picked worktree's, else the default.
   const onBranch = workIn === "existing" ? repo.info?.worktrees.find((each) => each.path === worktree)?.branch : workIn === "worktree" ? base : null;
@@ -329,7 +329,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         sendHeld={mine?.held ?? lastSaid.current}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
-        level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} />}
+        level={agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine && SCHEDULE_WORDS.permissions} />}
+        asks={level === "ask"}
         overnight={draft.overnight === true}
         onOvernight={mine ? undefined : (overnight) => setHomeDraft({ overnight })}
         modelError={listError}
@@ -353,6 +354,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         })}
         scheduleFrom={project ? from : null}
         submit={mine?.submit}
+        below={mine?.below}
       />
       <SetUpAgentDialog
         name={setUp}

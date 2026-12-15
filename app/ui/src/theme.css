@@ -3231,6 +3231,13 @@
     min-height: 0;
     padding-block: calc(var(--spacing) * 0.5);
   }
+  /* In the schedule's form it's the prompt's page, not a bar: room for a few lines, two once Advanced needs the height. */
+  [data-slot="dialog-content"] & [data-slot="composer-field"] [contenteditable] {
+    min-height: calc(var(--spacing) * 22);
+  }
+  [data-slot="dialog-content"]:has([data-panel-open]) & [data-slot="composer-field"] [contenteditable] {
+    min-height: calc(var(--spacing) * 13);
+  }
 }
 /* ⌘K's New session: Home's composer in the bar's glass, one sheet, its card's own ground cleared; the field the search's size. */
 @utility commander-composer {
