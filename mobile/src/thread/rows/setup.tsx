@@ -10,8 +10,8 @@ const ICONS = { done: Check, failed: X };
 
 /** Its steps open while it runs and when it fails, one line once done [D77]. */
 export function SetupRow({ keep, setup }: { keep: string; setup: Setup }) {
-  // Its worktree step's own state, so a later step starting never turns "Created" back into "Creating" [D85].
-  const phase = setup.state === "failed" ? "failed" : (setup.steps.find((step) => step.kind === "worktree")?.state ?? setup.state);
+  // Setup stays open through the agent launch, even after the branch is ready.
+  const phase = setup.state;
   // The background script ends after the start: its failure opens the row once more.
   const late = setup.steps.some((step) => step.kind === "background" && step.state === "failed") ? ":background" : "";
   return (
@@ -34,7 +34,7 @@ export function SetupRow({ keep, setup }: { keep: string; setup: Setup }) {
       })}
     >
       <Glyph><RowIcon icon={Branch} /></Glyph>
-      <Words verb={SETUP_TITLES[phase]} live={phase === "running"} />
+      <Words verb={SETUP_TITLES[phase]} />
     </Opening>
   );
 }

@@ -12,7 +12,7 @@ import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withS
 import { SafeAreaView } from "react-native-safe-area-context";
 import { A2UI_WORDS } from "../../../app/shared/words";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
-import { Glass } from "../Glass";
+import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { useSheetHold } from "../sheets/Sheet";
@@ -250,9 +250,11 @@ export function Viewer({ images, index, onClose }: { images: readonly Picture[];
         </Animated.View>
 
         {toast ? (
-          <View style={vs.toastWrap} pointerEvents="none">
-            <Glass style={vs.toast}><Text style={vs.toastText}>{toast}</Text></Glass>
-          </View>
+          <ToastLayer>
+            <View style={{ alignItems: "center" }} pointerEvents="none">
+              <Glass style={vs.toast}><Text style={vs.toastText}>{toast}</Text></Glass>
+            </View>
+          </ToastLayer>
         ) : null}
 
         <Animated.View style={[vs.bottomWrap, chromeStyle]} pointerEvents={chrome ? "box-none" : "none"}>
@@ -463,7 +465,6 @@ const vs = StyleSheet.create({
   actionPill: { flexDirection: "row", alignItems: "center", borderRadius: radius.capsule, paddingHorizontal: space(2), paddingVertical: space(1), gap: space(1) },
   actionBtn: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: space(3) },
   actionLabel: { fontSize: 14, fontWeight: fontWeight.medium, color: color.foreground },
-  toastWrap: { position: "absolute", bottom: 108, left: 0, right: 0, alignItems: "center" },
   toast: { paddingHorizontal: space(4), paddingVertical: space(2), borderRadius: radius.capsule },
   toastText: { fontSize: 14, fontWeight: fontWeight.medium, color: color.foreground },
 });

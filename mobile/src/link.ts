@@ -4,6 +4,7 @@
 import Link, { type Via } from "../modules/link";
 import type { Usage } from "../../app/shared/away";
 import { client, type Frame } from "../../app/shared/client";
+import { PROTO } from "../../app/shared/proto";
 import { store } from "../../app/shared/store";
 
 export const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -46,6 +47,8 @@ function make(pk: string) {
   let live = false;
   // The open stream's number; the native module's events for any other are stale.
   let stream = -1;
+  let received = 0;
+  let heartbeat = 0;
   // The stream the screens show as live: the open one, or the one that ended while hushed until it comes back.
   let shown = -1;
   // Moves on at each connect and close, so an older connect's late result changes nothing.
@@ -135,14 +138,11 @@ function make(pk: string) {
 
   /**
    * Sends a request; `onReply` gets its reply, or `{ok: false, error: "closed" | "timeout"}` if the stream ends or times
-   * out in `ms`. When `fatal` is true (liveness pings), a timeout closes the dead stream; normal RPC timeouts leave the
-   * healthy stream alive. Throws when not connected.
+   * out in `ms`. Throws when not connected.
    */
-  function request(req: object, onReply: (f: Frame) => void, ms = 30_000, fatal = false): number {
-    const n = stream;
+  function request(req: object, onReply: (f: Frame) => void, ms = 30_000): number {
     let id = 0;
     const timer = setTimeout(() => {
-      if (fatal) return close(n);
       const reply = wire.cancel(id);
       reply?.({ ok: false, error: "timeout", message: "Your computer took too long to answer" });
     }, ms);
@@ -163,8 +163,10 @@ function make(pk: string) {
     /** The native module's events for this computer (raw Uint8Array over JSI, or legacy base64). */
     data(n: number, b: Uint8Array | string) {
       const raw = typeof b === "string" ? fromBase64(b) : b;
-      if (n === stream) wire.receive(raw);
-      else if (n === probe) probeWire.receive(raw);
+      if (n === stream) {
+        received++;
+        wire.receive(raw);
+      } else if (n === probe) probeWire.receive(raw);
     },
     ended(n: number, paused?: number) {
       if (n === probe) return endProbe();
@@ -175,6 +177,20 @@ function make(pk: string) {
     closeCount: () => closes,
     /** The open stream's number, -1 when none: a flow that saw it change is on another stream, or none. */
     streamNow: () => stream,
+    /** Only the latest foreground ping can end its stream. A large frame may be arriving ahead of its reply. */
+    ping(ms: number, alive: () => void) {
+      if (!live) return;
+      const n = stream, mine = ++heartbeat, before = received;
+      try {
+        request({ op: "hello", proto: PROTO, build: Link.build }, (r) => {
+          if (mine !== heartbeat || n !== stream || hushed === Infinity) return;
+          if (r.ok || (r.error === "timeout" && received !== before)) alive();
+          else close(n);
+        }, ms);
+      } catch {
+        close(n);
+      }
+    },
     /** The stream the screens take as live (`shown`), -1 when none. */
     shownNow: () => shown,
     /** Signed in on the open stream: the screens take it as live, and only now ask on it (a request sent before the
@@ -314,7 +330,7 @@ function make(pk: string) {
     send: (frame: object) => wire.send(frame),
     request,
     /** A request and its reply, as `request`. */
-    ask: (req: object, ms?: number, fatal?: boolean) => new Promise<Frame>((done) => void request(req, done, ms, fatal)),
+    ask: (req: object, ms?: number) => new Promise<Frame>((done) => void request(req, done, ms)),
     /** The next frame that isn't a reply, or null once the stream is closed; after `ms` that stream is closed. */
     next(ms = 30_000): Promise<Frame | null> {
       if (frames.length) return Promise.resolve(frames.shift()!);
@@ -372,8 +388,8 @@ export const shownStream = () => on().shownNow();
 export const holdStream = () => on().holdStream();
 export const close = (n?: number) => on().close(n);
 export const send = (frame: object) => on().send(frame);
-export const request = (req: object, onReply: (f: Frame) => void, ms?: number, fatal?: boolean) => on().request(req, onReply, ms, fatal);
-export const ask = (req: object, ms?: number, fatal?: boolean) => on().ask(req, ms, fatal);
+export const request = (req: object, onReply: (f: Frame) => void, ms?: number) => on().request(req, onReply, ms);
+export const ask = (req: object, ms?: number) => on().ask(req, ms);
 
 /** Called when the focused stream moves to a better way (`upgrade`): what lived on the old one is gone; returns the unsubscribe. */
 export function onMoved(f: () => void) {

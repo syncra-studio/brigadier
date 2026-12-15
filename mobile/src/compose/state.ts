@@ -5,13 +5,16 @@ import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
 import { chipsBack, chipWrites, type CommentRange, type Chip as PanelChip } from "../../../app/shared/chips";
 import { type Draft, isEmpty, swapWords } from "../../../app/shared/draft";
-import { draftState } from "../../../app/shared/session/draft";
+import { draftState, HOME_DRAFT } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
+import { inThread } from "../../../app/shared/session/queued";
 import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
 import { sentRows } from "../../../app/shared/session/sent-row";
 import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
+import type { Session } from "../../../app/shared/thread";
+import { cached } from "../cache";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
 import { computers } from "../mac/mac";
 import { prepareImage } from "./image-prep";
@@ -276,7 +279,18 @@ function macState(pk: string) {
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
     return reply;
   };
-  const uncertain = uncertainState(`brigadier.uncertain.${pk}.`);
+  const prefix = `brigadier.uncertain.${pk}.`;
+  const uncertain = uncertainState(prefix);
+  // A relaunch can leave a start pending after its turn arrived. Only the same Mac, chat and command count.
+  for (const storageKey of Object.keys(localStorage)) {
+    if (!storageKey.startsWith(prefix + HOME_DRAFT)) continue;
+    const key = storageKey.slice(prefix.length);
+    for (const entry of uncertain.goingOf(key)) {
+      if (entry.kind !== "start" || entry.left || entry.removing) continue;
+      const session = cached<Session>(pk, `thread:${entry.op[1]}`);
+      if (inThread(session).has(entry.cid)) uncertain.forget(key, entry.cid);
+    }
+  }
   const drafts = draftState(uncertain);
   const moving = sentRows(uncertain.goingOf);
   const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: moving.dropped });

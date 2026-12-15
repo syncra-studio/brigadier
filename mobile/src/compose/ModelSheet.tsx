@@ -1,7 +1,7 @@
 // Mobile-native model picker sheet: search + compact provider tabs + models front-and-center,
 // followed by clean effort pills, conditional Fast toggle (only when supported), and compact account/usage rows.
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { accountName, activeLimits, countdown, isBurned, limitsOf, primaryLimit, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
 import { effortOf, favorites, isOld as old, type Model, type ModelChoice, type ModelGroup, type Quota, star } from "../../../app/shared/session/model";
 import { effortLabel, MODEL_WORDS, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
@@ -52,24 +52,26 @@ function CompactLimit({ limits, burned }: { limits: Quota["limits"]; burned?: bo
   );
 }
 
-export function ModelSheet({ groups, value, accounts, logins = () => [], on, onLogin, onPick, onClose }: {
+export function ModelSheet({ groups, value: saved, accounts, logins = () => [], on, onLogin, onPick, onClose }: {
   groups: ModelGroup[];
   value: ModelChoice;
   accounts: readonly SwitchAgent[] | null;
   logins?: (provider: string) => Login[];
   on?: (provider: string) => string | undefined;
-  onLogin?: (provider: string, account: string) => void;
+  onLogin?: (provider: string, account: string, choice?: ModelChoice) => void;
   onPick: (choice: ModelChoice) => void;
   onClose: () => void;
 }) {
+  const [draft, setDraft] = useState<ModelChoice | null>(null);
+  const [login, setLogin] = useState<{ provider: string; account: string } | null>(null);
+  const value = draft ?? saved;
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
-  const inUseKey = `${value.provider}/${value.model}`;
+  const inUseKey = login && login.provider !== value.provider ? null : `${value.provider}/${value.model}`;
   const used = all.find((row) => keyOf(row) === inUseKey);
   const [tab, setTab] = useState(() => (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider ?? FAVORITES);
   const [opened, setOpened] = useState<readonly string[]>(() => (used?.model.legacy ? [value.provider] : []));
   const [query, setQuery] = useState("");
-  const [after, setAfter] = useState<(() => void) | null>(null);
   const needle = query.trim();
   const group = groups.find((each) => each.provider === tab);
   const mixed = Boolean(needle) || tab === FAVORITES;
@@ -83,20 +85,34 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
   const older = opened.includes(tab);
   const shown = older ? rows : rows.filter((row) => !isOld(row));
 
-  const pick = ({ group, model }: Row, also: { effort?: string; fast?: boolean } = {}, stay = false) => {
-    const inUse = keyOf({ group, model }) === inUseKey;
-    const effort = effortOf(model, group.provider, value, inUse, also.effort);
-    const choice = { provider: group.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) };
+  const pick = ({ group, model }: Row) => {
     haptic.select();
-    if (stay) return onPick(choice);
-    setAfter(() => () => onPick(choice));
+    Keyboard.dismiss();
+    setQuery("");
+    if (tab !== FAVORITES || needle) setTab(group.provider);
+    if (login && login.provider !== group.provider) setLogin(null);
+    if (keyOf({ group, model }) === inUseKey) return;
+    if (group.provider === saved.provider && model.id === saved.model) return setDraft(null);
+    const effort = effortOf(model, group.provider, value, false);
+    setDraft({ provider: group.provider, model: model.id, effort, fast: Boolean(model.fast && value.fast) });
+  };
+  const close = () => {
+    onClose();
+    if (login && (login.provider !== saved.provider || login.account !== on?.(login.provider))) {
+      return onLogin?.(login.provider, login.account, draft ?? undefined);
+    }
+    if (!draft) return;
+    const fallback = used?.model.defaultEffort;
+    const changed = draft.provider !== saved.provider || draft.model !== saved.model ||
+      (draft.effort ?? fallback) !== (saved.effort ?? fallback) || !!draft.fast !== !!saved.fast;
+    if (changed) onPick(draft);
   };
   const browse = (next: string) => (haptic.select(), setTab(next), setQuery(""));
 
   const about = (!mixed && group) || used?.group;
   const aboutAgent = about ? accounts?.find((each) => each.name === about.provider) : undefined;
   const switchable = about ? logins(about.provider) : [];
-  const current = about ? on?.(about.provider) : undefined;
+  const current = about && (login?.provider === about.provider ? login.account : on?.(about.provider));
   const quota = about ? quotaOf(about, accounts) : [];
   const level = value.effort ?? used?.model.defaultEffort;
   const fastOn = Boolean(value.fast && used?.model.fast);
@@ -123,7 +139,7 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
   };
 
   return (
-    <Sheet title={MODEL_WORDS.title} shut={after !== null} onClose={() => (onClose(), after?.())}>
+    <Sheet title={MODEL_WORDS.title} onClose={close}>
       {/* Compact search + provider tabs at the very top */}
       <Input label={MODEL_WORDS.search} icon={<MagnifyingGlassSmSearch width={15} height={15} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="while-editing" />
       {needle ? null : (
@@ -168,7 +184,7 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
       )}
 
       {/* Effort pills + Fast (only when supported) */}
-      {used && !needle && (used.model.efforts.length > 0 || used.model.fast) ? (
+      {used && !needle && about?.provider === value.provider && (used.model.efforts.length > 0 || used.model.fast) ? (
         <View style={st.section}>
           {used.model.efforts.length > 0 ? (
             <>
@@ -180,7 +196,7 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
                 {used.model.efforts.map((each) => {
                   const active = level === each;
                   return (
-                    <Pressable key={each} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => level !== each && pick(used, { effort: each }, true)} style={({ pressed }) => [st.effortPill, active && st.effortPillOn, pressed && !active && st.pressed]}>
+                    <Pressable key={each} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => !active && (haptic.select(), setDraft({ ...value, effort: each }))} style={({ pressed }) => [st.effortPill, active && st.effortPillOn, pressed && !active && st.pressed]}>
                       <Text style={[st.effortText, active && st.effortTextOn]} numberOfLines={1}>{effortLabel(each)}</Text>
                     </Pressable>
                   );
@@ -196,7 +212,7 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
                   <Text style={st.name}>{MODEL_WORDS.fast}</Text>
                   <Text style={st.sub} numberOfLines={1}>{used.model.fast}</Text>
                 </View>
-                <Switch label={MODEL_WORDS.fast} on={fastOn} onChange={(fast) => pick(used, { fast }, true)} />
+                <Switch label={MODEL_WORDS.fast} on={fastOn} onChange={(fast) => (haptic.select(), setDraft({ ...value, fast }))} />
               </View>
             </Card>
           ) : null}
@@ -218,7 +234,11 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
                   const burned = isBurned(acc, now);
                   const active = each.value === current;
                   return (
-                    <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: active, disabled: each.disabled }} disabled={each.disabled} onPress={() => (each.value !== current || about.provider !== value.provider) && (haptic.select(), setAfter(() => () => onLogin?.(about.provider, each.value)))} style={({ pressed }) => [st.accountRow, pressed && st.pressed]}>
+                    <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: active, disabled: each.disabled }} disabled={each.disabled} onPress={() => {
+                      haptic.select();
+                      if (about.provider !== value.provider) setDraft(null);
+                      setLogin({ provider: about.provider, account: each.value });
+                    }} style={({ pressed }) => [st.accountRow, pressed && st.pressed]}>
                       <View style={[st.grow, { gap: 4 }]}>
                         <Text style={[st.name, (each.disabled || burned) && !active && { color: color.mutedForeground }]} numberOfLines={1}>{each.label}</Text>
                         {q ? <CompactLimit limits={q.limits} burned={burned} /> : each.hint ? <Text style={st.limitMuted}>{each.hint}</Text> : null}

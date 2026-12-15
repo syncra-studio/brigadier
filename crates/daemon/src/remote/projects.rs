@@ -156,7 +156,7 @@ pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
                 plain(id)?;
             }
         }
-        ("space", "delete") if n == 3 => plain(a(2)?)?,
+        ("space", "icon" | "delete") if n == 3 => plain(a(2)?)?,
         ("space", "put") if n == 5 => {
             plain(a(2)?)?;
             match a(3)? {

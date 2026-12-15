@@ -5,12 +5,15 @@
 // folder shown whole and signed as the Mac resolved it (power (e)), no branch. With neither, a chat of its own
 // (`--scratch`), as the desktop's New chat [D26]. Sent, the chat's thread opens at once on its message (starting.ts).
 import { pick as picker } from "../ask";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { Screens } from "../mac/MacScreens";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { KeyboardStickyView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import { useHeldKeyboard } from "../sheets/Sheet";
 import Reanimated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useLift } from "../thread/Thread";
 import { type Chip, type Draft, EMPTY_DRAFT, plainText } from "../../../app/shared/draft";
@@ -67,8 +70,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const readyNow = () => fileStore.of(HOME_DRAFT).tiles.filter((each) => fileStore.of(HOME_DRAFT).all.get(each)?.state === "ready");
   const key = project ? `${HOME_DRAFT}:${project}` : HOME_DRAFT;
   const place = project ? ["--project", project] : folder ? ["--cwd", folder] : ["--scratch"];
-  const lift = useLift();
-  const keyboard = useReanimatedKeyboardAnimation();
+  const { at, ride } = useHeldKeyboard(useLift());
   // Under the see-through header, as the thread's: the hero keeps below it.
   const top = useSafeAreaInsets().top;
   const head = top + 52;
@@ -77,9 +79,9 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const tall = useSharedValue(0);
   // It stays as the keyboard comes up, a little smaller, centred in the space left above the composer.
   const rise = useAnimatedStyle(() => {
-    const shift = keyboard.height.value + lift * keyboard.progress.value;
+    const { shift, progress } = at.value;
     const fits = tall.value > 0 ? (room.value + shift - head) / tall.value : 1;
-    const scale = Math.max(0.6, Math.min(1 - 0.2 * keyboard.progress.value, fits));
+    const scale = Math.max(0.6, Math.min(1 - 0.2 * progress, fits));
     return { opacity: interpolate(fits, [0.5, 0.75], [0, 1], Extrapolation.CLAMP), transform: [{ translateY: shift / 2 }, { scale }] };
   });
   const { height } = useWindowDimensions();
@@ -126,8 +128,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   useEffect(() => {
     if (connected && unsaved.delete(key)) drafts.resyncDraft(run, key);
   }, [conn]);
-  useEffect(() =>
-    drafts.onGiven(key, (back) => {
+  // A replaced screen stays mounted during its slide. It must not consume a refusal
+  // or write final keyboard edits into the next draft after Send.
+  const submitted = useRef(false);
+  const releaseDraft = useRef<() => void>(() => {});
+  useEffect(() => {
+    const release = drafts.onGiven(key, (back) => {
       const typed = words$.current;
       const next = typed.trim() ? `${plainText(back.parts)}\n\n${typed}` : plainText(back.parts);
       const theirs = filesOf(back);
@@ -135,9 +141,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       fileStore.restore(HOME_DRAFT, theirs.ids);
       if (back.error) setError(back.error);
       return draftNow();
-    }),
-  [key]);
+    });
+    releaseDraft.current = release;
+    return release;
+  }, [drafts, key]);
   const typed = (next: string, kept = files$.current) => {
+    if (submitted.current) return;
     put(next, kept);
     drafts.keepDraft(run, key, draftNow());
   };
@@ -199,11 +208,10 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const [greeting] = useState(() => HOME_WORDS.greeting(new Date().getHours()));
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
-  // Focus after the native push transition settles so the keyboard never fights the screen slide animation.
-  useEffect(() => {
-    const t = setTimeout(() => inputRef.current?.focus(), 280);
-    return () => clearTimeout(t);
-  }, []);
+  const navigation = useNavigation<NativeStackNavigationProp<Screens, "start">>();
+  useEffect(() => navigation.addListener("transitionEnd", ({ data }) => {
+    if (!data.closing) inputRef.current?.focus();
+  }), [navigation]);
   const levelOf = useLevel("", undefined, { levels, level: shownLevel, held: agent?.held === true, set: setLevel });
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
   useImagePaste(focused, (picked) => add([picked]));
@@ -214,6 +222,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
   };
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  const showProjectPicker = Boolean(project || folder || byName.length);
   const pickProject = () =>
     picker({ title: "Project", options: [...byName.map((each) => each.name), "No project"], selected: project ? byName.findIndex((each) => each.id === project) : folder ? -1 : byName.length }).then((at) => {
       if (at === null) return;
@@ -243,9 +252,11 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     const draft = draftNow();
     const withFiles = draft.attachmentIds.length > 0 || files$.current.chips.length > 0;
     const sentFiles = readyNow();
-    if ((!message && !withFiles) || !choice || accountBlocked || localHolder) return;
+    if (submitted.current || (!message && !withFiles) || !choice || accountBlocked || localHolder) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
+    submitted.current = true;
+    releaseDraft.current();
     haptic.light();
     setError(null);
     const rev = drafts.revOf(key);
@@ -258,7 +269,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     fileStore.sent(HOME_DRAFT, sentFiles);
     drafts.keepDraft(run, key, EMPTY_DRAFT);
     // Its thread opens now on the message; the start is signed and run behind it, as the desktop's.
-    const started = begin(macNow(), key, { project, folder, name }, entry, connected);
+    const from = project && !isFolderProject && workIn === "worktree" ? base ?? repo?.current : null;
+    const started = begin(macNow(), key, { project, folder, name }, entry, connected, from ? { base: from, cli: agent?.label ?? null } : undefined);
     onStarted(started.id, started.title);
   };
 
@@ -307,8 +319,11 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         </Reanimated.View>
       </Pressable>
       <TopFade top={top} head={head} bg={bg} />
-      <KeyboardStickyView offset={{ opened: lift }}>
+      <Reanimated.View style={ride}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={cs.column}>
+        {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
+        {waits && !accountBlocked && waits !== COMPOSER_WORDS.reconnecting && !blank ? <Text style={cs.waits}>{waits}</Text> : null}
+        {voice.notice}
         {held.map((entry) => (
           <View key={entry.cid} style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{textOf(entry.op) || plainText(entry.draft.parts)}</Text>
@@ -342,9 +357,9 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
           </View>
         ) : null}
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
-        <Glass style={cs.rail}>
+        {(showProjectPicker || notices.length > 0) && <Glass style={cs.rail}>
           {notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />)}
-          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
+          {showProjectPicker && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
             <Pill label={`Project: ${name || "No project"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
               <ProjectBadge project={record} />
               <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "No project")}</Text>
@@ -366,8 +381,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
                 <Text style={st.effort} numberOfLines={1} onPress={() => setCarry(!carry)} accessible={false}>{HOME_WORDS.carry}</Text>
               </View>
             ) : null}
-          </ScrollView>
-        </Glass>
+          </ScrollView>}
+        </Glass>}
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
         <Glass style={cs.card}>
           {home.tiles.length > 0 ? (
@@ -414,11 +429,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
           />
         ) : null}
         {modelOpen && groups ? <ModelSheet groups={groups} value={choice ?? { provider: agent?.provider ?? "", model: "", effort: null }} accounts={accounts} logins={logins} on={on} onLogin={login} onPick={pickChoice} onClose={() => setModelOpen(false)} /> : null}
-        {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
-        {waits && !accountBlocked && waits !== COMPOSER_WORDS.reconnecting && !blank ? <Text style={cs.waits}>{waits}</Text> : null}
-        {voice.notice}
       </SafeAreaView>
-      </KeyboardStickyView>
+      </Reanimated.View>
     </View>
   );
 }

@@ -10,7 +10,14 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-const USAGE: &str = "usage: space add <json> [project…]|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
+const USAGE: &str = "usage: space add <json> [project…]|edit|order|delete|put|fold|icon …, folder add|edit|move|delete|put …";
+
+pub(crate) fn icon_reply(image: Option<(String, Vec<u8>)>) -> Value {
+    let icon = image.map(|(kind, bytes)| {
+        json!({"kind": kind, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)})
+    });
+    json!({"ok": true, "icon": icon})
+}
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -95,6 +102,7 @@ pub(crate) fn drop_gone_folders(data: &Path) -> io::Result<()> {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let saved = match (args[0].as_str(), arg(args, 1)?) {
+        ("space", "icon") => return Ok(icon_reply(projects::icon::space(data, arg(args, 2)?)?)),
         // The projects named move into it, their chats and folders with them.
         ("space", "add") => {
             let mut space: Space = parse(arg(args, 2)?, "space")?;

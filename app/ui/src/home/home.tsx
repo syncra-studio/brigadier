@@ -8,7 +8,9 @@ import { accountChoices, accountId, effectiveAccount, hasRoom, providerHasRoom }
 import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
-import { SetupRow, launching } from "../components/thread/setup";
+import { launching, pendingSetup } from "../../../shared/lines";
+import { STARTING_CONVERSATION } from "../../../shared/session/turn";
+import { SetupRow } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
@@ -374,7 +376,7 @@ export function StartingBubble({ id }: { id: string }) {
   // A fork has no message: wave 1's setup line until its thread opens with the inherited rows [D30, D160].
   if (entry.fork) {
     if (entry.error) return <ErrorLine size="sm" error={`Couldn't fork · ${entry.error}`} actions={again} />;
-    if (entry.fork.where !== "worktree") return <WorkingLine state="live">Starting the conversation</WorkingLine>;
+    if (entry.fork.where !== "worktree") return <WorkingLine state="live">{STARTING_CONVERSATION}</WorkingLine>;
     return <SetupRow keep={id} setup={{ state: "running", after: null, steps: [] }} />;
   }
   if (inThread) {
@@ -436,7 +438,7 @@ export function StartingSetup({ id }: { id: string }) {
   // Until Rust's first word on it, the worktree being made is the one asked for, as the card shows with the message.
   // Its agent's step under the worktree's while the start is out, as the thread draws it once it has the turn.
   const going = !entry.error && !entry.unknown && entry.outcome !== "logged";
-  const setup = (mine && session.setup && (going ? launching(session.setup, cli) : session.setup)) || (entry.worktree && !entry.error && !entry.outcome ? { state: "running" as const, after: null, steps: [{ kind: "worktree" as const, state: "running" as const, branch: null, base: entry.worktree.base, error: null }] } : null);
+  const setup = (mine && session.setup && (going ? launching(session.setup, cli) : session.setup)) || (entry.worktree && !entry.error && !entry.outcome ? pendingSetup(entry.worktree.base) : null);
   if (!setup) return null;
   // Its turn's header is there from the start, as the thread draws it, so nothing moves when the turn comes [D85]; its clock starts with Rust's turn.
   // A start that failed or can't be confirmed has no turn coming: no "Working" over it.
@@ -466,7 +468,7 @@ export function StartingLine({ id }: { id: string }) {
   // Straight under the message, where Thinking takes its place: 12 under its actions, as in the thread.
   return (
     <div className="pt-3">
-      <WorkingLine state="live">Starting the conversation</WorkingLine>
+      <WorkingLine state="live">{STARTING_CONVERSATION}</WorkingLine>
     </div>
   );
 }

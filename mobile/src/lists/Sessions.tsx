@@ -23,7 +23,7 @@ import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { color, opacity, space } from "../theme";
-import { actionsOf, archived as justArchived, archiveRows, askDelete, deleteFailedAlert, deleting, labelsInUse, noted, type Opens, projectChoices, undoArchive } from "./actions";
+import { actionsOf, archiveRows, askDelete, deleteFailedAlert, deleting, labelsInUse, type Opens, projectChoices } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
@@ -147,8 +147,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       return next;
     });
   }, []);
-  const undo = useSyncExternalStore(justArchived.subscribe, justArchived.get);
-  const note = useSyncExternalStore(noted.subscribe, noted.get);
   const archivePicked = async () => {
     const selected = [...(picked?.values() ?? [])];
     setPicked(null);
@@ -423,15 +421,12 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           ))}
         </Reanimated.ScrollView>
       )}
-      {picked || undo || note ? (
+      {picked ? (
         <ListActionBar
-          pickedCount={picked ? picked.size : null}
-          undoCount={undo ? undo.rows.length : null}
-          note={note}
+          pickedCount={picked.size}
           onDone={() => setPicked(null)}
           onArchive={() => void archivePicked()}
           onDelete={() => deletePicked()}
-          onUndo={undoArchive}
         />
       ) : !needle ? (
         <SpaceDock

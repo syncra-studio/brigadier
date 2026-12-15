@@ -23,6 +23,7 @@ export type Starting = {
   /** Its Home draft's key. */
   key: string;
   where: Where;
+  worktree?: { base: string; cli: string | null };
   entry: Going;
   /** Signed and sent, no reply yet. */
   asking: boolean;
@@ -79,19 +80,19 @@ function land(id: string, fresh: boolean, reply: Record<string, any> | null) {
   const { run, drafts, uncertain } = forMac(now.pk);
   const { key, entry } = now;
   const { cid } = entry;
+  // A lost answer isn't a refusal. The signed start may already be in the Mac's log.
+  if (reply && (lostReply(reply) || reply.error === "timeout" || reply.error === "bad_reply")) {
+    const stuck = lostReply(reply) ? "The connection to your computer ended before it answered, so it may have started." : failure(reply);
+    uncertain.markGoing(key, cid, { stuck, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
+    return put(id, { asking: false, error: stuck });
+  }
   // Not sent (not signed), or refused before it ran (not from the phone, turned off).
-  const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left || reply.error === "closed");
+  const ran = reply && (reply.ok || reply.given_back || reply.went || reply.result !== undefined || "logged" in reply || reply.unsettled || reply.session || reply.left);
   if (!ran) {
     // Just from the field: its words go back there, above what's typed since, and New chat says why.
     if (fresh) return (drafts.takeBack(run, key, { cid, ...entry.draft, error: reply ? failure(reply) : undefined }), put(id, { back: true }));
     if (reply) uncertain.markGoing(key, cid, { stuck: failure(reply) });
     return put(id, { asking: false, error: reply ? failure(reply) : now.error });
-  }
-  // The link closed before the Mac answered: the phone can't ask again by itself (each start is signed), so it says so.
-  if (lostReply(reply)) {
-    const stuck = "The connection to your computer ended before it answered, so it may have started.";
-    uncertain.markGoing(key, cid, { stuck, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
-    return put(id, { asking: false, error: stuck });
   }
   switch (startOutcome(reply)) {
     case "back":
@@ -121,15 +122,15 @@ function go(id: string, fresh: boolean) {
   put(id, { asking: true, error: undefined, logged: false, entry: { ...now.entry, offline: undefined } });
   // Sent now, it's no longer the one waiting for its computer.
   forMac(now.pk).uncertain.markGoing(now.key, now.entry.cid, { offline: undefined });
-  void signed(fresh ? now.entry.op : phoneOp(now.entry)).then((reply) => land(id, fresh, reply));
+  return signed(fresh ? now.entry.op : phoneOp(now.entry)).then((reply) => land(id, fresh, reply));
 }
 
 /** A start kept in `key`'s draft: its thread shows it from now; `send`, signed and sent now (else it waits for its computer). */
-export function begin(pk: string, key: string, where: Where, entry: Going, send: boolean, fresh = send) {
+export function begin(pk: string, key: string, where: Where, entry: Going, send: boolean, worktree?: Starting["worktree"]) {
   const id = entry.op[1]!;
   // One shown already keeps its state: a held start's Try again or Discard from New chat comes here too.
-  if (!get(id)) starting.set(new Map(starting.get()).set(id, { id, pk, key, where, entry, asking: false }));
-  if (send) go(id, fresh);
+  if (!get(id)) starting.set(new Map(starting.get()).set(id, { id, pk, key, where, worktree, entry, asking: false }));
+  if (send) go(id, true);
   return { id, title: titleOf(entry.op) };
 }
 
@@ -172,15 +173,20 @@ export const heldIn = (start: Starting, session: Session | null) => inThread(ses
 /** The open thread's start, if it's one: asks the thread again as Rust's row comes or the start is delivered; given back, goes `back` to New chat on its words. */
 export function useStarting(id: string, session: Session | null, back?: (where: Where) => void): Starting | undefined {
   const now = useSyncExternalStore(starting.subscribe, () => get(id));
-  const held = Boolean(now && heldIn(now, session));
+  const recorded = now && inThread(session).has(now.entry.cid);
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.some((each) => each.id === id));
   useEffect(() => {
     if (now && (row || now.delivered)) reopen(id);
   }, [row, now?.delivered]);
   useEffect(() => {
-    if (now?.back && back) (put(id, null), back(now.where));
-    else if (now && held && !now.error) put(id, null);
-  }, [now?.back, held]);
+    if (!now) return;
+    if (now.back && back) return (put(id, null), back(now.where));
+    // The turn and command reply can arrive in either order. A logged message belongs to
+    // the chat, even if the reply is lost. Keep any agent recovery action there.
+    if (!recorded) return;
+    forMac(now.pk).uncertain.forget(now.key, now.entry.cid);
+    if (!now.asking && !now.logged) put(id, null);
+  }, [id, now, recorded]);
   return now?.back ? undefined : now;
 }
 
@@ -191,5 +197,5 @@ startDelivery.start = async (pk, key, entry) => {
   if (pk !== macNow()) return;
   const id = entry.op[1]!;
   if (!get(id)) begin(pk, key, { name: "" }, entry, false);
-  go(id, false);
+  await go(id, false);
 };

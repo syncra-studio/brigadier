@@ -1,5 +1,5 @@
-// Space badge (emoji, glyph, or tinted initials) + floating Liquid Glass bottom Space dock with 120fps sliding indicator.
-import { useEffect, useRef } from "react";
+// Space badge (image, emoji, glyph, or tinted initials) + floating Liquid Glass bottom Space dock with 120fps sliding indicator.
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,11 +13,14 @@ import {
 import { Camera, Images, Lock, MapPin, Mic } from "../../../app/ui/src/icons/browser";
 import { DialogButton } from "../Button";
 import { DeskLabel } from "../desk";
-import { Glass } from "../Glass";
+import { Glass, ToastLayer } from "../Glass";
 import { haptic } from "../haptics";
 import type { ListedProject } from "../mac/mac";
-import { color, fontWeight, opacity, space as sp } from "../theme";
+import { color, fontWeight, opacity, shadow, space as sp } from "../theme";
+import { archived, noted, undoArchive } from "./actions";
 import { INBOX_SPACE, spaceTintColor } from "./ground";
+import { spaceLogoId } from "./logos";
+import { ProjectBadge } from "./rows";
 import { setView, type View as ListView } from "./view";
 
 export const SPACE_GLYPHS: Record<string, React.ComponentType<{ width?: number; height?: number; color?: string }>> = {
@@ -31,40 +34,15 @@ const SLOT_W = 38;
 const SLOT_GAP = 4;
 const SLOT_STEP = SLOT_W + SLOT_GAP;
 
-export function spaceInitials(name: string): string {
-  const words = name.trim().split(/[\s\-_]+/).filter(Boolean);
-  if (!words.length) return "SP";
-  if (words.length >= 2) return `${words[0]![0] ?? ""}${words[1]![0] ?? ""}`.toUpperCase();
-  return words[0]!.slice(0, 2).toUpperCase();
-}
+type Mark = Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string };
 
-export function SpaceMark({ space, size = 20 }: { space: Pick<Space, "name" | "icon" | "colour">; size?: number }) {
-  const icon = space.icon;
-  if (icon?.startsWith("emoji:")) {
-    return (
-      <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28) }]}>
-        <Text style={{ fontSize: Math.round(size * 0.78), lineHeight: size, textAlign: "center" }}>{icon.slice(6)}</Text>
-      </View>
-    );
-  }
-  const tile = spaceTintColor(space);
-  const rad = Math.round(size * 0.28);
-  if (icon?.startsWith("glyph:")) {
-    const Glyph = SPACE_GLYPHS[icon.slice(6)];
-    if (Glyph) {
-      const g = Math.round(size * 0.62);
-      return (
-        <View style={[s.badge, { width: size, height: size, borderRadius: rad, backgroundColor: tile }]}>
-          <Glyph width={g} height={g} color={color.tileInk} />
-        </View>
-      );
-    }
-  }
+export function SpaceMark({ space, size = 20 }: { space: Mark; size?: number }) {
+  const Glyph = space.icon?.startsWith("glyph:") ? SPACE_GLYPHS[space.icon.slice(6)] : undefined;
+  if (!Glyph) return <ProjectBadge project={{ ...space, id: spaceLogoId(space.id ?? "") }} size={size} />;
+  const g = Math.round(size * 0.75);
   return (
-    <View style={[s.badge, { width: size, height: size, borderRadius: rad, backgroundColor: tile }]}>
-      <Text style={[s.initials, { fontSize: Math.max(9, Math.round(size * 0.45)) }]} numberOfLines={1}>
-        {spaceInitials(space.name)}
-      </Text>
+    <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: spaceTintColor(space) }]}>
+      <Glyph width={g} height={g} color={color.tileInk} />
     </View>
   );
 }
@@ -239,58 +217,46 @@ export function ListViewMenu({ v, projects, counts }: { v: ListView; projects: r
   );
 }
 
-export function ListActionBar({
-  pickedCount,
-  undoCount,
-  note,
-  onDone,
-  onArchive,
-  onDelete,
-  onUndo,
-}: {
-  pickedCount: number | null;
-  undoCount: number | null;
-  note: string | null;
+export function ListActionBar({ pickedCount, onDone, onArchive, onDelete }: {
+  pickedCount: number;
   onDone: () => void;
   onArchive: () => void;
   onDelete: () => void;
-  onUndo: () => void;
 }) {
-  if (pickedCount !== null) {
-    return (
-      <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.actionBarWrap}>
-        <Glass style={s.actionBar}>
-          <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onDone())}><Text style={s.actionBtn}>Done</Text></Pressable>
-          <Text style={s.actionText}>{`${pickedCount} selected`}</Text>
-          <View style={s.actionEnd}>
-            <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.light(), onArchive())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={s.actionBtn}>Archive</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.warning(), onDelete())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={[s.actionBtn, { color: color.destructive }]}>Delete</Text></Pressable>
-          </View>
-        </Glass>
-      </SafeAreaView>
-    );
-  }
-  if (undoCount !== null) {
-    return (
-      <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.actionBarWrap}>
-        <Glass style={s.actionBar}>
-          <Text style={[s.actionText, { textAlign: "left" }]}>{undoCount === 1 ? "Archived" : `Archived ${undoCount} chats`}</Text>
-          <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onUndo())}><Text style={s.actionBtn}>Undo</Text></Pressable>
-        </Glass>
-      </SafeAreaView>
-    );
-  }
-  if (!note) return null;
   return (
-    <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.actionBarWrap}>
-      <Glass style={s.actionBar}><Text style={s.actionText} numberOfLines={2}>{note}</Text></Glass>
+    <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.wrap}>
+      <Glass style={s.actionBar}>
+        <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onDone())}><Text style={s.actionBtn}>Done</Text></Pressable>
+        <Text style={s.actionText}>{`${pickedCount} selected`}</Text>
+        <View style={s.actionEnd}>
+          <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.light(), onArchive())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={s.actionBtn}>Archive</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.warning(), onDelete())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={[s.actionBtn, { color: color.destructive }]}>Delete</Text></Pressable>
+        </View>
+      </Glass>
     </SafeAreaView>
+  );
+}
+
+/** Keep feedback above the navigation stack when a chat opens before Undo expires. */
+export function ActionToasts() {
+  const undo = useSyncExternalStore(archived.subscribe, archived.get);
+  const note = useSyncExternalStore(noted.subscribe, noted.get);
+  if (!undo && !note) return null;
+  return (
+    <ToastLayer>
+      {undo && (
+        <View style={[s.actionBar, s.toast]}>
+          <Text style={[s.actionText, { textAlign: "left" }]}>{undo.rows.length === 1 ? "Archived" : `Archived ${undo.rows.length} chats`}</Text>
+          <Pressable accessibilityRole="button" hitSlop={sp(3)} onPress={undoArchive}><Text style={s.actionBtn}>Undo</Text></Pressable>
+        </View>
+      )}
+      {note && <View pointerEvents="none" style={[s.actionBar, s.toast]}><Text accessibilityRole="alert" style={s.actionText}>{note}</Text></View>}
+    </ToastLayer>
   );
 }
 
 const s = StyleSheet.create({
   badge: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  initials: { fontWeight: fontWeight.semibold, color: color.tileInk },
   wrap: { position: "absolute", left: 0, right: 0, bottom: 64, paddingHorizontal: sp(4), paddingBottom: sp(2) },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp(2.5) },
   pill: { flexShrink: 1, borderRadius: 999, paddingHorizontal: 5, paddingVertical: 4 },
@@ -306,8 +272,8 @@ const s = StyleSheet.create({
   welcome: { alignItems: "center", justifyContent: "center", paddingTop: 96, paddingHorizontal: 28, gap: 14 },
   welcomeLine: { fontSize: 15, color: color.mutedForeground, textAlign: "center" },
   welcomeBtns: { flexDirection: "row", gap: 10, marginTop: 4 },
-  actionBarWrap: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: sp(4), paddingBottom: sp(2) },
   actionBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp(3), paddingHorizontal: sp(4), minHeight: 48, borderRadius: 24 },
+  toast: { backgroundColor: color.popover, borderColor: color.popoverEdge, borderWidth: StyleSheet.hairlineWidth, paddingVertical: sp(2), boxShadow: shadow.overlay },
   actionEnd: { flexDirection: "row", alignItems: "center", gap: sp(4) },
   actionText: { flex: 1, fontSize: 15, color: color.foreground, textAlign: "center" },
   actionBtn: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.link },

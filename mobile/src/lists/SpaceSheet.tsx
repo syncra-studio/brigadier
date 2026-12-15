@@ -14,7 +14,7 @@ import { Card, Input, Segmented, Slider } from "../kit";
 import type { ListedProject, ListedSpace } from "../mac/mac";
 import { Sheet } from "../sheets/Sheet";
 import { color, fontWeight, space as sp, touch } from "../theme";
-import { hashName, TAG_COLORS } from "./ground";
+import { TAG_COLORS, tintOf } from "./ground";
 import { ProjectBadge } from "./rows";
 import { SPACE_GLYPHS, SpaceMark } from "./SpaceMark";
 import { addFolder, addSpace, deleteSpace, editSpace, nextSpaceColour, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
@@ -35,7 +35,7 @@ function LookEditor({
 }) {
   const kind = space.icon?.startsWith("glyph:") ? "icons" : "emoji";
   const [tab, setTab] = useState<LookTab>(kind);
-  const activeColour = typeof space.colour === "number" && space.colour >= 0 && space.colour < TAG_COLORS.length ? space.colour : hashName(space.name);
+  const activeColour = tintOf(space);
   const intensity = space.intensity ?? 100;
 
   return (
@@ -138,7 +138,6 @@ export function SpaceSheet({
 
   // --- CREATE SPACE ---
   if (req.mode === "create") {
-    const macSpaces = spaces.filter((s) => s.mac === req.mac);
     const macProjects = projects.filter((p) => p.mac === req.mac).sort((a, b) => a.name.localeCompare(b.name));
     const initSet = new Set([...(req.initialProjects ?? []), ...pickedProjects]);
     const toggleProj = (id: string) => {
@@ -159,7 +158,9 @@ export function SpaceSheet({
       await addSpace(req.mac, { name, icon: draftIcon, colour: draftColour, intensity: draftIntensity }, ids);
     };
     return (
-      <Sheet title="New space" onClose={close}>
+      <Sheet title="New space" onClose={close} pin footer={
+        <DialogButton title="Create space" size="lg" disabled={!draftName.trim()} onPress={() => void create()} />
+      }>
         <Input label="Space name" value={draftName} onChange={setDraftName} autoFocus returnKeyType="done" onSubmitEditing={() => void create()} />
         <LookEditor
           space={draft}
@@ -186,7 +187,6 @@ export function SpaceSheet({
             </Card>
           </>
         ) : null}
-        <DialogButton title={macSpaces.length ? "Create space" : "Create space"} size="lg" disabled={!draftName.trim()} onPress={() => void create()} />
       </Sheet>
     );
   }

@@ -8,7 +8,7 @@ import { statusWords } from "../../../app/shared/rows";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, ChevronDown, TrayFilled } from "../../../app/ui/src/icons";
 import { activeSpace, INBOX_SPACE } from "../lists/ground";
-import { SpaceMark } from "../lists/SpaceMark";
+import { ActionToasts, SpaceMark } from "../lists/SpaceMark";
 import { spaceSheetAsk } from "../lists/spaces";
 import { Sessions, showing } from "../lists/Sessions";
 import { ProjectBadge, SidebarMark } from "../lists/rows";
@@ -21,7 +21,7 @@ import { Start } from "../start/Start";
 import { color, space, touch } from "../theme";
 import { Thread } from "../thread/Thread";
 import { type At as SettingsAt, Settings } from "../settings/Settings";
-import { Glass } from "../Glass";
+import { Glass, glass } from "../Glass";
 import { haptic } from "../haptics";
 import { barIcon } from "../desk";
 import { focus, macNow } from "../link";
@@ -145,6 +145,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
           )}
         </Stack.Screen>
         <Stack.Screen name="thread" initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
+            // Slide the chat without the Liquid Glass navigation transition that blurs its messages.
+            animation: glass ? "simple_push" : "default",
             // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, no band [D52 D66 D77 D91].
             headerTransparent: true,
             scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
@@ -181,6 +183,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
+    <ActionToasts />
     <Feedback />
     </GestureHandlerRootView>
   );

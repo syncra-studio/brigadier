@@ -1,6 +1,6 @@
-// Each computer's project logos, kept for good on the device so a badge draws its logo on the first frame, before any
+// Each computer's project and space logos, kept for good on the device so a badge draws its logo on the first frame, before any
 // sign-in [D27 D98]: under Paths.document (iOS never purges it), one folder per computer, the image itself beside a small
-// index.json of project → pick, kind, file and hash. Written as each comes, read in memory after the first.
+// index.json of id → pick, kind, file and hash. Written as each comes, read in memory after the first.
 import { Directory, File, Paths } from "expo-file-system";
 import type { Project } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
@@ -113,22 +113,32 @@ function save(pk: string, id: string, logo: Logo | null, data?: string) {
  * `fresh`, only when none is kept for its pick; a refusal, or none where one is kept, leaves the kept one.
  */
 export function ensureProjectLogo(pk: string, project: Pick<Project, "id" | "icon">, fresh = false): Promise<void> {
-  const pick = pickOf(project);
-  if (pick === null || !computers.get()[pk]?.ready || (!fresh && getProjectLogo(pk, project))) return Promise.resolve();
-  const key = `${pk}\n${project.id}\n${pick}`;
+  return ensureLogo(pk, "projects", project.id, pickOf(project), fresh);
+}
+
+// A space and project can have the same id on the same Mac.
+export const spaceLogoId = (id: string) => `space:${id}`;
+
+function ensureLogo(pk: string, kind: "space" | "projects", owner: string, pick: string | null, fresh = false): Promise<void> {
+  const id = kind === "space" ? spaceLogoId(owner) : owner;
+  const current = () => indexOf(pk)[id]?.pick === pick;
+  if (pick === null || !computers.get()[pk]?.ready || (!fresh && current())) return Promise.resolve();
+  const key = `${pk}\n${id}\n${pick}`;
   if (!fresh && tried.has(key) && !asking.has(key)) return Promise.resolve();
   tried.add(key);
   if (!asking.has(key)) {
-    asking.set(key, forMac(pk).run(["projects", "icon", project.id]).then((reply) => {
+    asking.set(key, forMac(pk).run([kind, "icon", owner]).then((reply) => {
       const icon = reply.ok ? (reply.icon as { kind: string; data: string } | null) : undefined;
-      const kept = getProjectLogo(pk, project);
+      const list = computers.get()[pk];
+      if (!list || (kind === "space" && !list.spaces.some((s) => s.id === owner && s.icon === pick))) return;
+      const kept = current();
       if (icon === undefined || (!icon && kept)) return;
-      if (!icon) return void (indexOf(pk)[project.id] && save(pk, project.id, null));
+      if (!icon) return void (indexOf(pk)[id] && save(pk, id, null));
       // The same bytes under a new pick: only the index changes.
       const hash = hashOf(icon.data);
-      const was = indexOf(pk)[project.id];
-      if (was?.hash === hash) return void (was.pick !== pick && save(pk, project.id, { ...was, pick }));
-      save(pk, project.id, { pick, kind: icon.kind, file: `${hashOf(project.id)}-${hash}.${icon.kind}`, hash }, icon.data);
+      const was = indexOf(pk)[id];
+      if (was?.hash === hash) return void (was.pick !== pick && save(pk, id, { ...was, pick }));
+      save(pk, id, { pick, kind: icon.kind, file: `${hashOf(id)}-${hash}.${icon.kind}`, hash }, icon.data);
     }).catch((e) => console.warn("logos:", e)).finally(() => asking.delete(key)));
   }
   return asking.get(key)!;
@@ -148,6 +158,9 @@ export const keepLogos = () => computers.subscribe(() => {
     const fresh = !live.has(pk);
     live.add(pk);
     if (fresh) for (const key of [...tried]) if (key.startsWith(`${pk}\n`)) tried.delete(key);
+    for (const { id, icon } of list.spaces) {
+      if (icon?.startsWith("image:")) void ensureLogo(pk, "space", id, icon);
+    }
     for (const project of list.projects) {
       const key = `${pk}\n${project.id}`;
       const pick = pickOf(project);

@@ -1,6 +1,6 @@
 // The composer under a session's thread: rail + card (tiles, field, footer) + sheets.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, Text, View } from "react-native";
 import { pickCamera, pickDocuments, pickPhotos, useImagePaste } from "./image-prep";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
@@ -373,12 +373,17 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
   const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, asked, queue });
+  const railRows = rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>);
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");
+  const covered = !!cards && focused;
+  useEffect(() => {
+    if (covered) Keyboard.dismiss();
+  }, [covered]);
   useImagePaste(focused, (picked) => add([picked]));
   const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
@@ -427,10 +432,13 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   return (
     <View onLayout={(e) => { const h = e.nativeEvent.layout.height; if (h) onHeight?.(h); }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
+        {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
+        {(waits ?? gone) && (!blank || gone) ? <Text style={st.waits}>{waits ?? gone}</Text> : null}
+        {voice.notice}
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
-        {menu?.kind === "/" ? (
+        {!cards && menu?.kind === "/" ? (
           <Commands listed={listed} extra={extra} query={menu.query} onPick={(command) => pickCommand(command, (chip) => replace(`${chip.label} `, chip))} />
-        ) : menu?.kind === "@" ? (
+        ) : !cards && menu?.kind === "@" ? (
           <Mentions
             id={id}
             query={menu.query}
@@ -442,7 +450,11 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
             }}
           />
         ) : rail.length > 0 ? (
-          <Glass style={st.rail}>{rail.map((item, at) => <View key={at} style={at > 0 && st.ruled}>{item}</View>)}</Glass>
+          <Glass style={st.rail}>
+            {cap ? (
+              <ScrollView style={{ maxHeight: cap.maxHeight * 0.25 }} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>{railRows}</ScrollView>
+            ) : railRows}
+          </Glass>
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
@@ -479,9 +491,6 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
             </>
           )}
         </Glass>
-        {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
-        {(waits ?? gone) && (!blank || gone) ? <Text style={st.waits}>{waits ?? gone}</Text> : null}
-        {voice.notice}
         {viewing ? <AttachmentSheet owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}
         {plusSheet}
         {model.sheet}

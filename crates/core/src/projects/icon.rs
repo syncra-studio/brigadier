@@ -180,15 +180,30 @@ pub fn shown(data: &Path, id: &str) -> io::Result<Option<(String, Vec<u8>)>> {
         },
         None => logo::find(&fs::canonicalize(&project.folder)?),
     };
-    let Some(file) = file else { return Ok(None) };
+    Ok(file.as_deref().and_then(image_bytes))
+}
+
+/// Only the current image copied into the space, never a path supplied by the phone.
+pub fn space(data: &Path, id: &str) -> io::Result<Option<(String, Vec<u8>)>> {
+    use crate::spaces;
+    spaces::check_id(id)?;
+    let saved = spaces::read(data)?;
+    let Some(space) = saved.spaces.iter().find(|s| s.id == id) else {
+        return Ok(None);
+    };
+    spaces::check_look(space)?;
+    Ok(spaces::image(space).and_then(|name| image_bytes(&spaces::dir(data, id).join(name))))
+}
+
+fn image_bytes(file: &Path) -> Option<(String, Vec<u8>)> {
     let kind = (file.extension().and_then(|e| e.to_str()))
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     // Gone since, or too big to send: its initials, as the desktop's 404.
-    Ok(read(&file)
+    read(file)
         .ok()
         .filter(|b| b.len() as u64 <= IMAGE_BYTES)
-        .map(|b| (kind, b)))
+        .map(|b| (kind, b))
 }
 
 /// Whether `bytes` are the image their extension says: its magic bytes, an SVG's root element.

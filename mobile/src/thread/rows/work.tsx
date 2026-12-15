@@ -4,12 +4,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { shutKey, workKey } from "../../../../app/shared/lines";
-import { retryWords } from "../../../../app/shared/rows";
 import { finished, reviewer } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
 import { lists, thread } from "../../mac/mac";
 import { color } from "../../theme";
-import { Chevron, Live, s } from "./parts";
+import { Chevron, s } from "./parts";
 
 /** Now, each second while `live`, as the desktop's useSecond. */
 export function useSecond(live: boolean) {
@@ -61,12 +60,6 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
       <Chevron open={open} faint />
     </Pressable>
   );
-}
-
-/** Under the thread's newest row while its agent's CLI retries, its first request too: "Rate-limited · retrying · try 2 of 5", as the desktop's line (D487, D209). */
-export function RetryLine({ id }: { id: string }) {
-  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id));
-  return row?.state === "retrying" ? <Live>{retryWords(row.reason)}</Live> : null;
 }
 
 const st = StyleSheet.create({

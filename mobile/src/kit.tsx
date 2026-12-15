@@ -2,6 +2,7 @@
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
 import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "./haptics";
@@ -130,14 +131,14 @@ export const Reveal = createContext<((field: Field) => void) | undefined>(undefi
  * The thread's `Reveal`: once the keyboard is in, the list scrolls a field it covers, or the composer does, up over
  * them. `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
  */
-export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>) {
+export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>) {
   return useCallback((field: Field) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
-    const under = y + h + space(4) - (Dimensions.get("window").height - inset.current);
+    const under = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
     if (under <= 0) return;
     follow.current = false;
     const offset = flat ? from.current + under : Math.max(-inset.current, from.current - inset.current - under);
     list.current?.scrollToOffset({ offset, animated: true });
-  }), 350), [flat]);
+  }), 350), [flat, pad]);
 }
 
 /**
