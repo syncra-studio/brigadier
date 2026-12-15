@@ -4,6 +4,7 @@ import { type Row, useDaemon, useThread } from "../daemon";
 import { run } from "../onboarding/api";
 import type { ComposerRow } from "../session/composer";
 import { inThread } from "../session/queued";
+import { leavePlace } from "../sidebar/in-place";
 import type { Item } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { PeerMessageBlock } from "./message";
@@ -19,6 +20,7 @@ import { type PeerRef, peerExchange, peerOf, RATE_STOPPED, UNKNOWN_SESSION, UNSU
 type PeerItem = Extract<Item, { kind: "peer" }>;
 
 const open = (session: string) => {
+  leavePlace();
   location.hash = `#thread/${encodeURIComponent(session)}`;
 };
 

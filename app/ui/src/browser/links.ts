@@ -1,8 +1,9 @@
 import { onboarding } from "../onboarding/api";
-import { liveReviewChat, openPrPage, pastedRef, prPageOf } from "../pull-requests/route";
+import { liveReviewChat, openPrPage, pastedRef, prInFront } from "../pull-requests/route";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { HOME, openTab } from "../shell/tab-store";
+import { leavePlace } from "../sidebar/in-place";
 
 /**
  * Where a web link opens: in a Browser tab of the session in front, or in the user's default browser, as Settings ›
@@ -32,12 +33,12 @@ function sessionInFront(): string | null {
   if (onboarding()) return null;
   // Settings' sheet would cover the tab.
   if (settingsOpen()) return null;
-  const { hash } = window.location;
-  if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
   // A PR open on the Pull Requests page shows its review chat's tabs once there is one [D162]; the page's own tabs are PRs,
   // so with no chat a link goes to Home's tabs, which `openLink` then shows.
-  const pr = prPageOf(hash);
+  const pr = prInFront();
   if (pr !== null) return (pr && liveReviewChat(pr)) || HOME;
+  const { hash } = window.location;
+  if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
   return HOME;
 }
 
@@ -55,7 +56,7 @@ export function openLink(url: string, { swap = false, session }: { swap?: boolea
   if (target === "brigadier" && owner) {
     openTab(owner, "browser", url);
     // Home's tab opened from another page (Pull Requests…): Home comes to the front to show it.
-    if (!session && owner === HOME && window.location.hash !== "") window.location.hash = "";
+    if (!session && owner === HOME) (leavePlace(), (window.location.hash = ""));
   } else window.brigadier?.openLink(url);
 }
 
@@ -69,7 +70,7 @@ export function installLinks(): void {
     // A PR's link opens its tab in the session in front; ⌘-click its page [D162].
     const pr = !swapped(event) && pastedRef(link.href);
     // On the Pull Requests page it's one of the page's own tabs.
-    if (pr && prPageOf(window.location.hash) !== null) return void openPrPage(pr);
+    if (pr && prInFront() !== null) return void openPrPage(pr);
     const owner = sessionInFront();
     if (pr && owner) return void openTab(owner, "pr", pr);
     openLink(link.href, { swap: swapped(event) });

@@ -18,7 +18,7 @@ import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { flushChips } from "../panel/chips";
 import { carryHome, CHAT, dropTabs, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
-import { prName, prPageHash, reviewChats } from "../pull-requests/route";
+import { prName, reviewChats, showPr } from "../pull-requests/route";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
@@ -355,7 +355,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
   const kept = keepSpace(); // A new space is kept by its first chat, before the chat opens and starts in it.
-  window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
+  if (place.review) showPr(place.review); else window.location.hash = `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => void kept.then(() => runStart(entry)));
   if (!place.review) {
     carryViews(key, id);

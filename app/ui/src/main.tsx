@@ -16,7 +16,7 @@ import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
 import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
-import { prPageOf, reviewChats } from "./pull-requests/route";
+import { prInPane, prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf } from "./scheduled/route";
 import { morningPageOf } from "./overnight/route";
@@ -64,6 +64,7 @@ import { spaceTint } from "./sidebar/space-mark";
 import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { Library, useLibrary } from "./sidebar/library";
+import { type DrawPulls, PrCards } from "./sidebar/library-pages";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
@@ -73,7 +74,6 @@ import { installLinks } from "./browser/links";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default: m.PrCards })));
 const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
@@ -114,6 +114,7 @@ function App() {
   // Rust's rows, with the sessions Home is still starting [D30].
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
+  const inPane = prInPane.use();
   useDeviceWindows();
   // The schedules, for their page and the sidebar's Clock on the chats their runs started.
   useScheduledFromRust();
@@ -181,25 +182,32 @@ function App() {
   const notes = notesPageOf(sheetHash.current);
   const scheduled = scheduledPageOf(sheetHash.current);
   const morning = morningPageOf(sheetHash.current);
-  // The PR picked with its review chat floating over it [D237].
-  const chat = prs ? chats[prs] : undefined;
-  // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
-  const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
+  // A PR's review chat. Before the rows are read it's taken as live, so a send in that moment can't start a second one.
+  const liveOf = (pr: string | null) => {
+    const chat = pr ? chats[pr] : undefined;
+    return chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
+  };
+  // The list [D243], and the PR picked with its review chat floating over it [D237], on the sheet and in the Library.
+  const pulls: DrawPulls = (pr, shown = true) => {
+    const chat = liveOf(pr);
+    return (
+      <PrCards current={pr}>
+        {pr && (
+          <Suspense fallback={<main className="page-card flex-1" />}>
+            <PrPage key={pr} target={pr} chat={chat}>
+              {shown && (chat ? <SessionThread id={chat} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={pr} />)}
+            </PrPage>
+          </Suspense>
+        )}
+      </PrCards>
+    );
+  };
   const sheet = (
     <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : morning !== null ? "Morning summary" : "Notes"} page>
       <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
           {prs !== null ? (
-            // The list [D243], and the PR picked.
-            <PrCards current={prs}>
-              {prs && (
-                <Suspense fallback={<main className="page-card flex-1" />}>
-                  <PrPage key={prs} target={prs} chat={live}>
-                    {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
-                  </PrPage>
-                </Suspense>
-              )}
-            </PrCards>
+            pulls(prs)
           ) : notes !== null ? (
             <NotesPage open={notes || null} />
           ) : morning !== null ? (
@@ -211,16 +219,16 @@ function App() {
       </div>
     </Sheet>
   );
-  // One thread is open at a time: a review chat's in the sheet leaves the chat under it undrawn.
+  // One thread is open at a time: a review chat's, on the sheet or in the Library, leaves the chat under it undrawn.
   if (open !== null) {
     return (
-      <Shell hash={hash} active={open} rows={rows} sheet={sheet}>
-        {!(onSheet && live) && <SessionThread id={open} rows={rows} offline={daemon === null} />}
+      <Shell hash={hash} active={open} rows={rows} sheet={sheet} pulls={pulls}>
+        {!liveOf(onSheet ? prs : inPane) && <SessionThread id={open} rows={rows} offline={daemon === null} />}
       </Shell>
     );
   }
   return (
-    <Shell hash={hash} active={null} rows={rows} sheet={sheet}>
+    <Shell hash={hash} active={null} rows={rows} sheet={sheet} pulls={pulls}>
       <Home>
         <HomeDraft />
       </Home>
@@ -231,7 +239,7 @@ function App() {
 // The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
 // launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both.
-function Shell({ hash, active, rows, sheet, children }: { hash: string; active: string | null; rows: Row[] | undefined; sheet: ReactNode; children: ReactNode }) {
+function Shell({ hash, active, rows, sheet, pulls, children }: { hash: string; active: string | null; rows: Row[] | undefined; sheet: ReactNode; pulls: DrawPulls; children: ReactNode }) {
   const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -285,6 +293,7 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
   useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const { pane } = useLibrary();
+  const inPane = prInPane.use();
   return (
     <div
       className="fixed inset-0"
@@ -309,10 +318,10 @@ function Shell({ hash, active, rows, sheet, children }: { hash: string; active: 
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} pulls={pulls} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
-        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null} />
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null || inPane !== null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour opens and closes the Library. */}

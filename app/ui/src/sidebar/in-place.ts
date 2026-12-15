@@ -3,7 +3,7 @@
  * save, a pin or the commander land in the pane, not on a sheet behind the Library. With its sheet in front, the sheet's.
  */
 
-type Page = "scheduled" | "notes" | "extensions";
+type Page = "pulls" | "scheduled" | "notes" | "extensions";
 const takers = new Map<Page, (to: never) => void>();
 
 export function takeOpens<T>(page: Page, take: (to: T) => void): () => void {

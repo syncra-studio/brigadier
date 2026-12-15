@@ -11,8 +11,9 @@ import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
 import { usePutBackAsked } from "../session/side";
 import { HOME, useTabs } from "../shell/tab-store";
+import { leavePlace } from "../sidebar/in-place";
 import { useStored } from "../sidebar/sidebar";
-import { prName } from "./route";
+import { prInFront, prName } from "./route";
 
 /*
  * A PR on the Pull Requests page, in its card beside the list [D237]: the PR fills the card, its review chat floating
@@ -23,7 +24,7 @@ import { prName } from "./route";
 type Look = "compact" | "expanded" | "minimised";
 
 export function PrPage({ target, chat, children }: { target: string; chat: string | undefined; children: ReactNode }) {
-  useTabsShownOnThread(chat);
+  useTabsShownOnThread(chat, target);
   return (
     <main className="page-card relative flex-1">
       {/* Read by the Pull Requests page's own owner, needing no checkout [D159]; Review and Fix ask in its review chat. */}
@@ -40,7 +41,7 @@ export function PrPage({ target, chat, children }: { target: string; chat: strin
 /** The review chat's draft, before its first message: the composer alone, its send starting the chat here [D162 D198]. */
 export function ReviewDraft({ review }: { review: string }) {
   // Its tabs its own, apart from Home's and a project's draft, which its start must not carry away [D162].
-  // Home stays mounted under the sheet, so its draft comes back as the sheet closes.
+  // Home stays mounted under the sheet and the Library, so its draft comes back as they close.
   useLayoutEffect(() => {
     setHomeDraft({ review });
     return () => setHomeDraft({ review: undefined });
@@ -49,7 +50,7 @@ export function ReviewDraft({ review }: { review: string }) {
 }
 
 /** The page's tabs are its PRs [D237]: a file, attachment or link the review chat opens shows on the chat's own page, in its tabs. */
-function useTabsShownOnThread(chat: string | undefined): void {
+function useTabsShownOnThread(chat: string | undefined, target: string): void {
   const { tabs, active } = useTabs(chat ?? HOME);
   // Counted from when the page or its chat opened, so a tab left in front before stays put.
   const was = useRef({ chat, active });
@@ -57,7 +58,7 @@ function useTabsShownOnThread(chat: string | undefined): void {
     const before = was.current;
     was.current = { chat, active };
     const tab = tabs.find((each) => each.id === active);
-    if (chat && before.chat === chat && active !== before.active && tab && tab.kind !== "pr") window.location.hash = `#thread/${encodeURIComponent(chat)}`;
+    if (chat && before.chat === chat && active !== before.active && tab && tab.kind !== "pr" && prInFront() === target) (leavePlace(), (window.location.hash = `#thread/${encodeURIComponent(chat)}`));
   }, [chat, active]);
 }
 

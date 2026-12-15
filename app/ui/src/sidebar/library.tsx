@@ -17,7 +17,7 @@ import { useWaitingRuns } from "../scheduled/store";
 import { SearchField } from "../settings/archived-toolbar";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
-import { KeptPanes, type PagePane, PagePaneView } from "./library-pages";
+import { type DrawPulls, KeptPanes, type PagePane, PagePaneView } from "./library-pages";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
 import { ALL, type Space } from "./space";
@@ -92,7 +92,7 @@ export const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
   { pane: "archive", label: "Archive", icon: <Archive /> },
 ];
 
-export function Library({ spaces, space, active, offline, onOpen, onRename, onSpace }: {
+export function Library({ spaces, space, active, offline, onOpen, onRename, onSpace, pulls }: {
   spaces: Space[];
   /** The open space id (ALL or a project's id), used to brighten that project's column. */
   space: string;
@@ -101,6 +101,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
   onOpen: (id: string) => void;
   onRename: (row: SessionRow) => void;
   onSpace: (id: string) => void;
+  pulls: DrawPulls;
 }) {
   const sidebar = useSidebar();
   const { library, setLibrary } = sidebar;
@@ -159,7 +160,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
             ) : each === "archive" ? (
               <ArchivePane onClose={close} />
             ) : (
-              <PagePaneView pane={each} shown={each === pane} />
+              <PagePaneView pane={each} shown={each === pane} pulls={pulls} />
             )
           }
         </KeptPanes>
