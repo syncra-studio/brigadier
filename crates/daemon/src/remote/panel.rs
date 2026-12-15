@@ -86,6 +86,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             plain(a(4)?)?;
             Ok(None)
         }
+        // Build's message, as shipped phones send it.
+        ("mockup", "send", 6) if !page && a(4)? == "--cid" => {
+            words(a(3)?)?;
+            plain(a(5)?)?;
+            Ok(None)
+        }
         ("host", "base", 3) if !page => Ok(None),
         ("host", "search", _) if !page => review(args).map(|_| None),
         ("host", "compare", 5) if !page => {

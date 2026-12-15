@@ -431,10 +431,10 @@ pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
                 .is_some_and(|o| o.kind == Kind::Url && gate::alive(&o.url));
             Ok(json!({"ok": true, "alive": alive}))
         }
-        // Build's message: never the answer to a question waiting on its own card, which stays open.
+        // Build's message from older clients: as any plain message, it answers a question waiting, never queues behind it.
         Some("send") => {
             let send = [&["send".into(), session.into()], &args[3..]].concat();
-            crate::send::message(data, &send, false)
+            crate::send::message(data, &send, true)
         }
         Some(other) => Err(io::Error::other(format!(
             "Unknown mockup subcommand: {other}"

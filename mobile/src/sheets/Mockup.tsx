@@ -19,7 +19,6 @@ import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { Round, ThreadImage } from "../thread/Image";
 import { sendBuild } from "../thread/rows/moments";
-import { ErrorLine } from "../thread/rows/parts";
 import { sheet } from "./open";
 import { useSheetHold } from "./Sheet";
 
@@ -85,11 +84,10 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
     };
   }, [sourceSession, mockup?.id, option?.key, option?.kind]);
 
-  const [error, setError] = useState<string | null>(null);
   const build = () => {
     if (!mockup || !option || !owner) return;
-    setError(null);
-    void sendBuild(owner, mockup, option).then((refused) => (refused ? setError(refused) : onClose()));
+    sendBuild(owner, mockup, option);
+    onClose();
   };
 
   const comment = () => {
@@ -161,7 +159,6 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
             <SafeAreaView edges={["bottom", "left", "right"]} style={st.bottom} pointerEvents="box-none">
               <Glass style={st.dock}>
                 {option.why ? <Text style={st.why} numberOfLines={2}>{option.why}</Text> : null}
-                <ErrorLine error={error} xs />
                 <View style={st.actions}>
                   <DialogButton title="Comment" variant="secondary" size="sm" onPress={comment} />
                   <DialogButton Icon={Check} title={mockup.items.length === 1 ? "Build this" : `Build ${option.key}`} variant="default" size="sm" onPress={build} />

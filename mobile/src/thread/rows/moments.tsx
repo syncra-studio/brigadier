@@ -96,14 +96,13 @@ function attachmentId(url: string | null | undefined): string | null {
   return parts[0] === "attachment" && parts[2] ? parts[2] : null;
 }
 
-/** Build's message, sent plainly: never the answer to a question waiting on its card, which stays open. Its refusal, or null. */
-export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): Promise<string | null> {
-  const args = ["mockup", owner, "send", buildOptionMessage(mockup, option), "--cid", crypto.randomUUID()];
-  return forMac().run(args).then((reply) => (reply.ok ? null : String(reply.message ?? reply.error)));
+/** Build's message, sent as any other: it answers a question waiting on its card. */
+export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): void {
+  const { run, sends } = forMac();
+  void sends.sendMessage(run, owner, buildOptionMessage(mockup, option));
 }
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const [error, setError] = useState<string | null>(null);
   const mockup = item.mockup;
   if (!mockup) {
     if (!item.text) return null;
@@ -117,9 +116,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
   const owner = thread.get()?.id;
   const build = (key: string) => {
     const opt = mockup.items.find((each) => each.key === key);
-    if (!owner || !opt) return;
-    setError(null);
-    void sendBuild(owner, mockup, opt).then(setError);
+    if (owner && opt) sendBuild(owner, mockup, opt);
   };
   return (
     <View style={st.mockupCard}>
@@ -156,7 +153,6 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
           );
         })}
       </View>
-      <ErrorLine error={error} />
     </View>
   );
 }
