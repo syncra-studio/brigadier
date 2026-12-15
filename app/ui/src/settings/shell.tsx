@@ -61,6 +61,8 @@ const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulato
  */
 export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
   if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
+  // Import is a dialog over Browser, never a place Back returns to.
+  if (route === "browser/import" || route === "browserImport") [route, view] = ["browser", "import"];
   if (deviceWindow || forward) return toApp("settings", route, row ?? "", view ?? "");
   if (route.split("/")[0] === "plugins") {
     closeSettings();
@@ -253,9 +255,7 @@ export function SettingsView({ page }: { page: string }) {
         ? "mod:simulators"
         : raw === "connections"
           ? "mod:connections"
-          : raw === "browserImport"
-            ? "import"
-            : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+          : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   return (
     <main className="page-card flex-1">
       <Page key={page} detail={detail} />
