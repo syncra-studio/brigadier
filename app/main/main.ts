@@ -423,7 +423,7 @@ function setMenu(): void {
           { label: "Forward", accelerator: keysOf("forward"), click: (_item, window) => tell(window as BrowserWindow | undefined, "forward") },
         ],
       },
-      { role: "help", submenu: [{ label: "Send Feedback…", click: (_item, window) => tell(window as BrowserWindow | undefined, "feedback") }] },
+      { role: "help", submenu: [{ label: "Keyboard Shortcuts", accelerator: keysOf("shortcuts"), click: () => openSettingsWindow(settingsKit, { route: "shortcuts" }) }, { label: "Send Feedback…", click: (_item, window) => tell(window as BrowserWindow | undefined, "feedback") }] },
       // macOS's own lists every window by its title, the page's "space · chat", the front one ticked; elsewhere the
       // main windows are listed here. Off macOS the stock Window menu has its own Close on the same key.
       process.platform === "darwin"
