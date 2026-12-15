@@ -15,8 +15,8 @@ mod place;
 mod stop;
 use known::known;
 pub(super) use known::{devices, forget};
-pub(super) use place::who;
 use list::list;
+pub(super) use place::who;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -33,9 +33,26 @@ const VALUED: [&str; 14] = [
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
-const LEAD_ACTS: [&str; 6] = ["boot", "shutdown", "install", "uninstall", "launch", "terminate"];
+const LEAD_ACTS: [&str; 6] = [
+    "boot",
+    "shutdown",
+    "install",
+    "uninstall",
+    "launch",
+    "terminate",
+];
 /// The verbs that only read, list or create.
-const SEES: [&str; 9] = ["list", "create", "snapshot", "screenshot", "logs", "show", "hide", "apps", "wait"];
+const SEES: [&str; 9] = [
+    "list",
+    "create",
+    "snapshot",
+    "screenshot",
+    "logs",
+    "show",
+    "hide",
+    "apps",
+    "wait",
+];
 
 fn acts(verb: &str) -> bool {
     ACTS.split(' ').any(|a| a == verb)

@@ -24,12 +24,42 @@ struct Preset {
 }
 
 const PRESETS: &[Preset] = &[
-    Preset { name: "phone-se", width: 375, height: 667, mobile: true },
-    Preset { name: "phone", width: 393, height: 852, mobile: true },
-    Preset { name: "tablet", width: 768, height: 1024, mobile: true },
-    Preset { name: "laptop", width: 1280, height: 800, mobile: false },
-    Preset { name: "desktop", width: 1440, height: 900, mobile: false },
-    Preset { name: "ultrawide", width: 2560, height: 1080, mobile: false },
+    Preset {
+        name: "phone-se",
+        width: 375,
+        height: 667,
+        mobile: true,
+    },
+    Preset {
+        name: "phone",
+        width: 393,
+        height: 852,
+        mobile: true,
+    },
+    Preset {
+        name: "tablet",
+        width: 768,
+        height: 1024,
+        mobile: true,
+    },
+    Preset {
+        name: "laptop",
+        width: 1280,
+        height: 800,
+        mobile: false,
+    },
+    Preset {
+        name: "desktop",
+        width: 1440,
+        height: 900,
+        mobile: false,
+    },
+    Preset {
+        name: "ultrawide",
+        width: 2560,
+        height: 1080,
+        mobile: false,
+    },
 ];
 
 pub(super) fn handle(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Option<Value> {
@@ -49,7 +79,9 @@ fn parse_viewports(raw: &str) -> Result<Vec<Value>, Value> {
             continue;
         }
         if let Some(p) = PRESETS.iter().find(|p| p.name.eq_ignore_ascii_case(part)) {
-            out.push(json!({"name": p.name, "width": p.width, "height": p.height, "mobile": p.mobile}));
+            out.push(
+                json!({"name": p.name, "width": p.width, "height": p.height, "mobile": p.mobile}),
+            );
             continue;
         }
         if let Some((ws, hs)) = part.split_once('x').or_else(|| part.split_once('X'))
@@ -57,7 +89,9 @@ fn parse_viewports(raw: &str) -> Result<Vec<Value>, Value> {
             && (200..=3840).contains(&w)
             && (200..=2160).contains(&h)
         {
-            out.push(json!({"name": format!("{w}x{h}"), "width": w, "height": h, "mobile": w <= 768}));
+            out.push(
+                json!({"name": format!("{w}x{h}"), "width": w, "height": h, "mobile": w <= 768}),
+            );
             continue;
         }
         return Err(refuse(&format!(
@@ -76,9 +110,17 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
             Ok(u) => u,
             Err(e) => return e,
         },
-        _ => return refuse("`brigadier browser audit` takes a web address: `brigadier browser audit <url>`."),
+        _ => {
+            return refuse(
+                "`brigadier browser audit` takes a web address: `brigadier browser audit <url>`.",
+            );
+        }
     };
-    let vp_arg = w.values.get("--viewports").copied().unwrap_or(DEFAULT_VIEWPORTS);
+    let vp_arg = w
+        .values
+        .get("--viewports")
+        .copied()
+        .unwrap_or(DEFAULT_VIEWPORTS);
     let viewports = match parse_viewports(vp_arg) {
         Ok(v) => v,
         Err(e) => return e,
@@ -107,7 +149,10 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
     });
     let raw = call(&own, me, &label, &op, here);
     if raw["result"] != "audit" {
-        let msg = raw["message"].as_str().filter(|m| !m.is_empty()).unwrap_or("The browser audit failed.");
+        let msg = raw["message"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .unwrap_or("The browser audit failed.");
         return refuse(msg);
     }
 
@@ -115,7 +160,11 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
     let own_dir = core::session_dir(data, &own);
     let my_dir = core::session_dir(data, me);
     let cwd = core::load(data, &own).map(|s| s.cwd).unwrap_or_default();
-    let wm = if cwd.is_empty() { tree::Watermark::default() } else { tree::watermark(&cwd) };
+    let wm = if cwd.is_empty() {
+        tree::Watermark::default()
+    } else {
+        tree::watermark(&cwd)
+    };
     let shot_dir = my_dir.join("browser");
     let _ = fs::create_dir_all(&shot_dir);
 
@@ -126,7 +175,16 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
 
     for vp in raw["viewports"].as_array().into_iter().flatten() {
         let name = vp["name"].as_str().unwrap_or("vp");
-        let safe_name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        let safe_name: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
         let mut defects: Vec<Value> = vp["defects"].as_array().cloned().unwrap_or_default();
         let mut blank = vp["blank"] == true;
         let mut path_str: Option<String> = None;
@@ -138,7 +196,10 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
                 let path = shot_dir.join(format!("audit-{now}-{safe_name}.png"));
                 if fs::write(&path, &bytes).is_ok() {
                     path_str = Some(path.display().to_string());
-                    if png_info.valid && !png_info.blank && (hero_path.is_none() || name == "laptop" || name == "desktop") {
+                    if png_info.valid
+                        && !png_info.blank
+                        && (hero_path.is_none() || name == "laptop" || name == "desktop")
+                    {
                         hero_path = path_str.clone();
                     }
                 }
@@ -151,7 +212,11 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
             png_info.reason = Some("missing screenshot".into());
         }
 
-        if (!png_info.valid || png_info.blank) && !defects.iter().any(|d| d["kind"] == "blank_screen" || d["kind"] == "viewport_timeout") {
+        if (!png_info.valid || png_info.blank)
+            && !defects
+                .iter()
+                .any(|d| d["kind"] == "blank_screen" || d["kind"] == "viewport_timeout")
+        {
             blank = true;
             defects.push(json!({
                 "kind": if png_info.valid { "blank_screen" } else { "invalid_png" },
@@ -204,7 +269,10 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
     let own_browser = own_dir.join("browser");
     let _ = fs::create_dir_all(&own_browser);
     let record_path = own_browser.join(format!("audit-{now}.json"));
-    let _ = core::write_atomic(&record_path, &serde_json::to_vec_pretty(&record).unwrap_or_default());
+    let _ = core::write_atomic(
+        &record_path,
+        &serde_json::to_vec_pretty(&record).unwrap_or_default(),
+    );
 
     if w.flags.contains("--json") {
         return json!({
@@ -223,9 +291,20 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
     )];
     for vp in &saved_vps {
         let name = vp["name"].as_str().unwrap_or("");
-        let (w, h) = (vp["width"].as_u64().unwrap_or(0), vp["height"].as_u64().unwrap_or(0));
-        let (b, wk, ms) = (vp["broken"].as_u64().unwrap_or(0), vp["weak"].as_u64().unwrap_or(0), vp["ms"].as_u64().unwrap_or(0));
-        let status = if b == 0 && wk == 0 { "clean".into() } else { format!("{b} broken, {wk} weak") };
+        let (w, h) = (
+            vp["width"].as_u64().unwrap_or(0),
+            vp["height"].as_u64().unwrap_or(0),
+        );
+        let (b, wk, ms) = (
+            vp["broken"].as_u64().unwrap_or(0),
+            vp["weak"].as_u64().unwrap_or(0),
+            vp["ms"].as_u64().unwrap_or(0),
+        );
+        let status = if b == 0 && wk == 0 {
+            "clean".into()
+        } else {
+            format!("{b} broken, {wk} weak")
+        };
         let shot = vp["screenshot"].as_str().unwrap_or("none");
         lines.push(format!("  {name} ({w}x{h}): {status} ({ms} ms) · {shot}"));
         for d in vp["defects"].as_array().into_iter().flatten().take(6) {

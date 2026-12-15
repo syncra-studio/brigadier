@@ -7,12 +7,12 @@ pub mod rebirth;
 pub mod reconnect;
 
 use crate::accounts::{STORE, accounts_of, agent, load, save};
-use pick::{pick_account, pick_agent};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
 use brigadier_core::{self as core, Spec, fold};
 use brigadier_frames::log;
+use pick::{pick_account, pick_agent};
 use serde_json::{Value, json};
 use std::fs::File;
 use std::io;
@@ -253,10 +253,7 @@ fn attempt(
     } else if let Some(pick) = pick {
         let u = crate::usage::load(data);
         let same = !left && (pick == cur || crate::usage::same_login(data, &u, b, pick, &cur));
-        if same
-            || core::gone(data, pick)
-            || !accounts_of(&v, b).iter().any(|(x, _)| x == pick)
-        {
+        if same || core::gone(data, pick) || !accounts_of(&v, b).iter().any(|(x, _)| x == pick) {
             return Ok(
                 json!({"ok": false, "error": "bad_account", "message": "Pick another account of this agent."}),
             );
@@ -288,7 +285,11 @@ fn attempt(
     }) {
         // The user already picked another agent or login mid-turn before this turn hit its limit.
         let pa = agent(&p.backend)?;
-        kind = if p.backend == *b { "accounts" } else { "agents" };
+        kind = if p.backend == *b {
+            "accounts"
+        } else {
+            "agents"
+        };
         target = Some((
             pa,
             p.account.clone().unwrap_or_default(),

@@ -123,7 +123,10 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
         }
     }
     let mut s = STATE.lock().unwrap();
-    if s.streams.get(&id).is_some_and(|st| st.bridge_n() == Some(n)) {
+    if s.streams
+        .get(&id)
+        .is_some_and(|st| st.bridge_n() == Some(n))
+    {
         link::close(&mut s, id);
     }
 }

@@ -23,7 +23,11 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
     let mut reviewers = vec![];
 
     // Collect every non-plan reviewer below `id` created during this night (or referenced by `item.rounds`).
-    let mut round_ids: BTreeSet<String> = o.items.iter().flat_map(|i| i.rounds.iter().cloned()).collect();
+    let mut round_ids: BTreeSet<String> = o
+        .items
+        .iter()
+        .flat_map(|i| i.rounds.iter().cloned())
+        .collect();
     for rec in workers::below(data, id) {
         if rec.at >= o.since {
             round_ids.insert(rec.wid);
@@ -49,12 +53,18 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         };
         let of = link.review["of"].as_str().unwrap_or("");
-        let reviewed_link = (!of.is_empty() && of != "session").then(|| workers::link(data, of)).flatten();
+        let reviewed_link = (!of.is_empty() && of != "session")
+            .then(|| workers::link(data, of))
+            .flatten();
 
         let verdict = job
             .as_ref()
             .and_then(|j| j["verdict"].as_str())
-            .or_else(|| reviewed_link.as_ref().and_then(|a| a.review["verdict"].as_str()))
+            .or_else(|| {
+                reviewed_link
+                    .as_ref()
+                    .and_then(|a| a.review["verdict"].as_str())
+            })
             .unwrap_or("unknown");
 
         let found_n = job
@@ -62,14 +72,19 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
             .and_then(|j| j["kept"].as_u64().or_else(|| j["found"].as_u64()))
             .or_else(|| {
                 if link.review["switch"] == true {
-                    reviewed_link.as_ref().and_then(|a| a.review["findings"].as_u64())
+                    reviewed_link
+                        .as_ref()
+                        .and_then(|a| a.review["findings"].as_u64())
                 } else {
                     let into = if of == "session" { wid.as_str() } else { of };
                     let mine = format!("{wid}.");
                     workers::outcomes(data, into)
                         .into_iter()
                         .rev()
-                        .find(|n| n["phase"] == "review" && n["id"].as_str().is_some_and(|s| s.starts_with(&mine)))
+                        .find(|n| {
+                            n["phase"] == "review"
+                                && n["id"].as_str().is_some_and(|s| s.starts_with(&mine))
+                        })
                         .and_then(|n| n["findings"].as_u64())
                 }
             })
@@ -77,8 +92,14 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
             .unwrap_or(0);
 
         let mut fx = job.as_ref().and_then(|j| j["fixed"].as_u64()).unwrap_or(0);
-        let mut rj = job.as_ref().and_then(|j| j["rejected"].as_u64()).unwrap_or(0);
-        let mut ac = job.as_ref().and_then(|j| j["accepted"].as_u64()).unwrap_or(0);
+        let mut rj = job
+            .as_ref()
+            .and_then(|j| j["rejected"].as_u64())
+            .unwrap_or(0);
+        let mut ac = job
+            .as_ref()
+            .and_then(|j| j["accepted"].as_u64())
+            .unwrap_or(0);
 
         if fx == 0 && rj == 0 && ac == 0 {
             if let Some(a) = &reviewed_link
@@ -91,11 +112,9 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
                 // Check outcomes logged on session/reviewer or proven exceptions from `overnight.json`.
                 let into = if of == "session" { wid.as_str() } else { of };
                 let mine = format!("{wid}.");
-                if let Some(n) = workers::outcomes(data, into)
-                    .into_iter()
-                    .rev()
-                    .find(|n| n["phase"] == "review" && n["id"].as_str().is_some_and(|s| s.starts_with(&mine)))
-                {
+                if let Some(n) = workers::outcomes(data, into).into_iter().rev().find(|n| {
+                    n["phase"] == "review" && n["id"].as_str().is_some_and(|s| s.starts_with(&mine))
+                }) {
                     fx = n["fixed"].as_u64().unwrap_or(0);
                     rj = n["rejected"].as_u64().unwrap_or(0);
                     ac = n["accepted"].as_u64().unwrap_or(0);
@@ -109,7 +128,9 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
                     && let Some(p) = &item.proof
                 {
                     for line in p.text.lines() {
-                        if line.starts_with("- finding ") && line.contains(" fixed after its review:") {
+                        if line.starts_with("- finding ")
+                            && line.contains(" fixed after its review:")
+                        {
                             fx += 1;
                         } else if line.starts_with("- finding ") && line.contains(" rejected:") {
                             rj += 1;
@@ -127,7 +148,9 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
             && verdict == "nothing"
             && let Some(curr) = now_head
             && let Some(heads) = link.review["heads"].as_object()
-            && heads.values().any(|h| h.as_str().is_some_and(|s| !s.is_empty() && s != curr))
+            && heads
+                .values()
+                .any(|h| h.as_str().is_some_and(|s| !s.is_empty() && s != curr))
         {
             stale = true;
         }
@@ -141,7 +164,10 @@ pub(crate) fn review_tally(data: &Path, id: &str, o: &Overnight, now_head: Optio
         deferred += def;
         rejected += rj;
 
-        let model = link.ran["model"].as_str().or_else(|| link.ran["name"].as_str()).unwrap_or("");
+        let model = link.ran["model"]
+            .as_str()
+            .or_else(|| link.ran["name"].as_str())
+            .unwrap_or("");
         let agent = link.ran["agent"].as_str().unwrap_or("");
         reviewers.push(json!({
             "id": wid,
@@ -228,10 +254,9 @@ pub(crate) fn list(data: &Path) -> io::Result<Value> {
                 "receipt": live_receipt,
             }));
         } else if let Some(m) = &o.morning {
-            let receipt = m
-                .receipt
-                .clone()
-                .unwrap_or_else(|| super::receipt::compute(data, &id, &o, m.summary.is_none(), None));
+            let receipt = m.receipt.clone().unwrap_or_else(|| {
+                super::receipt::compute(data, &id, &o, m.summary.is_none(), None)
+            });
             let summary = m
                 .summary
                 .clone()

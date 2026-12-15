@@ -421,7 +421,14 @@ fn remove(data: &Path) -> Result<(), String> {
     }
     // The JDK first: a Gradle daemon still running on it holds its files on Windows, and then
     // nothing else is gone yet.
-    for dir in ["jdk", "jdk.part", "simulator", "android", "openh264", "sim-masks"] {
+    for dir in [
+        "jdk",
+        "jdk.part",
+        "simulator",
+        "android",
+        "openh264",
+        "sim-masks",
+    ] {
         match fs::remove_dir_all(data.join(dir)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound && dir.starts_with("jdk") => {
                 return Err(format!(

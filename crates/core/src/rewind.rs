@@ -124,10 +124,7 @@ fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
         ));
     }
     if live.owner != Owner::Alive {
-        return Err(refused(
-            "no_host",
-            "This chat isn't reachable right now.",
-        ));
+        return Err(refused("no_host", "This chat isn't reachable right now."));
     }
     if !f.turn.is_none() {
         return Err(refused("running", "Stop the turn or let it finish first."));

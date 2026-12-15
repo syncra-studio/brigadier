@@ -52,16 +52,23 @@ pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
     }
     let is = |v: &Value, want: &str| {
         let name = named(v);
-        v["id"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(want))
+        v["id"]
+            .as_str()
+            .is_some_and(|i| i.eq_ignore_ascii_case(want))
             || name.eq_ignore_ascii_case(want)
-            || name.rsplit(' ').next().is_some_and(|n| n.eq_ignore_ascii_case(want))
+            || name
+                .rsplit(' ')
+                .next()
+                .is_some_and(|n| n.eq_ignore_ascii_case(want))
     };
     let (os, model) = (w.get("--os"), w.get("--model"));
     let more = format!("brigadier sim create {platform} --choices lists them");
     let runtime = match (os, model) {
         (Some(o), _) => runtimes.iter().find(|r| is(r, o)),
         (None, Some(m)) => runtimes.iter().find(|r| kinds(r).iter().any(|k| is(k, m))),
-        (None, None) => (runtimes.iter().find(|r| r["id"] == choices["runtime"])).or(runtimes.first()),
+        (None, None) => {
+            (runtimes.iter().find(|r| r["id"] == choices["runtime"])).or(runtimes.first())
+        }
     }
     .ok_or(format!("Not sent: no such OS or model here; {more}."))?;
     let picked = choices["kind"].as_str().unwrap_or("");
@@ -73,7 +80,11 @@ pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
             .or_else(|| all.iter().find(usual))
             .or(all.first()),
     }
-    .ok_or(format!("Not sent: {} has no model {}; {more}.", named(runtime), model.unwrap_or("")))?;
+    .ok_or(format!(
+        "Not sent: {} has no model {}; {more}.",
+        named(runtime),
+        model.unwrap_or("")
+    ))?;
     let made = answer(create::create(
         data,
         &json!({"platform": platform, "runtime": runtime["id"], "kind": kind["id"]}),
@@ -215,7 +226,10 @@ pub(super) fn run(
         "clipboard" => match w.rest.as_slice() {
             [] | ["get"] => {
                 let v = control(json!({"control": "clipboard"}))?;
-                Ok(format!("The clipboard holds: {}", v["text"].as_str().unwrap_or("")))
+                Ok(format!(
+                    "The clipboard holds: {}",
+                    v["text"].as_str().unwrap_or("")
+                ))
             }
             ["set", text] => {
                 control(json!({"control": "setClipboard", "text": text}))?;
@@ -226,7 +240,9 @@ pub(super) fn run(
         "add-media" => {
             let path = arg("a photo, video or file's absolute path")?;
             if !Path::new(path).is_absolute() || !Path::new(path).is_file() {
-                return Err(format!("Not sent: {path} isn't a file at an absolute path."));
+                return Err(format!(
+                    "Not sent: {path} isn't a file at an absolute path."
+                ));
             }
             control(json!({"control": "addMedia", "path": path}))?;
             Ok(format!("Done: added {path} to {}.", d.name))
@@ -244,7 +260,9 @@ fn apps(d: &Device) -> Result<String, String> {
         None => (simctl::apps(&d.udid)?.as_object().into_iter().flatten())
             .filter(|(_, a)| a["ApplicationType"] == "User")
             .map(|(id, a)| {
-                let name = a["CFBundleDisplayName"].as_str().or(a["CFBundleName"].as_str());
+                let name = a["CFBundleDisplayName"]
+                    .as_str()
+                    .or(a["CFBundleName"].as_str());
                 format!("{id} · {}", name.unwrap_or(""))
             })
             .collect(),

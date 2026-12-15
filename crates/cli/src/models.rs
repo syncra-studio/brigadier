@@ -463,7 +463,10 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
             .filter(|p| p.backend == b)
             .and_then(|p| p.account.as_deref())
             .filter(|_| login.is_none());
-        let logins = login.as_deref().map(|to| (own, to)).or(back.map(|from| (from, own)));
+        let logins = login
+            .as_deref()
+            .map(|to| (own, to))
+            .or(back.map(|from| (from, own)));
         if let (Some((from, to)), Some(a)) = (logins, adapters::get(b)) {
             if login.is_some() {
                 note["account"] = to.into();

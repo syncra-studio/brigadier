@@ -38,7 +38,10 @@ pub(crate) fn compute(
     } else if !open.is_empty() {
         blockers.push(format!("{} part(s) still open without proof.", open.len()));
     } else if left_count > 0 {
-        blockers.push(format!("{left_count} of {} part(s) were left unfinished.", o.items.len()));
+        blockers.push(format!(
+            "{left_count} of {} part(s) were left unfinished.",
+            o.items.len()
+        ));
     }
     if user_stopped {
         blockers.push("Stopped early when you returned.".into());
@@ -49,7 +52,10 @@ pub(crate) fn compute(
 
     // 2. Started server / preview URLs during this run
     let started_urls = evidence::collect_started_urls(data, id, o.since);
-    let started_ports: BTreeSet<u16> = started_urls.iter().filter_map(|u| evidence::local_port(u)).collect();
+    let started_ports: BTreeSet<u16> = started_urls
+        .iter()
+        .filter_map(|u| evidence::local_port(u))
+        .collect();
 
     // 3. Real browser audits & screenshots (re-verified on disk!)
     let browser = evidence::inspect_browser(data, id, &dir, o, &wm, &started_urls, &started_ports);
@@ -64,7 +70,8 @@ pub(crate) fn compute(
 
     // 5. Real cross-model review tally
     let review = review_tally(data, id, o, wm.head.as_deref());
-    if review["incomplete"].as_u64().unwrap_or(0) > 0 && review["rounds"].as_u64().unwrap_or(0) == 0 {
+    if review["incomplete"].as_u64().unwrap_or(0) > 0 && review["rounds"].as_u64().unwrap_or(0) == 0
+    {
         blockers.push("Cross-model review did not finish.".into());
     }
     if review["stale"] == true {
@@ -73,10 +80,14 @@ pub(crate) fn compute(
     let rev_deferred = review["deferred"].as_u64().unwrap_or(0);
     let rev_rejected = review["rejected"].as_u64().unwrap_or(0);
     if rev_deferred > 0 {
-        warnings.push(format!("{rev_deferred} review finding(s) deferred or unaddressed."));
+        warnings.push(format!(
+            "{rev_deferred} review finding(s) deferred or unaddressed."
+        ));
     }
     if rev_rejected > 0 {
-        warnings.push(format!("{rev_rejected} review finding(s) rejected with exceptions."));
+        warnings.push(format!(
+            "{rev_rejected} review finding(s) rejected with exceptions."
+        ));
     }
 
     // 6. "The one thing that must not break" invariant check
@@ -199,7 +210,8 @@ fn inspect_checks(
             && let Some(run) = folded.fold.runs.last
             && run.at >= since
         {
-            let stale = !run.after.is_empty() || (wm.latest_edit_ms > 0 && run.at < wm.latest_edit_ms);
+            let stale =
+                !run.after.is_empty() || (wm.latest_edit_ms > 0 && run.at < wm.latest_edit_ms);
             if best.as_ref().is_none_or(|b| run.at > b.0) {
                 best = Some((run.at, run.command, run.exit, stale));
             }
@@ -221,19 +233,26 @@ fn inspect_checks(
         }
     }
     let Some((at, cmd, exit, stale)) = best else {
-        return CheckInfo { json: json!({"status": "none", "fresh": false}), blocker: None };
+        return CheckInfo {
+            json: json!({"status": "none", "fresh": false}),
+            blocker: None,
+        };
     };
     if exit.is_some_and(|c| c != 0) {
         let code = exit.unwrap_or(1);
         return CheckInfo {
             json: json!({"status": "failed", "command": cmd, "exit": code, "at": at, "fresh": !stale}),
-            blocker: Some(format!("Verification check `{cmd}` failed with exit {code}.")),
+            blocker: Some(format!(
+                "Verification check `{cmd}` failed with exit {code}."
+            )),
         };
     }
     if stale {
         return CheckInfo {
             json: json!({"status": "stale", "command": cmd, "exit": exit, "at": at, "fresh": false}),
-            blocker: Some(format!("Verification check `{cmd}` is stale (edited after check ran).")),
+            blocker: Some(format!(
+                "Verification check `{cmd}` is stale (edited after check ran)."
+            )),
         };
     }
     CheckInfo {
@@ -267,7 +286,10 @@ fn inspect_invariant(
         } else {
             "live check exited non-zero"
         };
-        blockers.push(format!("Must-not-break check failed ({why}): {}", inv.statement));
+        blockers.push(format!(
+            "Must-not-break check failed ({why}): {}",
+            inv.statement
+        ));
         return json!({
             "status": "failed",
             "statement": inv.statement,
@@ -279,7 +301,10 @@ fn inspect_invariant(
         });
     }
     if let Err(why) = tree::is_fresh(inv.head.as_deref(), Some(&inv.tree_hash), inv.at, wm) {
-        blockers.push(format!("Must-not-break check is stale ({why}): {}", inv.statement));
+        blockers.push(format!(
+            "Must-not-break check is stale ({why}): {}",
+            inv.statement
+        ));
         return json!({
             "status": "stale",
             "statement": inv.statement,

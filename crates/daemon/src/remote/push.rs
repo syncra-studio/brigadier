@@ -108,7 +108,9 @@ pub(super) fn register(data: &Path, device: &str, req: &Value) -> Value {
 /// while an automatic switch may carry the work on goes once it isn't, as the desktop's does.
 pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     let mut now: HashMap<String, String> = (rows.iter())
-        .filter(|(_, r)| r["archived"].is_null() && r["lifecycle"].is_null() && r["noteChat"] != true)
+        .filter(|(_, r)| {
+            r["archived"].is_null() && r["lifecycle"].is_null() && r["noteChat"] != true
+        })
         .filter_map(|(id, r)| Some((id.clone(), r["notice"]["id"].as_str()?.to_string())))
         .collect();
     let Some(seen) = s.push.seen.take() else {
@@ -245,13 +247,11 @@ fn clip(raw: &str, max: usize) -> String {
         return clean;
     }
     let mut head = String::new();
-    let mut chars = 0;
-    for ch in clean.chars() {
+    for (chars, ch) in clean.chars().enumerate() {
         if chars + 1 >= max || head.len() + ch.len_utf8() + 3 > max_bytes {
             break;
         }
         head.push(ch);
-        chars += 1;
     }
     format!("{}…", head.trim_end())
 }
@@ -323,20 +323,21 @@ pub(super) fn answer(s: &mut State, bytes: &[u8]) {
     if let Some((token, is_activity)) = meta {
         if is_activity {
             super::activity::on_answer(s, &token, status);
-        } else if (status == 410 || status == 400) && !s.data.as_os_str().is_empty() {
-            if let Ok(mut all) = devices::list(&s.data) {
-                let mut changed = false;
-                for d in all.iter_mut() {
-                    if d["push"]["token"].as_str() == Some(token.as_str()) {
-                        if let Some(obj) = d.as_object_mut() {
-                            obj.remove("push");
-                            changed = true;
-                        }
-                    }
+        } else if (status == 410 || status == 400)
+            && !s.data.as_os_str().is_empty()
+            && let Ok(mut all) = devices::list(&s.data)
+        {
+            let mut changed = false;
+            for d in all.iter_mut() {
+                if d["push"]["token"].as_str() == Some(token.as_str())
+                    && let Some(obj) = d.as_object_mut()
+                {
+                    obj.remove("push");
+                    changed = true;
                 }
-                if changed {
-                    let _ = devices::save(&s.data, &all);
-                }
+            }
+            if changed {
+                let _ = devices::save(&s.data, &all);
             }
         }
     }

@@ -41,7 +41,13 @@ fn title(data: &Path, rows: &[Value], id: &str) -> String {
 }
 
 /// Session `other` as `me`, in `chat`, knows it: its lead, a worker of its chat, or another chat.
-pub(in crate::sim) fn who(data: &Path, rows: &[Value], me: &str, chat: &str, other: &str) -> String {
+pub(in crate::sim) fn who(
+    data: &Path,
+    rows: &[Value],
+    me: &str,
+    chat: &str,
+    other: &str,
+) -> String {
     let t = title(data, rows, other);
     match () {
         _ if other == chat => format!("this chat's lead \"{t}\" ({other})"),
@@ -56,7 +62,10 @@ pub(in crate::sim) fn who(data: &Path, rows: &[Value], me: &str, chat: &str, oth
 /// What a boot's answer says of who drives the device next.
 pub(super) fn after_boot(data: &Path, lead: bool, me: &str, udid: &str, rows: &[Value]) -> String {
     match (lead, crate::sim::holder::holder(udid).filter(|h| h != me)) {
-        (true, Some(h)) => format!("{} holds it till its turn ends.", who(data, rows, me, me, &h)),
+        (true, Some(h)) => format!(
+            "{} holds it till its turn ends.",
+            who(data, rows, me, me, &h)
+        ),
         (true, None) => "It's attached to this session; a worker can drive it now.".into(),
         (false, _) => "It's attached to this session; brigadier sim install <app> next.".into(),
     }

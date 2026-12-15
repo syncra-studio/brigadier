@@ -133,7 +133,10 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         true => app.homes.get(owner).cloned().unwrap_or_default(),
         false => read(&chat_file(data, owner)),
     };
-    let (was_device, mut cards) = (chat.device || (chat.cards.is_none() && chat.view == "device"), chat.cards());
+    let (was_device, mut cards) = (
+        chat.device || (chat.cards.is_none() && chat.view == "device"),
+        chat.cards(),
+    );
     chat.device = was_device;
     for pair in args[2..].chunks(2) {
         let word = arg(pair, 1)?;
@@ -157,7 +160,13 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             _ => return Err(io::Error::other(USAGE)),
         }
     }
-    chat.cards = Some(CARDS.iter().filter(|card| cards.iter().any(|c| c == *card)).map(|card| card.to_string()).collect());
+    chat.cards = Some(
+        CARDS
+            .iter()
+            .filter(|card| cards.iter().any(|c| c == *card))
+            .map(|card| card.to_string())
+            .collect(),
+    );
     if args.len() > 2 {
         chat.rev += 1;
         if home {

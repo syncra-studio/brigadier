@@ -392,12 +392,11 @@ pub(super) fn signed_in(s: &mut State, id: u32, device: &str) {
     );
 }
 
+/// The gateway handle, and a frame's sealed chunks to write to it.
+type Sealed = (Option<Arc<Mutex<WireStream>>>, Vec<Vec<u8>>);
+
 /// Seals one JSON frame into Noise chunks and grabs the gateway handle so callers can write off-lock.
-pub(super) fn seal_frame(
-    s: &mut State,
-    id: u32,
-    frame: &Value,
-) -> Result<(Option<Arc<Mutex<WireStream>>>, Vec<Vec<u8>>), Fail> {
+pub(super) fn seal_frame(s: &mut State, id: u32, frame: &Value) -> Result<Sealed, Fail> {
     let body = frame.to_string();
     let mut plain = (body.len() as u32).to_be_bytes().to_vec();
     plain.extend_from_slice(body.as_bytes());

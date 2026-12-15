@@ -1,6 +1,7 @@
 //! The one recovery of a session's last turn: an unproven delivery, a lost one, a cut-off run,
 //! and the user's own Stop with Resume.
 
+use super::back::{Back, carry, gone, unconfirmed};
 use super::{Call, Running, send};
 use crate::account::{first_run, unavailable_login};
 use crate::fold::{self, Fold, Live};
@@ -33,7 +34,9 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
     if f.cids.contains_key(cid) {
         return json!({"ok": false, "error": "not_due"});
     }
-    let backend = due["backend"].as_str().filter(|b| !b.is_empty() && f.picked.is_none());
+    let backend = due["backend"]
+        .as_str()
+        .filter(|b| !b.is_empty() && f.picked.is_none());
     // Its cause in the record, as a Recover's is.
     let reason = f
         .last
@@ -47,9 +50,29 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
         return json!({"ok": false, "error": e.to_string()});
     }
     let mut reply = if due["died"] == true {
-        with_back(spec, f, child, call, cid, "system", &Message::plain(DIED), backend, of)
+        with_back(
+            spec,
+            f,
+            child,
+            call,
+            cid,
+            "system",
+            &Message::plain(DIED),
+            backend,
+            of,
+        )
     } else {
-        send(spec, f, child, call, cid, "system", &Message::plain(RECONNECT), backend, of)
+        send(
+            spec,
+            f,
+            child,
+            call,
+            cid,
+            "system",
+            &Message::plain(RECONNECT),
+            backend,
+            of,
+        )
     };
     reply["recovered"] = "reconnected".into();
     reply
@@ -86,7 +109,9 @@ pub fn recover(
             } else {
                 first_run(spec, f, &turn.backend, Some(cid))
             };
-            let Some(run) = run else { return unavailable_login() };
+            let Some(run) = run else {
+                return unavailable_login();
+            };
             let resume = f.resume.get(&turn.backend);
             // Its own record proves it never took it: it goes again, once [D66].
             if !resume.is_some_and(|id| a.accepted(&run, id, cid))
@@ -114,7 +139,9 @@ pub fn recover(
             } else {
                 first_run(spec, f, &turn.backend, Some(cid))
             };
-            let Some(run) = run else { return unavailable_login() };
+            let Some(run) = run else {
+                return unavailable_login();
+            };
             let a = adapters::get(&turn.backend);
             if a.is_some_and(|a| {
                 (f.resume.get(&turn.backend)).is_some_and(|id| a.accepted(&run, id, cid))
@@ -173,7 +200,7 @@ pub fn recover(
                 &cid,
                 "system",
                 &followed(Message::plain(&text), more),
-                Some(backend.as_str()).filter(|_| f.picked.is_none()),
+                f.picked.is_none().then_some(backend.as_str()),
                 Some(&root),
             );
             reply["recovered"] = "continued".into();
@@ -363,7 +390,7 @@ fn resend(
         &cid,
         &turn.origin,
         &msg,
-        Some(turn.backend.as_str()).filter(|_| f.picked.is_none()),
+        f.picked.is_none().then_some(turn.backend.as_str()),
         Some(&old),
     );
     (reply["recovered"], reply["cid"]) = ("resent".into(), cid.as_str().into());
@@ -385,100 +412,4 @@ fn resend(
         }
     }
     reply
-}
-
-/// Steers a child that's gone never confirmed [D66], each settled by its agent's own record: taken,
-/// proven never taken (its words go with the recovery, once), or not known either way.
-#[derive(Default)]
-struct Back {
-    words: Vec<String>,
-    ids: Vec<String>,
-    taken: Vec<String>,
-    unknown: Vec<String>,
-}
-
-impl Back {
-    /// Once the recovery went, those it carries are settled as gone with it.
-    fn settle(&self, call: Call, cid: &str, reply: &mut Value) {
-        let went = matches!(
-            reply["result"].as_str(),
-            Some("delivered" | "logged" | "sent")
-        );
-        for id in self.ids.iter().filter(|_| went) {
-            let note = json!({"event": "confirmed", "cid": id, "how": "resent", "as": cid, "error": "unconfirmed"});
-            if let Err(e) = call(json!({"op": "note", "data": note})) {
-                reply["error"] = e.to_string().into();
-            }
-        }
-        // Logged, its input settles them whatever its send says: their records wait on it.
-        if !self.ids.is_empty() {
-            reply["resent"] = json!(self.ids);
-        }
-        if !self.taken.is_empty() {
-            reply["taken"] = json!(self.taken);
-        }
-        if !self.unknown.is_empty() {
-            reply["unconfirmed"] = json!(self.unknown);
-            reply["message"] = "Some messages went into its last turn and its agent never confirmed them, and nothing proves it didn't get them, so they weren't sent again. They're in the conversation above: send any it's missing again.".into();
-        }
-    }
-}
-
-/// Whether steer `input` went to a child that's gone: a live child may take its own yet, but
-/// never one written to the child before it [D66].
-fn gone(f: &Fold, child: Running, input: &Value) -> bool {
-    let live = f.child.as_ref().filter(|c| child.is_some() && !c.exited);
-    input["steer"] == true
-        && live.is_none_or(|c| !input["child"].is_null() && input["child"] != c.start_us)
-}
-
-fn unconfirmed(spec: &Spec, f: &Fold, child: Running, call: Call) -> Result<Back, Value> {
-    let mut back = Back::default();
-    // In the order they came, so one sender's go again in its order [D67].
-    let mut steers: Vec<_> = (f.acking.iter())
-        .filter(|(_, i)| gone(f, child, i))
-        .collect();
-    steers.sort_by_key(|(_, i)| i["n"].as_u64());
-    for (cid, input) in steers {
-        let backend = input["backend"].as_str().unwrap_or(&f.backend);
-        let Some(a) = adapters::get(backend) else {
-            continue;
-        };
-        let run = as_run(spec, f, backend, None);
-        let resume = f.resume.get(backend);
-        let took = resume.is_some_and(|id| a.accepted(&run, id, cid));
-        // shortcut: a steer's images don't go with it again; carry its parts if that shows.
-        if !took && resume.is_some_and(|id| a.missed(&run, id, cid)) {
-            back.words.push(input["text"].as_str().unwrap_or("").into());
-            back.ids.push(cid.clone());
-            continue;
-        }
-        let how = if took { "accepted" } else { "unknown" };
-        let note = json!({"event": "confirmed", "cid": cid, "how": how, "error": (!took).then_some("unconfirmed")});
-        call(json!({"op": "note", "data": note}))
-            .map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
-        match took {
-            true => back.taken.push(cid.clone()),
-            false => back.unknown.push(cid.clone()),
-        }
-    }
-    Ok(back)
-}
-
-/// `msg` with the steers it carries already and those `back` gives back now, in the order they
-/// came, ahead of its own words; its input keeps them all, so a resend of it carries them again.
-fn carry(msg: &mut Message, back: &Back) {
-    let had = msg.parts["back"].as_array().cloned().unwrap_or_default();
-    let now = (back.ids.iter().zip(&back.words)).map(|(c, t)| json!({"cid": c, "text": t}));
-    let all: Vec<Value> = had.into_iter().chain(now).collect();
-    if all.is_empty() {
-        return;
-    }
-    let words = all.iter().filter_map(|c| c["text"].as_str());
-    let own = [msg.agent.as_str()].into_iter().filter(|t| !t.is_empty());
-    msg.agent = words.chain(own).collect::<Vec<_>>().join("\n\n");
-    if !msg.parts.is_object() {
-        msg.parts = json!({});
-    }
-    msg.parts["back"] = all.into();
 }

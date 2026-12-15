@@ -56,10 +56,13 @@ fn strip(file: &Path, keep: &dyn Fn(&str) -> bool) {
 
 /// Every record file in `sub` (`used`, `apps`), dot-files too.
 fn files(data: &Path, sub: &str) -> Vec<PathBuf> {
-    (fs::read_dir(dir(data).join(sub)).into_iter().flatten().flatten())
-        .map(|e| e.path())
-        .filter(|p| p.is_file())
-        .collect()
+    (fs::read_dir(dir(data).join(sub))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .map(|e| e.path())
+    .filter(|p| p.is_file())
+    .collect()
 }
 
 /// The sessions with a record in `sub`, without `.owed`.
@@ -143,7 +146,12 @@ pub(super) fn transfer_used(data: &Path, from: &str, to: &str) {
             return;
         }
         let mut had = lines(&to);
-        had.extend(moved.into_iter().filter(|d| !had.contains(d)).collect::<Vec<_>>());
+        had.extend(
+            moved
+                .into_iter()
+                .filter(|d| !had.contains(d))
+                .collect::<Vec<_>>(),
+        );
         put(&to, &had);
         let _ = fs::remove_file(&from);
     });
@@ -306,7 +314,10 @@ pub(super) fn gone(data: &Path, me: &str) {
         let owed = apps.join(".owed");
         let mut had = lines(&owed);
         // An app another session also holds stays for that one.
-        for l in text.lines().filter(|l| !l.is_empty() && !others(data, me, l)) {
+        for l in text
+            .lines()
+            .filter(|l| !l.is_empty() && !others(data, me, l))
+        {
             if !had.iter().any(|h| h == l) {
                 had.push(l.into());
             }

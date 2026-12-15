@@ -50,16 +50,60 @@ pub(super) fn check(
 
 /// Generic vendor, tier, or qualifier tokens that alone never identify a specific model.
 const GENERIC_TOKENS: &[&str] = &[
-    "gpt", "claude", "gemini", "codex", "opencode", "openai", "anthropic", "google", "pro",
-    "flash", "mini", "nano", "lite", "max", "ultra", "plus", "free", "fast", "turbo", "beta",
-    "alpha", "preview", "latest", "exp", "experimental", "chat", "code", "coder", "instruct",
-    "thinking", "think", "reasoning", "model", "models", "big", "small", "large", "medium",
-    "high", "low", "new", "old", "orchestrator",
+    "gpt",
+    "claude",
+    "gemini",
+    "codex",
+    "opencode",
+    "openai",
+    "anthropic",
+    "google",
+    "pro",
+    "flash",
+    "mini",
+    "nano",
+    "lite",
+    "max",
+    "ultra",
+    "plus",
+    "free",
+    "fast",
+    "turbo",
+    "beta",
+    "alpha",
+    "preview",
+    "latest",
+    "exp",
+    "experimental",
+    "chat",
+    "code",
+    "coder",
+    "instruct",
+    "thinking",
+    "think",
+    "reasoning",
+    "model",
+    "models",
+    "big",
+    "small",
+    "large",
+    "medium",
+    "high",
+    "low",
+    "new",
+    "old",
+    "orchestrator",
 ];
 
 /// Leading vendor/provider prefixes that users often omit ("6.3 astra", "opus 5.5").
 const VENDOR_PREFIXES: &[&str] = &[
-    "gpt", "claude", "gemini", "opencode", "openai", "anthropic", "google",
+    "gpt",
+    "claude",
+    "gemini",
+    "opencode",
+    "openai",
+    "anthropic",
+    "google",
 ];
 
 /// The job a worker start's `--model` runs on: none where the user named the model in this
@@ -99,7 +143,10 @@ fn unasked(
         let toks = tokens(body);
         if toks.len() >= 2 {
             sets.push(toks.clone());
-            if toks.first().is_some_and(|f| VENDOR_PREFIXES.contains(&f.as_str())) {
+            if toks
+                .first()
+                .is_some_and(|f| VENDOR_PREFIXES.contains(&f.as_str()))
+            {
                 let tail = toks[1..].to_vec();
                 if tail.len() >= 2 && tail.iter().any(|t| t.chars().any(char::is_alphabetic)) {
                     sets.push(tail);
@@ -204,8 +251,21 @@ fn affirmative(answer: &str) -> bool {
     let second = toks.get(1).map(String::as_str).unwrap_or("");
     matches!(
         first,
-        "yes" | "yeah" | "yep" | "yup" | "sure" | "ok" | "okay" | "confirm" | "confirmed"
-            | "approved" | "approve" | "allow" | "proceed" | "agreed" | "agree"
+        "yes"
+            | "yeah"
+            | "yep"
+            | "yup"
+            | "sure"
+            | "ok"
+            | "okay"
+            | "confirm"
+            | "confirmed"
+            | "approved"
+            | "approve"
+            | "allow"
+            | "proceed"
+            | "agreed"
+            | "agree"
     ) || matches!(
         (first, second),
         ("go", "ahead") | ("do", "it") | ("sounds", "good") | ("please", "do") | ("go", "for")

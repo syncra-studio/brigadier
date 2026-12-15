@@ -44,7 +44,11 @@ pub(super) fn device(
         return found.cloned().ok_or(match known.is_empty() {
             true => format!(
                 "No simulator {d}, and none on this machine: brigadier sim create {}.",
-                if simctl::NO_IOS { "android" } else { "ios|android" }
+                if simctl::NO_IOS {
+                    "android"
+                } else {
+                    "ios|android"
+                }
             ),
             false => format!("No simulator {d}. There are: {}.", known.join(", ")),
         });

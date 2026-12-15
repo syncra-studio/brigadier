@@ -4,7 +4,9 @@
 
 use crate::agent::refuse;
 use crate::workers;
-use brigadier_core::overnight::{Decision, Invariant, Item, Left, Overnight, Proof, Report, change, load};
+use brigadier_core::overnight::{
+    Decision, Invariant, Item, Left, Overnight, Proof, Report, change, load,
+};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
@@ -76,8 +78,18 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             return json!({"ok": true, "receipt": r});
         }
         let verdict = r["verdict"].as_str().unwrap_or("needs_work");
-        let blockers: Vec<&str> = r["blockers"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        let warnings: Vec<&str> = r["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let blockers: Vec<&str> = r["blockers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let warnings: Vec<&str> = r["warnings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
         let mut out = format!("Receipt verdict: {verdict}");
         if !blockers.is_empty() {
             out.push_str(&format!("\nBlockers:\n- {}", blockers.join("\n- ")));

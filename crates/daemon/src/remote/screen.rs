@@ -332,6 +332,7 @@ pub(super) fn ack(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pump(
     at: (u32, Instant, bool),
     data: std::path::PathBuf,
@@ -369,7 +370,12 @@ fn pump(
         let frame = brigadier::browser::screen(&owner, &op, &here);
         if !audio_started && frame["seq"].is_u64() {
             audio_started = true;
-            let (o, t, tok, a) = (owner.clone(), tab.clone(), token.clone(), Arc::clone(&alive));
+            let (o, t, tok, a) = (
+                owner.clone(),
+                tab.clone(),
+                token.clone(),
+                Arc::clone(&alive),
+            );
             thread::spawn(move || audio_pump(id, o, t, tok, a));
         }
         let sent = Instant::now();
@@ -468,7 +474,8 @@ fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<Ato
         if !live(&s, id, &token) {
             break;
         }
-        let push = json!({"screenAudio": tab, "pcm": pcm, "rate": chunk["rate"], "ch": chunk["ch"]});
+        let push =
+            json!({"screenAudio": tab, "pcm": pcm, "rate": chunk["rate"], "ch": chunk["ch"]});
         if link::reply(&mut s, id, &push).is_err() {
             break;
         }

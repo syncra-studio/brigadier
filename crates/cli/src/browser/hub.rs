@@ -8,6 +8,7 @@ pub use screen::screen;
 mod asks;
 mod audit;
 mod cards;
+mod flight;
 mod handoff;
 mod keys;
 mod parse;
@@ -18,7 +19,7 @@ use crate::agent::refuse;
 use brigadier_core as core;
 use parse::{Words, words};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -26,6 +27,8 @@ use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 pub(crate) use cards::{answered, ours};
+use flight::Flying;
+pub use flight::unless_acting;
 pub(crate) use text::HELP;
 
 /// How long the app may take over a call: the page loads before and after it and its wait for the
@@ -37,6 +40,9 @@ const PAUSE_WAIT: Duration = Duration::from_secs(50);
 
 /// A call the app hasn't answered yet: the connection it went to, and who waits.
 type Waiting = (u64, Sender<Value>);
+
+/// A read of a tab: `(gen, text, started_ms)`.
+type LastRead = (u64, String, u64);
 
 #[derive(Default)]
 pub(super) struct Hub {
@@ -51,8 +57,8 @@ pub(super) struct Hub {
     /// The user's yes to one call until it goes through, by agent, tab and the call itself. In
     /// memory only, so nothing typed is ever written down.
     grants: Mutex<HashMap<(String, String, String), Value>>,
-    /// Each agent's last read of each tab: `(driver, tab) -> (gen, text, started_ms)`.
-    reads: Mutex<HashMap<(String, String), (u64, String, u64)>>,
+    /// Each agent's last read of each tab, by `(driver, tab)`.
+    reads: Mutex<HashMap<(String, String), LastRead>>,
     /// The tab each agent works in now.
     tabs: Mutex<HashMap<String, String>>,
     /// The session whose tabs each agent worked in this turn, so its turn's end lets go of them all,
@@ -183,12 +189,16 @@ fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> b
     let id = core::adapters::uuid();
     let (to, answer) = mpsc::channel();
     lock(&HUB.calls).insert(id.clone(), (conn, to));
-    let push = json!({"browser": {"id": id, "owner": owner, "driver": driver, "label": label, "op": op}});
+    let push =
+        json!({"browser": {"id": id, "owner": owner, "driver": driver, "label": label, "op": op}});
     if out.send(push.to_string()).is_err() {
         lock(&HUB.calls).remove(&id);
         return failed("Brigadier's window closed before it answered.");
     }
-    let until = Instant::now() + op["callWaitMs"].as_u64().map_or(CALL_WAIT, Duration::from_millis);
+    let until = Instant::now()
+        + op["callWaitMs"]
+            .as_u64()
+            .map_or(CALL_WAIT, Duration::from_millis);
     loop {
         match answer.recv_timeout(Duration::from_millis(500)) {
             Ok(v) => return v,
@@ -241,7 +251,9 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
-    if let Some(reply) = secrets::handle(data, me, level, &w, here).or_else(|| audit::handle(data, me, &w, here)) {
+    if let Some(reply) =
+        secrets::handle(data, me, level, &w, here).or_else(|| audit::handle(data, me, &w, here))
+    {
         lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
         return reply;
     }
@@ -440,51 +452,6 @@ pub fn gone(me: &str) {
     let op = json!({"op": "gone"});
     let push = json!({"browser": {"id": "", "owner": route, "driver": me, "label": "", "op": op}});
     let _ = out.send(push.to_string());
-}
-
-/// Calls under way, by agent, and the sessions whose agent is being closed, which start none.
-type Flight = (BTreeMap<String, usize>, BTreeSet<String>);
-static FLIGHT: Mutex<Flight> = Mutex::new((BTreeMap::new(), BTreeSet::new()));
-
-/// One call of an agent's under way, till dropped.
-struct Flying(String);
-
-impl Flying {
-    fn start(me: &str) -> Option<Flying> {
-        let mut f = lock(&FLIGHT);
-        if f.1.contains(me) {
-            return None;
-        }
-        *f.0.entry(me.to_string()).or_default() += 1;
-        Some(Flying(me.to_string()))
-    }
-}
-
-impl Drop for Flying {
-    fn drop(&mut self) {
-        let mut f = lock(&FLIGHT);
-        if let Some(n) = f.0.get_mut(&self.0) {
-            *n -= 1;
-            if *n == 0 {
-                f.0.remove(&self.0);
-            }
-        }
-    }
-}
-
-/// Runs `close` unless session `me` works in the browser: a call of its under way, answered or
-/// not, or its turn's tabs not yet let go. None of its calls starts meanwhile. None: it works.
-pub fn unless_acting<T>(me: &str, close: impl FnOnce() -> T) -> Option<T> {
-    {
-        let mut f = lock(&FLIGHT);
-        if f.0.contains_key(me) || lock(&HUB.owners).contains_key(me) {
-            return None;
-        }
-        f.1.insert(me.to_string());
-    }
-    let out = close();
-    lock(&FLIGHT).1.remove(me);
-    Some(out)
 }
 
 /// The tab closed, or its page moved on: its last read goes.

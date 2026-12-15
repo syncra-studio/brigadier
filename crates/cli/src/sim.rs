@@ -110,8 +110,8 @@ pub fn agent(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
-    let help = args.get(1).is_none_or(|v| v == "help")
-        || args.iter().any(|a| a == "--help" || a == "-h");
+    let help =
+        args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
         let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
         return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
@@ -139,7 +139,10 @@ fn usage(verb: Option<&str>) -> String {
     // `brigadier sim <verb>`, or one of several on a line: `… · twist <degrees>`.
     let names = |l: &str| {
         let mut parts = l.trim_start().split("   ·   ");
-        parts.next().and_then(|p| p.strip_prefix("brigadier sim ")).is_some_and(first)
+        parts
+            .next()
+            .and_then(|p| p.strip_prefix("brigadier sim "))
+            .is_some_and(first)
             || parts.any(first)
     };
     let (mut out, mut inside) = (vec![], false);
@@ -155,9 +158,15 @@ fn usage(verb: Option<&str>) -> String {
     if out.is_empty() {
         return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
     }
-    let drives = ["tap", "type", "key", "swipe", "pinch", "twist", "wait", "run"].contains(&verb);
+    let drives = [
+        "tap", "type", "key", "swipe", "pinch", "twist", "wait", "run",
+    ]
+    .contains(&verb);
     for note in HELP.lines().filter(|l| !l.starts_with(' ')) {
-        let opens = note.split_whitespace().take(2).any(|w| w.eq_ignore_ascii_case(verb));
+        let opens = note
+            .split_whitespace()
+            .take(2)
+            .any(|w| w.eq_ignore_ascii_case(verb));
         if opens || drives && note.starts_with("Refs last") {
             out.push(String::new());
             out.push(note.into());
@@ -235,7 +244,10 @@ fn stale(data: &Path, id: &str) -> bool {
     let dir = brigadier_core::session_dir(data, id);
     !id.starts_with("@home")
         && (!dir.join("session.json").exists()
-            || matches!(brigadier_core::session::lifecycle(&dir), (Some(_), Value::Null)))
+            || matches!(
+                brigadier_core::session::lifecycle(&dir),
+                (Some(_), Value::Null)
+            ))
 }
 
 /// How many running devices removing `sessions` would shut down: those Brigadier booted that they
@@ -272,7 +284,10 @@ pub fn startup_sweep(data: &Path) {
     let _ = std::fs::remove_file(data.join("sim-owners.json"));
     let _ = std::fs::remove_file(data.join("sim-owners.lock"));
     for id in records::sessions(data, "apps") {
-        if !brigadier_core::session_dir(data, &id).join("session.json").exists() {
+        if !brigadier_core::session_dir(data, &id)
+            .join("session.json")
+            .exists()
+        {
             records::gone(data, &id);
         }
     }

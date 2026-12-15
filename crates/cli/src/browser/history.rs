@@ -247,7 +247,9 @@ fn top(store: &Store) -> io::Result<Value> {
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(sql)?;
 
-    Ok(json!({"ok": true, "pins": pins, "frequent": frequent, "recent": recent, "bookmarks": bookmarks}))
+    Ok(
+        json!({"ok": true, "pins": pins, "frequent": frequent, "recent": recent, "bookmarks": bookmarks}),
+    )
 }
 
 /// `history suggest <query> | top | pin <url> [title] | unpin <url> | record <url> [title] | stats | clear`
@@ -278,7 +280,10 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             let url = crate::arg(args, 1)?;
             store
                 .db
-                .execute("DELETE FROM pinned_sites WHERE url = ?1", rusqlite::params![url])
+                .execute(
+                    "DELETE FROM pinned_sites WHERE url = ?1",
+                    rusqlite::params![url],
+                )
                 .map_err(sql)?;
             Ok(json!({"ok": true, "pins": read_pins(store)?}))
         }
@@ -316,7 +321,10 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             if let Some(ms) = since {
                 store
                     .db
-                    .execute("DELETE FROM visits WHERE at_ms >= ?1", rusqlite::params![ms])
+                    .execute(
+                        "DELETE FROM visits WHERE at_ms >= ?1",
+                        rusqlite::params![ms],
+                    )
                     .map_err(sql)?;
             } else {
                 store.db.execute("DELETE FROM visits", []).map_err(sql)?;

@@ -370,10 +370,10 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             pending_count,
         };
         if event == "end" {
-            if let Some((at, attempts)) = w.ending {
-                if attempts >= 3 || at.elapsed() < END_RETRY {
-                    continue;
-                }
+            if let Some((at, attempts)) = w.ending
+                && (attempts >= 3 || at.elapsed() < END_RETRY)
+            {
+                continue;
             }
         } else {
             if w.last_sent.as_ref() == Some(&snap) {
@@ -437,7 +437,9 @@ fn clip_detail(prefix: &str, raw: &str) -> String {
     let mut out = String::new();
     let mut units = 0;
     for ch in full.chars() {
-        if units + ch.len_utf16() > 59 { break; }
+        if units + ch.len_utf16() > 59 {
+            break;
+        }
         out.push(ch);
         units += ch.len_utf16();
     }
@@ -445,9 +447,14 @@ fn clip_detail(prefix: &str, raw: &str) -> String {
 }
 
 fn needs_detail(row: &Value) -> String {
-    let text = row["notice"]["text"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let text = row["notice"]["text"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let (empty, prefix) = match row["state"].as_str() {
-        Some("waiting_answer") if row["reason"].get("approval").is_some() => ("Needs approval", "Approve"),
+        Some("waiting_answer") if row["reason"].get("approval").is_some() => {
+            ("Needs approval", "Approve")
+        }
         Some("waiting_answer") => ("Waiting for answer", "Question"),
         Some("sign_in") => ("Needs sign-in", "Sign in"),
         _ => ("Needs you", "Needs you"),

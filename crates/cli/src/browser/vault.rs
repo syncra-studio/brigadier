@@ -100,9 +100,7 @@ pub(crate) fn site_of(origin: &str) -> String {
     let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
     let host = if let Some(after) = host.strip_prefix('[') {
-        after
-            .split_once(']')
-            .map_or(host, |(ip, _)| ip)
+        after.split_once(']').map_or(host, |(ip, _)| ip)
     } else {
         host.split(':').next().unwrap_or(host)
     };
@@ -114,10 +112,8 @@ fn vault_key(data: &Path, create: bool) -> io::Result<Option<[u8; 32]>> {
     if secrets::walled() {
         return Ok(None);
     }
-    if let Some((cached_dir, cached_key)) = KEY_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
+    if let Some((cached_dir, cached_key)) =
+        KEY_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         && cached_dir == data
     {
         return Ok(Some(*cached_key));

@@ -74,8 +74,7 @@ pub fn lifecycle(dir: &Path) -> (Option<u64>, Value) {
 
 /// Why the session takes no new work now (a start, send or recover), if it doesn't.
 pub fn closed(dir: &Path) -> Option<&'static str> {
-    let unsettled =
-        crate::rewind::pending(dir).then_some("A rewind of this chat hasn't finished.");
+    let unsettled = crate::rewind::pending(dir).then_some("A rewind of this chat hasn't finished.");
     let forking = (dir.join(crate::fork::FORKING).exists()).then_some("This fork isn't made yet.");
     retired(dir).or(unsettled).or(forking)
 }

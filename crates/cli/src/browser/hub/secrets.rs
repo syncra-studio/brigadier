@@ -185,7 +185,9 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
             Ok((true, cred_id, _)) => {
                 let cred_id = cred_id.trim();
                 if cred_id.is_empty() {
-                    return refuse("No secret was saved. Open Brigadier on desktop to enter secrets securely.");
+                    return refuse(
+                        "No secret was saved. Open Brigadier on desktop to enter secrets securely.",
+                    );
                 }
                 let summary = vault::get_item(data, cred_id)
                     .ok()
@@ -264,7 +266,8 @@ fn fill_credential(
     let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
     let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
     let grants = policy == "grants" && item.kind == "login";
-    let allowed = one_shot || (grants && (level == "full" || vault::has_site_grant(data, &item.id, &site)));
+    let allowed =
+        one_shot || (grants && (level == "full" || vault::has_site_grant(data, &item.id, &site)));
     if !allowed {
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)

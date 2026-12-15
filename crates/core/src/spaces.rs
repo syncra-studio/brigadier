@@ -179,7 +179,9 @@ pub fn check_id(id: &str) -> io::Result<()> {
 pub fn check_look(space: &Space) -> io::Result<()> {
     let ok = |i: &str| match i.split_once(':') {
         Some(("emoji", e)) => projects::icon::one_emoji(e),
-        Some(("glyph", g)) => !g.is_empty() && g.len() <= 40 && g.chars().all(|c| c.is_ascii_alphanumeric()),
+        Some(("glyph", g)) => {
+            !g.is_empty() && g.len() <= 40 && g.chars().all(|c| c.is_ascii_alphanumeric())
+        }
         Some(("image", f)) => f.starts_with("icon-") && !f.contains(['/', '\\']),
         _ => false,
     };

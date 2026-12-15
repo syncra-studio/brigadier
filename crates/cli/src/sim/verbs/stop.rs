@@ -60,10 +60,11 @@ pub(in crate::sim) fn owed(data: &Path) {
     let Ok((all, ios_ok, android_ok)) = devices_checked() else {
         return;
     };
-    records::settle_owed(data, &|device, app| {
-        match all.iter().find(|d| d.udid == device) {
+    records::settle_owed(
+        data,
+        &|device, app| match all.iter().find(|d| d.udid == device) {
             Some(d) => uninstall(d, app),
             None => listed(device, ios_ok, android_ok),
-        }
-    });
+        },
+    );
 }

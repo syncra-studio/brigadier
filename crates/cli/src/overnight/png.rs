@@ -62,10 +62,7 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
                 saw_ihdr = true;
             }
             b"PLTE" => {
-                palette = chunk
-                    .chunks_exact(3)
-                    .map(|c| [c[0], c[1], c[2]])
-                    .collect();
+                palette = chunk.as_chunks::<3>().0.to_vec();
             }
             b"IDAT" => idat.extend_from_slice(chunk),
             b"IEND" => break,

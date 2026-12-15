@@ -10,8 +10,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-const USAGE: &str =
-    "usage: space add <json> [project…]|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
+const USAGE: &str = "usage: space add <json> [project…]|edit|order|delete|put|fold …, folder add|edit|move|delete|put …";
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -72,7 +71,11 @@ fn take_image(data: &Path, id: &str, icon: &mut Option<String>) -> io::Result<Op
 /// After the save: the image the space no longer shows goes, the old one once saved, else the new
 /// copy and, when empty, its folder.
 fn tidy_image(data: &Path, id: &str, saved: bool, old: Option<String>, copied: Option<String>) {
-    let gone = if saved { old.filter(|o| copied.as_ref() != Some(o)) } else { copied };
+    let gone = if saved {
+        old.filter(|o| copied.as_ref() != Some(o))
+    } else {
+        copied
+    };
     if let Some(name) = gone {
         let _ = std::fs::remove_file(spaces::dir(data, id).join(name));
     }
@@ -148,7 +151,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     next.folded = folded;
                 }
                 spaces::check_look(&next)?;
-                old = spaces::image(space).filter(|_| next.icon != space.icon).map(String::from);
+                old = spaces::image(space)
+                    .filter(|_| next.icon != space.icon)
+                    .map(String::from);
                 *space = next;
                 Ok(())
             });
@@ -266,7 +271,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     new.spot.space = s.of_project(p).to_string();
                 }
                 let space = &new.spot.space;
-                if (s.folders.iter()).any(|f| f.live.is_some() && f.live == new.live && (new.live != Some(Live::Pulls) || &f.space == space)) {
+                if (s.folders.iter()).any(|f| {
+                    f.live.is_some()
+                        && f.live == new.live
+                        && (new.live != Some(Live::Pulls) || &f.space == space)
+                }) {
                     return err("That live folder is there already.");
                 }
                 let spot = s.spot(new.spot)?;

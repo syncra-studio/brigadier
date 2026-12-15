@@ -16,7 +16,10 @@ pub(in crate::sim) fn list(
         let owner = holder::holder(&d.udid).or_else(|| holder::active_lease(data, &d.udid));
         match owner {
             Some(h) if h == me || h == chat => " · yours".to_string(),
-            Some(h) => format!(" · in use by {}", super::place::who(data, rows, me, chat, &h)),
+            Some(h) => format!(
+                " · in use by {}",
+                super::place::who(data, rows, me, chat, &h)
+            ),
             None => String::new(),
         }
     };

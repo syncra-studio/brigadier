@@ -30,8 +30,8 @@ pub fn watermark(cwd: &str) -> Watermark {
     let head = workers::git(cwd, &["rev-parse", "HEAD"])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let status = workers::git(cwd, &["status", "--porcelain", "--untracked-files=all"])
-        .unwrap_or_default();
+    let status =
+        workers::git(cwd, &["status", "--porcelain", "--untracked-files=all"]).unwrap_or_default();
     let mut hasher = Sha256::new();
     hasher.update(head.as_deref().unwrap_or("none").as_bytes());
     hasher.update(b"\0");
@@ -89,7 +89,11 @@ pub fn watermark(cwd: &str) -> Watermark {
         hasher.update(b"\n");
     }
 
-    let tree_hash: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let tree_hash: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     Watermark {
         head,
         tree_hash,
@@ -99,7 +103,12 @@ pub fn watermark(cwd: &str) -> Watermark {
 }
 
 /// Checks whether a stamped artifact (`head`, `tree_hash`, `at`) is still fresh against `now`.
-pub fn is_fresh(head: Option<&str>, tree_hash: Option<&str>, at: u64, now: &Watermark) -> Result<(), String> {
+pub fn is_fresh(
+    head: Option<&str>,
+    tree_hash: Option<&str>,
+    at: u64,
+    now: &Watermark,
+) -> Result<(), String> {
     if let (Some(was), Some(curr)) = (head, now.head.as_deref())
         && was != curr
     {

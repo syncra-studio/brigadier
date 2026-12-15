@@ -22,8 +22,8 @@ mod shell;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
-    change, counts, denied, drop_lines, encode, fill_random, question, repeat, sha1, stopped,
-    under, uuid, uuid_of,
+    change, counts, denied, drop_lines, encode, fill_random, own_file, own_home, question, repeat,
+    sha1, stopped, under, uuid, uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
 pub use programs::{checks, last_part, programs, runs_check};
@@ -445,7 +445,13 @@ pub trait Adapter: Sync {
 pub type Seed = (&'static str, &'static str, Option<&'static str>);
 
 pub fn all() -> [&'static dyn Adapter; 5] {
-    [&fake::Fake, &claude::Claude, &codex::Codex, &opencode::OpenCode, &antigravity::Antigravity]
+    [
+        &fake::Fake,
+        &claude::Claude,
+        &codex::Codex,
+        &opencode::OpenCode,
+        &antigravity::Antigravity,
+    ]
 }
 
 /// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
@@ -465,27 +471,6 @@ pub fn get(name: &str) -> Option<&'static dyn Adapter> {
 pub fn home_path(rest: &str) -> PathBuf {
     // HOME, else the account's; on Windows USERPROFILE, which Windows sets and HOME it doesn't.
     std::env::home_dir().unwrap_or_default().join(rest)
-}
-
-/// The computer's own login's home for the CLI whose default home is `default`: its home variable
-/// (Codex's `CODEX_HOME`) as the login shell has it, where the adapter passes that variable on to
-/// its CLI so both read one home; else `default` under HOME.
-pub fn own_home(default: &str) -> PathBuf {
-    let var = (all().into_iter())
-        .filter_map(|a| {
-            a.accounts()
-                .filter(|x| x.home == default)
-                .map(|x| (a, x.var))
-        })
-        .find(|(a, var)| a.keys().iter().any(|k| k == var));
-    var.and_then(|(_, var)| setup::login().vars.get(var).map(PathBuf::from))
-        .unwrap_or_else(|| home_path(default))
-}
-
-/// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.
-pub fn own_file(home: &str, default: &str, file: &str) -> PathBuf {
-    let own = own_home(home);
-    if own == home_path(home) { home_path(default) } else { own.join(file) }
 }
 
 /// Text of a JSON line's field, or empty.

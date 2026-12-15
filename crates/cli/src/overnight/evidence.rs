@@ -47,7 +47,9 @@ pub(crate) fn inspect_browser(
     let mut stamped_png_paths = BTreeSet::new();
 
     for bdir in &dirs {
-        let Ok(entries) = fs::read_dir(bdir) else { continue };
+        let Ok(entries) = fs::read_dir(bdir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
@@ -114,7 +116,12 @@ pub(crate) fn inspect_browser(
                 ));
             }
         }
-        let fresh = tree::is_fresh(latest["head"].as_str(), latest["tree_hash"].as_str(), *at, wm);
+        let fresh = tree::is_fresh(
+            latest["head"].as_str(),
+            latest["tree_hash"].as_str(),
+            *at,
+            wm,
+        );
         if let Err(why) = &fresh {
             blockers.push(format!("Browser audit is stale ({why})."));
         }
@@ -139,8 +146,12 @@ pub(crate) fn inspect_browser(
                 if !check.valid || check.blank {
                     blank_shots += 1;
                     broken = broken.max(1);
-                    let why = check.reason.unwrap_or_else(|| "blank or single-color PNG".into());
-                    blockers.push(format!("Audit screenshot for {vp_name} failed PNG check ({why})."));
+                    let why = check
+                        .reason
+                        .unwrap_or_else(|| "blank or single-color PNG".into());
+                    blockers.push(format!(
+                        "Audit screenshot for {vp_name} failed PNG check ({why})."
+                    ));
                 } else {
                     valid_shots += 1;
                     let hash8 = &check.sha256[..check.sha256.len().min(8)];
@@ -177,10 +188,18 @@ pub(crate) fn inspect_browser(
 
         if broken > 0 {
             let kinds: Vec<String> = defect_kinds.into_iter().collect();
-            let detail = if kinds.is_empty() { String::new() } else { format!(" ({})", kinds.join(", ")) };
-            blockers.push(format!("Browser audit found {broken} broken defect(s){detail}."));
+            let detail = if kinds.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", kinds.join(", "))
+            };
+            blockers.push(format!(
+                "Browser audit found {broken} broken defect(s){detail}."
+            ));
         } else if weak > 0 {
-            warnings.push(format!("Browser audit reported {weak} weak layout issue(s)."));
+            warnings.push(format!(
+                "Browser audit reported {weak} weak layout issue(s)."
+            ));
         }
 
         audit_json = json!({
@@ -227,15 +246,22 @@ pub(crate) fn inspect_browser(
             let check = png::inspect_file(p);
             if !check.valid || check.blank {
                 blank_shots += 1;
-                let why = check.reason.unwrap_or_else(|| "blank or single-color PNG".into());
-                blockers.push(format!("Screenshot {} failed PNG check ({why}).", p.file_name().unwrap_or_default().to_string_lossy()));
+                let why = check
+                    .reason
+                    .unwrap_or_else(|| "blank or single-color PNG".into());
+                blockers.push(format!(
+                    "Screenshot {} failed PNG check ({why}).",
+                    p.file_name().unwrap_or_default().to_string_lossy()
+                ));
             } else {
                 valid_shots += 1;
                 if hero.is_none() && fresh.is_ok() {
                     let hash8 = &check.sha256[..check.sha256.len().min(8)];
                     let att_id = images::plain(&format!("night-{}-hero-{hash8}", o.since));
                     if images::keep(dir, &att_id, p).is_ok() {
-                        hero = Some(json!({"viewport": "screenshot", "width": check.width, "height": check.height, "attachment": att_id}));
+                        hero = Some(
+                            json!({"viewport": "screenshot", "width": check.width, "height": check.height, "attachment": att_id}),
+                        );
                     }
                 }
             }
@@ -243,14 +269,22 @@ pub(crate) fn inspect_browser(
     }
 
     // Evaluate the latest unstamped raw PNG only if no newer stamped audit or screenshot exists.
-    if let Some((mt, path)) = raw_pngs.iter().rev().find(|(_, p)| !stamped_png_paths.contains(&p.display().to_string()))
+    if let Some((mt, path)) = raw_pngs
+        .iter()
+        .rev()
+        .find(|(_, p)| !stamped_png_paths.contains(&p.display().to_string()))
         && *mt >= latest_shot_at
     {
         let check = png::inspect_file(path);
         if !check.valid || check.blank {
             blank_shots += 1;
-            let why = check.reason.unwrap_or_else(|| "blank or single-color PNG".into());
-            blockers.push(format!("Screenshot {} failed PNG check ({why}).", path.file_name().unwrap_or_default().to_string_lossy()));
+            let why = check
+                .reason
+                .unwrap_or_else(|| "blank or single-color PNG".into());
+            blockers.push(format!(
+                "Screenshot {} failed PNG check ({why}).",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
         } else {
             if let Err(why) = tree::is_fresh(None, None, *mt, wm) {
                 stale_shots += 1;
@@ -261,16 +295,22 @@ pub(crate) fn inspect_browser(
                 let hash8 = &check.sha256[..check.sha256.len().min(8)];
                 let att_id = images::plain(&format!("night-{}-shot-{hash8}", o.since));
                 if images::keep(dir, &att_id, path).is_ok() {
-                    hero = Some(json!({"viewport": "screenshot", "width": check.width, "height": check.height, "attachment": att_id}));
+                    hero = Some(
+                        json!({"viewport": "screenshot", "width": check.width, "height": check.height, "attachment": att_id}),
+                    );
                 }
             }
             valid_shots += 1;
         }
     }
 
-    let expects_web = !started_urls.is_empty() || o.report.as_ref().and_then(|r| r.url.as_ref()).is_some();
+    let expects_web =
+        !started_urls.is_empty() || o.report.as_ref().and_then(|r| r.url.as_ref()).is_some();
     if expects_web && valid_shots == 0 && blank_shots == 0 {
-        blockers.push("Web preview/URL present, but no verified screenshot or browser audit was captured.".into());
+        blockers.push(
+            "Web preview/URL present, but no verified screenshot or browser audit was captured."
+                .into(),
+        );
     }
 
     BrowserEvidence {
@@ -352,7 +392,10 @@ pub(crate) fn local_port(url: &str) -> Option<u16> {
         Some((h, p)) if !p.contains(']') => (h, Some(p)),
         _ => (at, None),
     };
-    if !matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "[::1]") {
+    if !matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "[::1]"
+    ) {
         return None;
     }
     port.map_or(Some(if https { 443 } else { 80 }), |p| p.parse().ok())

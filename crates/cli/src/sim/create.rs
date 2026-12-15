@@ -31,7 +31,10 @@ pub fn create(data: &Path, req: &Value) -> Value {
         req["runtime"].as_str().unwrap_or(""),
         req["kind"].as_str().unwrap_or(""),
     );
-    let name = req["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+    let name = req["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
     let made = match platform {
         Some("ios") => new_simulator(runtime, kind, name),
         Some("android") if kind == "pixel_10" => super::sdk::add_phone(data, runtime, name)

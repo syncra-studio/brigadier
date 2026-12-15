@@ -262,7 +262,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let _lock = lock_dir(&home)?;
                 // A phone's, which doesn't finish a move (`settle`): not while a chat it records is
                 // a session that doesn't name it yet, so the move's record isn't lost.
-                let moving = |c: &String| core::load(data, c).is_ok() && !bound(data, &home, note, c);
+                let moving =
+                    |c: &String| core::load(data, c).is_ok() && !bound(data, &home, note, c);
                 if here && chats_of(&home, note).iter().any(moving) {
                     return Ok(
                         json!({"ok": false, "error": "This note is still moving. Try again on your Mac."}),

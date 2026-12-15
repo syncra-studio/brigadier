@@ -21,7 +21,7 @@ mod set;
 mod state;
 mod test_prompt;
 use kept::{keep_check, last_check};
-pub use state::run_state;
+pub use state::{run_state, still_running};
 
 fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
     adapters::get(name)
@@ -134,7 +134,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 "pin" => {
                     let at = flag(args, "--at").and_then(|at| at.parse().ok());
                     let change = projects::Change {
-                        pinned: Some((!args.iter().any(|a| a == "--off")).then(|| at.unwrap_or_else(log::now_ms))),
+                        pinned: Some(
+                            (!args.iter().any(|a| a == "--off"))
+                                .then(|| at.unwrap_or_else(log::now_ms)),
+                        ),
                         ..Default::default()
                     };
                     let project = projects::set(data, arg(2), change)?;
@@ -442,17 +445,6 @@ pub(crate) fn start(
         (argv, env)
     };
     in_terminal(data, &spec, argv, env, cols, rows)
-}
-
-/// A run still going is shown again; an ended one is replaced.
-pub fn still_running(data: &Path, id: &str) -> io::Result<Option<Value>> {
-    if session_dir(data, id).join("session.json").exists() {
-        if state::runs(data, id).0 {
-            return Ok(Some(json!({"ok": true, "id": id, "running": true})));
-        }
-        close(data, id)?;
-    }
-    Ok(None)
 }
 
 pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
