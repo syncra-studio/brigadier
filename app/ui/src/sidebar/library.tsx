@@ -3,13 +3,11 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { useSidebar } from "../components/sidebar";
-import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ask, useDaemon } from "../daemon";
 import { newSession } from "../home/start";
-import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, PullRequestOpen, Settings, Unarchive } from "../icons";
+import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, PullRequestOpen, Settings } from "../icons";
 import { Stack, StickyNote } from "../icons/tab";
-import { errorText, run, store } from "../onboarding/api";
+import { store } from "../onboarding/api";
 import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { Clock } from "../icons/source";
@@ -17,6 +15,8 @@ import { useWaitingRuns } from "../scheduled/store";
 import { SearchField } from "../settings/archived-toolbar";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
+import { CardButton } from "./card-button";
+import { ArchivePane, when } from "./library-archive";
 import { type DrawPulls, KeptPanes, type PagePane, PagePaneView } from "./library-pages";
 import { askProjectRename, ProjectMenuItems } from "./project-row";
 import { ProjectBadge, SessionRowItem } from "./row";
@@ -302,16 +302,6 @@ function ProjectsPane({ shown, spaces, space, active, offline, onOpen, onRename,
   );
 }
 
-/** A small icon button with its tip above. */
-function CardButton({ tip, className, ...props }: ComponentProps<"button"> & { tip: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<button type="button" aria-label={tip} className={cx("flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-faint-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-icon-sm", className)} {...props} />} />
-      <TooltipContent side="top">{tip}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 /** The chosen project: its name with Rename and More, its sessions and New session, and Open at the foot. */
 function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLand }: {
   item: Space;
@@ -382,118 +372,6 @@ function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLan
         Open {project.name}
         <ArrowRight aria-hidden />
       </button>
-    </div>
-  );
-}
-
-/** One archived session as Rust's `archived` op gives it. */
-type Archived = { id: string; title: string; project: string | null; archived: number };
-type Reply = { groups: { rows: Archived[] }[]; total: number };
-const TYPING_MS = 150;
-const DAY_MS = 86_400_000;
-const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
-/** When it was archived, shortly: "12m", "3h" today, "Mon" this week, else "Mar 3". */
-function when(at: number, now: number) {
-  const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-  if (new Date(at).toDateString() === new Date(now).toDateString()) return minutes < 60 ? `${Math.max(minutes, 1)}m` : `${Math.floor(minutes / 60)}h`;
-  return now - at < 6 * DAY_MS ? weekday.format(at) : monthDay.format(at);
-}
-
-/** Archive: a search on top, then archived sessions by date, newest first; Restore on each. */
-function ArchivePane({ onClose }: { onClose: () => void }) {
-  const { daemon, projects, rows } = useDaemon();
-  const online = Boolean(daemon);
-  const [typed, setTyped] = useState("");
-  const [query, setQuery] = useState("");
-  const [reply, setReply] = useState<Reply>();
-  const [error, setError] = useState<string | null>(null);
-  const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(typed), TYPING_MS);
-    return () => clearTimeout(timer);
-  }, [typed]);
-  // Asked again as an archived session changes in Rust's rows; the last answer stays meanwhile.
-  const changed = (rows ?? []).filter((row) => row.archived || row.lifecycle).map((row) => `${row.id} ${row.title} ${row.archived} ${row.lifecycle?.op}`).join("\n");
-  useEffect(() => {
-    if (!online) return;
-    let live = true;
-    ask({ op: "archived", query, kind: "all", project: "all", order: "updated" }, (frame) => {
-      if (!live) return;
-      if (!frame.ok) return frame.error !== "disconnected" && setError(frame.message ?? frame.error);
-      const next = frame as unknown as Reply;
-      setReply(next);
-      setError(null);
-      const there = new Set(next.groups.flatMap((group) => group.rows.map((row) => row.id)));
-      setRestoring((now) => new Set([...now].filter((id) => there.has(id))));
-    });
-    return () => {
-      live = false;
-    };
-  }, [online, query, changed]);
-  const now = Date.now();
-  const midnight = new Date(new Date(now).toDateString()).getTime();
-  const all = (reply?.groups ?? []).flatMap((group) => group.rows).filter((row) => !restoring.has(row.id)).toSorted((a, b) => b.archived - a.archived);
-  const groups: [string, Archived[]][] = [
-    ["Today", all.filter((row) => row.archived >= midnight)],
-    ["Last 7 days", all.filter((row) => row.archived < midnight && row.archived >= midnight - 6 * DAY_MS)],
-    ["Earlier", all.filter((row) => row.archived < midnight - 6 * DAY_MS)],
-  ];
-  const projectOf = new Map((projects ?? []).map((each) => [each.id, each]));
-  const restore = (row: Archived) => {
-    setRestoring((now) => new Set([...now, row.id]));
-    run(["restore", row.id]).catch((cause) => {
-      setRestoring((now) => new Set([...now].filter((id) => id !== row.id)));
-      showToast(`Couldn't restore ${row.title || "the chat"}: ${errorText(cause)}`, { tone: "error" });
-    });
-  };
-  return (
-    <div className="app-no-drag flex min-h-0 flex-1 flex-col gap-2 px-3 pt-2.5 pb-2.5">
-      <div className="flex shrink-0">
-        <SearchField label="Search the archive" value={typed} onChange={setTyped} />
-      </div>
-      <div className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-1">
-        {error ? (
-          <p className="px-2 py-2 text-xs text-destructive">{error}</p>
-        ) : reply === undefined ? (
-          <p className="px-2 py-2 text-xs text-faint-foreground">{online ? "Loading the archive…" : "Brigadier isn't running"}</p>
-        ) : all.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-faint-foreground">{query ? `Nothing archived matches “${query}”` : "Nothing archived yet"}</p>
-        ) : (
-          groups.map(([title, list]) => list.length > 0 && (
-            <section key={title} className="flex flex-col">
-              <p className="px-2 pt-1 pb-1.5 text-2xs font-semibold text-faint-foreground">{title}</p>
-              <ul className="flex flex-col">
-                {list.map((row) => {
-                  const project = row.project ? projectOf.get(row.project) : undefined;
-                  return (
-                    <li key={row.id} className="group/row relative flex h-row items-center rounded-control hover:bg-fill">
-                      <button
-                        type="button"
-                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 ps-2 pe-1 text-start text-label focus-visible:focus-ring"
-                        onClick={() => {
-                          window.location.hash = `#thread/${encodeURIComponent(row.id)}`;
-                          onClose();
-                        }}
-                      >
-                        <ProjectBadge id={project?.id} name={project?.name ?? null} icon={project?.icon} colour={project?.colour} />
-                        <span className="min-w-0 flex-1 truncate">{row.title || "New chat"}</span>
-                        <span className="shrink-0 text-2xs text-faint-foreground group-hover/row:hidden">{when(row.archived, now)}</span>
-                      </button>
-                      <span className="hidden shrink-0 pe-1 group-hover/row:flex">
-                        <CardButton tip="Restore" onClick={() => restore(row)}>
-                          <Unarchive />
-                        </CardButton>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))
-        )}
-      </div>
     </div>
   );
 }
