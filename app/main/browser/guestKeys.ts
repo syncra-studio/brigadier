@@ -18,7 +18,7 @@ const COMMAND_SHIFT: Record<string, string> = {
   t: "reopen", r: "force-reload", g: "find-previous",
   "=": "zoom-in", "+": "zoom-in",
   "[": "previous", "{": "previous", "]": "next", "}": "next",
-  l: "library", u: "scheduled", m: "new-note", e: "show-files", a: "archive", k: "clear", p: "command-palette",
+  l: "library", u: "scheduled", m: "new-note", e: "show-files", a: "archive", k: "clear", p: "command-palette", b: "focus-sidebar",
 };
 const COMMAND_ALT: Record<string, string> = {
   w: "close-others",

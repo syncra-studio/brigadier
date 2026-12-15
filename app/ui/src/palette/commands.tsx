@@ -66,6 +66,7 @@ export function commandsNow(rows: SessionRow[], project: Project | undefined, sp
         ]
       : []),
     press("sidebar", "Toggle sidebar", "show hide left"),
+    press("focus-sidebar", "Go to the sidebar", "focus keyboard"),
     press("library", "Library", "projects archive"),
     press("new-note", "New note", "write"),
     { id: "new-folder", title: "New folder", also: "group chats", run: () => void askFolder.dispatchEvent(new Event("ask")) },

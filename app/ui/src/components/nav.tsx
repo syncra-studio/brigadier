@@ -20,6 +20,7 @@ export function NavRow({ className, ...props }: ComponentProps<"button">) {
   return (
     <button
       type="button"
+      data-nav-row
       className={cx(
         "relative flex min-h-nav-row w-full min-w-0 cursor-pointer items-center gap-2 ps-2 pe-1.5 text-start text-sm text-foreground",
         ROW_FILL,

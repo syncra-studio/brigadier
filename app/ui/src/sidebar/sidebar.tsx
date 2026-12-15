@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as KeyPress, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { SidebarPanel, useSidebar } from "../components/sidebar";
@@ -61,6 +61,9 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
 
 
 const NO_ROWS: SessionRow[] = [];
+/** The sidebar's rows the keyboard walks, top to bottom: the space's showing, or a page's nav in its place. */
+const navRows = () => [...document.querySelectorAll<HTMLElement>("[data-sidebar=sidebar] [data-nav-row]:not([aria-haspopup])")].filter((each) => !each.closest("[inert]"));
+const HOLDS_ROWS = "[data-folder-id], [data-group-id]";
 // The window's tint while a swipe goes by, worked out on this.
 let tintProbe: HTMLElement | undefined;
 
@@ -228,6 +231,48 @@ export function AppSidebar({
     spots.current = { id: current.id, tops };
   });
 
+  // ⇧⌘B: the keyboard on the open chat's row, else the first; again, or Esc, back where it was.
+  const { setOpen, setLibrary } = useSidebar();
+  const cameFrom = useRef<HTMLElement>(null);
+  const giveBack = () => {
+    const to = cameFrom.current;
+    cameFrom.current = null;
+    // Gone with the chat it was in: the one open now's composer.
+    (to?.isConnected && to !== document.body ? to : document.querySelector<HTMLElement>("[data-slot=composer-card] [contenteditable=true]"))?.focus();
+    return Boolean(to);
+  };
+  const focusRows = useCallback(() => {
+    if (document.activeElement?.closest("[data-sidebar=sidebar]") && giveBack()) return;
+    cameFrom.current = document.activeElement as HTMLElement;
+    setLibrary(false);
+    setOpen(true);
+    // A frame on, it's shown and takes focus.
+    requestAnimationFrame(() => {
+      const all = navRows();
+      (all.find((each) => each.ariaCurrent === "page") ?? all[0])?.focus();
+    });
+  }, [setOpen, setLibrary]);
+  // Up and Down go row to row; Left folds a folder or group, else goes to the one it's in; Right opens it, else goes in.
+  const walk = (event: KeyPress<HTMLElement>) => {
+    const all = navRows();
+    const at = all.indexOf(event.target as HTMLElement);
+    if (at < 0 || event.defaultPrevented) return;
+    const row = all[at]!;
+    const is = (id: string) => matches(event.nativeEvent, id);
+    if (is("walk-sidebar")) all[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+    else if (is("fold")) {
+      const open = row.ariaExpanded === "true";
+      const left = event.key === "ArrowLeft";
+      if (row.ariaExpanded && open === left) row.click();
+      else if (left) {
+        const headOf = (box?: Element | null) => box?.querySelector<HTMLElement>("[data-nav-row]");
+        const box = row.closest(HOLDS_ROWS);
+        (headOf(box) === row ? headOf(box!.parentElement!.closest(HOLDS_ROWS)) : headOf(box))?.focus();
+      } else if (open) all[at + 1]?.focus();
+    } else if (!(event.key === "Escape" && pickedList.length === 0 && giveBack())) return;
+    event.preventDefault();
+  };
+
   // Holding ⌘: the first nine rows' ⌘1–9.
   const commandHeld = useCommandHeld();
   const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
@@ -276,10 +321,10 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
         // Focus follows, so the next E or U lands on it.
-        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > div > button`)?.focus());
+        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > [data-nav-row]`)?.focus());
       };
       // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
-      const digit = Number(event.key);
+      const digit = Number(event.code.slice(-1));
       const nth = cur.order[digit - 1];
       const action = Object.entries({
         "next-waiting": nextNeedingYou,
@@ -289,6 +334,7 @@ export function AppSidebar({
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
         clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
+        "focus-sidebar": () => focusRows(),
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
         "mark-unread": triage && targets.length > 0 && markUnread,
         "archive-next": triage && targets.length > 0 && archiveNext,
@@ -299,7 +345,7 @@ export function AppSidebar({
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [reveal, pickSpace]);
+  }, [reveal, pickSpace, focusRows]);
 
   // The open chat's /rename opens its form [D54].
   useEffect(() => {
@@ -309,7 +355,6 @@ export function AppSidebar({
   }, []);
 
   // ⌘K's New folder: the sidebar shown, and from the Inbox the space its adds go to.
-  const { setOpen, setLibrary } = useSidebar();
   useEffect(() => {
     const add = () => {
       const { current, slides } = latestRef.current;
@@ -366,6 +411,7 @@ export function AppSidebar({
           {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], onRename: setRenaming })}
         </div>
       }
+      onKeyDown={walk}
       // A tile or a row's Pin or Archive gives as it's pressed, springing back.
       onPointerDown={(event) => {
         const target = event.target as Element;
