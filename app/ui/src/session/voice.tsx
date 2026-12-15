@@ -216,7 +216,7 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
             <span ref={strip} className="flex h-6 items-center justify-end gap-0.75">
               {wave.levels.map((level, i) => {
                 const height = Math.round(level * (HEIGHTS.length - 1));
-                return <span key={wave.n + i} className={cx("w-0.5 shrink-0 rounded-full", height ? "bg-muted-foreground/70" : "bg-muted-foreground/40", HEIGHTS[height])} />;
+                return <span key={wave.n + i} className={cx("w-0.5 shrink-0 rounded-full bg-muted-foreground", height ? "opacity-70" : "opacity-40", HEIGHTS[height])} />;
               })}
             </span>
           </span>
