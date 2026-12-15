@@ -1,23 +1,24 @@
 //! The daemon's pass over each night: what still needs its user is answered for them, a turn that
-//! ended with parts left is carried on, a limit or a failure is waited out, and the night ends
-//! once its agent has reported. All of it is judged from the log and the kept state, so a
-//! restart, an update or a sleep goes on where it was; every message has its own command id, so
+//! ended before the job did is carried on, a limit or a failure is waited out, and once its agent
+//! is done or got nowhere, it's handed over. All of it is judged from the log and the kept state, so
+//! a restart, an update or a sleep goes on where it was; every message has its own command id, so
 //! it goes once [D54].
 
-use super::{end, load, settle};
+use super::handover::{self, Next, fatal, hand_over, stuck};
+use super::{end, grant, load, settle};
 use crate::{control, owner, queue, switching, workers};
-use brigadier_core::overnight::{Left, Overnight, Tries, change};
-use brigadier_core::{self as core, fold::Fold};
+use brigadier_core::overnight::{Overnight, change};
+use brigadier_core::{self as core, Spec, fold::Fold};
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
 
 /// What an ask that would wait on the user hears instead.
-const AWAY: &str = "The user is away overnight and can't answer. Decide it yourself by research, log it with `brigadier overnight decided`, and go on without asking.";
+const AWAY: &str = "The user is away overnight and can't answer. Decide it yourself by research, and go on without asking.";
 
 const MINUTE: u64 = 60_000;
 /// Proposed: a turn's end is left this long, for what is already on its way to go first.
@@ -32,15 +33,10 @@ const BEGIN_MS: u64 = 5 * MINUTE;
 const ASK_MS: u64 = 20_000;
 /// Proposed: when a limit that gave no reset is tried again.
 const LIMIT_MS: u64 = 30 * MINUTE;
-/// Messages in a row that changed nothing: from `STUCK` it's told to change approach, at `GIVE_UP`
-/// its first open part is left.
-const STUCK: u64 = 3;
-const GIVE_UP: u64 = 5;
-/// Proposed: messages a part gets before it's left, whatever they changed, so no night is endless.
-const MOST: u64 = 40;
 /// Proposed: failures in a row, none of them passing, that end the night.
 const FAILURES: u32 = 8;
 const FAILING: &str = "Its agent kept failing, so the night ended early.";
+const LEVEL: &str = "It couldn’t get Full access, so the night never began.";
 const CUT: &str =
     "your last turn was cut off before it started: check where you were before you go on";
 const NEVER: u64 = u64::MAX / 2; // Not again while its row stays the same.
@@ -112,26 +108,38 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-/// Turned on in a session already going: its agent is told as its turn ends, or a little later
-/// between turns, unless the user's own message told it.
+/// Turned on and not begun: its agent is told as its turn ends, or a little later between turns,
+/// unless the user's own message told it; and once more where a turn it was told in ended without
+/// starting the night, as nothing else would.
 fn ask(data: &Path, id: &str) -> io::Result<u64> {
     let dir = core::session_dir(data, id);
     let (o, f) = (load(&dir), core::fold(&dir, true)?.fold);
     let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
         return Ok(MINUTE);
     };
-    if o.told || o.state != "asking" {
+    let (cid, from, text) = match o.told {
+        false => (
+            format!("ask{}", o.on),
+            o.on + ASK_MS,
+            "[Brigadier: the user turned Overnight on, for the job you have. Ask what only they can say before they go, or start the night if nothing is open.]",
+        ),
+        true => (
+            format!("ready{}", o.on),
+            0,
+            "[Brigadier: the night hasn't started. If what you asked the user is still open, end your turn and wait. If nothing is open, run `brigadier overnight ready` now.]",
+        ),
+    };
+    let theirs = o.told && last["outcome"] == "stopped"; // The user's own Stop.
+    if !o.on() || o.night() || theirs || f.cids.contains_key(&cid) {
         return Ok(MINUTE);
     }
     let ended = last["ts"].as_u64().unwrap_or(0) + SETTLE_MS;
-    let wait = (ended.max(o.on + ASK_MS)).saturating_sub(log::now_ms());
+    let wait = ended.max(from).saturating_sub(log::now_ms());
     if wait > 0 || queue::takes(&dir, None) {
         return Ok(wait.max(1_000));
     }
-    let (turn, cid) = (str_of(last, "id"), format!("ask{}", o.on));
     let takes = || queue::takes(&dir, None);
-    const TEXT: &str = "[Brigadier: the user turned Overnight on, for the job you have. Ask what's still open before they go.]";
-    queue::own(data, id, &turn, &cid, TEXT, true, &takes)?;
+    queue::own(data, id, &str_of(last, "id"), &cid, text, true, &takes)?;
     Ok(5_000)
 }
 
@@ -174,9 +182,10 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
         }
         "interrupted" => {
             let dir = core::session_dir(data, id);
-            let f = core::fold(&dir, true)?.fold;
-            // The user's own Stop on it stays theirs.
-            if (f.last.as_ref()).is_some_and(|l| f.turn.is_none() && l["halted"] == true) {
+            let (o, f) = (load(&dir), core::fold(&dir, true)?.fold);
+            // The user's own Stop on it stays theirs; a night handed over needs no turn of its.
+            let halted = (f.last.as_ref()).is_some_and(|l| f.turn.is_none() && l["halted"] == true);
+            if halted && !o.handed() {
                 return Ok(MINUTE);
             }
             let r = queue::recover(data, id, false)?;
@@ -189,7 +198,8 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
             match (workers::link(data, id).is_some(), f.turn.is_none()) {
                 (true, _) => Ok(NEVER),
                 (_, false) => Ok(2_000),
-                _ if load(&dir).tries.failed >= FAILURES => finish(data, id, Some(FAILING)),
+                _ if o.handed() => hand(data, id, &core::load(data, id)?, &o),
+                _ if o.tries.failed >= FAILURES => finish(data, id, Some(FAILING)),
                 _ => {
                     let turn = f.last.as_ref().map(|l| str_of(l, "id")).unwrap_or_default();
                     carry_on(data, id, &f, &turn, true, true).map(|()| MINUTE)
@@ -215,7 +225,7 @@ fn halt(data: &Path, id: &str) -> io::Result<()> {
 }
 
 /// Every request of `id`'s that waits on its user, answered for them: a question hears they're
-/// away, an approval is denied with that, a reviewed plan goes ahead, a mockup is skipped, a worker out of
+/// away, an approval is denied with that, a plan goes ahead, a mockup is skipped, a worker out of
 /// quota waits for its reset.
 fn answer(data: &Path, id: &str) -> io::Result<()> {
     let f = core::fold(&core::session_dir(data, id), true)?.fold;
@@ -241,10 +251,6 @@ fn answer(data: &Path, id: &str) -> io::Result<()> {
         if r["items"].is_array() {
             control::reply(data, id, AWAY, &Value::Null, None, Some("overnight"))?;
         } else if r["action"] == "plan" {
-            // Asked in a turn from before its night, no review held it: its next turn's has one.
-            if !f.plans.on && workers::link(data, id).is_none() {
-                return halt(data, id);
-            }
             control::answer_as(data, id, request, "allow", None, "overnight")?;
         } else {
             control::answer_as(data, id, request, "deny", Some(AWAY), "overnight")?;
@@ -277,25 +283,44 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
     if waits_on_us(row) {
         return unstick(data, id, row);
     }
-    let dir = core::session_dir(data, id);
-    let o = load(&dir);
-    let f = core::fold(&dir, true)?.fold;
+    let spec = core::load(data, id)?;
+    let dir = &spec.dir;
+    let (o, f) = (load(dir), core::fold(dir, true)?.fold);
     let state = row["state"].as_str().unwrap_or("");
     let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
         return Ok(2_000);
     };
-    if !o.night()
-        || o.full
-        || row["rebirth"].is_string()
-        || row["optimizing"] == true
-        || queue::takes(&dir, None)
-    {
+    if !o.night() || row["rebirth"].is_string() || row["optimizing"] == true {
+        return Ok(1_000);
+    }
+    if o.full {
+        // What the night works on comes first: it never begins without.
+        if o.tries.failed >= FAILURES {
+            return finish(data, id, Some(LEVEL));
+        }
+        return match grant(data, id) {
+            Ok(()) => Ok(0),
+            Err(e) => failed(dir).and(Err(e)),
+        };
+    }
+    let (now, ended) = (log::now_ms(), last["ts"].as_u64().unwrap_or(0));
+    if !o.handed() {
+        if let Some(why) = fatal(data, &spec, state, &f, ended) {
+            return finish(data, id, Some(why));
+        }
+        if stuck(data, &spec, &o, &f)? {
+            return Ok(0);
+        }
+    }
+    if queue::takes(dir, None) {
         return Ok(1_000);
     }
     if team_works(data, id, team) {
         return Ok(5_000);
     }
-    let (now, ended) = (log::now_ms(), last["ts"].as_u64().unwrap_or(0));
+    if o.handed() {
+        return hand(data, id, &spec, &o);
+    }
     let until = |due: u64| due.saturating_sub(now);
     let go = |act: &dyn Fn() -> io::Result<()>, due: u64| match until(due) {
         0 => act().map(|()| 5_000),
@@ -326,7 +351,7 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
         ),
         "failed" if core::adapters::temporary(&str_of(last, "why")) => go(
             &|| {
-                failed(&dir)?;
+                failed(dir)?;
                 switching::reconnect::run(data, id, true).map(drop)
             },
             backoff,
@@ -343,8 +368,9 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
             }
             let jobs = state == "idle_jobs" || row["holding"] == true;
             let due = ended + if jobs { JOBS_MS } else { SETTLE_MS };
-            match o.report.is_some() || over(&o) {
-                true => go(&|| finish(data, id, None).map(drop), ended + SETTLE_MS),
+            // Its one fix is over with its turn, whether or not it said so.
+            match o.over.is_some() && f.cids.contains_key(&fix_cid(&o)) {
+                true => go(&|| hand_over(dir), due),
                 false => go(&carry, due),
             }
         }
@@ -352,9 +378,22 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
     }
 }
 
-/// Whether a night with nothing left to do, or never a list to do, has been told so enough.
-fn over(o: &Overnight) -> bool {
-    o.open().is_empty() && o.tries.same + 1 >= GIVE_UP
+/// A night handed over, on to its next step.
+fn hand(data: &Path, id: &str, spec: &Spec, o: &Overnight) -> io::Result<u64> {
+    match handover::next(data, id, spec, o)? {
+        Next::Wait(ms) => Ok(ms),
+        Next::End => finish(data, id, None),
+        // Kept before its message goes, which starts with how the night stands.
+        Next::Fix => change(&spec.dir, |o| {
+            if o.night()
+                && let Some(v) = &mut o.over
+            {
+                v.fixing = true;
+                (o.tries.at, o.tries.same) = (log::now_ms(), 0);
+            }
+            Ok(0)
+        }),
+    }
 }
 
 fn finish(data: &Path, id: &str, why: Option<&str>) -> io::Result<u64> {
@@ -375,69 +414,22 @@ fn failed(dir: &Path) -> io::Result<()> {
     })
 }
 
-/// What a night has to show so far: it changes with each proof, part left, decision, commit and
-/// worker.
-fn mark(data: &Path, id: &str, o: &Overnight) -> String {
-    let head = core::load(data, id).ok();
-    let head = head.and_then(|s| workers::git(&s.cwd, &["rev-parse", "HEAD"]));
-    let left = o.items.len() - o.done() - o.open().len();
-    let (made, head) = (workers::below(data, id).len(), head.unwrap_or_default());
-    format!(
-        "{} {} {left} {} {made} {}",
-        o.items.len(),
-        o.done(),
-        o.decided.len(),
-        head.trim()
-    )
+/// The id of the one message that sends back what's broken.
+fn fix_cid(o: &Overnight) -> String {
+    format!("fix{}", o.since)
 }
 
-/// Brigadier's own next message, under an id of its own: what's still open, and to try otherwise
-/// once nothing moved for a while; a part that had its turns is left first. `fails`: the last
-/// turn failed, which says nothing of the work. `cut`: it was cut before it started.
+/// Brigadier's own next message, under an id of its own: the parts to do, or what its one fix is of.
+/// `fails`: the last turn failed, which says nothing of the work. `cut`: it was cut before it started.
 fn carry_on(data: &Path, id: &str, f: &Fold, turn: &str, fails: bool, cut: bool) -> io::Result<()> {
-    let dir: PathBuf = core::session_dir(data, id);
+    let dir = core::session_dir(data, id);
     let last = f.last.clone().unwrap_or_default();
-    let ran = matches!(last["outcome"].as_str(), Some("done" | "stopped"));
     let o = load(&dir);
-    let cid = format!("on{}-{}", o.since, o.tries.sent + 1);
-    let now = mark(data, id, &o);
-    let first = o.tries.sent == 0;
-    let mut t: Tries = o.tries.clone();
-    if ran {
-        t.same = if t.mark == now || first {
-            t.same + u64::from(!first)
-        } else {
-            0
-        };
-        (t.open, t.mark, t.failed) = (t.open + 1, now, 0);
-    }
-    // Its turns used up: the part is left, and the message goes on to the next.
-    let mut gone = None;
-    if ran && (t.same >= GIVE_UP || t.open > MOST) {
-        let spun = t.same >= GIVE_UP;
-        (t.same, t.open) = (0, 0);
-        gone = change(&dir, |o| {
-            let at = (o.items.iter()).position(|i| i.proof.is_none() && i.left.is_none());
-            let why = match spun {
-                true => "Five turns in a row moved nothing: no proof, decision, commit or worker",
-                false => "It used up its turns without a proof",
-            };
-            Ok(at.map(|at| {
-                o.items[at].left = Some(Left {
-                    why: why.into(),
-                    next: None,
-                });
-                // The next message's own count starts over.
-                (o.tries.same, o.tries.open) = (0, 0);
-                format!("{}. {}", at + 1, o.items[at].title)
-            }))
-        })?;
-        if gone.is_some() {
-            t.mark = mark(data, id, &load(&dir));
-        } else {
-            t.same = GIVE_UP;
-        }
-    }
+    let fix = o.over.is_some() && !f.cids.contains_key(&fix_cid(&o));
+    let cid = match fix {
+        true => fix_cid(&o),
+        false => format!("on{}-{}", o.since, o.tries.sent + 1),
+    };
     // Cut with a conversation before it (a hand-off's launch, or its resend cut again): the fresh
     // one gets the hand-off, from the record. shortcut: a resend's says rebirth for its reason.
     let (sw, from) = (&last["switch"], str_of(&last["switch"], "from_label"));
@@ -447,47 +439,45 @@ fn carry_on(data: &Path, id: &str, f: &Fold, turn: &str, fails: bool, cut: bool)
         false => String::new(),
     };
     let plain = cut && text.is_empty(); // A hand-off says where it was.
-    text += &words(&load(&dir), &t, first, plain, gone.as_deref());
+    // A fix cut before it started may never have reached its agent: its list goes again.
+    text += &words(&o, fix || cut, plain);
     let takes = || queue::takes(&dir, None);
     if !f.cids.contains_key(&cid) && !queue::own(data, id, turn, &cid, &text, true, &takes)? {
         return Ok(());
     }
+    let ran = matches!(last["outcome"].as_str(), Some("done" | "stopped"));
     change(&dir, |o| {
-        if !o.night() {
-            return Ok(());
+        // Closed while the message was on its way, it counts for nothing.
+        if o.night() {
+            o.tries.sent += 1;
+            let failed = if ran { 0 } else { o.tries.failed };
+            o.tries.failed = failed + u32::from(fails);
         }
-        t.sent = o.tries.sent + 1;
-        t.failed += u32::from(fails);
-        // Closed while the message was on its way.
-        o.tries = t;
         Ok(())
     })
 }
 
-fn words(o: &Overnight, t: &Tries, first: bool, cut: bool, gone: Option<&str>) -> String {
-    let open = o.open().join("; ");
+/// `list`: what's broken is said, not only that its fix goes on.
+fn words(o: &Overnight, list: bool, cut: bool) -> String {
+    let (first, fixing) = (o.tries.sent == 0, o.over.is_some());
     let mut say = vec![];
     if first {
-        say.push("the user pressed Start night and is away from now on. You have Full access and this job is yours".to_string());
+        say.push("the night has started, on Full access: this job is yours".to_string());
     }
     if cut {
         say.push(CUT.into());
-    } else if !first {
+    } else if !first && !fixing {
         say.push("your turn ended and nothing of yours is running".into());
     }
-    if let Some(gone) = gone {
-        say.push(format!(
-            "this part is recorded as left, its turns used up: {gone}"
-        ));
-    }
-    say.push(match (o.items.is_empty(), open.is_empty()) {
-        (true, _) => "there's no done list: run `brigadier overnight ready` with the job's parts, once, then do them".into(),
-        (_, true) => "every part is proven or left: run `brigadier overnight report`, then end your turn".into(),
-        _ => format!("go on till every part is proven or left. Still open: {open}"),
+    let open: Vec<String> = o.open().into_iter().map(|at| o.part(at)).collect();
+    say.push(match fixing {
+        true if list => handover::fix(o),
+        true => "go on with the fix, then run `brigadier overnight done`".into(),
+        false => format!(
+            "do these parts, then run `brigadier overnight done`: {}",
+            open.join("; ")
+        ),
     });
-    if t.same >= STUCK && !open.is_empty() {
-        say.push(format!("the last {} turns brought no proof, decision, commit or worker: change your approach, or research how others solved this, before you try again", t.same));
-    }
     let said: Vec<String> = (say.iter())
         .map(|s| s[..1].to_uppercase() + &s[1..])
         .collect();

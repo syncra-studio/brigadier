@@ -170,19 +170,15 @@ export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">
 export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
 
 /**
- * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions; `ready`, all
- * it needs asked, waiting for Start night; `night`, working until it is proven done or the user is back.
+ * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions, the night starting
+ * by itself once they're answered; `night`, working until it ends or the user is back.
  */
 export type Overnight = {
-  state: "asking" | "ready" | "night";
+  state: "asking" | "night";
   /** When the night began (ms). */
   since?: number | null;
-  /** Parts of the done list proven done, of how many; and what it has decided for the user. */
-  done?: number;
-  total?: number;
-  decided?: number;
-  /** Ready: what it does alone till the user is back, in its words. */
-  words?: string | null;
+  /** Its agent works, another agent uses the result, or what that found broken is fixed. */
+  step?: "work" | "try" | "fix";
 };
 
 /** A worker's state, first match wins in Rust, as the old `workerStateOf`; the ones wave 4 has a cause for [D3029]. */

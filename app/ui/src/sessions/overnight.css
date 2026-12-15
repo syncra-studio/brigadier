@@ -1,21 +1,4 @@
 /* Overnight's looks. */
-.sunrise::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-}
 .moonlit {
   color: var(--color-tile-violet);
-}
-.sunrise {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-.sunrise::before {
-  opacity: 0.28;
-  background-image: radial-gradient(ellipse at top right, var(--color-tile-coral), var(--color-tile-violet) calc(var(--spacing) * 45), transparent calc(var(--spacing) * 95));
 }

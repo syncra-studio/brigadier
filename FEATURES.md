@@ -257,13 +257,13 @@ thread, posted as each set is ready.
 
 ## Overnight
 
-Give it the night. The session asks every question up front; press Start night and walk away. It works
-on at Full access, answers its own workers and waits out usage limits. In the morning a Good morning
-card shows what's done, each with its proof, what's left and why, and what it decided for you, which you
-can change. [Overnight](https://brigadier.sh/docs/overnight)
+Give it the night. The session asks every question up front; answer them and walk away, and the night
+starts by itself. It works on at Full access, answers its own workers and waits out usage limits. In the
+morning a plain reply says what works, with pictures, what's left and why, and what it decided for you,
+which you can change. [Overnight](https://brigadier.sh/docs/overnight)
 
-- Nothing counts as done without a reviewer's proof: a clean review of the commit your branch is at,
-  or every finding answered with a fix committed after it.
+- A part counts as done only once a fresh agent has used it the way you would. What it finds broken
+  goes back for one fix and is tried again.
 - Review the whole night's changes in one click.
 - Keeps working with the lid closed on Mac, Windows or Linux, when you turn that on.
 - It won't run a night in a folder you haven't trusted.

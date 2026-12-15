@@ -1,19 +1,15 @@
-//! Overnight's acts: the user's own (`run`), its agent's (`agent`), and the daemon's pass over
-//! each night (`night`). Only the user turns it on, starts the night or ends it; what the agent
-//! says is checked and kept here, and the card of the morning is built from that.
+//! Overnight's acts: the user's own (`run`), its agent's (`agent`), the daemon's pass over each
+//! night (`night`) and its end (`handover`). Only the user turns it on or off; the night starts
+//! once they have answered, and its morning is written from what an agent that used the result saw.
 
 pub(crate) mod agent;
-mod evidence;
-pub(crate) mod invariant;
+mod handover;
 mod night;
 pub(crate) mod png;
-pub(crate) mod receipt;
-pub(crate) mod summary;
-pub(crate) mod tree;
 pub use night::pass;
 
 use crate::{arg, control, flag, owner, queue, workers};
-use brigadier_core::overnight::{self as core_night, Before, Overnight, change, load};
+use brigadier_core::overnight::{Before, Item, Morning, Overnight, change, load};
 use brigadier_core::{self as core, adapters, session};
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -24,17 +20,23 @@ fn no(why: &str) -> io::Error {
     io::Error::other(why)
 }
 
-/// `overnight summary` or `overnight <id> on|start|off [--op OP]`, the app's alone.
+/// What an agent said, closed as a sentence: the morning puts others after it.
+fn sentence(said: &str) -> String {
+    let closed = (said.trim_end_matches(['"', '”', '’', ')'])).ends_with(['.', '!', '?', '…']);
+    format!("{said}{}", if closed { "" } else { "." })
+}
+
+/// `overnight <id> on|off [--op OP]`, the app's alone.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let first = arg(args, 1)?;
-    if first == "summary" {
-        return summary::list(data);
-    }
-    let (id, act, op) = (first, arg(args, 2)?, flag(args, "--op"));
+    let (id, act, op) = (arg(args, 1)?, arg(args, 2)?, flag(args, "--op"));
     let spec = core::load(data, id)?;
     match act {
         "on" => on(data, &spec, op)?,
-        "start" => start(data, &spec, op)?,
+        // An older phone's Start night: the night starts by itself once its agent is answered.
+        "start" => change(&spec.dir, |o| {
+            o.op = op.map(String::from);
+            Ok(())
+        })?,
         "off" => {
             change(&spec.dir, |o| {
                 o.op = op.map(String::from);
@@ -53,6 +55,22 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     Ok(json!({"ok": true, "overnight": load(&spec.dir).row(), "op": op}))
 }
 
+/// Whether a session on `agent` can go overnight, said as it's turned on: nobody is there to read
+/// it later.
+pub(crate) fn can(data: &Path, spec: &core::Spec, agent: &str) -> io::Result<()> {
+    if core::projects::held(data, spec) {
+        return Err(no(
+            "This folder isn’t trusted, so a night can’t run on Full access. Change it in the project’s settings.",
+        ));
+    }
+    if !adapters::get(agent).is_some_and(|a| a.can().levels.contains(&"full")) {
+        return Err(no(
+            "This agent has no Full access, so it can’t go overnight.",
+        ));
+    }
+    Ok(())
+}
+
 /// On, its agent not told yet; on already, it stays as it is.
 pub(crate) fn on(data: &Path, spec: &core::Spec, op: Option<&str>) -> io::Result<()> {
     if workers::link(data, &spec.id).is_some() {
@@ -63,6 +81,8 @@ pub(crate) fn on(data: &Path, spec: &core::Spec, op: Option<&str>) -> io::Result
     if session::lifecycle(&spec.dir) != (None, Value::Null) {
         return Err(no("This chat is archived."));
     }
+    let f = core::fold(&spec.dir, true)?.fold;
+    can(data, spec, crate::models::next_agent(spec, &f))?;
     change(&spec.dir, |o| {
         if !o.on() {
             let old = std::mem::take(o);
@@ -82,60 +102,38 @@ pub(crate) fn on(data: &Path, spec: &core::Spec, op: Option<&str>) -> io::Result
     })
 }
 
-/// The night begins, at Full access: from here it is `night`'s.
-fn start(data: &Path, spec: &core::Spec, op: Option<&str>) -> io::Result<()> {
-    if core::projects::held(data, spec) {
-        return Err(no(
-            "This folder isn’t trusted, so a night can’t run on Full access. Change it in the project’s settings.",
-        ));
-    }
+/// The night begins, as its agent says its parts: from here it is `night`'s. Its Full access comes
+/// with the daemon's next pass, as the turn this is said in has to go on.
+fn start(data: &Path, spec: &core::Spec, items: Vec<String>, may: Vec<String>) -> io::Result<()> {
     let f = core::fold(&spec.dir, true)?.fold;
-    let agent = adapters::get(crate::models::next_agent(spec, &f));
-    if !agent.is_some_and(|a| a.can().levels.contains(&"full")) {
-        return Err(no(
-            "This agent has no Full access, so it can’t go overnight.",
-        ));
-    }
-    if session::lifecycle(&spec.dir) != (None, Value::Null) {
-        return Err(no("This chat is archived."));
-    }
+    can(data, spec, crate::models::next_agent(spec, &f))?;
     let now = log::now_ms();
-    let one = control::held_level(&spec.dir)?;
+    let _one = control::held_level(&spec.dir)?;
     let level = core::load(data, &spec.id)?.level;
     let o = load(&spec.dir);
     if o.on() && !o.night() {
         core::rewind::night_starts(data, spec, now);
     }
-    let was = change(&spec.dir, |o| {
+    change(&spec.dir, |o| {
         if !o.on() {
-            return Err(no("Overnight is off. Turn it on first."));
+            return Err(no("Overnight is off: only the user turns it on."));
         }
-        let was = o.clone();
-        o.op = op.map(String::from);
         if o.night() {
-            return Ok(was);
+            return Err(no("The parts were fixed when the night started."));
         }
-        (o.state, o.since) = ("night".into(), now);
+        (o.state, o.since, o.told, o.full, o.may) = ("night".into(), now, true, true, may);
+        o.items = (items.into_iter())
+            .map(|title| Item {
+                title,
+                ..Item::default()
+            })
+            .collect();
         o.before.get_or_insert(Before { level });
-        o.full = true;
         o.head = workers::git(&spec.cwd, &["rev-parse", "HEAD"]);
         o.notes
             .push(json!({"id": format!("started:{now}"), "row": {"moment": "started", "at": now}}));
-        Ok(was)
-    })?;
-    drop(one);
-    if !was.night()
-        && let Err(e) = grant(data, &spec.id)
-    {
-        change(&spec.dir, |o| {
-            if o.night() && o.since == now {
-                *o = was;
-            }
-            Ok(())
-        })?;
-        return Err(e);
-    }
-    settle(data, &spec.id)
+        Ok(())
+    })
 }
 
 /// Full access, unless the user picked a level meanwhile.
@@ -181,52 +179,86 @@ fn give_back(data: &Path, id: &str) -> io::Result<()> {
     })
 }
 
-/// The night is over: Rust computes a tool-sealed receipt from real saved artifacts, writes the
-/// report to its thread, and marks its level to give back.
+/// Its own workers still at something, a paused one aside.
+fn at_work(data: &Path, me: &str) -> Vec<workers::Record> {
+    let mut all = workers::records(data, me);
+    all.retain(|r| {
+        !workers::over(data, me, &r.wid) && workers::link(data, &r.wid).is_none_or(|l| !l.paused)
+    });
+    all
+}
+
+/// Its agent's own running page: where the result is tried, and the morning's Try it.
+fn page(dir: &Path) -> Option<String> {
+    let all = crate::preview::hold(dir, &[]).ok()?;
+    let url = |p: &Value| p["url"].as_str().map(String::from);
+    (all["previews"].as_array()?.iter())
+        .filter(|p| p["owner"] == "yours")
+        .find_map(url)
+}
+
+/// The night is over: its morning is written to its thread from what was seen, never from what its
+/// agent says of itself, and its level is marked to give back.
 fn end(data: &Path, id: &str, o: &mut Overnight, user: bool, why: Option<&str>) {
     let (now, since) = (log::now_ms(), o.since);
-    let receipt = receipt::compute(data, id, o, user, why);
-    let said = o.report.take().unwrap_or_default();
-    let of = match o.items.len() {
-        0 => "It had no done list yet.".to_string(),
-        all => format!("{} of {all} parts done.", o.done()),
+    let over = o.over.take();
+    let (mut pictures, mut done, mut left) = (vec![], vec![], vec![]);
+    let any = o.items.iter().any(|i| i.tried.is_some());
+    for i in &o.items {
+        let tried = i.tried.as_ref();
+        if let Some((t, mut picture)) = tried.and_then(|t| Some((t, t.picture.clone()?))) {
+            picture["caption"] = json!(if t.how == "works" { &i.title } else { &t.text });
+            pictures.push(picture);
+        }
+        let mut put =
+            |how: &str, why: &str| left.push(json!({"title": i.title, "how": how, "why": why}));
+        match (&i.left, tried, &over) {
+            (Some(l), ..) => put("left", &l.why),
+            (_, Some(t), _) if t.how == "works" => {
+                done.push(json!({"title": i.title, "proof": t.text}));
+            }
+            (_, Some(t), Some(v)) if t.how == "broken" && t.round < v.round => {
+                put(&t.how, &(t.text.clone() + handover::LATER));
+            }
+            (_, Some(t), _) => put(&t.how, &t.text),
+            (_, None, _) if any && user => put("couldnt", "you came back before it was tried."),
+            (_, None, _) if any => put("couldnt", "the agent that used the rest never got to it."),
+            // None was: the summary says so of all of them at once.
+            (_, None, _) => {}
+        }
+    }
+    for (check, _) in (over.iter()).filter_map(|v| v.failed.as_ref()).flatten() {
+        left.push(json!({"title": format!("{check} fails"), "how": "check", "why": ""}));
+    }
+    let seen = |i: &&Item| i.tried.as_ref().is_some_and(|t| t.how != "couldnt");
+    let said = match &over {
+        Some(v) if !v.words.is_empty() => v.words.clone(),
+        Some(_) if o.items.iter().any(|i| seen(&i)) => {
+            format!("{} of {} parts work.", done.len(), o.items.len())
+        }
+        Some(v) if v.said.is_empty() => "Nobody has used it yet.".into(),
+        Some(v) => format!("Nobody has used it yet. In its agent’s words: {}", v.said),
+        None if user => "It wasn’t finished when you came back, so nobody has used it yet.".into(),
+        None => "It isn’t finished, so nobody has used it yet.".into(),
     };
-    let summary = match (said.summary.is_empty(), why) {
-        (false, _) => said.summary,
-        (true, Some(why)) => format!("{why} {of}"),
-        (true, None) => of,
-    };
-    let done: Vec<Value> = (o.items.iter())
-        .filter_map(|i| i.proof.as_ref().map(|p| (i, p)))
-        .map(|(i, p)| {
-            let line = p.text.lines().next().unwrap_or("");
-            let more = (p.text.trim() != line.trim()).then_some(&p.text);
-            json!({"title": i.title, "proof": format!("{} · {line}", p.by), "more": more})
-        })
-        .collect();
-    let left: Vec<Value> = (o.items.iter())
-        .filter(|i| i.proof.is_none())
-        .map(|i| match &i.left {
-            Some(l) => json!({"title": i.title, "why": l.why, "next": l.next}),
-            None if user => json!({"title": i.title, "why": "Not done when you came back"}),
-            None => json!({"title": i.title, "why": "Not done when the night ended"}),
-        })
-        .collect();
+    let summary = why.map_or(said.clone(), |why| format!("{why} {said}"));
     let decided: Vec<Value> = (o.decided.iter())
         .map(|d| json!({"title": d.title, "why": d.why, "other": d.other}))
         .collect();
+    let url = page(&core::session_dir(data, id));
+    // `facts` is for a phone not updated yet, which reads it unasked.
     o.notes.push(
         json!({"id": format!("report:{since}"), "row": {"moment": "report", "at": now,
-        "ms": now.saturating_sub(since), "back": user, "summary": summary, "facts": said.facts, "url": said.url,
-        "done": done, "left": left, "decided": decided, "receipt": receipt}}),
+        "ms": now.saturating_sub(since), "back": user, "summary": summary, "url": url, "facts": [],
+        "pictures": pictures, "done": done, "left": left, "decided": decided}}),
     );
-    o.morning = Some(core_night::Morning {
+    o.morning = Some(Morning {
         since,
         at: now,
         summary: (!user).then_some(summary),
-        receipt: Some(receipt),
     });
-    o.stop = user;
+    // Cut short, it leaves no worker at work after it.
+    o.stop = user || why.is_some();
     o.state.clear();
 }
 

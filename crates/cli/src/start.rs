@@ -235,6 +235,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             }
         };
         models::check_start(data, &spec, project.as_ref(), account)?;
+        // Said before anything is made: a chat that can't go overnight isn't started at all.
+        if has(args, "--overnight") {
+            overnight::can(data, &spec, &spec.backend)?;
+        }
         plugins::sync(data);
         for old in core::share::archiving_local(data, project.as_ref(), &spec) {
             crate::sessions::freed::finish_now(data, &old);

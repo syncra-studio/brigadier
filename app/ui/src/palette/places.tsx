@@ -6,11 +6,10 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, House, Mcp, Moon, Stack, StickyNote, ToolsSkills } from "../icons";
+import { Clock, Folder, FolderOpen, Globe, House, Mcp, Stack, StickyNote, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
-import { openMorning } from "../overnight/route";
 import { GROUPS } from "../projects/settings";
 import type { Project } from "../projects/projects";
 import { closeProject, openProject } from "../projects/store";
@@ -113,7 +112,6 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   return [
     { id: "home", title: "Home", also: "start", icon: <House />, place: "Page", run: () => goTo("") },
     ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, keys: keysOf(page)?.[0], place: "Page", run: () => openAppPage(page) })),
-    { id: "morning", title: "Morning summary", also: "overnight compare receipt verdict", icon: <Moon />, place: "Page", run: () => openMorning() },
     { id: "library", title: "Library", also: "projects archive", icon: <Stack />, keys: keysOf("library")[0], place: "Page", run: () => pressShortcut("library") },
     ...PARTS.map(({ pane, label, icon }) => ({
       id: `library:${pane}`,

@@ -2,16 +2,14 @@ import "./overnight.css";
 
 import { Button } from "../components/button";
 import { ComposerPill, PillDivider } from "../components/composer/composer";
-import { ActionCardActions } from "../components/composer/decision-parts";
 import { RailItem } from "../components/composer/rail";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Moon } from "../icons";
-import { MAC } from "../onboarding/parts";
 import { duration, useSecond } from "../thread/words";
 import { type Overnight, overnight } from "./overnight";
-import { NIGHT_WORDS as N, nightProgress, OVERNIGHT_WORDS } from "../../../shared/session/composer";
+import { NIGHT_WORDS as N, nightStep, OVERNIGHT_WORDS } from "../../../shared/session/composer";
 
 /** The Overnight pill, after the permission pill. */
 export function OvernightPill({ on, tip, onChange }: { on: boolean; tip?: string; onChange: (on: boolean) => void }) {
@@ -51,33 +49,7 @@ export function SessionOvernight({ id, now }: { id: string; now: Overnight | nul
   return <OvernightPill on={now !== null} tip={now?.state === "night" ? N.back : undefined} onChange={(on) => overnight(id, on ? "on" : "off")} />;
 }
 
-/** Start night, under what is asked before the user goes, whose answers go first (`finish`). */
-export function StartNight({ id, label, finish, waits, busy }: { id: string; label: string; finish?: () => Promise<boolean>; waits?: string; busy?: boolean }) {
-  return (
-    <ActionCardActions leading={<span className="min-w-0 flex-1 text-xs text-muted-foreground">{label}</span>}>
-      <Button size="sm" disabled={busy || waits !== undefined} title={waits} onClick={() => overnight(id, "start", finish?.())}>
-        <Moon />
-        {N.start}
-      </Button>
-    </ActionCardActions>
-  );
-}
-
-/** All it needs is answered: what it does alone, and Start night. */
-export function NightReady({ id, now }: { id: string; now: Overnight | null }) {
-  const shown = now?.state === "ready";
-  return (
-    <RailItem variant="decision" label={N.beforeYouGo} shown={shown}>
-      <div className="flex flex-col gap-1 px-4 pt-4">
-        <p className="text-sm font-medium">{N.ready}</p>
-        {now?.words && <p className="text-label text-muted-foreground">{now.words}</p>}
-      </div>
-      <StartNight id={id} label={N.awake(MAC)} />
-    </RailItem>
-  );
-}
-
-/** What a look in at night says, on the rail: how long, how far, and the way back. */
+/** What a look in at night says, on the rail: how long, at what step, and the way back. */
 export function OvernightStrip({ id, now }: { id: string; now: Overnight | null }) {
   const night = now?.state === "night" ? now : null;
   const tick = useSecond(night !== null);
@@ -87,7 +59,7 @@ export function OvernightStrip({ id, now }: { id: string; now: Overnight | null 
         <Moon className="moonlit size-icon-md shrink-0" />
         <span className="min-w-0 flex-1 truncate">
           {night?.since ? `${duration(tick - night.since)} in` : N.pill}
-          <span className="text-muted-foreground">{night ? nightProgress(night) : ""}</span>
+          <span className="text-muted-foreground">{night ? nightStep(night) : ""}</span>
         </span>
         <Button size="xs" variant="soft" onClick={() => overnight(id, "off")}>
           {N.imBack}

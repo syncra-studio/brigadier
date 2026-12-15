@@ -191,7 +191,7 @@ pub(super) fn heads(data: &Path, wid: &str) -> (Value, Value) {
 }
 
 /// The commits a session is at, by repository as `heads`; without a worktree, its folder's.
-pub(crate) fn at(data: &Path, id: &str) -> Value {
+fn at(data: &Path, id: &str) -> Value {
     let heads = heads(data, id).0;
     if heads.as_object().is_some_and(|h| !h.is_empty()) {
         return heads;
@@ -283,13 +283,13 @@ pub(crate) fn plan(
     };
     if of == "session" {
         let spec = core::load(data, me).map_err(|e| refuse(&e.to_string()))?;
-        // A night's task is its words and done list as the user agreed them, not the lead's [D3026].
+        // A night's task is its done list as the user agreed it, not the lead's [D3026].
         let o = core::overnight::load(&spec.dir);
         let night = (o.night() && !o.items.is_empty()).then(|| {
             let list = (o.items.iter().enumerate())
                 .map(|(i, it)| format!("\n{}. {}", i + 1, it.title))
                 .collect::<String>();
-            format!("{}\n\nIts done list:{list}", o.words.trim())
+            format!("Its done list:{list}")
         });
         let task = link(data, me).map(|l| l.brief).or(night);
         if task.is_none() && given.is_empty() {

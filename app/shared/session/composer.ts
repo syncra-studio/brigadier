@@ -226,22 +226,18 @@ export function kindOf(name: string, mime: string): string {
 
 export { baseName } from "../files";
 
-/** Overnight's pill, rail and Start night. */
+/** Overnight's pill and rail, and the last questions before it. */
 export const NIGHT_WORDS = {
   pill: "Overnight",
-  on: "Overnight: it asks what it needs, then finishes the job while you’re away",
+  on: "Overnight: it asks what it needs, then finishes the job on Full access while you’re away",
   off: "Turn Overnight off",
   back: "I’m back: end the night",
   imBack: "I’m back",
-  start: "Start night",
-  startNow: "Or start now: it picks what you skip and tells you in the morning",
-  // The phone doesn't know its computer's system: the Mac's words there.
-  awake: (mac = true) => (mac ? "This Mac stays awake" : "This computer stays awake"),
   beforeYouGo: "Before you go",
-  ready: "That’s all I need",
+  starts: "The night starts once you answer. What you skip, it decides.",
 } as const;
 
-export type NightAct = "on" | "start" | "off";
+export type NightAct = "on" | "off";
 type Taken = { op: string; act: NightAct; at: number };
 /** Each session's last Overnight act, by its op id, till the row's `overnight_op` reaches it [D30]. */
 export const nightActs = store<ReadonlyMap<string, Taken>>(new Map());
@@ -255,13 +251,12 @@ export function putNightAct(id: string, entry: Taken | null): void {
 export function nightShown(now: Overnight | null, mine: Taken | undefined, landed: boolean): Overnight | null {
   if (!mine || landed) return now;
   if (mine.act === "off") return null;
-  if (mine.act === "start") return { ...now, state: "night", since: mine.at };
   return { ...now, state: "asking" };
 }
 
 /** The field's words while Overnight is on; `asked`: its turn's questions are there already, waiting or answered. */
 export const nightPlaceholder = (now: Overnight | null, busy: boolean, asked: boolean) =>
-  now === null ? undefined : now.state === "night" ? "Working until you’re back" : now.state === "asking" && busy && !asked ? "It asks its last questions next" : "Anything else before you go?";
+  now === null ? undefined : now.state === "night" ? "Working while you’re away" : now.state === "asking" && busy && !asked ? "It asks its last questions next" : "Anything else before you go?";
 
-/** The night strip's progress after its time: " · 2 of 5 parts done", " · 3 decided for you". */
-export const nightProgress = (night: Pick<Overnight, "total" | "done" | "decided">) => `${night.total ? ` · ${night.done ?? 0} of ${night.total} parts done` : ""}${night.decided ? ` · ${night.decided} decided for you` : ""}`;
+/** The night strip's step after its time, its agent's own work aside. */
+export const nightStep = ({ step }: Overnight) => (step === "try" ? " · trying it out" : step === "fix" ? " · fixing what that found" : "");
