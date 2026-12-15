@@ -4,6 +4,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
+import { answerWith } from "../../cards/kept";
 import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
@@ -94,14 +95,15 @@ function attachmentId(url: string | null | undefined): string | null {
   return parts[0] === "attachment" && parts[2] ? parts[2] : null;
 }
 
-/** Build's message, sent plainly: never the answer to a question waiting on its card, which stays open. Its refusal, or null. */
-export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): Promise<string | null> {
-  const args = ["mockup", owner, "send", buildOptionMessage(mockup, option), "--cid", crypto.randomUUID()];
-  return forMac().run(args).then((reply) => (reply.ok ? null : String(reply.message ?? reply.error)));
+/** Build's message: the answer to the question card waiting, with what's already picked on it, else sent as any other. */
+export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): void {
+  const { run, sends } = forMac();
+  const message = buildOptionMessage(mockup, option);
+  const plain = () => void sends.sendMessage(run, owner, message);
+  if (!answerWith(owner, message, plain)) plain();
 }
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const [error, setError] = useState<string | null>(null);
   const mockup = item.mockup;
   if (!mockup) {
     if (!item.text) return null;
@@ -115,9 +117,7 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
   const owner = thread.get()?.id;
   const build = (key: string) => {
     const opt = mockup.items.find((each) => each.key === key);
-    if (!owner || !opt) return;
-    setError(null);
-    void sendBuild(owner, mockup, opt).then(setError);
+    if (owner && opt) sendBuild(owner, mockup, opt);
   };
   return (
     <View style={st.mockupCard}>
@@ -154,7 +154,6 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
           );
         })}
       </View>
-      <ErrorLine error={error} />
     </View>
   );
 }

@@ -12,19 +12,16 @@ mod route;
 mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
-use record::{RECORDING, desktop, finish};
-pub(super) use record::{recording, save};
+pub(super) use record::{recording, stop_for_shutdown};
 pub(super) use route::{place, stop as stop_route};
 use serde_json::{Value, json};
 pub(super) use set::set;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-/// Screenshots one at a time, so two at once can't both take the same free name on the Desktop.
-static SHOTS: Mutex<()> = Mutex::new(());
 /// Android's three animation scales before Slow animations, put back when it's turned off.
 static SCALES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 const SCALE_KEYS: [&str; 3] = [
@@ -47,14 +44,19 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Err(e) => return json!({"ok": false, "error": e}),
     };
     let what = req["control"].as_str().unwrap_or("");
+    let start = what == "record" && req["value"] == true;
     if !d.booted {
         if what == "shutdown" {
+            stop_for_shutdown(&d.udid);
             return json!({"ok": true});
         }
-        // It went off while recording: what was recorded is saved, or said to be lost.
-        if what == "record" && req["value"] == false {
-            return match finish(&d) {
-                Ok(v) => v,
+        // If a device went off while recording, still finalize and clean up its recording slot.
+        if what == "record" && !start {
+            return match record::finish(&d) {
+                Ok(mut v) => {
+                    v["ok"] = true.into();
+                    v
+                }
                 Err(e) => json!({"ok": false, "error": e}),
             };
         }
@@ -63,25 +65,12 @@ pub fn control(data: &Path, req: &Value) -> Value {
     if let Some(done) = super::tools::control(data, &d, what, req) {
         return done;
     }
-    let start = what == "record" && req["value"] == true;
-    if start {
-        // Taken under one lock, so two views starting at once start one recorder; it's replaced as it starts.
-        let mut all = lock(&RECORDING);
-        let all = all.get_or_insert_default();
-        if all.contains_key(&d.udid) {
-            return json!({"ok": false, "error": "This device is already recording."});
-        }
-        all.insert(d.udid.clone(), (None, PathBuf::new(), SystemTime::now()));
+    if start && let Err(e) = record::start_slot(&d.udid) {
+        return json!({"ok": false, "error": e});
     }
-    // A Stop pressed while the recorder still starts waits for it (up to 30 s), so it isn't lost.
-    let starting = || (lock(&RECORDING).as_ref()?.get(&d.udid)).map(|r| r.1.as_os_str().is_empty());
-    for _ in 0..300 {
-        if what != "record" || start || starting() != Some(true) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+    if what == "record" && !start {
+        record::wait_starting(&d.udid);
     }
-    let _one = (what == "screenshot").then(|| lock(&SHOTS));
     // Every device condition, the agents' `sim set` too: `what` and its words (set.rs).
     let mut words: Vec<String> = match &req["value"] {
         Value::Array(v) => v
@@ -124,7 +113,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
         _ => ios(data, &d, what, req),
     };
     if start && done.is_err() {
-        lock(&RECORDING).get_or_insert_default().remove(&d.udid);
+        record::clear_slot(&d.udid);
     }
     if what == "shutdown" && done.is_ok() {
         super::records::unbooted(data, &d.udid);
@@ -215,12 +204,15 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             }
         }
         "screenshot" => {
-            let file = desktop("Screenshot", &d.name, "png");
-            ran(&["io", udid, "screenshot", &file.to_string_lossy()])?;
+            let file = record::desktop("Screenshot", &d.name, "png", true);
+            if let Err(e) = ran(&["io", udid, "screenshot", &file.to_string_lossy()]) {
+                let _ = std::fs::remove_file(&file);
+                return Err(e);
+            }
             Ok(json!({"path": file}))
         }
         "record" if req["value"] == true => record::ios(d),
-        "record" => finish(d),
+        "record" => record::finish(d),
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
     }
@@ -349,12 +341,15 @@ fn droid(
         "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
         "setClipboard" => grpc("setClipboard").map(|_| json!({})),
         "screenshot" => {
-            let file = desktop("Screenshot", &d.name, "png");
-            android::screenshot(serial, &file.to_string_lossy())?;
+            let file = record::desktop("Screenshot", &d.name, "png", true);
+            if let Err(e) = android::screenshot(serial, &file.to_string_lossy()) {
+                let _ = std::fs::remove_file(&file);
+                return Err(e);
+            }
             Ok(json!({"path": file}))
         }
         "record" if req["value"] == true => record::droid(serial, d),
-        "record" => finish(d),
+        "record" => record::finish(d),
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),
     }

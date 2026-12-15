@@ -17,8 +17,9 @@ import { ROW } from "../components/thread/activity-row";
 import { ArrowUpRight, Check, ImageSquare } from "../icons";
 import { Grid } from "../icons/tab";
 import { showToast } from "../components/toast";
-import { failure } from "../../../shared/session/run";
 import { daemonRun } from "../session/composer";
+import { answerWith, openQuestion } from "../session/decisions";
+import { sendMessage } from "../session/sent";
 import { openTab } from "../shell/tab-store";
 import { rememberMockup } from "./store";
 
@@ -94,13 +95,19 @@ function OptionThumb({
   );
 }
 
-/** Inline mockup card rendered directly in the thread (or a quiet text line for legacy logs). */
-/** Build's message, sent plainly: never the answer to a question waiting on its card, which stays open. */
+/** Build's message: the answer to a question waiting on its card, keeping any given there; else, or the card closed meanwhile, a plain send. */
 export function sendBuild(owner: string, mockup: Mockup, option: MockupOption) {
   const text = buildOptionMessage(mockup, option);
-  void daemonRun(["mockup", owner, "send", text, "--cid", crypto.randomUUID()]).then((reply) => reply.ok || showToast(failure(reply), { tone: "error" }));
+  const fallback = () => void sendMessage(daemonRun, owner, text);
+  const refused = (error: string) => {
+    const card = openQuestion(owner);
+    if (card) card.show();
+    else showToast(error, { tone: "error" });
+  };
+  if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] }, refused, { any: true, onStale: fallback })) fallback();
 }
 
+/** Inline mockup card rendered directly in the thread (or a quiet text line for legacy logs). */
 export function MockupCard({
   mockup,
   text,

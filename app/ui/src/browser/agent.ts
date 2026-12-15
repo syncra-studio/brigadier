@@ -46,7 +46,7 @@ export function installBrowserAgent(): void {
       return closeGoneAgentTabs(call.driver);
     }
     // Offscreen thumbnail capture of an HTML mockup: main's, no tab and no hold.
-    if (call.op.op === "check") return void window.brigadierShell.checkMockup(String(call.op.url), call.op.viewport === "mobile" ? "mobile" : "desktop").catch((error) => ({ ok: false, blank: true, errors: [messageOf(error)], png: null })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
+    if (call.op.op === "check") return void window.brigadierShell.checkMockup(String(call.op.url), call.op.viewport === "mobile" ? "mobile" : "desktop").catch((error) => ({ ok: false, blank: true, fatal: [messageOf(error)], errors: [], png: null })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
     if (call.op.op === "audit") return void window.brigadierShell.auditPage(call.op).catch((error) => ({ result: "failed", message: messageOf(error) })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
     cancelAgentTabCleanup(call.driver);
@@ -267,7 +267,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const leaves = tab.given && ["navigate", "go", "close"].includes(op.op) ? unapproved(tab.id, op, "leave") : null;
   if (leaves) return leaves;
   if (!users && op.op !== "close") {
-    agentDoing(tab.id, DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null));
+    const doing = DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null);
+    if (doing) agentDoing(tab.id, doing);
     await agentDrive(tab.id, true);
   }
   // A tab another works is only read: not scrolled for a picture of a part out of view.

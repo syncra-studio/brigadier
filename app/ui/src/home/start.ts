@@ -75,7 +75,7 @@ const REVIEW_DRAFT = `${HOME_DRAFT}:review`;
 /** Where a draft's words and tabs are kept: each project has one, and Chats one. */
 export const draftKey = (d: Pick<HomeDraft, "project" | "review"> = draft.get()) => (d.review ? REVIEW_DRAFT : d.project ? `${HOME_DRAFT}:${d.project}` : HOME_DRAFT);
 const draft = store<HomeDraft>({ ...FRESH, project: localStorage.getItem(LAST) || null });
-setHomeTabs(draft.get().project);
+queueMicrotask(() => setHomeTabs(draft.get().project));
 export const useHomeDraft = draft.use;
 // Each draft as it was left, by its key.
 const kept = new Map<string, HomeDraft>();

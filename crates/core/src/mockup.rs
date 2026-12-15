@@ -67,6 +67,12 @@ pub struct Mockup {
     pub viewport: Viewport,
     pub items: Vec<OptionItem>,
     pub at: u64,
+    /// The worker that drew it, whose dev server stays up while it's unpicked or open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
+    /// The folder of the pages its live options render.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixtures: Option<String>,
 }
 
 impl Mockup {

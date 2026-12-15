@@ -44,8 +44,8 @@ const listeners = new Set<() => void>();
 export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 /** Every live Device view's handler, each taking only its own `sim` watch's pushes (shared/device.ts SimPush). */
 export const simHandlers = new Set<(frame: Record<string, any>) => void>();
-let onGit: ((frame: Record<string, any>) => void) | undefined;
-let onBrowser: ((call: Record<string, any>) => void) | undefined;
+var onGit: ((frame: Record<string, any>) => void) | undefined;
+var onBrowser: ((call: Record<string, any>) => void) | undefined;
 let browserChat = "";
 
 /** The open thread's request: what the view shows beside the rows (loading, not found, an error). */

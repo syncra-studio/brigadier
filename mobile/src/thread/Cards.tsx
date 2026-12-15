@@ -7,6 +7,7 @@ import { ChevronDown, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Que
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
 import { answering, begin, forget, send, settle } from "../cards/answers";
+import { FRESH, type Kept, kept, keptKey, markedLabels, openCards, picks, restored, sendAnswers } from "../cards/kept";
 import { haptic } from "../haptics";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
@@ -60,8 +61,16 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const approvalKeys = shownApprovals.map((card) => `${card.session ?? session}:${card.id}`);
   const questionHidden = questionIds.length > 0 && questionIds.every((each) => hidden.has(each));
   const approvalHidden = approvalKeys.length > 0 && approvalKeys.every((each) => hidden.has(each));
+  // Build's message goes in the card shown, else in the first that can take words.
+  const open = [question.card, ...shownQuestions].find((card) => card && !card.held && listed.has(card.id));
+  useEffect(() => {
+    if (!open) return;
+    const card = { question: open, show: () => (question.show(shownQuestions.indexOf(open)), hide(questionIds, false)) };
+    openCards.set(session, card);
+    return () => void (openCards.get(session) === card && openCards.delete(session));
+  });
   const items = question.card?.items.length ?? 0;
-  const itemAt = question.card ? Math.min(kept.get(`${session}\n${question.card.id}`)?.at ?? 0, items - 1) : 0;
+  const itemAt = question.card ? Math.min(kept.get(keptKey(session, question.card))?.at ?? 0, items - 1) : 0;
   const bars = [
     questionHidden ? <HiddenCard key="question" icon={QuestionMarkCircle} label={["Question", items > 1 ? `${itemAt + 1} of ${items}` : "", "Tap to answer"].filter(Boolean).join(" · ")} onPress={() => hide(questionIds, false)} /> : null,
     approvalHidden ? <HiddenCard key="approval" icon={ICONS[approval.card!.action] ?? Key} label={["Approval needed", shownApprovals.length > 1 ? `${approval.at + 1} of ${shownApprovals.length}` : "", "Tap to review"].filter(Boolean).join(" · ")} onPress={() => hide(approvalKeys, false)} /> : null,
@@ -260,11 +269,6 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
   );
 }
 
-// Where the user is on a question card, kept outside it so leaving the thread and coming back finds it as it was:
-// an answer per question (undefined still open, null skipped).
-type Kept = { at: number; answers: (Given | undefined)[]; marked: number[]; typed: string };
-const kept = new Map<string, Kept>();
-const FRESH: Kept = { at: 0, answers: [], marked: [], typed: "" };
 /** How long a picked answer shows its checkmark before advancing, as the desktop's. */
 const COMMIT_MS = 300;
 
@@ -275,14 +279,14 @@ const COMMIT_MS = 300;
 function QuestionCard({ question, session, error, onDismiss, onHide }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void; onHide: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const stackFooter = fontScale >= 1.3 || width < 340;
-  const key = `${session}\n${question.id}`;
+  const key = keptKey(session, question);
   const [state, setState] = useState<Kept>(() => kept.get(key) ?? FRESH);
   const [chosen, setChosen] = useState<number | null>(null);
   const [picked, setOther] = useState<string | null>(null);
   // A pick's mark, before it answers: while it waits, nothing else answers or moves the card.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<(given: string) => void>(() => {});
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  useEffect(() => () => void (timer.current && (clearTimeout(timer.current), picks.delete(key))), []);
   const keep = (next: Kept) => {
     kept.set(key, next);
     setState(next);
@@ -294,11 +298,8 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   const other = picked ?? item.field ?? null;
   const go = (answers: (Given | undefined)[]) => {
     if (timer.current) return;
-    // Kept until the Mac takes it: a refused round comes back as it was sent.
     keep({ ...state, answers });
-    void send(session, question, ["answer", session, question.id, "--answers", JSON.stringify(answers.map((each) => each ?? null))]).then(() => {
-      if (answering.get().get(session)?.get(question.id)?.error === undefined) kept.delete(key);
-    });
+    void sendAnswers(session, question, answers);
   };
   const answer = (given: Given, picked = false) => {
     if (timer.current && !picked) return;
@@ -319,10 +320,11 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
     if (item.options[n]!.field) return setOther(item.options[n]!.field!);
     setChosen(n);
     const label = item.options[n]!.label;
+    picks.set(key, label);
     timer.current = setTimeout(() => {
       timer.current = null;
       setChosen(null);
-      latest.current(label);
+      if (picks.delete(key)) latest.current(label);
     }, COMMIT_MS);
   };
   // The timer answers with the card as it is then, not as it was when picked.
@@ -406,7 +408,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
             variant={ready ? "default" : "secondary"}
             size="card"
             disabled={question.held && !ready}
-            onPress={() => (!question.held || ready) && answer(typed ? (question.held ? { parts: [typed], attachmentIds: [] } : typed) : state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null)}
+            onPress={() => (!question.held || ready) && answer(typed ? (question.held ? { parts: [typed], attachmentIds: [] } : typed) : markedLabels(item, state.marked))}
           />
         </View>
       ) : null}
@@ -422,16 +424,6 @@ function Shot({ shot, label }: { shot?: string | null; label: string }) {
   const [, owner, id] = /^\/attachment\/([^/?#]+)\/([^/?#]+)/.exec(shot ?? "") ?? [];
   if (!owner || !id) return null;
   return <ThreadImage owner={decodeURIComponent(owner)} attachment={decodeURIComponent(id)} label={label} style={st.shot} />;
-}
-
-/** A question gone back to shows its answer as given: its marks, or its own words (a picked single answer shows as words too, so Next keeps it). */
-function restored(item: PendingQuestion["items"][number], given: Given): { marked: number[]; typed: string } {
-  if (given === null) return { marked: [], typed: "" };
-  if (typeof given !== "string") return { marked: [], typed: given.parts.filter((part) => typeof part === "string").join("") };
-  const labels = item.options.map((option) => option.label);
-  const marks = item.multiSelect ? given.split(", ").map((label) => labels.indexOf(label)) : [];
-  if (marks.length && marks.every((m) => m >= 0)) return { marked: marks, typed: "" };
-  return { marked: [], typed: given };
 }
 
 const st = StyleSheet.create({

@@ -1,5 +1,5 @@
 // A question card's answers kept outside it, as they stand, and what puts words in it from elsewhere.
-import { type Given, type PendingQuestion, type QuestionItem } from "../../../../shared/cards";
+import { type Given, type PendingQuestion, type QuestionItem, withMessage as withWords } from "../../../../shared/cards";
 import { dropTiles, filedInto, forgetTiles, tilesOf } from "../../session/files";
 import { cardKey, forgetCards } from "./decision-parts";
 import { type Draft, isEmpty, plainText } from "./draft";
@@ -58,21 +58,10 @@ export function standing(session: string, { id, items, held }: PendingQuestion):
   return items.map((item, at) => current(session, key, item, kept, at, held));
 }
 
-const joined = (one: Given, two: Given): Given => {
-  if (one === null || two === null) return one ?? two;
-  if (typeof one === "string" && typeof two === "string") return `${one}\n\n${two}`;
-  const [a, b] = [one, two].map((each) => (typeof each === "string" ? { parts: [each], attachmentIds: [] } : each)) as [Draft, Draft];
-  return { parts: [...a.parts, "\n\n", ...b.parts], attachmentIds: [...a.attachmentIds, ...b.attachmentIds] };
-};
-/** The round as it stands with `message` (a message sent while the card waits) in its open question: the one shown if
- * still open, else the first open one, else after the shown one's answer. */
+/** The round as it stands with `message` (a message sent while the card waits) in its open question. */
 export function withMessage(session: string, question: PendingQuestion, message: Draft): Given[] {
-  const all = standing(session, question);
   const { page, answers } = keptCards.get(cardKey(session, question.id)) ?? FRESH;
-  const at = Math.min(page, question.items.length - 1);
-  const open = question.items.findIndex((_, index) => answers[index] === undefined);
-  const slot = answers[at] === undefined || open < 0 ? at : open;
-  return put(all, slot, joined(all[slot] ?? null, asGiven(message)));
+  return withWords(standing(session, question), answers, Math.min(page, question.items.length - 1), asGiven(message));
 }
 
 /** A card answered: what was kept for it goes. */

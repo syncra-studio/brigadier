@@ -146,13 +146,20 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
   };
 }
 
-/** Sends an answer through Rust (`brigadier answer`); the promise fails with a refusal's words, after the card was already hidden. */
-function send(run: Runner, session: string, answer: Answer): Promise<void> {
+/**
+ * Sends an answer through Rust (`brigadier answer`); the promise fails with a refusal's words, after the card was already
+ * hidden. With `onStale`, one the card closed before it could take goes there instead, and the card stays gone.
+ */
+function send(run: Runner, session: string, answer: Answer, onStale?: () => void): Promise<void> {
   const { request, decision, reason, answers } = answer;
   setAnswer(session, request.id, answer);
   const args = answers ? ["--answers", JSON.stringify(answers)] : [decision!, ...(reason ? ["--reason", reason] : [])];
   return run(["answer", session, request.id, ...args]).then((reply) => {
     if (reply.ok) return setAnswer(session, request.id, { ...answer, state: reply.result === "delivered" ? "delivered" : "logged" });
+    if (onStale && ((reply.error === "not_pending" && reply.why !== "uncertain") || reply.error === "not_running")) {
+      setAnswer(session, request.id, undefined);
+      return onStale();
+    }
     const error = refusalWords(reply);
     // A held worker's card drawn again (its model filled): the refusal shows on the new card, the old id gone [C22].
     if (typeof reply.request === "string" && reply.request !== request.id) {
@@ -171,11 +178,18 @@ export const openQuestion = (session: string) => openCards.get(session) ?? null;
 /**
  * A message sent while the open card has answers given on it goes as that card's answer, in its open question, so they
  * aren't lost; a plain send would end the card with the message alone. Whether it went so; refused, `onRefused`.
+ * `any`: also a card with no answers given yet. `onStale`: the card closed first, so the message answered nothing.
  */
-export function answerWith(run: Runner, session: string, message: Draft, onRefused?: (error: string) => void): boolean {
+export function answerWith(
+  run: Runner,
+  session: string,
+  message: Draft,
+  onRefused?: (error: string) => void,
+  options?: { any?: boolean; onStale?: () => void },
+): boolean {
   const question = openCards.get(session)?.question;
-  if (!question || !standing(session, question).some((given) => given !== null)) return false;
-  void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }).then(
+  if (!question || (!options?.any && !standing(session, question).some((given) => given !== null))) return false;
+  void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }, options?.onStale).then(
     () => forgetCard(session, question),
     (cause: Error) => onRefused?.(cause.message),
   );

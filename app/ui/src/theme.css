@@ -1281,6 +1281,15 @@
   left: calc(attr(data-x type(<number>), 0) * 100%);
   top: calc(attr(data-y type(<number>), 0) * 100cqw);
 }
+/* A mockup's live page, laid out at its saved picture's size and drawn to fill `device-point-plane`'s box in
+   `device-pips` (mockup/tab.tsx). */
+@utility mockup-page {
+  width: attr(data-width px, 100%);
+  height: attr(data-height px, 100%);
+  max-width: none;
+  transform-origin: 0 0;
+  scale: min(tan(atan2(100cqw, attr(data-width px, 1px))), tan(atan2(100cqh, attr(data-height px, 1px))));
+}
 /* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
    at most 62vh tall: the field and Send stay in view under it. */
 @utility feedback-shot {
@@ -3953,8 +3962,8 @@
     padding: 5px 6px 5px 12px;
     border-radius: var(--radius-capsule);
     background: color-mix(in oklab, var(--color-popover) 84%, transparent);
-    backdrop-filter: var(--blur-material);
-    -webkit-backdrop-filter: var(--blur-material);
+    backdrop-filter: blur(var(--blur-material));
+    -webkit-backdrop-filter: blur(var(--blur-material));
     color: var(--color-foreground);
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--group, var(--color-group-orange)) 42%, transparent),
@@ -4058,6 +4067,7 @@
   align-items: flex-start;
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+  will-change: transform;
   transition: left 200ms ease-out, top 200ms ease-out;
   & svg {
     width: 20px;

@@ -15,6 +15,12 @@ pub struct PngCheck {
     pub width: u32,
     pub height: u32,
     pub blank: bool,
+    /// Every pixel is exactly one color; a nearly empty page with one line of text isn't.
+    #[serde(default)]
+    pub solid: bool,
+    /// Valid PNG whose unpacked pixels exceed `MAX_INFLATE`, so pixels weren't checked.
+    #[serde(default)]
+    pub too_large: bool,
     pub sha256: String,
     pub reason: Option<String>,
 }
@@ -33,6 +39,7 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
     let mut idat: Vec<u8> = vec![];
     let mut pos = 8usize;
     let mut saw_ihdr = false;
+    let mut saw_iend = false;
     while pos + 12 <= bytes.len() {
         let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
         let kind = &bytes[pos + 4..pos + 8];
@@ -52,7 +59,10 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
                 palette = chunk.as_chunks::<3>().0.to_vec();
             }
             b"IDAT" => idat.extend_from_slice(chunk),
-            b"IEND" => break,
+            b"IEND" => {
+                saw_iend = true;
+                break;
+            }
             _ => {}
         }
         pos = end + 4;
@@ -60,9 +70,26 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
     if !saw_ihdr || width == 0 || height == 0 || idat.is_empty() {
         return fail(sha256, "PNG missing image dimensions or pixel data");
     }
-    let Ok(raw) = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&idat, MAX_INFLATE)
-    else {
-        return fail(sha256, "corrupt PNG pixel stream");
+    let raw = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&idat, MAX_INFLATE) {
+        Ok(raw) => raw,
+        Err(e)
+            if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput
+                && saw_iend
+                && expected_bytes_upper(width, height, depth, color, interlace)
+                    > MAX_INFLATE as u64 =>
+        {
+            return PngCheck {
+                valid: false,
+                width,
+                height,
+                blank: true,
+                solid: true,
+                too_large: true,
+                sha256,
+                reason: Some("PNG is too large to check".into()),
+            };
+        }
+        Err(_) => return fail(sha256, "corrupt PNG pixel stream"),
     };
     if interlace != 0 || depth != 8 {
         // Rare interlaced/non-8-bit PNG: still valid if decompressed, treat uniform bytes as blank.
@@ -72,6 +99,8 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
             width,
             height,
             blank: same,
+            solid: same,
+            too_large: false,
             sha256,
             reason: same.then(|| "screenshot is blank or single-color".into()),
         };
@@ -90,14 +119,27 @@ pub fn inspect(bytes: &[u8]) -> PngCheck {
     if raw.len() < row_bytes * (height as usize) {
         return fail(sha256, "truncated PNG scanlines");
     }
-    let blank = is_uniform(&raw, width as usize, height as usize, bpp, color, &palette);
+    let (blank, solid) = uniform(&raw, width as usize, height as usize, bpp, color, &palette);
     PngCheck {
         valid: true,
         width,
         height,
         blank,
+        solid,
+        too_large: false,
         sha256,
         reason: blank.then(|| "screenshot is blank or single-color".into()),
+    }
+}
+
+fn expected_bytes_upper(width: u32, height: u32, depth: u8, color: u8, interlace: u8) -> u64 {
+    let (w, h) = (u64::from(width), u64::from(height));
+    match (depth, color, interlace) {
+        (8, 0 | 3, 0) => (w + 1).saturating_mul(h),
+        (8, 4, 0) => (w * 2 + 1).saturating_mul(h),
+        (8, 2, 0) => (w * 3 + 1).saturating_mul(h),
+        (8, 6, 0) => (w * 4 + 1).saturating_mul(h),
+        _ => (w * 8 + 7).saturating_mul(h),
     }
 }
 
@@ -105,21 +147,29 @@ fn fail(sha256: String, msg: &str) -> PngCheck {
     PngCheck {
         valid: false,
         blank: true,
+        solid: true,
         sha256,
         reason: Some(msg.into()),
         ..PngCheck::default()
     }
 }
 
-/// Unfilters scanlines on the fly and checks whether >= 99.5% of sampled pixels match a single color.
-fn is_uniform(
+/// Whether two pixels look the same: within 8 in all, or both see-through.
+fn near(p: [u8; 4], q: [u8; 4]) -> bool {
+    let diff: u16 = (0..4).map(|i| u16::from(p[i].abs_diff(q[i]))).sum();
+    diff <= 8 || (p[3] < 8 && q[3] < 8)
+}
+
+/// Unfilters scanlines on the fly: whether >= 99.5% of sampled pixels match a single color, and
+/// whether every pixel is exactly the first, or all are fully see-through.
+fn uniform(
     raw: &[u8],
     width: usize,
     height: usize,
     bpp: usize,
     color: u8,
     palette: &[[u8; 3]],
-) -> bool {
+) -> (bool, bool) {
     let stride = width * bpp;
     let row_bytes = stride + 1;
     let mut prev = vec![0u8; stride];
@@ -127,11 +177,19 @@ fn is_uniform(
     let step_y = (height / GRID).max(1);
     let step_x = (width / GRID).max(1);
     let mut samples: Vec<[u8; 4]> = Vec::with_capacity(GRID * GRID);
+    let mut first = None;
+    let mut solid = true;
     for y in 0..height {
         let off = y * row_bytes;
         let filter = raw[off];
         let src = &raw[off + 1..off + 1 + stride];
         unfilter(filter, src, &prev, &mut curr, bpp);
+        if solid {
+            let first = *first.get_or_insert_with(|| pixel(&curr[..bpp], color, palette));
+            solid = (curr.chunks_exact(bpp))
+                .map(|p| pixel(p, color, palette))
+                .all(|p| p == first || (p[3] == 0 && first[3] == 0));
+        }
         if y % step_y == 0 {
             let mut x = 0;
             while x < width {
@@ -142,23 +200,10 @@ fn is_uniform(
         std::mem::swap(&mut prev, &mut curr);
     }
     let Some(&anchor) = samples.get(samples.len() / 2) else {
-        return true;
+        return (true, true);
     };
-    let same = samples
-        .iter()
-        .filter(|p| {
-            let alpha_diff = p[3].abs_diff(anchor[3]);
-            if p[3] < 8 && anchor[3] < 8 {
-                return true;
-            }
-            let rgb = u16::from(p[0].abs_diff(anchor[0]))
-                + u16::from(p[1].abs_diff(anchor[1]))
-                + u16::from(p[2].abs_diff(anchor[2]))
-                + u16::from(alpha_diff);
-            rgb <= 8
-        })
-        .count();
-    same * 1000 >= samples.len() * 995
+    let same = samples.iter().filter(|p| near(**p, anchor)).count();
+    (same * 1000 >= samples.len() * 995, solid)
 }
 
 fn pixel(p: &[u8], color: u8, palette: &[[u8; 3]]) -> [u8; 4] {

@@ -11,7 +11,7 @@ import { DropdownMenuShortcut } from "../components/menu";
 import { showToast } from "../components/toast";
 import { ArrowUpRight, Copy, Download, FolderOpen, Play, X } from "../icons";
 import { Trash } from "../icons/thread";
-import { MAC } from "./menus";
+import { MAC, SURFACE } from "./menus";
 
 /*
  * The capture thumbnail (D131), as Simulator's after ⌘S: a screenshot or recording just saved to the Desktop rests at
@@ -41,19 +41,17 @@ function leave(id: number): void {
 }
 
 /** The device's thumbnails over its view's lower right, newest in front. */
-export function Captures({ device }: { device: string }) {
+export function Captures({ device, className = "end-3 bottom-3" }: { device: string; className?: string }) {
   const all = useSyncExternalStore(captures.subscribe, captures.get).filter((each) => each.device === device);
   // The pointer on one, or its menu open, keeps them all. React counts the menu's portal as inside, so leaving into
   // it was never heard: the pointer is read from the DOM's over and out instead.
   const [hover, setHover] = useState(false);
   const [menu, setMenu] = useState(false);
-  const held = hover || menu;
+  const held = all.length > 0 && (hover || menu);
   const newest = all.at(-1)?.id;
-  // A thumbnail trashed under the pointer, or with its menu open, never hears it leave.
-  if (!all.length && held) {
-    setHover(false);
-    setMenu(false);
-  }
+  useEffect(() => {
+    if (!all.length) (setHover(false), setMenu(false));
+  }, [all.length]);
   useEffect(() => {
     if (held || newest === undefined) return;
     const timer = setTimeout(() => captures.get().forEach((each) => each.device === device && leave(each.id)), SHOWN_MS);
@@ -63,7 +61,7 @@ export function Captures({ device }: { device: string }) {
   const shown = all.slice(-3);
   return (
     <div
-      className="absolute end-3 bottom-3 z-10 grid"
+      className={cx("absolute z-10 grid", className)}
       onPointerOver={(event) => setHover(event.currentTarget.contains(event.target as Node))}
       onPointerOut={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setHover(false)}
     >
@@ -132,7 +130,7 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
         >
           {video ? (
             <>
-              <video src={`${capture.url}#t=0.1`} muted playsInline preload="metadata" className="block max-h-40 max-w-24" />
+              <video src={`${capture.url}#t=0.1`} muted playsInline preload="auto" className="block max-h-40 max-w-24" />
               <Play className="absolute inset-0 m-auto size-7 text-white drop-shadow" />
               <span className="absolute end-1 bottom-1 rounded-badge bg-image-viewer px-1 font-mono text-2xs font-semibold text-white">{length(capture.seconds ?? 0)}</span>
             </>
@@ -141,7 +139,7 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
           )}
         </ContextMenuTrigger>
         {/* Beside the thumbnail, not over it at the pointer (owner, D131 review). */}
-        <ContextMenuContent anchor={thumb} side="inline-start" align="end" sideOffset={8} className="min-w-44">
+        <ContextMenuContent anchor={thumb} side="inline-start" align="end" sideOffset={8} className={cx("min-w-44", SURFACE)}>
           <ContextMenuItem onClick={open}>
             {video ? <Play /> : <ArrowUpRight />}
             {W.open}
@@ -192,5 +190,5 @@ export function Elapsed({ since }: { since: number }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className="ps-0.5 pe-2 font-mono text-xs tabular-nums">{length(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
+  return <span className="font-mono text-xs tabular-nums">{length(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
 }

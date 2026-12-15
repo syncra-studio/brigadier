@@ -118,8 +118,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     const again = setInterval(list, booting ? 1000 : leasedElsewhere ? 3000 : 5000);
     return () => clearInterval(again);
   }, [leasedElsewhere, active, unwatched, daemon, booting, list]);
-  // It went off while recording, however it did: what was recorded is saved and shown, or said to be lost.
-  const cut = Boolean(device?.recording && !device.booted && !elsewhere);
+  // If a device shuts down unexpectedly while recording, finalize once from the active view.
+  const cut = Boolean(active && device?.recording && !device.booted && !elsewhere);
   useEffect(() => {
     if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : failed(reply.error), list()));
   }, [cut, device?.id, list]);
@@ -433,16 +433,20 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
           void clipboard().then((text) => control({ control: "setClipboard", text }, chord));
         },
         control: (each: Control, then?: () => void) =>
-          control(each, (reply) => {
-            if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
-            if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
-            // The volume as the device reads it after the press (control.rs).
-            if (each.control === "button") showToast(String(reply.text));
-          }, () => {
-            // Rust's word, even where it failed, so every view of the device shows it, however many come and go.
-            if (each.control === "record") list();
-            then?.();
-          }),
+          control(
+            each,
+            (reply) => {
+              if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
+              if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
+              // The volume as the device reads it after the press (control.rs).
+              if (each.control === "button") showToast(String(reply.text));
+            },
+            () => {
+              // Rust's word, so every view stays in sync even on error.
+              if (each.control === "record") list();
+              then?.();
+            },
+          ),
         conditions: () => new Promise((then) => control({ control: "conditions" }, (reply) => then(reply.names ?? []))),
         toggles: () => new Promise((then) => control({ control: "toggles" }, (reply) => then(reply.state ?? {}))),
         flags: (next: Partial<Flags>) => setFlags((was) => ({ ...was, ...next })),

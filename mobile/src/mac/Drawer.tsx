@@ -33,7 +33,14 @@ export const drawerWidth = (width: number) => Math.min(width * 0.82, 340);
 export function Pushed({ children }: { children: ReactNode }) {
   const progress = useDrawerProgress();
   const round = useAnimatedStyle(() => ({ borderRadius: interpolate(progress.value, [0, 1], [0, 40]), borderWidth: progress.value > 0 ? StyleSheet.hairlineWidth : 0 }));
-  return <Reanimated.View style={[st.page, round]}>{children}</Reanimated.View>;
+  const width = drawerWidth(useWindowDimensions().width);
+  return (
+    <>
+      {/* The drawer's ground goes on behind the rounded corners, mirrored so its colours meet at the drawer's edge. */}
+      <View style={[st.behind, { width }]}><ActiveSpaceGround /></View>
+      <Reanimated.View style={[st.page, round]}>{children}</Reanimated.View>
+    </>
+  );
 }
 
 export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: DrawerContentComponentProps & { paired: Paired; onConnect: (mac: Mac) => void; onForget: (mac: Mac) => void; onAdd: () => void }) {
@@ -129,5 +136,6 @@ const st = StyleSheet.create({
   dockItem: { alignItems: "center", gap: 6, width: 76 },
   dockRound: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
   dockLabel: { fontSize: 12, color: color.mutedForeground },
+  behind: { position: "absolute", top: 0, bottom: 0, left: 0, transform: [{ scaleX: -1 }] },
   page: { flex: 1, overflow: "hidden", backgroundColor: color.ground, borderColor: color.border },
 });

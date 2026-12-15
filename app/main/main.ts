@@ -14,7 +14,7 @@ import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
-import { captureFile, serveCaptures } from "./captures";
+import { captureFile, captureResponse, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
@@ -118,9 +118,9 @@ function serveUi(): void {
       return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
     if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
-      // A device's screenshot or recording on the Desktop; a video's player asks for parts of it.
+      // A device's screenshot or recording on the Desktop; serve ranges so <video> thumbnails seek cleanly.
       const file = captureFile(url.pathname);
-      return file ? net.fetch(pathToFileURL(file).toString(), { headers: request.headers }) : new Response(null, { status: 404 });
+      return file ? captureResponse(file, request) : new Response(null, { status: 404 });
     }
     if (url.host === APP_ID && url.pathname.startsWith("/note-image/")) {
       const file = await noteImage(dataDir, url.pathname);
@@ -171,8 +171,8 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     backgroundColor: hold ? introColours.clear : themeBackground,
     // Shown at its first paint, the launch screen, so an empty window never shows before it [D285].
     show: false,
-    // Clear for the intro and under native screens (screens.ts), which needs it transparent from birth: an opaque window
-    // isn't cleared between frames, so every shadow over a screen is drawn on top of its last and darkens.
+    // Clear for the intro and under native screens (screens.ts), which needs it transparent from birth: an opaque
+    // macOS window isn't cleared over alpha=0 holes between frames, so shadows darken and flicker on every repaint.
     ...(process.platform === "darwin" ? { transparent: true } : {}),
     titleBarStyle: "hidden",
     // The lights' centre is y + 7: this puts it on the titlebar's middle line (theme's --spacing-titlebar). The

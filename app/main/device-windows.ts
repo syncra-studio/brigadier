@@ -45,10 +45,10 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     height,
     minWidth: 260,
     minHeight: 420,
-    show: !behind,
+    show: false,
     title: kit.title,
     backgroundColor: kit.background,
-    // Clear under its native screen, as main.ts's window.
+    // Transparent from birth on macOS so native device screens clear between frames (screens.ts).
     ...(process.platform === "darwin" ? { transparent: true } : {}),
     titleBarStyle: "hidden",
     // The lights sit in the page's own header (device/window.tsx), on its middle line.
@@ -84,7 +84,11 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
   };
   window.on("moved", tell);
   window.on("resized", tell);
-  if (behind) window.once("ready-to-show", () => (window.showInactive(), window.blur()));
+  window.once("ready-to-show", () => {
+    if (window.isDestroyed()) return;
+    if (behind) (window.showInactive(), window.blur());
+    else window.show();
+  });
   void window.loadURL(pageOf(kit.origin, { device, session }));
 }
 
