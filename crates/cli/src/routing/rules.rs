@@ -3,6 +3,113 @@
 
 use super::*;
 
+/// The longest rule in the user's own words, and how many rules in all: every lead's standing text
+/// carries them.
+const RULE: usize = 300;
+const MOST: usize = 30;
+
+/// The saved rules: `{"never":"model",agent,model}`, `{"never":"above",effort,agent|null}`, or the
+/// user's own words, `{"custom"}`, which only the lead reads.
+pub(super) fn rules_of(saved: &Value) -> Vec<Value> {
+    saved["rules"].as_array().cloned().unwrap_or_default()
+}
+
+/// A new value's rules; left out, they stay as they are. One already saved isn't checked again.
+pub(super) fn checked(groups: &[Value], v: &Value, now: &Value) -> Result<Vec<Value>, String> {
+    let had = rules_of(now);
+    let Some(list) = v["rules"].as_array() else {
+        return Ok(had);
+    };
+    let mut out: Vec<Value> = vec![];
+    for r in list {
+        let r = match had.contains(r) {
+            true => r.clone(),
+            false => new_rule(groups, r)?,
+        };
+        if !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    if out.len() > MOST && out.len() > had.len() {
+        return Err(format!("You can have up to {MOST} rules."));
+    }
+    Ok(out)
+}
+
+fn new_rule(groups: &[Value], r: &Value) -> Result<Value, String> {
+    if let Some(text) = r["custom"].as_str() {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        return match text.chars().count() {
+            0 => Err("Write the rule first.".into()),
+            n if n > RULE => Err(format!(
+                "A rule is at most {RULE} characters; this one has {n}."
+            )),
+            _ => Ok(json!({"custom": text})),
+        };
+    }
+    let (agent, effort) = (&r["agent"], str_of(r, "effort"));
+    match r["never"].as_str() {
+        Some("model") => {
+            let of = json!({"agent": agent, "model": r["model"]});
+            entry_error(groups, &of).map_or(
+                Ok(json!({"never": "model", "agent": agent, "model": r["model"]})),
+                Err,
+            )
+        }
+        Some("above") => {
+            let has = (groups.iter())
+                .filter(|g| agent.is_null() || g["provider"] == *agent)
+                .flat_map(|g| g["models"].as_array().into_iter().flatten())
+                .flat_map(|m| m["efforts"].as_array().into_iter().flatten())
+                .any(|e| e == effort);
+            match has {
+                true => Ok(json!({"never": "above", "effort": effort, "agent": agent})),
+                false => Err(format!("No model you may use has the effort {effort:?}.")),
+            }
+        }
+        _ => Err(
+            "A rule is \"never use a model\", \"never above an effort\" or your own words.".into(),
+        ),
+    }
+}
+
+/// Why a job can't take a new entry: a rule bars its model.
+pub(super) fn barred_error(groups: &[Value], rules: &[Value], e: &Value) -> Option<String> {
+    let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
+    let name = model_of(groups, agent, id).and_then(|m| m["name"].as_str());
+    let name = name.unwrap_or(id);
+    barred(rules, agent, id).then(|| format!("{name} is barred by your rule \"Never use {name}\"."))
+}
+
+/// The rules as a lead reads them, a line each, from the saved file alone: never a check of a CLI.
+pub(super) fn lines(data: &Path) -> Vec<String> {
+    let saved = read(&data.join(FILE));
+    let label = |agent: &str| {
+        adapters::get(agent).map_or(agent.to_string(), |a| a.short_label().to_string())
+    };
+    (rules_of(&saved).iter())
+        .filter_map(|r| {
+            let agent = str_of(r, "agent");
+            match r["never"].as_str() {
+                Some("model") => {
+                    let id = str_of(r, "model");
+                    let name = saved["seen"][agent]["names"][id].as_str().unwrap_or(id);
+                    Some(format!("Never use {name} on {}", label(agent)))
+                }
+                Some(_) => {
+                    let on = match agent {
+                        "" => String::new(),
+                        a => format!(" on {}", label(a)),
+                    };
+                    let top = level(str_of(r, "effort"));
+                    Some(format!("Never go above {top} effort{on}"))
+                }
+                None => r["custom"].as_str().map(String::from),
+            }
+        })
+        .collect()
+}
+
 /// Every launch's check, as `Spec::rules` [D376, D388 Q9 Q10, D392 P9]: a model a "never use" rule
 /// bars is refused in the rule's words, so the user picks another; an effort above a cap runs at
 /// the cap. Not a worker's whole `allowed`: a session keeps a model hidden or no longer listed.
@@ -110,19 +217,46 @@ pub(super) fn barred(rules: &[Value], agent: &str, id: &str) -> bool {
     (rules.iter()).any(|r| r["never"] == "model" && r["agent"] == agent && r["model"] == id)
 }
 
-/// Resolves the effective effort and provenance for a chosen model.
-/// - User pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
-/// - When on Auto (`entry_pin == None`), orchestrator's semantic `--effort` (`low|medium|high|max`)
-///   or Review diff-size effort maps cleanly onto `efforts` (or `None` when the model has no efforts).
+/// `uncapped`'s effort within the rules: what it runs at, its provenance ("rule" where a cap
+/// lowered it) and the cap's note.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_effort(
+    rules: &[Value],
+    agent: &str,
     m: &Value,
     explicit_model: bool,
     is_review: bool,
     entry_pin: Option<&str>,
     asked_effort: Option<&str>,
     review_size: Option<&str>,
-    model_id: &str,
+) -> Result<(Option<String>, &'static str, Option<String>), Value> {
+    let (effort, source) = uncapped(
+        m,
+        explicit_model,
+        is_review,
+        entry_pin,
+        asked_effort,
+        review_size,
+    )?;
+    Ok(match effort_of(rules, agent, m, effort.as_deref()) {
+        Ok((top, Some(note))) => (top, "rule", Some(note)),
+        _ => (effort, source, None),
+    })
+}
+
+/// Resolves the effective effort and provenance for a chosen model.
+/// - User pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
+/// - When on Auto (`entry_pin == None`), orchestrator's semantic `--effort` (`low|medium|high|max`)
+///   or Review diff-size effort maps cleanly onto `efforts` (or `None` when the model has no efforts).
+fn uncapped(
+    m: &Value,
+    explicit_model: bool,
+    is_review: bool,
+    entry_pin: Option<&str>,
+    asked_effort: Option<&str>,
+    review_size: Option<&str>,
 ) -> Result<(Option<String>, &'static str), Value> {
+    let model_id = str_of(m, "id");
     let efforts: Vec<String> = (m["efforts"].as_array().into_iter().flatten())
         .filter_map(|x| x.as_str().map(String::from))
         .collect();

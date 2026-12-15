@@ -59,6 +59,15 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     } else {
         String::new()
     };
+    // The user's rules, the models and efforts among them also held by every launch's check.
+    let ruled = if !spec.naked && !spec.rule_lines.is_empty() {
+        format!(
+            "\n\nThe user's rules from Settings › Routing. Follow each one:\n  {}",
+            spec.rule_lines.join("\n  ")
+        )
+    } else {
+        String::new()
+    };
     // Existing widgets can still be used when creation is disabled. The command checks the live setting.
     let widgets = if !spec.naked {
         format!("\n\n{}", A2UI.trim_end())
@@ -66,7 +75,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         String::new()
     };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{widgets}\n\n{own}"
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{widgets}\n\n{own}"
     )
 }
 
