@@ -19,6 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
 import { MAC } from "../device/menus";
 import { Grid } from "../icons/tab";
+import { useDaemon } from "../daemon";
 import { intoQuestion } from "../components/composer/question-kept";
 import { daemonRun } from "../session/composer";
 import { openQuestion } from "../session/decisions";
@@ -65,9 +66,12 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
 
 /**
  * Whether a local preview's server still answers, asked before its page mounts so a dead one never shows Chromium's
- * error page. `stopped` stays on through a retry, `checking` is that retry's or the first ask's.
+ * error page. `stopped` stays on through a retry, `checking` is that retry's or the first ask's. The session that made
+ * the mockup holds its record, not a fork showing it.
  */
-function useLivePreview(owner: string, id: string, option: MockupOption | null) {
+function useLivePreview(mockup: Mockup | null, option: MockupOption | null) {
+  const { daemon } = useDaemon();
+  const [session, id] = [mockup?.session, mockup?.id];
   const letter = option?.kind === "url" ? option.key : null;
   const key = letter && `${id}:${letter}:${option?.url}`;
   const [probe, setProbe] = useState<{ key: string; state: "checking" | "live" | "snapshot" } | null>(null);
@@ -75,13 +79,15 @@ function useLivePreview(owner: string, id: string, option: MockupOption | null) 
   // Coming back to an option asks again.
   useEffect(() => () => setProbe(null), [key]);
   useEffect(() => {
-    if (!key || !letter) return;
+    if (!key || !letter || !session || !id || !daemon) return;
     let current = true;
-    void daemonRun(["mockup", owner, "alive", id, letter]).then((reply) => {
-      if (current) setProbe({ key, state: reply.ok && reply.alive ? "live" : "snapshot" });
+    void daemonRun(["mockup", session, "alive", id, letter]).then((reply) => {
+      // A lost connection says nothing about the server: reconnecting asks again.
+      if (!current || reply.error === "disconnected") return;
+      setProbe({ key, state: reply.ok && reply.alive ? "live" : "snapshot" });
     });
     return () => void (current = false);
-  }, [owner, id, letter, key, retryTick]);
+  }, [session, id, letter, key, retryTick, daemon]);
   const asked = probe?.key === key ? probe : null;
   const state = key ? (asked?.state ?? "checking") : "live";
   return {
@@ -102,11 +108,12 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
 
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
+  const [ratio, setRatio] = useState<number>();
 
   const singleOnly = mockup?.items.length === 1;
   const effective = (singleOnly ? mockup?.items[0]?.key : parsed.key) ?? "compare";
   const activeOption = effective === "compare" ? null : (mockup?.items.find((o) => o.key === effective) ?? mockup?.items[0] ?? null);
-  const preview = useLivePreview(owner, mockup?.id ?? "", activeOption);
+  const preview = useLivePreview(mockup, activeOption);
 
   useEffect(() => {
     if (!active) setAnnotating(false);
@@ -168,6 +175,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   };
 
   const activePicture = activeOption && optionPicture(activeOption);
+  const snapshot = preview.state !== "live" && Boolean(activePicture);
   const retryLive = (
     <Button size="xs" variant="outline" disabled={preview.state === "checking"} onClick={preview.retry}>
       {preview.state === "checking" ? "Checking…" : "Retry live"}
@@ -356,44 +364,49 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                   ? "h-full w-full max-w-100"
                   : "size-full"
                 : "max-h-full max-w-full",
+              snapshot && "device-pips justify-center",
             )}
           >
-            {preview.state !== "live" ? (
-              activePicture ? (
-                <img
-                  src={activePicture}
-                  alt={`${activeOption.key} · ${activeOption.name}`}
-                  draggable={false}
-                  className="size-full object-contain object-top select-none"
+            {/* A snapshot's box is the picture's own, so its pins and crops stay on it. */}
+            <div data-ratio={ratio} className={snapshot ? "device-point-plane relative self-start" : "contents"}>
+              {preview.state !== "live" ? (
+                activePicture ? (
+                  <img
+                    src={activePicture}
+                    alt={`${activeOption.key} · ${activeOption.name}`}
+                    draggable={false}
+                    onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setRatio(naturalWidth / naturalHeight)}
+                    className="size-full object-contain select-none"
+                  />
+                ) : (
+                  <span role="status" className="m-auto text-xs text-muted-foreground">
+                    Loading preview…
+                  </span>
+                )
+              ) : activeOption.kind !== "image" ? (
+                <iframe
+                  key={activeOption.url}
+                  src={activeOption.url}
+                  title={`${activeOption.key} · ${activeOption.name}`}
+                  sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
+                  className="size-full border-0 bg-background"
                 />
               ) : (
-                <span role="status" className="m-auto text-xs text-muted-foreground">
-                  Loading preview…
-                </span>
-              )
-            ) : activeOption.kind !== "image" ? (
-              <iframe
-                key={activeOption.url}
-                src={activeOption.url}
-                title={`${activeOption.key} · ${activeOption.name}`}
-                sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
-                className="size-full border-0 bg-background"
+                <img
+                  src={activeOption.url}
+                  alt={`${activeOption.key} · ${activeOption.name}`}
+                  draggable={false}
+                  className="max-h-full max-w-full object-contain select-none"
+                />
+              )}
+              <PinLayer
+                variant={activeOption.key}
+                picture={activePicture}
+                pins={pins}
+                annotating={annotating}
+                onPins={onPins}
               />
-            ) : (
-              <img
-                src={activeOption.url}
-                alt={`${activeOption.key} · ${activeOption.name}`}
-                draggable={false}
-                className="max-h-full max-w-full object-contain select-none"
-              />
-            )}
-            <PinLayer
-              variant={activeOption.key}
-              picture={activePicture}
-              pins={pins}
-              annotating={annotating}
-              onPins={onPins}
-            />
+            </div>
           </div>
         </div>
       )}
