@@ -63,6 +63,37 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
   selectTab(owner, CHAT);
 }
 
+/**
+ * Whether a local preview's server still answers, asked before its page mounts so a dead one never shows Chromium's
+ * error page. `stopped` stays on through a retry, `checking` is that retry's or the first ask's.
+ */
+function useLivePreview(owner: string, id: string, option: MockupOption | null) {
+  const letter = option?.kind === "url" ? option.key : null;
+  const key = letter && `${id}:${letter}:${option?.url}`;
+  const [probe, setProbe] = useState<{ key: string; state: "checking" | "live" | "snapshot" } | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  // Coming back to an option asks again.
+  useEffect(() => () => setProbe(null), [key]);
+  useEffect(() => {
+    if (!key || !letter) return;
+    let current = true;
+    void daemonRun(["mockup", owner, "alive", id, letter]).then((reply) => {
+      if (current) setProbe({ key, state: reply.ok && reply.alive ? "live" : "snapshot" });
+    });
+    return () => void (current = false);
+  }, [owner, id, letter, key, retryTick]);
+  const asked = probe?.key === key ? probe : null;
+  const state = key ? (asked?.state ?? "checking") : "live";
+  return {
+    state,
+    stopped: Boolean(key && asked) && state !== "live",
+    retry: () => {
+      if (key) setProbe({ key, state: "checking" });
+      setRetryTick((tick) => tick + 1);
+    },
+  };
+}
+
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const parsed = parseMockupTarget(tab.target);
   const all = useSessionMockups(owner);
@@ -71,6 +102,11 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
 
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
+
+  const singleOnly = mockup?.items.length === 1;
+  const effective = (singleOnly ? mockup?.items[0]?.key : parsed.key) ?? "compare";
+  const activeOption = effective === "compare" ? null : (mockup?.items.find((o) => o.key === effective) ?? mockup?.items[0] ?? null);
+  const preview = useLivePreview(owner, mockup?.id ?? "", activeOption);
 
   useEffect(() => {
     if (!active) setAnnotating(false);
@@ -111,9 +147,6 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     );
   }
 
-  const singleOnly = mockup.items.length === 1;
-  const effective = singleOnly ? mockup.items[0]!.key : (parsed.key ?? "compare");
-  const activeOption = effective === "compare" ? null : (mockup.items.find((o) => o.key === effective) ?? mockup.items[0] ?? null);
   const isMobile = mockup.viewport === "mobile";
 
   const goTo = (id: string, key?: string) => {
@@ -133,6 +166,13 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     setAnnotating(false);
     void sendNotesToChat(owner, mockup, pins).finally(() => setSending(false));
   };
+
+  const activePicture = activeOption && optionPicture(activeOption);
+  const retryLive = (
+    <Button size="xs" variant="outline" disabled={preview.state === "checking"} onClick={preview.retry}>
+      {preview.state === "checking" ? "Checking…" : "Retry live"}
+    </Button>
+  );
 
   const letters = [...new Set(pins.map((pin) => pin.variant))];
 
@@ -219,6 +259,13 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         )}
       </header>
 
+      {preview.stopped && activePicture && (
+        <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-border bg-popover px-4 py-1.5 text-xs text-muted-foreground">
+          Preview server stopped · Saved snapshot
+          {retryLive}
+        </div>
+      )}
+
       {!activeOption ? (
         <div className="@container min-h-0 flex-1 overflow-y-auto p-6 pb-20">
           <div
@@ -289,6 +336,16 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
             })}
           </div>
         </div>
+      ) : preview.stopped && !activePicture ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
+          <EmptyState
+            variant="centered"
+            icon={ImageSquare}
+            title="Preview server stopped"
+            detail="Start the preview server again to view this live option."
+          />
+          {retryLive}
+        </div>
       ) : (
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 pb-20">
           <div
@@ -301,7 +358,20 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                 : "max-h-full max-w-full",
             )}
           >
-            {activeOption.kind !== "image" ? (
+            {preview.state !== "live" ? (
+              activePicture ? (
+                <img
+                  src={activePicture}
+                  alt={`${activeOption.key} · ${activeOption.name}`}
+                  draggable={false}
+                  className="size-full object-contain object-top select-none"
+                />
+              ) : (
+                <span role="status" className="m-auto text-xs text-muted-foreground">
+                  Loading preview…
+                </span>
+              )
+            ) : activeOption.kind !== "image" ? (
               <iframe
                 key={activeOption.url}
                 src={activeOption.url}
@@ -319,7 +389,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
             )}
             <PinLayer
               variant={activeOption.key}
-              picture={optionPicture(activeOption)}
+              picture={activePicture}
               pins={pins}
               annotating={annotating}
               onPins={onPins}
