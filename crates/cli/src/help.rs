@@ -14,7 +14,7 @@ macro_rules! computer_usage {
     };
 }
 
-pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P | --scratch] [--local] [--base B] [--cwd D] [--account ID] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
+pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P] [--scratch] [--local] [--base B] [--cwd D] [--account ID] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
        brigadier send <id> <text> [--cid C] [--backend B] [--steer] [--from F] [--parts JSON] [--retry-of C] [--draft JSON [--draft-rev R] [--chips <id,…>]] | side <id> <new-id> --text T --cid C [--qid Q]
        brigadier answer <id> <request> allow|allowSession|deny [--reason R] | answer <id> <request> --answers JSON
        brigadier status [<id>...|--all] | seen <id> <ms>

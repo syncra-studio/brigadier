@@ -173,7 +173,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     if adapters::get(backend).is_none() {
         return Err(io::Error::other(format!("unknown backend {backend}")));
     }
-    let worktree = project.is_some() && !has(args, "--local");
+    let worktree = project.is_some() && !has(args, "--local") && !has(args, "--scratch");
     let warm = args[0] == "warm";
     let warms = adapters::get(backend).is_some_and(|a| a.warms());
     if warm && (!warms || !worktree || project.as_ref().is_some_and(scripts) || has(args, "--text"))
@@ -182,7 +182,8 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             "Only a new worktree's chat with no setup script, on an agent that can, opens ahead.",
         ));
     }
-    // A chat with no project works in a folder of its own, gone with the session [D35, D388].
+    // A chat with no project, or one that needs no checkout of its own, works in a folder of its
+    // own, gone with the session [D35, D388].
     let scratch = has(args, "--scratch").then(|| core::session_dir(data, id).join("scratch"));
     let cwd = models::start_cwd(data, args, project.as_ref());
     let (model, effort) = models::saved_model(data, args, project.as_ref(), backend, account, &cwd);

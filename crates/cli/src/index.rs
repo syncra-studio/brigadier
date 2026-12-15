@@ -322,8 +322,7 @@ impl Index {
                     .filter(|&(_, at)| at > sent)
                     .map(|(key, _)| key)
             );
-            // A worker's images, which its parent's thread shows too [D289].
-            row["images"] = json!(f.fold.images);
+            row["images"] = json!(f.fold.images); // a worker's images, which its parent's thread shows too [D289]
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.
             let waits = |m: &&Value| crate::peers::held::kept(&self.data, m);
             row["arriving"] = json!(e.held.1.iter().filter(waits).collect::<Vec<_>>());
@@ -352,6 +351,7 @@ impl Index {
                 &self.projects.list
             ));
             row["noteChat"] = json!(e.spec.as_ref().is_some_and(|s| s.opts.contains_key("note"))); // in its note's tab, not the sidebar [D281]
+            row["schedule"] = json!(e.spec.as_ref().and_then(|s| s.opts.get("schedule"))); // the schedule whose run it is
             row["limits"] = json!(f.fold.limits); // its CLI's newest usage report, for the store [D2039]
             // A summary turn's end, which `finished` leaves out: the daemon's turn-end work sees it.
             let summary = (f.fold.last.as_ref()).filter(|l| l["origin"] == "summary");

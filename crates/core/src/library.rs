@@ -312,7 +312,8 @@ pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
         all.extend(crate::mods::mcp_servers(&data, scope_id));
     }
     all.retain(|i| servers || i["kind"] != "server");
-    let mod_skills = crate::mods::skill_dirs(&data, scope_id);
+    let mut mod_skills = crate::mods::skill_dirs(&data, scope_id);
+    mod_skills.extend(project_skills(&data, spec));
     if all.is_empty() && mod_skills.is_empty() {
         return None;
     }
@@ -367,6 +368,28 @@ pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
         names,
         servers: servers.collect(),
     })
+}
+
+/// A trusted project's own skills for a session in a scratch folder of its own, whose CLI finds none
+/// there: those its agent would load in the project's folder, but any the library holds off.
+fn project_skills(data: &Path, spec: &Spec) -> Vec<(String, PathBuf)> {
+    let (folder, native) = crate::standing::rules::home(spec);
+    if native || !crate::projects::trusted(data, spec) {
+        return vec![];
+    }
+    let Some(agent) = crate::adapters::get(&spec.backend) else {
+        return vec![];
+    };
+    let hidden = hidden(data, scope(spec));
+    let top = crate::adapters::up_to_repo(&folder).last();
+    (agent.fixed_commands(Some(&folder), None).iter())
+        .filter(|k| k["kind"] == "skill" && !hidden.has(k))
+        .filter_map(|k| {
+            let dir = Path::new(k["path"].as_str()?).parent()?;
+            (top.is_some_and(|t| dir.starts_with(t)))
+                .then(|| (plain_str(&k["name"]).to_string(), dir.to_path_buf()))
+        })
+        .collect()
 }
 
 /// The servers this session's proxy couldn't connect its CLI to, last it tried (the host's

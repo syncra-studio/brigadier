@@ -423,8 +423,10 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         project = of().map_err(|error| error.to_string())?;
     }
     let pick = project.as_ref().and_then(|p| p.github_account.clone());
-    // Opened ahead (`WARM`), its worktree isn't made yet: the project's checkout has its remote.
-    let target = match (spec.project.as_deref()).filter(|_| spec.dir.join(crate::WARM).exists()) {
+    // Opened ahead (`WARM`), its worktree isn't made yet, and a scratch folder is no checkout: the
+    // project's own has its remote.
+    let none = spec.dir.join(crate::WARM).exists() || crate::share::apart(spec);
+    let target = match spec.project.as_deref().filter(|_| none) {
         Some(id) => Target::Project(id),
         None => Target::session(&spec.id),
     };

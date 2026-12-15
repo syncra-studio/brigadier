@@ -277,8 +277,8 @@ fn new_session(data: &Path) -> String {
 /// Starts run `sid` of schedule `id` through `start`'s own path, and records on the run why it
 /// couldn't. Says the error.
 fn launch(data: &Path, id: &str, sid: &str, due: u64, start: &[String]) -> Option<String> {
-    let args: Vec<String> = ["start".into(), sid.into()]
-        .into_iter()
+    let tag = format!("schedule={id}"); // its row's `schedule`
+    let args: Vec<String> = (["start", sid, "--opt", &tag].map(String::from).into_iter())
         .chain(start.iter().cloned())
         .collect();
     let error = match crate::run(data, &args) {

@@ -120,9 +120,12 @@ impl Store {
         }
     }
 
-    /// None for a session with no project, or a folder that holds the session's own data.
+    /// None for a session with no project or in its own scratch folder, or a folder that holds the
+    /// session's own data.
     pub fn of(spec: &Spec) -> Option<Store> {
-        spec.project.as_ref()?;
+        spec.project
+            .as_ref()
+            .filter(|_| !crate::share::apart(spec))?;
         let cwd = brigadier_frames::canonical(&spec.cwd).ok()?;
         let dir = brigadier_frames::canonical(&spec.dir).ok()?;
         (!dir.starts_with(&cwd)).then(|| Store::new(dir, cwd))

@@ -35,7 +35,7 @@ const ASK: &str = include_str!("../../standing/codex-ask.txt");
 fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     use crate::standing::rules;
     let home = |f: &str| super::super::cli_home(spec, ".codex", f);
-    let cwd = std::path::Path::new(&spec.cwd);
+    let (cwd, native) = rules::home(spec);
     // Its folder's settings first, then its home's.
     let files = [cwd.join(".codex/config.toml"), home("config.toml")];
     let docs: Vec<_> = (files.iter())
@@ -59,7 +59,7 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     // global AGENTS.md it always reads, only the files it links are left out [D26].
     let on = crate::writer::switch;
     let own = match on("project_rules") {
-        true => rules::project(cwd, &names),
+        true => rules::project(&cwd, &names),
         false => vec![],
     };
     let size: usize = (own.iter())
@@ -67,7 +67,9 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
         .map(|m| m.len() as usize)
         .sum();
     let global = global_rules(&home).filter(|_| on("global_rules"));
-    let picks: Vec<_> = (global.into_iter()).chain(own).map(|p| (p, true)).collect();
+    let picks: Vec<_> = (global.into_iter().map(|p| (p, true)))
+        .chain(own.into_iter().map(|p| (p, native)))
+        .collect();
     let text = rules::text(&rules::gather(&picks, &|_| false));
     let cap = match on("project_rules") {
         true => (size > cap).then_some(size),

@@ -70,6 +70,8 @@ export type Row = {
   local?: boolean;
   /** A note's side chat: shown in its note's tab, never as a row, a notice or in the Dock's count [D281]. */
   noteChat?: boolean;
+  /** The schedule whose run it is, by id; null for any other chat. */
+  schedule?: string | null;
   /** The session it was forked from, which its row sits under [D48]. */
   forkOf?: string | null;
   /** Where it works: its worktree, else its project's folder; null for a chat with no folder [D348, D2022]. */
