@@ -8,6 +8,7 @@ import { applySpacesFrame, type Folder, type Space } from "../../../app/shared/s
 import { closed } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
+import Link from "../../modules/link";
 import { cached, keep } from "../cache";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { keepRoute } from "../pair/pair";
@@ -15,7 +16,7 @@ import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]. */
-type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; folders: Folder[]; ready: boolean; name: string; usage?: number };
+type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; ready: boolean; name: string; usage?: number };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
@@ -31,7 +32,7 @@ const put = (pk: string, l: Partial<Lists>, save = true) => {
   const was = computers.get()[pk] ?? { rows: [], projects: [], spaces: [], folders: [], ready: false, name: "" };
   const next = { ...was, ...l };
   computers.set({ ...computers.get(), [pk]: next });
-  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, folders: next.folders, name: next.name });
+  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, name: next.name });
   if (pk === macNow()) mirror();
 };
 
@@ -52,6 +53,15 @@ export function showProject(pk: string, id: string, change: Partial<Project>) {
   set(change);
   return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof Project]])));
 }
+
+/** The computer picked, or "all": kept on the device, whose lists the screens show. */
+const SHOWING_KEY = "picked-computer";
+const readShowing = () => {
+  if (Link.screen) return "all";
+  try { return localStorage.getItem(SHOWING_KEY) || "all"; } catch { return "all"; }
+};
+export const showing = store(readShowing());
+showing.subscribe(() => { if (!Link.screen) try { localStorage.setItem(SHOWING_KEY, showing.get()); } catch {} });
 
 /** A session, project, space, or folder of the list, tagged with the key of the computer it is on. */
 export type Listed = Row & { mac: string };
@@ -178,7 +188,7 @@ thread.subscribe(() => {
 });
 
 // Each computer's list subscription: the last push's number and the rows and projects held.
-type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; folders: Folder[] };
+type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; inbox?: Space; folders: Folder[] };
 const subs = new Map<string, Sub>();
 const subOf = (pk: string) => subs.get(pk) ?? subs.set(pk, { re: 0, rows: new Map(), projects: new Map(), spaces: [], folders: [] }).get(pk)!;
 
@@ -269,9 +279,10 @@ function subscribe(pk: string, partial = true) {
     sub.projects = new Map((Array.isArray(reply.projects) ? (reply.projects as Project[]) : []).map((p) => [p.id, p]));
     const sf = applySpacesFrame(reply, { spaces: [], folders: [] });
     sub.spaces = sf.spaces;
+    sub.inbox = sf.inbox;
     sub.folders = sf.folders;
     sub.n = reply.n;
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, folders: sub.folders, ready: true, usage: reply.usage as number | undefined });
+    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, ready: true, usage: reply.usage as number | undefined });
   });
   sub.re = re;
 }
@@ -358,11 +369,12 @@ function onFrame(pk: string, frame: Frame) {
   if (frame.n !== sub.n + 1) return subscribe(pk);
   // Applied before its number is taken: one that throws leaves the number where it was, so it is asked for again.
   applyListFrame(frame, sub.rows, sub.projects);
-  const sf = applySpacesFrame(frame, { spaces: sub.spaces, folders: sub.folders });
+  const sf = applySpacesFrame(frame, { spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders });
   sub.spaces = sf.spaces;
+  sub.inbox = sf.inbox;
   sub.folders = sf.folders;
   sub.n = frame.n;
-  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, folders: sub.folders, ready: true, usage: frame.usage });
+  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, ready: true, usage: frame.usage });
 }
 
 function applyThread(frame: Frame) {

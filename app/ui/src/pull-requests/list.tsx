@@ -21,7 +21,7 @@ import { spaceProject } from "../home/start";
 import { ALL, inProject, useScoped, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
 import { blocked } from "../shell/titlebar";
-import { openPrPage, pastedRef, pinned, prPageHash, type PrRow } from "./route";
+import { openPrPage, pastedRef, pinned, prInFront, type PrRow, showPr } from "./route";
 import { SECTIONS, useSections } from "./sections";
 
 /*
@@ -82,8 +82,8 @@ export function PrCards({ current, children }: { current: string; children?: Rea
     const next = now.map((row) => fresh.get(row.ref) ?? row);
     if (next.some((row, i) => JSON.stringify(row) !== JSON.stringify(now[i]))) pinned.set(next);
   }, [read]);
-  // ⌘W puts the PR open back to the list, as closing its tab did.
-  useEffect(() => window.brigadier?.onMenu((command) => command === "close-tab" && current && !blocked() && (window.location.hash = prPageHash())), [current]);
+  // ⌘W puts the PR open back to the list, as closing its tab did; never from a page kept hidden in the Library.
+  useEffect(() => window.brigadier?.onMenu((command) => command === "close-tab" && current && prInFront() === current && !blocked() && showPr()), [current]);
   const loading = scoped && !read?.error && found.some((each) => !each.rows);
   const empty = sections.every((each) => !each.rows?.length);
   const failed = empty ? (read?.error ?? (found.every((each) => each.error) ? found[0]!.error : null)) : null;

@@ -198,7 +198,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
     const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
     if (pausedMine) return { result: "paused", tab: pausedMine.id };
-    const there = op.new || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
+    // `anew` (hub.rs): only its own tab, loaded again, or a new one.
+    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
     const current = there || op.new || wantSub ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });

@@ -10,7 +10,6 @@ import { useDaemon } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { plural } from "../panel/words";
 import { openBrowserSettings } from "./browser-parts";
-import { inSettingsWindow } from "./shell";
 
 /** New profile, or (with `editing`) Rename: a name and a colour. */
 export function ProfileDialog({
@@ -116,8 +115,7 @@ function DeleteForm({ profile, onClose, onDeleted }: { profile: BrowserProfile; 
   const [typed, setTyped] = useState("");
   const field = useId();
   const sessions = sessionsOn(profile.id, useSessionPicks(), useSessionIds());
-  // The Settings window has no tabs of its own to count: the app's are "any".
-  const tabs = inSettingsWindow ? null : tabsOn(profile.id);
+  const tabs = tabsOn(profile.id);
   const remove = () => {
     if (!canDelete(profile.id)) return;
     deleteProfile(profile.id).catch((error: unknown) => showToast(`Its data couldn't be removed: ${errorText(error)}`, { tone: "error" }));
@@ -131,11 +129,9 @@ function DeleteForm({ profile, onClose, onDeleted }: { profile: BrowserProfile; 
         <DialogDescription>Its sign-ins are removed from Brigadier. This can't be undone.</DialogDescription>
       </DialogHeader>
       <p className="text-xs text-muted-foreground">
-        {tabs === null
-          ? `${sessions > 0 ? `${plural(sessions, "chat")} and any` : "Any"} tabs open on ${profile.name} move to ${target}. Those pages reload, signed in as ${target}.`
-          : sessions + tabs === 0
-            ? `Nothing is open on ${profile.name}.`
-            : `${plural(sessions, "chat")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
+        {sessions + tabs === 0
+          ? `Nothing is open on ${profile.name}.`
+          : `${plural(sessions, "chat")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={field} className="text-label">

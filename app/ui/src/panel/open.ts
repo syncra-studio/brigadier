@@ -6,7 +6,7 @@ import { openTab } from "../shell/tab-store";
 
 /** What card rows, sidebar chips and thread rows open [D1013, D1022]. */
 
-/** A morning card's night in its session's Review tab, till anything else opens or picks a scope there: the tab's own stays as it was. */
+/** A morning's night in its session's Review tab, till anything else opens or picks a scope there: the tab's own stays as it was. */
 const nights = store<Record<string, ReviewScope | undefined>>({});
 export const useNight = (owner: string) => nights.use()[owner];
 export const leaveNight = (owner: string) => void (nights.get()[owner] && nights.set({ ...nights.get(), [owner]: undefined }));

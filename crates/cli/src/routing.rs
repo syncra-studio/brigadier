@@ -264,8 +264,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         sync::seed_told(data, &spec.id, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
-    // A night's plans are reviewed whatever the switch says.
-    spec.review = (review_on(data) || crate::overnight::of(data, &spec.id).is_some())
+    spec.review = review_on(data)
         && crate::workers::link(data, &spec.id).is_none_or(|l| l.review["of"].is_null());
     spec
 }

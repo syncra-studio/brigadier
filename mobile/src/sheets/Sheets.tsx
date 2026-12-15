@@ -23,7 +23,6 @@ import { Background } from "./Background";
 import { Changes, FileSheet } from "./Changes";
 import { Files } from "./Files";
 import { Mockup } from "./Mockup";
-import { MorningSummary } from "./Morning";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { openTerminal, Tabs } from "./Tabs";
@@ -229,8 +228,6 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <SheetFlow key={open.fromTabs ? "tabs" : "workers"} onBack={open.fromTabs ? backToTabs : undefined}><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
     case "mockup":
       return <Mockup target={open.target} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
-    case "morning":
-      return <MorningSummary id={id} onOpen={onOpen} onClose={close} />;
     case "menu":
     case "rewinds":
       return <SessionMenu key={open.kind} id={id} rewinds={open.kind === "rewinds"} />;

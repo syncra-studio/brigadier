@@ -9,8 +9,8 @@ import { Segmented } from "../components/segmented";
 import { Slider } from "../components/slider";
 import { ImageSquare } from "../icons/tab";
 import { Undo } from "../icons/thread";
-import { TAGS, tintOf } from "./row";
-import { GLYPHS, picked, SpaceMark } from "./space-mark";
+import { TAGS } from "./row";
+import { GLYPHS, picked, SpaceMark, spaceTint } from "./space-mark";
 import { PROJECT_ICONS } from "../../../shared/projects";
 import type { Space } from "../../../shared/spaces";
 
@@ -37,7 +37,7 @@ export function LookBody({ space, onLook, onHold }: { space: Space; onLook: (par
   const [tab, setTab] = useState<Tab>(kind === "image" ? "image" : kind === "glyph" ? "icons" : "emoji");
   const [held, setHeld] = useState<number | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  const colour = tintOf(space);
+  const colour = spaceTint(space);
   const choice = "flex items-center justify-center rounded-control hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill-hover";
   return (
     <div className="flex w-72 flex-col gap-2.5 p-2">
@@ -145,6 +145,7 @@ export function LookBody({ space, onLook, onHold }: { space: Space; onLook: (par
         <Slider
           label="Intensity"
           unit="%"
+          disabled={colour === undefined}
           range={{ min: 0, max: 100, step: 5, value: held ?? space.intensity ?? 100 }}
           onChange={(value) => {
             setHeld(value);
@@ -161,19 +162,16 @@ export function LookBody({ space, onLook, onHold }: { space: Space; onLook: (par
 }
 
 /** The look popover on `trigger`, beside the sidebar. */
-export function LookPopover({ trigger, space, onLook, onHold, open, onOpenChange, side = "right" }: {
+export function LookPopover({ trigger, space, onLook, onHold }: {
   trigger: ReactElement;
   space: Space;
   onLook: (part: LookChange) => void;
   onHold: (intensity: number) => void;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  side?: "right" | "bottom";
 }) {
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover>
       <PopoverTrigger render={trigger} />
-      <PopoverContent side={side} align="start" padded={false}>
+      <PopoverContent side="right" align="start" padded={false}>
         <LookBody space={space} onLook={onLook} onHold={onHold} />
       </PopoverContent>
     </Popover>

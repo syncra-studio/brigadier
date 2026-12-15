@@ -17,7 +17,7 @@ import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
 import { openAttachment } from "./tab-store";
 
-/** The plan's own card at the side (pen ZaIZ3), its own toggle; nothing while the session has no plan. */
+/** The plan's own card at the side (pen ZaIZ3), on with the summary; nothing while the session has no plan. */
 export function PlanCard({ owner, card, className }: { owner: string; card: string; className?: string }) {
   const row = useRow(owner);
   if (!row?.plan?.length) return null;

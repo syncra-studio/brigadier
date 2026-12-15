@@ -398,6 +398,7 @@ pub(in crate::workers) fn write_as(
         text.truncate(text.trim_end().len());
         text += "\n\nTick off on your to-do list what this settles.";
     }
+    let tries = l.asked["skill"]["tries"].is_string(); // Overnight's own: it said it with `tried`.
     let res = Res {
         id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
         wid: wid.into(),
@@ -409,7 +410,7 @@ pub(in crate::workers) fn write_as(
         // connector's helper's is never sent: its caller reads its log [D215].
         state: match how {
             _ if direct => "quiet",
-            _ if crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
+            _ if tries || crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
             _ if review::ours(l) => "review",
             "stopped" => "held",
             _ => "written",
@@ -457,7 +458,7 @@ pub(in crate::workers) fn write_as(
     // goes to the work it reviewed [D115, D456], and a turn the user started's, its words quiet
     // [D303]. A stopped one's waits for the parent's next turn: its log says it holds no block [D314].
     let note = match res.state.as_str() {
-        "review" | "quiet" => {
+        s if tries || matches!(s, "review" | "quiet") => {
             json!({"event": "worker", "phase": "result", "result": take::said(data, &l.parent, &res)})
         }
         "held" => json!({"event": "worker", "phase": "held", "ids": [wid]}),

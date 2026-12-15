@@ -266,6 +266,16 @@ pub(super) fn check_registration(owned: &Owned) -> io::Result<bool> {
 /// uncommitted changes; and the upstream of each branch that has gone apart from it.
 pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
     let current = git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+    let default = git(
+        repo,
+        &[
+            "symbolic-ref",
+            "--quiet",
+            "--short",
+            "refs/remotes/origin/HEAD",
+        ],
+    )
+    .ok();
     let format = "--format=%(refname:lstrip=2)%00%(upstream:short)%00%(upstream:track)";
     let names = git(repo, &["for-each-ref", format, "refs/heads"])?;
     let listed = git(repo, &["worktree", "list", "--porcelain"])?;
@@ -310,10 +320,14 @@ pub fn branches(data: &Path, repo: &Path) -> io::Result<serde_json::Value> {
         }
         branches.push(name);
     }
+    // The remote's default branch, where it's here too.
+    let default = (default.as_deref())
+        .and_then(|name| name.strip_prefix("origin/"))
+        .filter(|name| branches.contains(name));
     let dirty =
         git(repo, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| !s.is_empty());
     Ok(
-        serde_json::json!({"current": current, "branches": branches, "worktrees": worktrees,
+        serde_json::json!({"current": current, "default": default, "branches": branches, "worktrees": worktrees,
         "sessionBranches": own, "status": status, "dirty": dirty, "upstreams": upstreams}),
     )
 }

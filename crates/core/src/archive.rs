@@ -285,7 +285,12 @@ pub fn answers_by(dir: &Path) -> Vec<Entry> {
 pub fn decision(item: &Value) -> Option<String> {
     let note = item["kind"] == "note" && item["event"] == "overnight";
     let d = item["decided"].as_object().filter(|_| note)?;
-    let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("");
+    let s = |k: &str| {
+        d.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim_end_matches('.')
+    };
     let (title, why, other) = (s("title"), s("why"), s("other"));
     Some(format!("{title}. Why: {why}. The other option: {other}"))
 }

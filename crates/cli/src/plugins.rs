@@ -196,7 +196,7 @@ fn list(data: &Path) -> Value {
             };
             let signed_in = ours.then(|| crate::signin::signed_in(data, key));
             let icon = i["icon"].as_str().and_then(|k| browse::icon_data(data, k));
-            json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": i["description"],
+            json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": str(&i["description"]),
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
                 "connections": connections.get(key), "note": note, "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})

@@ -10,15 +10,12 @@ import { openChip } from "../../session/commands";
 import type { Runner } from "../../session/composer";
 import { dropTiles, useComposerFiles } from "../../session/files";
 import { type Draft, isEmpty } from "./draft";
-import { asGiven, current, FRESH, focusing, forgetCard, type Kept, keptCards, put, redraws, shownParts, standing, tilesKey } from "./question-kept";
+import { asGiven, current, FRESH, focusing, forgetCard, type Kept, keptCards, put, redraws, shownParts, tilesKey } from "./question-kept";
 import { type Given, optionLook, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
 import { type ComposerFieldHandle, ComposerField } from "./field";
 
 export type { Given, PendingQuestion } from "../../../../shared/cards";
 export { forgetQuestions, standing } from "./question-kept";
-
-/** What goes under the card; a function's can send the round as it stands, what's open skipped: whether it was taken. `waits` says why it can't yet. */
-export type Footer = ReactNode | ((round: { finish: () => Promise<boolean>; waits?: string; busy: boolean }) => ReactNode);
 
 /** How long a picked answer shows its dot before it goes: time for a double-click's second click to call it off. */
 const COMMIT_MS = 300;
@@ -61,7 +58,7 @@ export function QuestionCard({
   question: PendingQuestion;
   onAnswer: (answers: Given[]) => Promise<void>;
   onDismiss: () => void;
-  footer?: Footer;
+  footer?: ReactNode;
   /** At the question's end: what opens what it asks about. */
   actions?: ReactNode;
   /** A refusal that came after the card was hidden at once, so it shows when the card comes back. */
@@ -84,16 +81,13 @@ export function QuestionCard({
   const item = items[at];
   if (!item) return null;
 
-  const send = async (all: Given[]): Promise<boolean> => {
-    if (busy) return false;
+  const send = (all: Given[]) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
-    return onAnswer(all)
-      .then(() => (forgetCard(session, question), true))
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
-        return false;
-      })
+    onAnswer(all)
+      .then(() => forgetCard(session, question))
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusy(false));
   };
   const answered = answers.filter((given) => given !== undefined).length;
@@ -107,7 +101,7 @@ export function QuestionCard({
     const next = items.map((_, index) => (index === at ? now : given(index)));
     const open = next.findIndex((each) => each === undefined);
     keep((now) => ({ answers: next, drafts: put(now.drafts, at, undefined), ...(open >= 0 && { page: open }) }));
-    if (open < 0) void send(next.map((each) => each ?? null));
+    if (open < 0) send(next.map((each) => each ?? null));
   };
   const picked = item.options.findIndex((option) => option.label === answers[at]);
   const marks = marked[at];
@@ -148,8 +142,7 @@ export function QuestionCard({
       onMarked={(indexes) => keep((now) => ({ marked: put(now.marked, at, indexes) }))}
       onDismiss={onDismiss}
       // ✕ skips what is still open in the round, so the asker hears and carries on.
-      onClose={() => void send(items.map((_, index) => given(index) ?? null))}
-      onFinish={(now) => send(standing(session, question).map((each, index) => (index === at ? (now ?? each) : each)))}
+      onClose={() => send(items.map((_, index) => given(index) ?? null))}
       busy={busy}
       error={error ?? refused}
       dismiss={dismiss}
@@ -188,7 +181,6 @@ function QuestionPage({
   error,
   dismiss,
   footer,
-  onFinish,
 }: {
   title: ReactNode;
   kind?: ReactNode;
@@ -213,9 +205,7 @@ function QuestionPage({
   busy: boolean;
   error: string | null;
   dismiss?: () => void;
-  footer?: Footer;
-  /** Sends the round as it stands, `now` this question's own answer so far. */
-  onFinish: (now: Given) => Promise<boolean>;
+  footer?: ReactNode;
 }) {
   const { options } = item;
   const multiple = keptMarks !== undefined;
@@ -311,12 +301,6 @@ function QuestionPage({
   const submit = () => {
     if (!idle || waits) return;
     onAnswer(now());
-  };
-  // A pick still showing its dot goes with it.
-  const finish = () => {
-    clearTimeout(timer.current);
-    setChosen(null);
-    return onFinish(chosen !== null ? options[chosen]!.label : now());
   };
   useCardKeys(
     idle,
@@ -443,7 +427,7 @@ function QuestionPage({
         )}
       </div>
       <ErrorLine error={error} className="px-4 pb-2" actions={dismiss && <DismissButton onClick={dismiss} />} />
-      {typeof footer === "function" ? footer({ finish, waits, busy }) : footer}
+      {footer}
     </ActionCard>
   );
 }

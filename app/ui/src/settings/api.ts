@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { useDaemon } from "../daemon";
-import { errorText, run, store } from "../onboarding/api";
+import { announce, errorText, run, store } from "../onboarding/api";
 import { type LidState, type Settings, lidHint } from "../../../shared/settings";
 
 export { lidHint };
@@ -53,8 +53,8 @@ async function saveShown(change: Partial<Settings>, args: string[]): Promise<voi
   saving = save.catch(() => undefined);
   try {
     confirmed = (await save) as Settings;
-    // The other window (Settings or the app) reads them again, as its storage event says.
-    localStorage.setItem("settingsSaved", `${Object.keys(change)} ${Date.now()}`);
+    // Other windows read them again; here the pickers do, and loadSettings skips while this change is pending.
+    announce("settingsSaved", `${Object.keys(change)} ${Date.now()}`);
   } finally {
     pending.splice(pending.indexOf(change), 1);
     show();

@@ -36,8 +36,8 @@ const ASK: &str = include_str!("../../standing/codex-ask.txt");
 fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     use crate::standing::rules;
     let home = |f: &str| super::super::cli_home(spec, ".codex", f);
-    let cwd = Path::new(&spec.cwd);
-    let docs: Vec<_> = configs(&crate::data_of(spec), &home(""), cwd).collect();
+    let (cwd, native) = rules::home(spec);
+    let docs: Vec<_> = configs(&crate::data_of(spec), &home(""), &cwd).collect();
     let key = |k: &str| docs.iter().find_map(|d| d.get(k).cloned());
     let mut fallbacks: Vec<String> = (key("project_doc_fallback_filenames"))
         .and_then(|v| v.as_array().cloned())
@@ -56,7 +56,7 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     // global AGENTS.md it always reads, only the files it links are left out [D26].
     let on = crate::writer::switch;
     let own = match on("project_rules") {
-        true => rules::project(cwd, &names),
+        true => rules::project(&cwd, &names),
         false => vec![],
     };
     let size: usize = (own.iter())
@@ -64,7 +64,9 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
         .map(|m| m.len() as usize)
         .sum();
     let global = global_rules(&home).filter(|_| on("global_rules"));
-    let picks: Vec<_> = (global.into_iter()).chain(own).map(|p| (p, true)).collect();
+    let picks: Vec<_> = (global.into_iter().map(|p| (p, true)))
+        .chain(own.into_iter().map(|p| (p, native)))
+        .collect();
     let text = rules::text(&rules::gather(&picks, &|_| false));
     let cap = match on("project_rules") {
         true => (size > cap).then_some(size),

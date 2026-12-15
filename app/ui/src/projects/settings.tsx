@@ -26,7 +26,7 @@ import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject } from "./remove";
 import { plural } from "../../../shared/words";
-import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
+import { closeProject, daemonSource, type FolderCheck, type ProjectGroup, useProjectSettings } from "./store";
 import { githubWords, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { BranchPicker, useRepo } from "../home/branch";
 import { WorkInPicker } from "../home/pills";
@@ -112,7 +112,7 @@ function escape(event: KeyboardEvent, changed: boolean, back: () => void) {
 
 /** Mounted once beside the sidebar; opened by `openProject` from anywhere. */
 export function ProjectSettingsHost() {
-  const { open, id } = useProjectSettings();
+  const { open, id, group } = useProjectSettings();
   const projects = useProjects();
   const project = projects?.find((each) => each.id === id && !each.pending);
   // Going to another page leaves it, as ⌘, and ⌘K's picks do.
@@ -127,7 +127,7 @@ export function ProjectSettingsHost() {
       <DialogContent data-dialog="project-settings" frame={SHEET_FRAME} initialFocus={() => document.querySelector<HTMLElement>("[data-dialog=project-settings]")}>
         <DialogTitle className={project ? "sr-only" : "shrink-0 truncate ps-6 pe-12 pt-6 pb-5 leading-tight"}>{project ? `${project.name} settings` : "Project settings"}</DialogTitle>
         {project ? (
-          <ProjectSettings key={id} project={project} source={daemonSettings} />
+          <ProjectSettings key={`${id}:${group}`} project={project} first={group} source={daemonSettings} />
         ) : (
           projects && <EmptyState variant="centered" icon={Folder} title="This project isn’t available" detail="Brigadier has no project by this name. Pick another in the sidebar." className="m-auto py-16" />
         )}
@@ -169,8 +169,9 @@ function WorkInRow({ project, error, onSave }: { project: Project; error?: strin
   );
 }
 
-type Group = "project" | "setup" | "remove";
-const GROUPS = [
+type Group = ProjectGroup;
+/** Its groups, which ⌘K lists too. */
+export const GROUPS = [
   { id: "project", label: "General", line: "Where it is and the GitHub account it uses", icon: Folder, tone: "bg-group-blue" },
   { id: "setup", label: "Setup", line: "Secret files and scripts for each new worktree", icon: Terminal, tone: "bg-group-orange" },
   { id: "remove", label: "Remove", line: "Take it out of Brigadier", icon: Trash, tone: "bg-group-red" },
@@ -185,10 +186,10 @@ const Heading = ({ label, line, className }: { label: string; line: string; clas
   </div>
 );
 
-function ProjectSettings({ project, source }: { project: Project; source: SettingsSource }) {
+function ProjectSettings({ project, first, source }: { project: Project; first: Group; source: SettingsSource }) {
   // With none of its own, a project's branches start with Settings › Git's prefix.
   const inherited = useSettings().value?.branch_prefix ?? PROJECT_WORDS.branchPrefix.default;
-  const [group, setGroup] = useState<Group>("project");
+  const [group, setGroup] = useState<Group>(first);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [checking, setChecking] = useState(true);
   const [repos, setRepos] = useState<string[] | null>(null);

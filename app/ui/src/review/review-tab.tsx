@@ -98,7 +98,7 @@ export function ReviewTab(props: ReviewTabProps) {
     if (loading || !connected) return;
     for (const file of files) if (!file.binary && expanded.has(file.path) && !contents.has(file.path)) props.onLoad(file.path);
   }, [review, contents, loading, connected, expanded]);
-  // A night is offered where its morning card opened it.
+  // A night is offered where its morning opened it.
   const scopes = scope.startsWith("night:") ? [{ value: scope, label: () => "Overnight" }, ...SCOPES] : SCOPES;
   const label = props.picked ?? scopes.find((entry) => entry.value === scope)?.label(review?.base ?? null);
 

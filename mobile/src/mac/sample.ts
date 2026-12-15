@@ -48,7 +48,7 @@ export function loadSample(powers = false, reply = false) {
             ...row("s1", "Fix the failing login test", "p1", "working", 2),
             levels: ["ask", "auto", "full"],
             level: "auto",
-            overnight: { state: "night", since: Date.now() - 83 * 60_000, done: 2, total: 5, decided: 1 },
+            overnight: { state: "night", since: Date.now() - 83 * 60_000, step: "try" },
             queue: { paused: false, items: [{ id: "q1", text: "Then update the changelog" }], running: ["c-sh2"] },
           } as Row)
         : // The reply's #12, a PR its card lists.
@@ -196,7 +196,7 @@ export function loadComposerSample(name: string) {
   mac.models.keep(GROUPS);
   const queue = name === "composer-queue" ? { paused: false, items: [{ id: "q1", text: "Then update the changelog" }, { id: "q2", text: "And add a test for the expired session" }] } : null;
   const s1 = { ...row("s1", "Fix the failing login test", "p1", name === "composer-queue" ? "working" : null, 2), model: "opus", effort: "high", fast: true, levels: ["ask", "auto", "full"], level: "auto", running: queue !== null, steer: true, queue } as Row;
-  if (name === "composer-night") Object.assign(s1, { overnight: { state: "night", since: Date.now() - 134 * 60_000, done: 2, total: 5, decided: 1 } });
+  if (name === "composer-night") Object.assign(s1, { overnight: { state: "night", since: Date.now() - 134 * 60_000, step: "try" } });
   lists.set({ ...lists.get(), rows: [s1, ...lists.get().rows.slice(1)] });
   if (name === "composer-shell") mac.drafts.keepDraft(mac.run, "s1", { parts: ["!pnpm test"], attachmentIds: [] });
   if (name === "composer-chips") {

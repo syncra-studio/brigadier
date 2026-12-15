@@ -19,6 +19,7 @@ import { ClearBrowsingDataDialog } from "./browser-clear";
 import { setImportingBrowserData } from "./browser-parts";
 import { ProfileDeleteDialog, ProfileDialog, useSessionIds } from "./browser-profile-dialogs";
 import { SettingsSection } from "./parts";
+import { openSettings } from "./shell";
 
 /** How a profile started and how many sessions are on it. */
 const profileLine = (sessions: number, importedFrom?: string): string =>
@@ -136,7 +137,7 @@ function ProfileRow({ profile, index, count, isDefault, sessions, importedFrom }
               Make default
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setClearing(true)}>Clear browsing data</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => (window.location.hash = profileHref(profile.id))}>Open details</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => openSettings("browser", undefined, `profile/${profile.id}`)}>Open details</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" disabled={only || isDefault} onClick={() => setDeleting(true)}>
               {only ? "Delete (last profile)" : isDefault ? "Delete (default profile)" : "Delete"}

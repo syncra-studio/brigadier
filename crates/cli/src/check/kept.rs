@@ -1,8 +1,12 @@
-//! The checks kept for a commit: listed for a lead or reviewer, and credited to a piped check.
+//! The checks kept for a commit: listed for a lead or reviewer, credited to a piped check, and taken
+//! again for a night's last commit.
 
-use super::{CACHE, Slot, top_and_head};
+use super::{CACHE, Slot, now_ms, shell, top_and_head};
+use brigadier_core::{background, worktree_setup};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// `check --list`: the checks kept for `dir`'s commit, for a lead or reviewer before it reports [D23].
 pub(super) fn list(dir: &Path) -> Value {
@@ -117,4 +121,77 @@ pub fn kept_for_worker(dir: &Path, wid: &str, cmds: &[String]) -> Option<i64> {
             .find_map(|(_, _, e)| (*e != 0).then_some(*e))
             .unwrap_or(0)
     })
+}
+
+/// Of the checks that one of `by`, a session and its workers, saw pass in `dir`'s repository, those
+/// that fail at its commit now, each as it's named and with its output's end: as kept for that
+/// commit, else run here. One that never passed says nothing of the work: it was mistyped, or broken
+/// before. `session`: whose folder has their logs.
+/// shortcut: what this daemon remembers, so a day, and only since it last started.
+pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)> {
+    /// When it ran, its exit and its output's end.
+    type Ran = (u64, i64, String);
+    /// A check that prints nothing for this long is stuck, and fails.
+    const QUIET: Duration = Duration::from_secs(1800);
+    let Some((top, now, repo)) = top_and_head(dir) else {
+        return vec![];
+    };
+    // Each with its newest run at this commit.
+    let mut checks: BTreeMap<(PathBuf, String), Option<Ran>> = BTreeMap::new();
+    let cache = CACHE.0.lock().unwrap();
+    for s in cache.values() {
+        if let Slot::Done {
+            exit: 0,
+            by: who,
+            top: its,
+            what: (r, place, cmd),
+            ..
+        } = s
+            && *r == repo
+            && by.contains(who)
+            // One that names another checkout's folder checks that one, not this.
+            && (*its == top || !cmd.contains(&*its.to_string_lossy()))
+        {
+            checks.insert((place.clone(), cmd.clone()), None);
+        }
+    }
+    for s in cache.values() {
+        if let Slot::Done {
+            exit,
+            output,
+            at,
+            head,
+            what: (r, place, cmd),
+            ..
+        } = s
+            && *r == repo
+            && *head == now
+            && let Some(ran) = checks.get_mut(&(place.clone(), cmd.clone()))
+            && ran.as_ref().is_none_or(|(was, ..)| was < at)
+        {
+            *ran = Some((*at, *exit, output.clone()));
+        }
+    }
+    drop(cache);
+    let tmp = background::temp(session);
+    worktree_setup::copied(&top, QUIET);
+    (checks.into_iter())
+        .filter_map(|((place, cmd), ran)| {
+            let (exit, output) = match ran {
+                Some((_, exit, output)) => (exit, output),
+                None => {
+                    let log = tmp.join(format!("check-{}.log", now_ms()));
+                    shell(&cmd, &log, Some((&top.join(&place), QUIET))).ok()?
+                }
+            };
+            let name = match place.as_os_str().is_empty() {
+                true => format!("`{cmd}`"),
+                false => format!("`{cmd}` in `{}`", place.display()),
+            };
+            let lines: Vec<&str> = output.lines().collect();
+            let end = lines[lines.len().saturating_sub(20)..].join("\n");
+            // 127: a command wasn't found, which says nothing of the work.
+            (!matches!(exit, 0 | 127)).then_some((name, end))
+        })
+        .collect()
 }

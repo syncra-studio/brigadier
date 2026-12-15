@@ -18,7 +18,7 @@ pub fn rule_files(spec: &Spec) -> String {
         home(".claude/CLAUDE.md"),
     ];
     let on = crate::writer::switch;
-    let own = rules::project(std::path::Path::new(&spec.cwd), &["AGENTS.md", "CLAUDE.md"]);
+    let own = rules::project(&rules::home(spec).0, &["AGENTS.md", "CLAUDE.md"]);
     let own = own.into_iter().filter(|_| on("project_rules"));
     let global = global
         .into_iter()

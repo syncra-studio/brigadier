@@ -14,7 +14,7 @@ macro_rules! computer_usage {
     };
 }
 
-pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P | --scratch] [--local] [--base B] [--cwd D] [--account ID] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
+pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P] [--scratch] [--local] [--base B] [--cwd D] [--account ID] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
        brigadier send <id> <text> [--cid C] [--backend B] [--steer] [--from F] [--parts JSON] [--retry-of C] [--draft JSON [--draft-rev R] [--chips <id,…>]] | side <id> <new-id> --text T --cid C [--qid Q]
        brigadier answer <id> <request> allow|allowSession|deny [--reason R] | answer <id> <request> --answers JSON
        brigadier status [<id>...|--all] | seen <id> <ms>
@@ -30,7 +30,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier stop <id> | recover <id> | archive <id>... [--check] | restore <id> | delete <id>... --check | delete <id> [--branch keep|delete] [--delete-in <repo>]... | owner <id> | up <id>... | quit
        brigadier jobs <id> history | servers | stop <pid> <start_us> [--copy <data>]
        brigadier workers <id> [stop [<wid>...] | pause|resume <wid>] | peers <id> send <mid> | mockup <id> [page|alive <mid> <key>]
-       brigadier level <id> [ask|auto|full] [--op OP] | overnight <id> on|start|off [--op OP] | queue <id> add <text> --qid Q [--at N] [--retry-of C] [--from F] [--origin O] [--parts JSON] [--to W | --shell] [--edited] [--draft JSON [--draft-rev R] [--chips <id,…>]] | move <qid> <to> | remove|edit <qid> | steer <qid> [--stops N] | restore | resume | background <command id>
+       brigadier level <id> [ask|auto|full] [--op OP] | overnight <id> on|off [--op OP] | queue <id> add <text> --qid Q [--at N] [--retry-of C] [--from F] [--origin O] [--parts JSON] [--to W | --shell] [--edited] [--draft JSON [--draft-rev R] [--chips <id,…>]] | move <qid> <to> | remove|edit <qid> | steer <qid> [--stops N] | restore | resume | background <command id>
        brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json] [--handoff]
        brigadier git <id>|--project P [--watch]
        brigadier source <id> | source --project P [review <scope> | review-file <scope> <path> [<from>] | review-file last <before> <after> <path> [<from>] | file <path> | image <path>]

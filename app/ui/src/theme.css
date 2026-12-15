@@ -610,7 +610,6 @@
   /* Menus, popovers and dialogs open and close faster than other motion. */
   --duration-popup-fast: 100ms;
   --duration-session-tab: 200ms;
-  --duration-session-tab-close: 100ms;
   --duration-input-focus: 80ms;
   --blur-material: 38px;
   /* Behind a menu or the hover card (the new design's). */
@@ -1051,8 +1050,8 @@
   display: none;
   visibility: hidden;
 }
-/* Its Cursor and PreventSelection plugins' rules, which it applies only while a drag is on. */
-:root:has([data-dnd-dragging]) * {
+/* Its Cursor and PreventSelection plugins' rules, which it applies only while a drag is on; the tab strip's too. */
+:root:has([data-dnd-dragging], .tab-scroll > [data-held]) * {
   cursor: grabbing !important;
   user-select: none !important;
 }
@@ -1899,37 +1898,6 @@
     box-shadow: var(--shadow-find);
   }
 }
-/* The Settings window on the Mac: the window's own glass (main's vibrancy) under the sheets' tint, so it reads as
-   Notes' and Pull requests' sheet, its nav, cards and fades as theirs. Off the Mac it stays the page's fill. */
-:root[data-platform="darwin"] body:has(> * > [data-slot="settings-window"]) {
-  background-color: transparent;
-}
-@utility settings-glass {
-  :root[data-platform="darwin"] & {
-    background-color: var(--color-material);
-    & > nav {
-      background: none;
-    }
-    & [data-slot="scroll-fade"] {
-      display: none;
-    }
-  }
-}
-/* A Settings window's page scrolls up to the window's top edge, fading out over the lights' row instead of cut under
-   it; at rest its title starts below the row, as before. A mask, as glass has no fill to fade into. */
-[data-slot="settings-window"] [data-slot="settings-page"] {
-  position: relative;
-  & > .app-drag {
-    position: absolute;
-    inset-inline: 0;
-    margin-top: 0;
-    z-index: 20;
-  }
-  & > .relative > :first-child {
-    padding-top: var(--spacing-tab-bar);
-    mask-image: linear-gradient(to bottom, transparent, black var(--spacing-tab-bar));
-  }
-}
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {
@@ -2017,28 +1985,21 @@
   padding: 2px calc(var(--spacing) * 4) calc(var(--spacing) * 3.5);
   --text-sm: var(--text-label);
 }
-/* The top pill: search, or the open session's branch (oRRjI, iKtFT). */
+/* The top pill: the space showing, Search and New chat. */
 @utility sidebar-pill {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   gap: calc(var(--spacing) * 2);
   height: calc(var(--spacing) * 8.5);
-  padding-inline: calc(var(--spacing) * 3);
+  padding-inline: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   border-radius: var(--radius-capsule);
   background-color: var(--color-fill);
   font-size: var(--text-xs);
-  transition: background-color var(--duration-sidebar-hover);
-  & > svg {
-    flex-shrink: 0;
-    width: var(--spacing-icon-xs);
-    height: var(--spacing-icon-xs);
-  }
 }
-/* The pinned places under the pill (data-count tiles): each row filled, 4 to a row and none under 34px wide, or as
-   many more as fit at 47px when the sidebar is wider,
-   in rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/pins.tsx springs
-   each tile to its slot. */
+/* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
+   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
+   tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
@@ -2051,29 +2012,14 @@
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
     flex: none;
     width: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
-    @container (width < 10rem) {
+    @container (width < 13.25rem) {
       --tiles-most: 3;
     }
-    @container (width < 7.375rem) {
+    @container (width < 9.8125rem) {
       --tiles-most: 2;
     }
-    @container (width < 4.75rem) {
+    @container (width < 6.375rem) {
       --tiles-most: 1;
-    }
-    @container (width >= 16.6875rem) {
-      --tiles-most: 5;
-    }
-    @container (width >= 20.125rem) {
-      --tiles-most: 6;
-    }
-    @container (width >= 23.5625rem) {
-      --tiles-most: 7;
-    }
-    @container (width >= 27rem) {
-      --tiles-most: 8;
-    }
-    @container (width >= 30.4375rem) {
-      --tiles-most: 9;
     }
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
@@ -2081,7 +2027,7 @@
     visibility: hidden;
   }
 }
-/* A pinned place's tile: its colour and picture, or a favicon or emoji on the plain fill; no name. */
+/* A pinned place's tile: its picture in its colour, 20 across, or a favicon or emoji; no name. */
 @utility sidebar-tile {
   position: relative;
   display: flex;
@@ -2097,12 +2043,12 @@
   cursor: pointer;
   /* Pressed, it springs (sidebar/motion.ts press). */
   transition:
-    background-color var(--duration-sidebar-hover),
-    color var(--duration-sidebar-hover);
+    background-color 120ms,
+    color 120ms;
   & > svg {
     flex-shrink: 0;
-    width: var(--spacing-icon-md);
-    height: var(--spacing-icon-md);
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
   }
   &:hover {
     background-color: var(--color-fill-hover);
@@ -2112,33 +2058,14 @@
     background-color: var(--color-fill-active);
     color: var(--color-foreground);
   }
-  /* A coloured tile (look B): its group's colour (its bg-group class), the picture white and 20 across, lit with a white ring inside,
-     hovered a touch brighter; the focus ring sits just outside, on the sidebar, so it shows on a blue tile too. */
-  &[data-coloured] {
-    color: var(--color-chat-title);
-    transition: filter var(--duration-sidebar-hover);
-    & > svg {
-      width: var(--spacing-icon-lg);
-      height: var(--spacing-icon-lg);
-    }
-    &:hover {
-      filter: brightness(1.07);
-    }
-    &:focus-visible {
-      outline-offset: var(--focus-ring-width);
-    }
-    &[aria-current="page"] {
-      box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-chat-title) 90%, transparent);
-    }
-    & .sidebar-tile-count {
-      background-color: rgb(0 0 0 / 38%);
-      color: var(--color-chat-title);
-    }
-  }
   &[data-pin-add] {
     background-color: transparent;
     border: 1px dashed var(--color-input);
     color: var(--color-faint-foreground);
+    & > svg {
+      width: var(--spacing-icon-md);
+      height: var(--spacing-icon-md);
+    }
     &:hover,
     &[aria-expanded="true"] {
       background-color: var(--color-fill);
@@ -2231,39 +2158,44 @@
 [data-step-in] {
   padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
 }
-/* Where a dragged row drops: a line in the link colour at --drop-y in its list. */
+/* Where a dragged row drops (Arc's): a ring and a line from it at --drop-y in its list, there and gone at once. In a
+   group or a folder it starts its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
 @utility sidebar-drop {
+  --drop-from: calc(var(--spacing) * 2);
   position: relative;
-  &::after {
+  &[data-indent] {
+    --drop-from: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
+  }
+  &[data-drop]::before,
+  &[data-drop]::after {
     content: "";
     position: absolute;
-    top: calc(var(--drop-y, 0px) - 1px);
-    inset-inline: calc(var(--spacing) * 2.5);
-    height: 2px;
-    border-radius: var(--radius-capsule);
-    background-color: var(--color-link);
-    opacity: 0;
+    z-index: 1;
     pointer-events: none;
-    transition:
-      opacity var(--duration-sidebar-drop),
-      top var(--duration-sidebar-drop) var(--ease-sidebar-quick);
+  }
+  &[data-drop]::before {
+    top: calc(var(--drop-y, 0px) - 4px);
+    inset-inline-start: var(--drop-from);
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--color-foreground);
+    border-radius: var(--radius-capsule);
   }
   &[data-drop]::after {
-    opacity: 1;
-  }
-  /* In a group or a folder: its steps in (data-indent, folders.tsx's Level), at its chats' titles. */
-  &[data-indent]::after {
-    inset-inline-start: calc(var(--spacing) * (2 + attr(data-indent type(<number>), 1) * 6));
+    top: calc(var(--drop-y, 0px) - 1px);
+    inset-inline: calc(var(--drop-from) + 8px) 2px;
+    height: 2px;
+    background-color: var(--color-foreground);
   }
 }
 /* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
 @utility sidebar-slides {
   mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
 }
-/* What's being dragged, its name in a chip by the pointer (sidebar/held.tsx); the pointer's place comes as --held-x/y. */
+/* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as --held-x/y. */
 @utility sidebar-held {
   left: calc(var(--held-x) + var(--spacing) * 3);
-  top: calc(var(--held-y) - var(--spacing) * 4.5);
+  top: calc(var(--held-y) - var(--spacing) * 8);
 }
 /* The foot's Library and + (oRRjI, aE7YA): the strip's icon button, its size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
@@ -2337,28 +2269,10 @@
   &:focus-visible {
     @apply focus-ring;
   }
-  /* A chat held over it would join it; a project held beside it goes before or after it. */
+  /* A chat or a project held over it would join it. */
   &[data-drop="join"] {
     background-color: var(--color-fill-active);
     box-shadow: inset 0 0 0 1.5px var(--color-link);
-  }
-  &[data-drop="before"],
-  &[data-drop="after"] {
-    &::after {
-      content: "";
-      position: absolute;
-      inset-block: calc(var(--spacing) * 1);
-      width: 2px;
-      border-radius: var(--radius-capsule);
-      background-color: var(--color-link);
-      pointer-events: none;
-    }
-  }
-  &[data-drop="before"]::after {
-    inset-inline-start: -2px;
-  }
-  &[data-drop="after"]::after {
-    inset-inline-end: -2px;
   }
 }
 /* Something in that space waits on you: a blue dot on its corner, ringed in the ground. */
@@ -2682,7 +2596,7 @@
 
 /* A menu's divider only between two groups that both have items: none first, last or after another, whatever a menu
    leaves out [D876]. Unlayered, so it outweighs the separator's own look. */
-[data-slot="dropdown-menu-separator"]:is(:first-child, :last-child),
+[data-slot="dropdown-menu-separator"]:is(:first-child, :not(:has(~ :not([data-slot="dropdown-menu-separator"])))),
 [data-slot="dropdown-menu-separator"] + [data-slot="dropdown-menu-separator"] {
   display: none;
 }
@@ -2699,7 +2613,7 @@
     }
   }
   /* Until the tabs read on opening have drawn, they don't grow in [D423]. */
-  &:not([data-settled]) .session-tab {
+  &:not([data-settled]) :is(.session-tab, .session-tab-list, .tab-scroll, .tab-group-chip) {
     transition: none;
   }
 }
@@ -2712,6 +2626,15 @@
   position: relative;
   --chat-least: var(--spacing-session-tab-min);
   --all: attr(data-count type(<number>), 1);
+  --groups: attr(data-groups type(<number>), 1);
+  --chips: attr(data-chips type(<number>), 0);
+  /* Alone, it's its title's width, and grows from it and back with the first tab. */
+  interpolate-size: allow-keywords;
+  flex: 0 1 max-content;
+  transition:
+    flex var(--duration-session-tab) var(--ease-session-tab),
+    padding var(--duration-session-tab) var(--ease-session-tab),
+    background-color var(--duration-session-tab) var(--ease-session-tab);
   &:not([data-bare]) {
     /* Its width is each tab's share (session-tab's front). */
     container: tab-list / inline-size;
@@ -2727,24 +2650,60 @@
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
     opacity: 0;
   }
+  /* A tab that slid under a resting pointer shows no × there until the pointer moves (tab-bar.tsx). */
+  &[data-still] [data-slot="tab-close"]:not(:focus-visible, [data-popup-open]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
 /* The tabs after Chat: a share of the track for each one it shows (data-count), and room for them all at their least
-   before Chat gives up its share; past that it scrolls, under 40 fades at the edges it hides tabs under [D44]. */
+   before Chat gives up its share; past that it scrolls, under 40 fades at the edges it hides tabs under [D44]. Its
+   share eases as its tabs' do, so together they're one even slide. */
 @utility tab-scroll {
   --edge-size-x: var(--spacing-session-tab-fade);
   .session-tab-list > & {
     --tabs: attr(data-count type(<number>), 1);
     --least: calc(var(--tabs) * var(--spacing-session-tab-min));
-    flex: var(--tabs) 1 0;
+    --held: attr(data-held type(<number>), 0);
+    /* The groups' outlines are placed in it, under its tabs. */
+    position: relative;
+    isolation: isolate;
+    flex: calc(var(--tabs) * 100) 1 0;
     min-width: min(var(--least), calc(100% - var(--chat-least)));
+    interpolate-size: allow-keywords;
+    transition:
+      flex-grow var(--duration-session-tab) var(--ease-session-tab),
+      min-width var(--duration-session-tab) var(--ease-session-tab);
+    @starting-style {
+      flex-grow: 0;
+      min-width: 0;
+    }
+    /* The places of tabs closed with the pointer, kept until it leaves the row (tab-bar.tsx). */
+    &::after {
+      content: "";
+      flex: calc(var(--held) * 100) 1 0;
+      min-width: calc(var(--held) * var(--spacing-session-tab-min));
+      transition:
+        flex-grow var(--duration-session-tab) var(--ease-session-tab),
+        min-width var(--duration-session-tab) var(--ease-session-tab);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      &::after {
+        transition: none;
+      }
+    }
   }
   .session-tab-list > &:has(> .session-tab[data-active]) {
     --least: calc((var(--tabs) - 1) * var(--spacing-session-tab-min) + var(--spacing-session-tab-front));
   }
   /* Only folded groups: no share, just their chips' width. */
   .session-tab-list > &[data-count="0"] {
-    flex: 0 1 auto;
+    min-width: calc-size(max-content, min(size, 100% - var(--chat-least)));
   }
 }
 
@@ -2761,31 +2720,28 @@
 @utility session-tab {
   position: relative;
   height: 100%;
-  flex: 1 1 0;
+  /* A share is 100, as shares under 1 in all, which the last tabs to shrink would reach, leave room empty. */
+  flex: 100 1 0;
   min-width: var(--spacing-session-tab-min);
   container: session-tab / inline-size;
   anchor-scope: --tab-icon;
   font-size: var(--text-label);
   line-height: var(--text-label--line-height);
-  /* A new tab grows in, a closed one shrinks out faster, while the others make room [D49]. */
+  /* A new tab grows in, a closed one shrinks out, while the others make room [D49]. */
   transition:
     flex-grow var(--duration-session-tab) var(--ease-session-tab),
     flex-basis var(--duration-session-tab) var(--ease-session-tab),
     min-width var(--duration-session-tab) var(--ease-session-tab),
+    margin var(--duration-session-tab) var(--ease-session-tab),
     opacity var(--duration-session-tab) var(--ease-session-tab);
   /* The front one wider only once the even share would leave the tabs their icons alone (under 100, as below): until
      then every tab keeps its share and place, and only the highlight moves. */
   &[data-active] {
-    min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all)) * 1000, var(--spacing-session-tab-front)));
+    min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all) + var(--chip-share, 0px)) * 1000, var(--spacing-session-tab-front)));
   }
-  /* Each held at its width after a close with the pointer, until it leaves the row (tab-bar.tsx). */
-  &[data-frozen] {
-    flex: 0 0 attr(data-frozen px);
-    min-width: 0;
-  }
-  &[data-frozen]:not([data-closing]) {
-    /* At once: its share and its width would ease apart and swell it on the way. */
-    transition: none;
+  /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx) and the gaps round them, which Chat's keeps. */
+  .tab-scroll > & {
+    --chip-share: calc((var(--chips) * 1px + min(var(--chips) * 1px, var(--groups) * var(--spacing) * 8)) / max(var(--all) - 1, 1));
   }
   /* Its icon and title centred between two springs, the end one 28 at least with the 6 gap for its × (Chat's "…"),
      the start one 11. */
@@ -2803,8 +2759,10 @@
   /* The only tab: no chip, its title plain and white, its icon 16 in and its title 48,
      growing from its title's width into tab 1 as a tab opens [D196]. */
   interpolate-size: allow-keywords;
-  & > [role="tab"] {
-    transition: gap var(--duration-session-tab) var(--ease-session-tab);
+  & > [role="tab"],
+  & > [role="tab"]::before,
+  & > [role="tab"]::after {
+    transition: all var(--duration-session-tab) var(--ease-session-tab);
   }
   &[data-plain] {
     flex: 0 1 max-content;
@@ -2812,10 +2770,20 @@
     container-type: normal;
     color: var(--color-chat-title);
     &::before,
-    &::after,
+    &::after {
+      content: none;
+    }
+    /* Its springs, shut, and the gaps beside them. */
     & > [role="tab"]::before,
     & > [role="tab"]::after {
-      content: none;
+      flex-grow: 0;
+      min-width: 0;
+    }
+    & > [role="tab"]::before {
+      margin-inline-end: calc(var(--spacing) * -4);
+    }
+    & > [role="tab"]::after {
+      margin-inline-start: calc(var(--spacing) * -4);
     }
     & > [role="tab"] {
       padding-inline-start: calc(var(--spacing) * 2);
@@ -2828,7 +2796,7 @@
     inset: 0;
     z-index: -1;
     border-radius: var(--radius-capsule);
-    background-color: var(--color-fill);
+    background-color: var(--color-fill-subtle);
     opacity: 0;
     pointer-events: none;
   }
@@ -2845,12 +2813,20 @@
       opacity: 0;
     }
   }
+  /* The first to open and the last to close fill the strip, which grows and shrinks itself. */
+  &[data-fresh]:only-child {
+    @starting-style {
+      flex-grow: 100;
+    }
+  }
+  [data-bare] > * > &[data-closing] {
+    flex-grow: 100;
+  }
   &[data-closing] {
     flex: 0 0 0;
     min-width: 0;
     opacity: 0;
     overflow: hidden;
-    transition-duration: var(--duration-session-tab-close);
   }
   /* The rule between two tabs in back, on their shared edge; none beside the front tab (no data-separator) or a
      hovered one, either side, nor after the last [D437 D840 D215]. */
@@ -2866,9 +2842,16 @@
     background: var(--color-border);
     opacity: 0;
     pointer-events: none;
+    transition: inset-inline-end var(--duration-session-tab) var(--ease-session-tab);
   }
   &[data-separator]::before {
     opacity: 1;
+  }
+  /* Beside a group, in the middle of the gap round its pill; only while it shows, as the strip would scroll by it. */
+  &[data-separator]:has(+ .tab-group-chip, + [data-closing] + .tab-group-chip)::before,
+  &[data-separator][data-group-color]:not(:has(+ .session-tab[data-group-color]:not([data-closing])))::before,
+  .session-tab-list:has(> * > .tab-group-chip:first-child) > &[data-separator]::before {
+    inset-inline-end: calc(var(--spacing) * -2);
   }
   &:hover::before,
   &:has(+ .session-tab:hover)::before {
@@ -2876,7 +2859,11 @@
   }
   @media (prefers-reduced-motion: reduce) {
     &,
-    & > button {
+    &::before,
+    & > button,
+    & > [role="tab"],
+    & > [role="tab"]::before,
+    & > [role="tab"]::after {
       transition: none;
     }
   }
@@ -2895,6 +2882,15 @@
   }
   .session-tab > [data-slot="tab-close"] {
     display: none;
+  }
+  /* But between closes with the pointer, × in the icon's place, so the next one closes under it too. */
+  [data-sweep] > .tab-scroll > .session-tab:hover {
+    & > [data-slot="tab-close"] {
+      display: flex;
+    }
+    & > [role="tab"] > :first-child {
+      visibility: hidden;
+    }
   }
   /* Chat's mark, in its icon's place. */
   .session-tab:has(> [data-slot="tab-mark"]) {
@@ -2918,6 +2914,8 @@
   left: anchor(center);
   top: anchor(center);
   translate: -50% -50%;
+  /* It goes with its icon at once, never after it. */
+  transition-property: color, background-color, opacity, scale;
 }
 
 /* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
@@ -2951,20 +2949,76 @@
   flex: none;
   align-items: center;
   align-self: stretch;
+  --gap: calc(var(--spacing) * 4);
+  margin-inline-start: var(--gap);
   padding-inline: 3px;
-  border-start-start-radius: var(--radius-capsule);
-  border-end-start-radius: var(--radius-capsule);
-  background: var(--group-wash);
-  &[data-folded] {
-    border-radius: var(--radius-capsule);
+  /* Its outline's start, and its end while no tab of it is out (tab-group-wash). */
+  anchor-name: attr(data-start type(<custom-ident>)), attr(data-end type(<custom-ident>));
+  /* It grows in and shrinks out as a tab does. */
+  interpolate-size: allow-keywords;
+  width: max-content;
+  position: relative;
+  &:is([data-fresh], [data-closing]) {
+    overflow: clip;
+  }
+  transition:
+    width var(--duration-session-tab) var(--ease-session-tab),
+    margin var(--duration-session-tab) var(--ease-session-tab),
+    padding var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab);
+  &[data-fresh] {
+    @starting-style {
+      width: 0;
+      margin-inline-start: 0;
+      padding-inline: 0;
+      opacity: 0;
+    }
+  }
+  &[data-closing] {
+    width: 0;
+    margin-inline-start: 0;
+    padding-inline: 0;
+    opacity: 0;
+    /* Its last tab dragged out moves it in the DOM too, which would start it shut. */
+    @starting-style {
+      width: max-content;
+      margin-inline-start: var(--gap);
+      padding-inline: 3px;
+      opacity: 1;
+    }
+  }
+  /* Folded, the rule after its group is its own, once its tabs, whose last one's it was, are in (session-tab's ::before). */
+  &[data-folded]::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    margin-block: auto;
+    inset-inline-end: 0;
+    height: var(--spacing-session-tab-rule-height);
+    width: var(--spacing-session-tab-rule);
+    background: var(--color-border);
+    pointer-events: none;
+    transition: visibility 0s var(--duration-session-tab);
+    @starting-style {
+      visibility: hidden;
+    }
+  }
+  &[data-separator]::after {
+    inset-inline-end: calc(var(--spacing) * -2);
+  }
+  &:not([data-separator])::after,
+  &:has(~ .session-tab[data-folded] + .session-tab:hover):not(:has(~ .tab-group-chip ~ .session-tab:hover))::after {
+    opacity: 0;
   }
   & > button {
     display: flex;
     align-items: center;
     gap: 5px;
     height: 20px;
-    /* Its name cut at 120 with "…", whole in its tip, so a crowd of groups leaves the tabs room. */
-    max-width: 120px;
+    /* Whole while that leaves each tab 100, its title's least (below); then its name is cut at 120 with "…", whole in
+       its tip, so a crowd of groups leaves the tabs room. */
+    max-width: max(120px, max(var(--all) - 1, 1) * (100cqi / var(--all) - 100px) / var(--groups) - 8px - var(--spacing) * 8);
+    transition: max-width var(--duration-session-tab) var(--ease-session-tab);
     padding-inline: 8px;
     border-radius: var(--radius-capsule);
     background: var(--group);
@@ -2973,6 +3027,34 @@
     line-height: 20px;
     font-weight: var(--font-weight-semibold);
     cursor: pointer;
+  }
+}
+/* How many it hides and its state, each growing into its room and out of it, the gap before it too. */
+.tab-group-chip-extra {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: max-content;
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  transition:
+    width var(--duration-session-tab) var(--ease-session-tab),
+    margin var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab),
+    visibility var(--duration-session-tab);
+  &:not([data-shown]) {
+    width: 0;
+    margin-inline-start: -5px;
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-group-chip,
+  .tab-group-chip::after,
+  .tab-group-chip > button,
+  .tab-group-chip-extra {
+    transition: none;
   }
 }
 /* Its agents waiting on the user: an amber dot; red, one failed; ringed in its ink, so it shows on any colour. */
@@ -2987,12 +3069,48 @@
     background: var(--color-destructive);
   }
 }
-.session-tab[data-group-color] {
+.session-tab[data-end] {
+  anchor-name: attr(data-end type(<custom-ident>));
+}
+/* A group's outline, from its chip to the last of its tabs as they show, so it can't lag them. Left of its place, a held
+   last one leaves the outline's end there (data-back, tab-drag.tsx). */
+.tab-group-wash {
+  position: absolute;
+  inset-block: 0;
+  left: anchor(attr(data-start type(<custom-ident>)) left);
+  right: calc(anchor(attr(data-end type(<custom-ident>)) right) - attr(data-back px, 0px));
+  z-index: -1;
+  border-radius: var(--radius-capsule);
   background: var(--group-wash);
-  /* The group's last tab ends its pill. */
-  &:not(:has(+ .session-tab[data-group-color])) {
-    border-start-end-radius: var(--radius-capsule);
-    border-end-end-radius: var(--radius-capsule);
+  transition: background-color var(--duration-session-tab) var(--ease-session-tab);
+  pointer-events: none;
+}
+/* The same gap after its pill, as before it: on the next tab, past one that's closing, and after a chip whose only tab
+   is held outside it. */
+.session-tab[data-group-color] + .session-tab,
+.session-tab[data-group-color] + [data-closing] + .session-tab,
+.tab-group-chip:not([data-closing]) + .session-tab {
+  &:not([data-group-color], [data-closing]) {
+    margin-inline-start: calc(var(--spacing) * 4);
+    &[data-fresh] {
+      @starting-style {
+        margin-inline-start: 0;
+      }
+    }
+  }
+}
+/* Moved along the strip by a drag and its slides (tab-drag.tsx); held, over the others, and a tab by itself still
+   as if hovered, as the strip has the pointer. */
+.tab-scroll > :is(.session-tab, .tab-group-chip) {
+  left: attr(data-held px, 0px);
+  &[data-held] {
+    z-index: 1;
+  }
+}
+.tab-scroll > .session-tab[data-held]:not(.tab-group-chip[data-held] ~ *) {
+  &::after,
+  & > [data-slot="tab-close"] {
+    opacity: 1;
   }
 }
 /* A group's colour in the tab menu's Add tab to group, as Chrome's. */
@@ -3032,6 +3150,10 @@
 @utility ground-fill {
   background-color: var(--tint-ground, var(--color-background));
 }
+/* The thread's jump button: a ring of the ground round it, fading out, so no text shows beside it. */
+@utility ground-halo {
+  box-shadow: 0 0 calc(var(--spacing) * 3) calc(var(--spacing) * 4) var(--tint-ground, var(--color-background));
+}
 /* A strip of the composer's rail, in the composer's glass and one sheet with the others: no shadow of its own, which
    would darken the next through it (the card's is the sheet's), and the last stops at the card's edge, so its tuck
    doesn't show through the card as a second layer of glass. */
@@ -3050,15 +3172,80 @@
     clip-path: inset(0 0 var(--spacing-rail-tuck) 0);
   }
 }
+/* The row's height as it eases, which its field is cut at. */
+@property --row-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+/* Home's card as it grows: one row, the field between the + and the buttons; `data-grown`, the field over a row of them, which
+   stays on the card's bottom edge while the height eases to `data-height`. */
+@utility composer-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  column-gap: var(--spacing);
+  --row-height: attr(data-height px, 0px);
+  height: var(--row-height);
+  transition: --row-height var(--duration-fold) var(--ease-enter);
+  & > :first-child {
+    grid-area: 1 / 2;
+    z-index: 1;
+  }
+  & > [data-slot="composer-footer"] {
+    position: relative;
+    grid-area: 1 / 1 / auto / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  &[data-grown] {
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-content: stretch;
+    & > :first-child {
+      grid-area: 1 / 1 / auto / -1;
+      align-self: start;
+    }
+    /* Words the card has yet to grow to never show through the buttons, one control and its gap tall. */
+    & [data-slot="composer-field"] {
+      clip-path: inset(0 0 calc(100% + var(--spacing) * 8 - var(--row-height)) 0);
+    }
+    & > [data-slot="composer-footer"] {
+      grid-row: 2;
+      padding-top: var(--spacing);
+      animation: var(--animate-fade-in);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &[data-grown] > [data-slot="composer-footer"] {
+      animation: none;
+    }
+  }
+}
 /* Home's composer is the page's one bar: a short, narrow one whose one row is as tall as its corners are round. */
 @utility home-composer {
   --container-reading: var(--container-card-one-row);
   /* Its glass a little lighter than the one glass (the owner's pick): alone on the page's flat ground, that one reads as a dark field. */
   --color-material: color-mix(in oklab, color-mix(in oklab, var(--color-popover), white 8%) 62%, transparent);
+  /* On Home the strips stand over the card's top edge, in the room under the greeting, so neither moves as one comes or goes. */
+  h1 + & [data-slot="composer-rail"] {
+    position: absolute;
+    bottom: 100%;
+    inset-inline: calc(var(--spacing) * 4);
+  }
   /* The field's words and its placeholder (in Lexical's own hidden box): a line as tall as the buttons beside it. */
   & [data-slot="composer-field"] :is([contenteditable], [aria-hidden] > div) {
     min-height: 0;
     padding-block: calc(var(--spacing) * 0.5);
+  }
+  /* In the schedule's form it's the prompt's page, not a bar: room for a few lines, two once Advanced needs the height. */
+  [data-slot="dialog-content"] & [data-slot="composer-field"] [contenteditable] {
+    min-height: calc(var(--spacing) * 22);
+  }
+  [data-slot="dialog-content"]:has([data-panel-open]) & [data-slot="composer-field"] [contenteditable] {
+    min-height: calc(var(--spacing) * 13);
   }
 }
 /* ⌘K's New session: Home's composer in the bar's glass, one sheet, its card's own ground cleared; the field the search's size. */
@@ -3246,13 +3433,16 @@
   --edge-size-top: var(--spacing-group-fade);
   --edge-size-bottom: var(--spacing-group-fade);
 }
+/* Chat layout's Stacked: the reading column, and the composer with it, fills the pane, its width then counting its padding. */
+@utility reading-full {
+  --container-reading: 100%;
+  & .max-w-reading {
+    box-sizing: border-box;
+  }
+}
 /* The thread's top edge fades [D462], 1rem; its bottom is a ScrollFade over the composer [D216]. */
-/* The thread's top edge fades only while the sidebar is folded: expanded, the titlebar row's rule edges it already. */
 @utility thread-edge-mask {
   mask-image: linear-gradient(to bottom, transparent 0, black 1rem);
-  [data-slot="sidebar-wrapper"][data-state="expanded"] & {
-    mask-image: none;
-  }
 }
 /* While following at the very end with no space below, the browser keeps the view there as rows grow.
    The thread places its view itself, so the browser's own scroll anchoring is off. */
@@ -3655,9 +3845,9 @@
     width var(--duration-rail) var(--ease-rail),
     background-color var(--duration-rail) var(--ease-rail);
 }
-/* The rail's preview card, centred on the hovered tick's height (`data-top`, px from the rail's top). */
+/* The rail's preview, no wider than the room beside the tick (`data-room`, px) less its tip's padding. */
 @utility rail-preview {
-  top: attr(data-top px, 0);
+  max-width: calc(attr(data-room px, 0px) - var(--spacing) * 6);
 }
 /* The rail's list fades at both ends while it scrolls (the old app's lengths). */
 @utility edge-fade-rail {
