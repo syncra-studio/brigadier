@@ -104,6 +104,10 @@ function drawPinMark(draw: OffscreenCanvasRenderingContext2D, cx: number, cy: nu
   draw.fill();
 }
 
+/** A sent note's picture, by its name: its message shows it, the session's summary card doesn't. */
+export const notePicture = (number: number, variant: string) => `Note ${number} (${variant}).png`;
+export const isNotePicture = (name: string) => /^Note \d+ \([A-Z]\)\.png$/.test(name);
+
 /** Captures a crisp live PNG crop around `(px.x, px.y)` in `layer`, falling back to `pictureUrl`. */
 export async function capturePinCrop(
   layer: { left: number; top: number; width: number; height: number },

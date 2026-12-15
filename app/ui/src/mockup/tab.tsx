@@ -27,7 +27,7 @@ import { base64 } from "../session/files";
 import { sendMessage } from "../session/sent";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
 import { pressOf } from "../shortcuts";
-import { clearMockupPins, formatNotesMessage, type MockupPin, updateMockupPins, useMockupPins } from "./notes";
+import { clearMockupPins, formatNotesMessage, type MockupPin, notePicture, updateMockupPins, useMockupPins } from "./notes";
 import { PinLayer } from "./pins";
 import { sendBuild } from "./card";
 import { useMockupById, useSessionMockups } from "./store";
@@ -48,7 +48,7 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
     const pin = pins[i]!;
     if (!pin.crop) continue;
     const aid = crypto.randomUUID();
-    const name = `Note ${i + 1} (${pin.variant}).png`;
+    const name = notePicture(i + 1, pin.variant);
     try {
       const b64 = base64(await pin.crop.arrayBuffer());
       const reply = await daemonRun(["attach", owner, "add", aid, name, "--data", b64]);
