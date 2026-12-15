@@ -69,7 +69,7 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
  * error page. `stopped` stays on through a retry, `checking` is that retry's or the first ask's. The session that made
  * the mockup holds its record, not a fork showing it.
  */
-function useLivePreview(mockup: Mockup | null, option: MockupOption | null) {
+function useLivePreview(mockup: Mockup | null, option: MockupOption | null, active: boolean) {
   const { daemon } = useDaemon();
   const [session, id] = [mockup?.session, mockup?.id];
   const letter = option?.kind === "url" ? option.key : null;
@@ -79,7 +79,7 @@ function useLivePreview(mockup: Mockup | null, option: MockupOption | null) {
   // Coming back to an option asks again.
   useEffect(() => () => setProbe(null), [key]);
   useEffect(() => {
-    if (!key || !letter || !session || !id || !daemon) return;
+    if (!active || !key || !letter || !session || !id || !daemon) return;
     let current = true;
     void daemonRun(["mockup", session, "alive", id, letter]).then((reply) => {
       // A lost connection says nothing about the server: reconnecting asks again.
@@ -87,7 +87,7 @@ function useLivePreview(mockup: Mockup | null, option: MockupOption | null) {
       setProbe({ key, state: reply.ok && reply.alive ? "live" : "snapshot" });
     });
     return () => void (current = false);
-  }, [session, id, letter, key, retryTick, daemon]);
+  }, [active, session, id, letter, key, retryTick, daemon]);
   const asked = probe?.key === key ? probe : null;
   const state = key ? (asked?.state ?? "checking") : "live";
   return {
@@ -113,7 +113,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   const singleOnly = mockup?.items.length === 1;
   const effective = (singleOnly ? mockup?.items[0]?.key : parsed.key) ?? "compare";
   const activeOption = effective === "compare" ? null : (mockup?.items.find((o) => o.key === effective) ?? mockup?.items[0] ?? null);
-  const preview = useLivePreview(mockup, activeOption);
+  const preview = useLivePreview(mockup, activeOption, active);
 
   useEffect(() => {
     if (!active) setAnnotating(false);

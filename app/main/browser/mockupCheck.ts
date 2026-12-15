@@ -88,7 +88,15 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
     show: false,
     width: size.width,
     height: size.height,
-    webPreferences: { offscreen: true, sandbox: true, partition: PARTITION, contextIsolation: true, nodeIntegration: false },
+    useContentSize: true,
+    webPreferences: {
+      offscreen: true,
+      sandbox: true,
+      partition: PARTITION,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
   });
   const contents = page.webContents;
   const fatal: string[] = [];
