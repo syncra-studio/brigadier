@@ -32,7 +32,7 @@ pub fn level(
                 .map(Some)
                 .ok_or_else(|| match held {
                     true => format!(
-                        "This folder isn't trusted, so its sessions run under Ask, which {} can't do yet. Trust the folder in Project settings to run it.",
+                        "This folder isn't trusted, so its chats run under Ask, which {} can't do yet. Trust the folder in Project settings to run it.",
                         a.label()
                     ),
                     false => format!("{} can't run at the {want:?} permission level", a.label()),

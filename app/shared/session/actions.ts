@@ -4,11 +4,11 @@ import type { Frame } from "../client";
 import type { Row } from "../rows";
 import { store } from "../store";
 import { failure, type Runner } from "./run";
-import { named as listed } from "../words";
+import { named as listed, plural } from "../words";
 
 /** What a change touches on its row: the desktop's rows carry labels too. */
-type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed"> & { labels?: string[] };
-type Change = { pinned?: number | null; title?: string; archived?: number | null; label?: { name: string; on: boolean } };
+type Marked = Pick<Row, "id" | "title" | "pinned" | "archived" | "touched" | "archiveFailed" | "mark" | "finished" | "snoozed"> & { labels?: string[] };
+type Change = { pinned?: number | null; placed?: number; project?: string; title?: string; archived?: number | null; label?: { name: string; on: boolean }; unread?: boolean; snoozed?: number | null };
 type Action = { args: string[]; change: Change; failed: string; sent?: boolean; at?: number };
 
 /**
@@ -59,10 +59,15 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     sendFirst(id);
   }
 
-  const named = (row: Marked) => `“${row.title || "New session"}”`;
+  const named = (row: Marked) => `“${row.title || "New chat"}”`;
   return {
     queues,
-    pin: (row: Marked, on: boolean) => queue(row.id, on ? ["pin", row.id] : ["pin", row.id, "--off"], { pinned: on ? Date.now() : null }, on ? "Couldn't pin" : "Couldn't unpin"),
+    /** `at`: its place among the pinned, a drag's; none, it goes first. */
+    pin: (row: Marked, on: boolean, at = Date.now()) => queue(row.id, on ? ["pin", row.id, "--at", String(at)] : ["pin", row.id, "--off"], { pinned: on ? at : null }, on ? "Couldn't pin" : "Couldn't unpin"),
+    /** Where a drag put it among the rest, till its next send moves it up. */
+    place: (row: Marked, at: number) => queue(row.id, ["place", row.id, String(at)], { placed: at }, `Couldn't move ${named(row)}`),
+    /** A chat dropped on a project joins it. */
+    join: (row: Marked, project: string) => queue(row.id, ["join", row.id, project], { project }, `Couldn't move ${named(row)}`),
     /** Gives the session a label, or takes it off [D3101, D3103]. */
     label: (row: Marked, name: string, on: boolean) =>
       queue(row.id, ["label", row.id, name, ...(on ? [] : ["--off"])], { label: { name, on } }, on ? `Couldn't add the label “${name}”` : `Couldn't remove the label “${name}”`),
@@ -74,6 +79,12 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     rename: (row: Marked, title: string, branch?: string) => queue(row.id, ["rename", row.id, title, ...(branch === undefined ? [] : ["--branch", branch])], { title }, "Couldn't rename"),
     /** Read up to `finished`, behind any action still going; no change to show, as the open row draws no dot. */
     seen: (id: string, finished: number) => queue(id, ["seen", id, String(finished)], {}, ""),
+    /** Marks it unread, its last answer news again, or read; only one that has finished a turn. */
+    unread: (row: Marked, on: boolean) =>
+      queue(row.id, ["seen", row.id, String(on ? row.finished - 1 : row.finished), ...(on ? ["--unread"] : [])], { unread: on }, on ? "Couldn't mark it unread" : "Couldn't mark it read"),
+    /** Out of the Inbox's way till `until` (ms), or back now (null). */
+    snooze: (row: Marked, until: number | null) =>
+      queue(row.id, ["snooze", row.id, ...(until === null ? ["--off"] : [String(until)])], { snoozed: until }, until === null ? "Couldn't unsnooze" : "Couldn't snooze"),
     /** Rust's rows came: what each action waits for. */
     caught(list: Marked[] | undefined) {
       const first = !seeded && list !== undefined;
@@ -113,8 +124,12 @@ export function laidOver<R extends Marked>(list: R[] | undefined, pending: Map<s
       (shown, { change }) => ({
         ...shown,
         ...(change.pinned !== undefined && { pinned: change.pinned }),
+        ...(change.placed !== undefined && { placed: change.placed }),
+        ...(change.project !== undefined && { project: change.project }),
         ...(change.title !== undefined && { title: change.title }),
         ...(change.archived !== undefined && { archived: change.archived }),
+        ...(change.unread !== undefined && { mark: change.unread ? "unread" : shown.mark === "unread" ? null : shown.mark }),
+        ...(change.snoozed !== undefined && { snoozed: change.snoozed }),
         ...(change.label && { labels: [...(shown.labels ?? []).filter((name) => name !== change.label!.name), ...(change.label.on ? [change.label.name] : [])] }),
       }),
       row,
@@ -134,8 +149,7 @@ export const archivedOf = <T extends Pick<Row, "archived" | "lifecycle">>(rows: 
 /** A delete under way: hidden; one that left something comes back among the archived with what stayed. */
 export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "delete" && !row.lifecycle.left;
 
-const titleOf = (row: { title: string }) => `“${row.title || "New session"}”`;
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+const titleOf = (row: { title: string }) => `“${row.title || "New chat"}”`;
 
 /** Names in a line: five, then how many more. */
 /** Names in a line, the first five and "and N more". */
@@ -157,9 +171,9 @@ export const lostText = (lost: Lost) =>
  */
 export function deleteAsk(rows: { title: string }[], running: number) {
   const one = rows.length === 1 ? rows[0]! : null;
-  const many = `${rows.length} sessions`;
+  const many = `${rows.length} chats`;
   const stop = running > 0 ? ` ${one ? "Its" : "Their"} ${plural(running, "running worker stops", "running workers stop")}.` : "";
-  return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete session" : `Delete ${many}` };
+  return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete chat" : `Delete ${many}` };
 }
 /** Why a delete didn't go: what stayed first, else Rust's reason. */
 export const deleteFailureReason = (reply: Frame) =>

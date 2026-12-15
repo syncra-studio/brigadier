@@ -10,11 +10,12 @@ import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { showToast } from "../components/toast";
+import { dropDevicePin } from "../sidebar/pin-store";
 import { ask, useDaemon } from "../daemon";
 import { useAddDevice } from "../device/add";
 import { MAC } from "../device/menus";
 import { useDeviceList } from "../device/views";
-import { ArrowUpRight } from "../icons";
+import { ArrowUpRight, Check, Code, Cursor, Download, Phone, PlayCircle, Plus, Stack, Tools } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "./parts";
 import { DEVICE_WORDS as DW, type Kept, type Listed, type Platform, percent, type Setup, SIMULATOR_WORDS as W } from "../../../shared/device";
@@ -44,7 +45,7 @@ const keptStatus = (): Status => {
 const known = (next: Status, last: Status): Status => ({ ...next, ...Object.fromEntries(ROWS.map((each) => [each, next[each].kind === "checking" ? last[each] : next[each]])) });
 
 /** Settings › Simulators, read from Rust every 2 s (0.5 s while something runs); a click shows as going at once. */
-export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function SimulatorsPage({ embedded = false, before = false }: { embedded?: boolean; before?: boolean } = {}) {
   const { daemon } = useDaemon();
   const [status, setStatus] = useState<Status>(keptStatus);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +101,7 @@ export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}
       ask({ op: "sim_delete", device: device.id }, (reply) => {
         if (reply.ok) {
           showToast(`Deleted ${device.name}`, { tone: "success" });
+          dropDevicePin(device.id);
           listDevices();
         } else {
           showToast(String(reply.error), { tone: "error" });
@@ -115,6 +117,7 @@ export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}
       {adder.dialog}
       <SimulatorsView
         embedded={embedded}
+        before={before}
         helper={helper}
         size={status.size}
         kept={W.kept(status.kept, gb)}
@@ -140,8 +143,9 @@ export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}
  * Settings › Simulators: the download with its size and Remove, and per platform what's missing with one Install each
  * and its progress. Nothing installs without that click; Android's shows Google's licence first.
  */
-export function SimulatorsView({
+function SimulatorsView({
   embedded = false,
+  before = false,
   helper,
   size,
   kept,
@@ -161,6 +165,8 @@ export function SimulatorsView({
   acts,
 }: {
   embedded?: boolean;
+  /** Not installed yet: what it gives and the tools it needs, only read. */
+  before?: boolean;
   helper: Setup | null;
   size: number;
   /** What Remove leaves, with its size and where it is. */
@@ -205,17 +211,38 @@ export function SimulatorsView({
     setBusy(true);
     void (acts?.remove() ?? Promise.resolve()).finally(() => (setBusy(false), setAsking(false)));
   };
+  if (before)
+    return (
+      <>
+        <SettingsSection title={W.gets}>
+          <SettingsCard>
+            {/* The first row is iOS, a Mac's alone. */}
+            {W.getsRows.map(([title, line], index) => (MAC || index > 0) && (
+              <SettingsRow key={title} icon={[<Phone />, <Phone />, <Cursor />][index]} label={title} description={line} />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+        <SettingsSection title={W.beforeInstall}>
+          <SettingsCard>
+            {MAC && ios && <SetupRow icon={<Tools />} label={W.xcode} setup={xcode} absent={W.xcodeAbsent} action={<>{W.installXcode}<ArrowUpRight aria-hidden /></>} href={W.appStore} />}
+            <SettingsRow icon={<Stack />} label={W.androidSdk} description={android.kind === "ready" ? android.line : W.androidLater}>
+              {android.kind === "ready" ? <Installed /> : <span className="text-label text-quiet-foreground">{W.later}</span>}
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+      </>
+    );
   const sections = (
     <>
       {embedded && <ErrorLine error={error} />}
       {helper && (
         <SettingsSection title={W.download}>
           <SettingsCard>
-            <SetupRow label={W.helper} setup={helper} absent={W.helperAbsent(size)} action={W.download} going={W.downloading} onClick={acts?.download} keep={removable}>
+            <SetupRow icon={<Download />} label={W.helper} setup={helper} absent={W.helperAbsent(size)} action={W.download} going={W.downloading} onClick={acts?.download} keep={removable}>
               <Button variant="soft-destructive" size="sm" onClick={() => setAsking(true)}>
                 {W.remove}…
               </Button>
-              <ConfirmDialog open={asking} onOpenChange={setAsking} title={W.removeTitle} description={W.removeBody(kept)} confirm={W.remove} destructive busy={busy} onConfirm={remove} />
+              <ConfirmDialog open={asking} onOpenChange={setAsking} title={W.removeTitle} description={W.removeBody(kept, MAC)} confirm={W.remove} destructive busy={busy} onConfirm={remove} />
             </SetupRow>
           </SettingsCard>
         </SettingsSection>
@@ -226,6 +253,7 @@ export function SimulatorsView({
             {ios ? (
               <>
                 <SetupRow
+                  icon={<Tools />}
                   label={W.xcode}
                   setup={xcode}
                   absent={W.xcodeAbsent}
@@ -237,18 +265,19 @@ export function SimulatorsView({
                   }
                   href={W.appStore}
                 />
-                <SetupRow label={W.runtime} setup={xcode.kind === "ready" || xcode.kind === "checking" ? runtime : { kind: "absent" }} absent={W.runtimeAbsent} action={W.install} off={xcode.kind !== "ready"} onClick={() => acts?.install("ios")} />
+                <SetupRow icon={<Phone />} label={W.runtime} setup={xcode.kind === "ready" || xcode.kind === "checking" ? runtime : { kind: "absent" }} absent={W.runtimeAbsent} action={W.install} off={xcode.kind !== "ready"} onClick={() => acts?.install("ios")} />
               </>
             ) : (
-              <SettingsRow label={W.xcode} description={W.appleSilicon} />
+              <SettingsRow icon={<Tools />} label={W.xcode} description={W.appleSilicon} />
             )}
           </SettingsCard>
         </SettingsSection>
       )}
       <SettingsSection title="Android">
         <SettingsCard>
-          <SetupRow label={W.androidSdk} setup={android} absent={W.androidAbsent} action={W.androidInstall} onClick={readLicence} />
+          <SetupRow icon={<Stack />} label={W.androidSdk} setup={android} absent={W.androidAbsent} action={W.androidInstall} onClick={readLicence} />
           <SetupRow
+            icon={<Code />}
             label={W.buildTools}
             setup={jdk}
             absent={W.buildToolsAbsent}
@@ -261,13 +290,13 @@ export function SimulatorsView({
             </>)}
           />
           {codec && <>
-            {codec.setup && <SetupRow label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>
+            {codec.setup && <SetupRow icon={<PlayCircle />} label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>
               {codec.owned && <Button variant="soft-destructive" size="sm" disabled={codecBusy} onClick={() => {
                 setCodecBusy(true);
                 void (acts?.removeCodec() ?? Promise.resolve()).finally(() => setCodecBusy(false));
               }}>{W.remove}</Button>}
             </SetupRow>}
-            <SettingsRow label={W.openh264On} description={codec.setup ? <>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></> : W.h264Note}>
+            <SettingsRow icon={<PlayCircle />} label={W.openh264On} description={codec.setup ? <>{W.openh264Credit} <a className="underline" href={W.openh264Terms} target="_blank" rel="noreferrer">{W.openh264Licence}</a></> : W.h264Note}>
               <Switch aria-label={W.openh264On} checked={codec.on} disabled={codecBusy} onCheckedChange={(on) => {
                 setCodecBusy(true);
                 void (acts?.codec(on) ?? Promise.resolve()).finally(() => setCodecBusy(false));
@@ -292,7 +321,7 @@ export function SimulatorsView({
       {onAdd && (
         <SettingsSection title={DW.devices}>
           <SettingsCard>
-            <SettingsRow label="Create a device" description="New devices are shared across all sessions.">
+            <SettingsRow icon={<Plus />} label="Create a device" description="New devices are shared across all chats.">
               <div className="flex items-center gap-2">
                 {MAC && ios && (
                   <Button variant="soft" size="sm" disabled={runtime.kind !== "ready"} onClick={() => onAdd("ios")}>
@@ -308,6 +337,7 @@ export function SimulatorsView({
               devices.map((each) => (
                 <SettingsRow
                   key={each.id}
+                  icon={<Phone />}
                   label={each.name}
                   description={`${each.os} · ${each.booted ? DW.booted : DW.shutDownTitle}`}
                 >
@@ -319,7 +349,7 @@ export function SimulatorsView({
                 </SettingsRow>
               ))
             ) : (
-              <SettingsRow label={DW.none} description="Install a runtime or Android SDK above, then create a device." />
+              <SettingsRow icon={<Phone />} label={DW.none} description={MAC && ios ? "Install a runtime or Android SDK above, then create a device." : "Install the Android SDK above, then create a device."} />
             )}
           </SettingsCard>
           <ConfirmDialog
@@ -345,6 +375,7 @@ export function SimulatorsView({
 
 /** One download or install: its words and one button (or link), its bar while it runs, its error and Try again, or what's there. */
 function SetupRow({
+  icon,
   label,
   setup,
   absent,
@@ -357,6 +388,7 @@ function SetupRow({
   note,
   children,
 }: {
+  icon?: ReactNode;
   label: string;
   setup: Setup;
   absent: string;
@@ -377,6 +409,7 @@ function SetupRow({
   const link = href ? { nativeButton: false, render: <a href={href} target="_blank" rel="noreferrer" /> } : {};
   return (
     <SettingsRow
+      icon={icon}
       label={label}
       description={
         setup.kind === "going" ? (
@@ -399,7 +432,7 @@ function SetupRow({
       }
       error={setup.kind === "failed" ? setup.reason : null}
     >
-      {setup.kind === "ready" ? children : setup.kind === "going" || setup.kind === "checking" ? null : (
+      {setup.kind === "ready" ? (children ?? <Installed />) : setup.kind === "going" || setup.kind === "checking" ? null : (
         <>
           {keep && children}
           <Button variant={setup.kind === "failed" ? "soft" : "default"} size="sm" disabled={off} onClick={onClick} {...link}>
@@ -420,6 +453,16 @@ function JavaHome({ line }: { line: string }) {
         <code className="min-w-0 flex-1 overflow-x-auto py-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground select-text">{line}</code>
         <CopyButton text={line} tooltip={W.copyLine} size="icon-sm" variant="ghost" />
       </span>
+    </span>
+  );
+}
+
+/** A tool that's there: the pen's green tick. */
+function Installed() {
+  return (
+    <span className="flex items-center gap-1.5 text-label font-medium text-success">
+      <Check aria-hidden className="size-icon-sm" />
+      {W.installed}
     </span>
   );
 }

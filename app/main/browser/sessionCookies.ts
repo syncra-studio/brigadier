@@ -13,12 +13,15 @@ const KEEP_SECONDS = 400 * 24 * 60 * 60;
 export function persistentCopy(cookie: Cookie, nowSeconds: number): CookiesSetDetails | null {
   if (!cookie.session || !cookie.domain) return null;
   const host = cookie.domain.replace(/^\./, "");
-  const url = `${cookie.secure ? "https" : "http"}://${host}${cookie.path || "/"}`;
+  const isLocal = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i.test(host) || host.endsWith(".localhost");
+  // Avoid downgrading HTTPS session cookies without the Secure flag to http:// source_scheme under Schemeful SameSite.
+  const scheme = cookie.secure || cookie.sameSite === "no_restriction" || !isLocal ? "https" : "http";
+  const path = cookie.path?.startsWith("/") ? cookie.path : `/${cookie.path ?? ""}`;
   return {
-    url,
+    url: `${scheme}://${host}${path}`,
     name: cookie.name,
     value: cookie.value,
-    ...(cookie.path === undefined ? {} : { path: cookie.path }),
+    path,
     ...(cookie.secure === undefined ? {} : { secure: cookie.secure }),
     ...(cookie.httpOnly === undefined ? {} : { httpOnly: cookie.httpOnly }),
     sameSite: cookie.sameSite,
@@ -29,7 +32,8 @@ export function persistentCopy(cookie: Cookie, nowSeconds: number): CookiesSetDe
 }
 
 /** A copy asked for and not yet seen landing. `gone`: the page dropped the cookie since it was asked for. */
-type CopyOnItsWay = { value: string; expires: number; gone: boolean };
+type CopyOnItsWay = { value: string; expires: number; at: number; gone: boolean };
+const STALE_MS = 15_000;
 
 export function keepSessionCookies(session: Session): void {
   let flush: ReturnType<typeof setTimeout> | null = null;
@@ -39,13 +43,23 @@ export function keepSessionCookies(session: Session): void {
     flush = setTimeout(() => {
       flush = null;
       void session.cookies.flushStore();
-    }, 1000);
+    }, 2000);
   };
   // A copy can land after the page has deleted the cookie, and would bring it back: a sign-out that doesn't
   // hold. The change events come in the store's order, so they say which happened first.
   const onTheirWay = new Map<string, CopyOnItsWay[]>();
+  const prune = (now: number) => {
+    if (onTheirWay.size < 64) return;
+    for (const [key, list] of onTheirWay) {
+      const fresh = list.filter((each) => now - each.at < STALE_MS);
+      if (fresh.length) onTheirWay.set(key, fresh);
+      else onTheirWay.delete(key);
+    }
+  };
   session.cookies.on("changed", (_event, cookie, cause, removed) => {
     flushSoon();
+    const now = Date.now();
+    prune(now);
     const key = `${cookie.domain}|${cookie.path}|${cookie.name}`;
     const copies = onTheirWay.get(key) ?? [];
     if (removed) {
@@ -54,7 +68,8 @@ export function keepSessionCookies(session: Session): void {
     }
     if (!cookie.session) {
       const landed = copies[0];
-      if (!landed || landed.value !== cookie.value || landed.expires !== cookie.expirationDate) return;
+      // Chromium caps and rounds expirationDate against its own clock (~400d), so compare within a 5s window.
+      if (!landed || landed.value !== cookie.value || Math.abs(landed.expires - (cookie.expirationDate ?? 0)) > 5) return;
       copies.shift();
       if (copies.length === 0) onTheirWay.delete(key);
       // With a later copy still coming, that one overwrites this.
@@ -64,9 +79,9 @@ export function keepSessionCookies(session: Session): void {
       }
       return;
     }
-    const copy = persistentCopy(cookie, Math.floor(Date.now() / 1000));
+    const copy = persistentCopy(cookie, Math.floor(now / 1000));
     if (!copy) return;
-    const waiting: CopyOnItsWay = { value: cookie.value, expires: copy.expirationDate as number, gone: false };
+    const waiting: CopyOnItsWay = { value: cookie.value, expires: copy.expirationDate as number, at: now, gone: false };
     onTheirWay.set(key, [...copies, waiting]);
     session.cookies.set(copy).catch((error) => {
       const left = (onTheirWay.get(key) ?? []).filter((each) => each !== waiting);

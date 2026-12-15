@@ -6,8 +6,9 @@ import { ask } from "../daemon";
 import { ArrowUpRight, Link } from "../icons";
 import { Pin, Unpin } from "../icons/sidebar";
 import { PullRequestClosed, PullRequestDraft, PullRequestOpen, Sparkles } from "../landing/icons";
+import { PinMenuItem } from "../sidebar/pin-menu";
 import { openReview } from "./review";
-import { pinned, type PrRow, togglePin } from "./route";
+import { pinned, prName, type PrRow, togglePin } from "./route";
 
 /** "5m", "21h", "3d". */
 export function age(ms: number, now = Date.now()): string {
@@ -52,6 +53,7 @@ export function PrRowItems({ row, onOpen, onChanged }: { row: PrRow; onOpen: () 
         {isPinned ? <Unpin /> : <Pin />}
         {isPinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
+      <PinMenuItem place={{ kind: "pr", ref: row.ref, label: prName(row.ref) }} />
       <DropdownMenuItem onClick={() => copyWithToast(row.url, "link")}>
         <Link />
         Copy link

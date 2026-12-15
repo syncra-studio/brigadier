@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
+import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
@@ -12,9 +13,9 @@ import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
-export type { Daemon, Project, Row } from "../../shared/rows";
+export type { Project, Row } from "../../shared/rows";
 
-export type View = {
+type View = {
   /** undefined until the first answer, then the running daemon or null. */
   daemon: Daemon | null | undefined;
   refused?: string;
@@ -26,9 +27,8 @@ export type View = {
   indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
-  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
-  usage?: number;
-};
+  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */ usage?: number; routing?: number;
+} & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
 
 export let view: View = { daemon: undefined };
 let port: MessagePort | undefined;
@@ -46,9 +46,10 @@ export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 export const simHandlers = new Set<(frame: Record<string, any>) => void>();
 let onGit: ((frame: Record<string, any>) => void) | undefined;
 let onBrowser: ((call: Record<string, any>) => void) | undefined;
+let browserChat = "";
 
 /** The open thread's request: what the view shows beside the rows (loading, not found, an error). */
-export type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
+type ThreadState = { id: string; status: "loading" | "ready" | "missing" | "error"; error?: string };
 // One open thread: its snapshot at N, then updates N+1, N+2… that replace rows by id [D40, D64].
 let thread: ThreadState | undefined;
 let session: Session | null = null;
@@ -140,8 +141,10 @@ export function setGitHandler(handler: typeof onGit): void {
 /** Where agents' browser calls go: this window runs them once the daemon is told so, on each connect [D516]. */
 export function setBrowserHandler(handler: typeof onBrowser): void {
   onBrowser = handler;
-  if (view.daemon) send({ op: "browser" });
+  if (view.daemon) send({ op: "browser", chat: browserChat });
 }
+/** The chat this window shows: its agent's browser calls come here first, once this window runs them. */
+export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && view.daemon && send({ op: "browser", chat }));
 
 let threadFrame = 0;
 function flushThread(): void {
@@ -274,18 +277,18 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.sim !== undefined && frame.re === undefined) return simHandlers.forEach((handler) => handler(frame));
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
-  // Try it on a computer-use offer card: Settings at that page, its switch first on it, in a window shown even from
-  // the menu-bar item, as Try it may come from the phone [archived-bench D61].
+  // Try it on a computer-use offer card: its page in the Extensions sheet, its switch first on it, even from the
+  // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
   if (frame.settings !== undefined && frame.re === undefined) {
-    window.location.hash = `#settings/${frame.settings}`;
-    return window.brigadier?.showWindow();
+    if (!new URLSearchParams(location.search).has("settings")) void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
+    return;
   }
   if (frame.status === "running") {
     clearTimeout(lasting);
     lasting = undefined;
     set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined, stuck: undefined });
     subscribe();
-    if (onBrowser) send({ op: "browser" });
+    if (onBrowser) send({ op: "browser", chat: browserChat });
     // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
     watch(reachOf(session));
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
@@ -325,8 +328,9 @@ function onFrame(frame: Record<string, any>): void {
 
 function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
+  if (frame.spaces || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [] }));
   const all = [...rows.values()];
-  if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage });
+  if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   if (prune) {
     const live = new Set(rows.keys());
     pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live);
@@ -336,7 +340,7 @@ function listed(frame: Record<string, any>, prune: boolean): void {
     for (const k of Object.keys(reached)) if (!live.has(k)) { delete reached[k]; dirtyR = true; }
     if (dirtyR) store(REACH, reached);
   }
-  set({ rows: all, indexing: undefined, projects: projectsList, lid: frame.lid, usage: frame.usage });
+  set({ rows: all, indexing: undefined, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
 
@@ -378,9 +382,6 @@ export const useRowState = (id: string | undefined): string | undefined =>
     },
     () => (id === undefined || !view.rows ? undefined : rows.get(id)?.state),
   );
-
-/** O(1) lookup for a session's row without subscribing to all rows. */
-export const rowById = (id: string): Row | undefined => rows.get(id);
 
 /** One session's row by id, so consumers only redraw when that session changes. */
 export const useRow = (id: string | undefined): Row | undefined =>

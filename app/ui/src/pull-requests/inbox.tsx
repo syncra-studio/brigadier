@@ -19,7 +19,7 @@ import { Login } from "../projects/settings";
 import { useStored } from "../sidebar/sidebar";
 import { age, PrRowItems } from "./row-menu";
 import { openPrPage, pastedRef, pinned, type PrRow } from "./route";
-import { SECTIONS, useSections, type View } from "./sections";
+import { fetchScopes, SCOPES_TTL_MS, type Scopes, scopesCache, SECTIONS, useSections, type View } from "./sections";
 
 /*
  * The Pull Requests page's list tab [D241 D243]: Open / Closed, the filter menu (which sections show, and the view), a
@@ -34,10 +34,9 @@ type Show = "all" | "pinned" | (typeof SECTIONS)[number]["id"];
 type Filters = { state: State; words: string; project: string; account?: string; show?: Show };
 /** A Pull requests tab's: its filters kept under `key`, first `preset`; its project's account until one is picked, null for
  *  none; `open` takes a pick. */
-export type InboxTab = { key: string; preset: Partial<Filters>; account: string | null; open: (ref: string) => void };
-type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
+type InboxTab = { key: string; preset: Partial<Filters>; account: string | null; open: (ref: string) => void };
 
-const ALL = "all";
+export const ALL = "all";
 const STATES: Record<State, string> = { open: "is:open", closed: "is:closed is:unmerged" };
 const FOUND = { id: "found", title: "Found", query: "involves:@me" };
 const SHOWS: { value: Show; label: string }[] = [{ value: "all", label: "Everything" }, { value: "pinned", label: "Pinned" }, ...SECTIONS.map((each) => ({ value: each.id, label: each.title }))];
@@ -59,29 +58,20 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const show = filters.show ?? "all";
   // Merged PRs live under Closed: a kept Merged state, from before Open or Closed, and Show's Recently merged read as Closed.
   const state: State = filters.state === "closed" || (filters.state as string) === "merged" || show === "merged" ? "closed" : "open";
-  const scopes = useScopes();
   const words = useSettled(filters.words.trim());
-  // A kept pick that's gone (a project removed, an account signed out) reads as all.
-  const project = scopes?.projects.find((each) => each.id === filters.project);
-  const picked = filters.account ?? (tab ? tab.account : ALL);
-  const account = !picked || (scopes && !scopes.accounts.includes(picked)) ? ALL : picked;
-  const repos = project ? project.repos.map((repo) => `repo:${repo}`).join(" ") : "";
-  const scoped = !project || project.repos.length > 0;
+  const { scopes, project, account, repos, scoped, as } = useScoped(filters, tab ? tab.account : ALL);
   // Recently merged is merged PRs, so under Closed only, beside the closed unmerged. Words search every PR you're in, as one section, unless one is picked.
   const searched = words && (show === "all" || show === "pinned") ? [FOUND] : SECTIONS.filter((each) => (each.id !== "merged" || state === "closed") && (show === "all" || show === each.id));
   const queries = scopes && scoped ? searched.map((each) => [each.id !== "merged" && STATES[state], each.query, repos, words].filter(Boolean).join(" ")) : [];
   const { daemon } = useDaemon();
-  const { read, reading, again } = useSections(queries, account === ALL ? [] : ["--as", account]);
+  const { read, reading, again } = useSections(queries, as);
   const busy = reading || (Boolean(daemon) && !scopes);
   // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other); Pinned first.
   const seen = new Set<string>();
   // Closed with the merged, as Recently merged is; none while words search.
   const pinnedHere = pinnedRows.filter((row) => {
     if (words || (row.state !== "open") !== (state === "closed")) return false;
-    if (!project) return true;
-    const hostPath = row.ref.split("#")[0]!;
-    const path = hostPath.split("/").slice(1).join("/");
-    return project.repos.includes(hostPath) || project.repos.includes(path);
+    return inProject(row, project);
   });
   const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
   const found = searched.map((each, i) => {
@@ -310,27 +300,24 @@ function InboxRow({ row, view, onOpen, onChanged }: { row: PrRow; view: View; on
   );
 }
 
-const SCOPES_TTL_MS = 60_000;
-let scopesCache: { value: Scopes; at: number } | null = null;
-let scopesPending: Promise<Scopes | null> | null = null;
+/** A kept Project and Account pick read against `host @ scopes`: one that's gone (a project removed, an account signed
+ *  out) reads as all; with no account picked, `fallback`. `repos` and `as` narrow the search to them. */
+export function useScoped(pick: { project: string; account?: string }, fallback: string | null) {
+  const scopes = useScopes();
+  const project = scopes?.projects.find((each) => each.id === pick.project);
+  const picked = pick.account ?? fallback;
+  const account = !picked || (scopes && !scopes.accounts.includes(picked)) ? ALL : picked;
+  const repos = project ? project.repos.map((repo) => `repo:${repo}`).join(" ") : "";
+  const scoped = !project || project.repos.length > 0;
+  return { scopes, project, account, repos, scoped, as: account === ALL ? [] : ["--as", account] };
+}
 
-function fetchScopes(): Promise<Scopes | null> {
-  if (scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) return Promise.resolve(scopesCache.value);
-  if (!scopesPending) {
-    scopesPending = new Promise<Scopes | null>((resolve) => {
-      ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) => {
-        scopesPending = null;
-        if (reply.ok) {
-          const next: Scopes = { accounts: reply.accounts, projects: reply.projects };
-          scopesCache = { value: next, at: Date.now() };
-          resolve(next);
-        } else {
-          resolve(null);
-        }
-      });
-    });
-  }
-  return scopesPending;
+/** Whether a PR is in one of `project`'s repositories; every PR is with none picked. */
+export function inProject(row: PrRow, project: Scopes["projects"][number] | undefined): boolean {
+  if (!project) return true;
+  const hostPath = row.ref.split("#")[0]!;
+  const path = hostPath.split("/").slice(1).join("/");
+  return project.repos.includes(hostPath) || project.repos.includes(path);
 }
 
 /** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
@@ -358,7 +345,7 @@ function useScopes(): Scopes | null {
 }
 
 /** `value` once it has held still for 400ms, as the sidebar's search waits. */
-function useSettled(value: string): string {
+export function useSettled(value: string): string {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const wait = setTimeout(() => setSettled(value), 400);

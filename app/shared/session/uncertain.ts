@@ -52,7 +52,7 @@ export function flagOf(op: readonly string[], name: string): string | undefined 
 /** Why one Rust's book holds isn't on its way: no reply said where it is. */
 export const UNCONFIRMED = "it couldn't be confirmed";
 /** A start Rust answers is in its session's log already, or settled: the session's own row takes over [D54]. */
-export const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || reply.result === "went" || reply.result === "settled";
+const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || reply.result === "went" || reply.result === "settled";
 
 /** What came of a start or recover, by Rust's reply, in the desktop's order; never by the session merely existing. */
 export function startOutcome(reply: Record<string, any>): "unknown" | "back" | "went" | "delivered" | "logged" | "refused" {
@@ -170,7 +170,10 @@ export function uncertainState(prefix: string) {
     };
     return Promise.all(of(id).filter((each) => each.removing).map((each) => telling.get(each.cid) ?? tell(each)));
   }
-  return { keepGoing, keptOf, forget, markGoing, subscribe, version: () => rev, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
+  /** Another window wrote `session`'s, all of it: the next read is that, so this one's next write doesn't undo it. */
+  const reread = (session: string) => (all.delete(session), rev++, listeners.forEach((listener) => listener()));
+
+  return { keepGoing, keptOf, forget, markGoing, subscribe, reread, version: () => rev, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
 }
 
 export type Uncertain = ReturnType<typeof uncertainState>;

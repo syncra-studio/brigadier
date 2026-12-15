@@ -15,7 +15,7 @@ import { useStored } from "../sidebar/sidebar";
 import { prName } from "./route";
 
 /*
- * A PR on the Pull Requests page, in its tab [D237]: the PR fills the main area, its review chat floating
+ * A PR on the Pull Requests page, in its card beside the list [D237]: the PR fills the card, its review chat floating
  * over it at the bottom right. The chat sends without leaving the page; its header folds it between the composer alone
  * (compact) and its thread above the composer (expanded), and "—" minimises it to a round button. How it was left is kept.
  */
@@ -25,7 +25,7 @@ type Look = "compact" | "expanded" | "minimised";
 export function PrPage({ target, chat, children }: { target: string; chat: string | undefined; children: ReactNode }) {
   useTabsShownOnThread(chat);
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col bg-background">
+    <main className="page-card relative flex-1">
       {/* Read by the Pull Requests page's own owner, needing no checkout [D159]; Review and Fix ask in its review chat. */}
       <HostOf.Provider value="@">
         <LivePrTab owner={chat ?? HOME} target={target} />
@@ -40,8 +40,12 @@ export function PrPage({ target, chat, children }: { target: string; chat: strin
 /** The review chat's draft, before its first message: the composer alone, its send starting the chat here [D162 D198]. */
 export function ReviewDraft({ review }: { review: string }) {
   // Its tabs its own, apart from Home's and a project's draft, which its start must not carry away [D162].
-  useLayoutEffect(() => setHomeDraft({ review }), [review]);
-  return <HomeDraft />;
+  // Home stays mounted under the sheet, so its draft comes back as the sheet closes.
+  useLayoutEffect(() => {
+    setHomeDraft({ review });
+    return () => setHomeDraft({ review: undefined });
+  }, [review]);
+  return <HomeDraft review={review} />;
 }
 
 /** The page's tabs are its PRs [D237]: a file, attachment or link the review chat opens shows on the chat's own page, in its tabs. */
@@ -115,7 +119,7 @@ function ReviewDock({ target, chat, children }: { target: string; chat: string |
   const expandable = Boolean(chat);
   const fold = expandable && (look === "expanded" ? "cursor-s-resize" : "cursor-n-resize");
   return (
-    <section data-dock={look} aria-label={title} className="review-dock review-dock-place absolute z-20 flex flex-col rounded-dock bg-popover p-1.5 shadow-summary">
+    <section data-dock={look} aria-label={title} className="review-dock review-dock-place absolute z-20 flex flex-col rounded-dock glass p-1.5">
       <header
         onClick={() => expandable && setLook(look === "expanded" ? "compact" : "expanded")}
         className={cx("flex h-tab-bar shrink-0 items-center gap-1.5", look === "expanded" ? "px-3" : "mx-1.5 border-b border-border px-2", fold)}

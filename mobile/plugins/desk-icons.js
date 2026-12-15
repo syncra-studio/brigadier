@@ -41,14 +41,14 @@ function icons() {
   return out;
 }
 
-/** The Workers tab's glyph (worker-glyphs.tsx TeamGlyph), drawn from its shapes list: the one glyphFor("workers") picks, its body at 45%. */
+/** The Workers tab's glyph (worker-glyphs.tsx TeamGlyph), drawn from its shapes list: the one glyphFor("workers") picks. */
 function team() {
   const src = fs.readFileSync(path.join(UI, "icons/worker-glyphs.tsx"), "utf8");
-  const shapes = [...src.matchAll(/\{ base: "([^"]+)", mark: "([^"]+)" \}/g)];
+  const shapes = [...src.matchAll(/^\s+"(M[^"]+)",$/gm)];
   let hash = 0;
   for (const char of "workers") hash = (hash * 31 + char.codePointAt(0)) % 2147483647;
-  const [, base, mark] = shapes[hash % shapes.length];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 16 16" fill="${INK}"><path d="${base}" fill-opacity="0.45"/><path d="${mark}"/></svg>`;
+  const [, d] = shapes[hash % shapes.length];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 16 16" fill="${INK}"><path d="${d}" fill-rule="evenodd"/></svg>`;
 }
 
 module.exports = (config) =>

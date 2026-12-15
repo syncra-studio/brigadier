@@ -69,7 +69,16 @@ fn program(file: &str, args: std::vec::IntoIter<String>) -> Option<String> {
     if matches!(file, "emulator" | "emulator.exe") && boots_emulator(&raw) {
         return Some(SIM.into());
     }
-    let mut words: Vec<String> = raw.into_iter().filter(|w| !w.starts_with('-')).collect();
+    // Simulator.app's or Device Hub.app's own binary, run by its path.
+    if matches!(file, "Simulator" | "Device Hub") || steers_device(file, &raw) {
+        return Some(SIM.into());
+    }
+    let info = |flags: &[&str]| raw.iter().any(|a| flags.contains(&a.as_str()));
+    let mut words: Vec<String> = raw
+        .iter()
+        .filter(|w| !w.starts_with('-'))
+        .cloned()
+        .collect();
     let w = |i: usize| words.get(i).map_or("", String::as_str);
     // `npm run dev`, `pnpm dev`, `pnpm --filter app build`: the script past `run`, else the first
     // word naming one, past an option's value; never an install's or an exec's words.
@@ -111,26 +120,112 @@ fn program(file: &str, args: std::vec::IntoIter<String>) -> Option<String> {
         "next" if w(0) == "dev" => PREVIEW,
         "python" | "python3" if words.iter().any(|x| x == "http.server") => PREVIEW,
         "cargo" if matches!(w(0), "test" | "build" | "check" | "clippy" | "nextest") => CHECK,
+        "xcodebuild" if info(&["-version", "-showsdks", "-list"]) => return None,
+        "gradlew" if info(&["tasks", "--version", "-v"]) => return None,
         "tsc" | "xcodebuild" | "gradlew" => CHECK,
-        "xcrun" if w(0) == "simctl" && matches!(w(1), "boot" | "install" | "launch") => SIM,
-        "adb" if words.iter().any(|x| x == "install") => SIM,
         _ => return None,
     };
     Some(hint.into())
 }
 
+/// `open -a Simulator`, `-a "Device Hub"` (Xcode 27's), `-b com.apple.iphonesimulator`, or the app's path.
 fn opens_simulator(args: &[String]) -> bool {
-    let app = |v: &str| {
+    // Its name, `.app` cut when `bare` is false; a bare `open Simulator` opens a file.
+    let app = |v: &str, bare: bool| {
         let name = v.trim_end_matches('/').rsplit('/').next().unwrap_or(v);
-        name.eq_ignore_ascii_case("Simulator") || name.eq_ignore_ascii_case("Simulator.app")
+        let name = name.to_ascii_lowercase();
+        let name = match name.strip_suffix(".app") {
+            Some(n) => n,
+            None if bare => return false,
+            None => &name,
+        };
+        matches!(name, "simulator" | "device hub")
     };
-    args.windows(2).any(|pair| pair[0] == "-a" && app(&pair[1]))
-        || args.iter().any(|a| {
-            a.trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .is_some_and(|n| n.eq_ignore_ascii_case("Simulator.app"))
-        })
+    args.windows(2).any(|p| {
+        (p[0] == "-a" && app(&p[1], false))
+            || (p[0] == "-b" && p[1].eq_ignore_ascii_case("com.apple.iphonesimulator"))
+    }) || args
+        .iter()
+        .any(|a| a.strip_prefix("-a=").is_some_and(|v| app(v, false)) || app(a, true))
+}
+
+/// A raw `simctl` or `adb` step that `brigadier sim` covers: an emulator's or Simulator's, never a
+/// phone's (`adb -d`, `-s <serial>`).
+fn steers_device(file: &str, raw: &[String]) -> bool {
+    let mut words = raw.iter().map(String::as_str);
+    // The first word past options, skipping the values of `values`.
+    let mut next = |values: &[&str]| {
+        while let Some(w) = words.next() {
+            if values.contains(&w) {
+                words.next();
+            } else if !w.starts_with('-') {
+                return Some(w);
+            }
+        }
+        None
+    };
+    match file.strip_suffix(".exe").unwrap_or(file) {
+        "xcrun" | "simctl" => {
+            // `xcrun -f simctl` only finds it.
+            if file == "xcrun"
+                && raw
+                    .iter()
+                    .any(|a| matches!(a.as_str(), "-f" | "--find" | "-find"))
+            {
+                return false;
+            }
+            let xcrun = ["--sdk", "-sdk", "--toolchain", "-toolchain"];
+            if file == "xcrun" && next(&xcrun) != Some("simctl") {
+                return false;
+            }
+            match next(&["--set", "--profiles"]) {
+                Some("bootstatus") => raw.iter().any(|a| a == "-b"),
+                Some(c) => matches!(
+                    c,
+                    "boot"
+                        | "shutdown"
+                        | "create"
+                        | "delete"
+                        | "erase"
+                        | "install"
+                        | "uninstall"
+                        | "launch"
+                        | "terminate"
+                        | "openurl"
+                        | "privacy"
+                        | "push"
+                        | "location"
+                        | "status_bar"
+                        | "pbcopy"
+                        | "pbpaste"
+                        | "addmedia"
+                ),
+                None => false,
+            }
+        }
+        "adb" => {
+            let mut iter = raw.iter().map(String::as_str);
+            let command = loop {
+                match iter.next() {
+                    None | Some("-d") => return false,
+                    Some("-s") if !iter.next().is_some_and(|s| s.starts_with("emulator-")) => {
+                        return false;
+                    }
+                    Some("-t" | "-H" | "-P" | "-L") => {
+                        iter.next();
+                    }
+                    Some(w) if w.starts_with('-') => {}
+                    Some(w) => break w,
+                }
+            };
+            match command {
+                "install" | "install-multiple" | "uninstall" => true,
+                "emu" => iter.find(|w| !w.starts_with('-')) == Some("kill"),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
 }
 
 fn boots_emulator(args: &[String]) -> bool {

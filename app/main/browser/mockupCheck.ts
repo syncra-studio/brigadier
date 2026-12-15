@@ -142,7 +142,7 @@ export function serveMockupPages(dataDir: string): void {
     });
     headers.set(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
     );
     return new Response(fetched.body, { status: 200, headers });
   };

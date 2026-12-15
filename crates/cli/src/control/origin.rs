@@ -25,7 +25,7 @@ pub(super) fn of(
             }
         })?;
         let (from, brief) = from.ok_or_else(|| {
-            io::Error::other("The message being retried was not found in this session.")
+            io::Error::other("The message being retried was not found in this chat.")
         })?;
         if brief {
             mark(msg);

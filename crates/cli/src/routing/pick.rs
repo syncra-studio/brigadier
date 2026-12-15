@@ -3,6 +3,7 @@
 
 use super::place::{account_for, fell_back, place};
 use super::receipt::label;
+use super::rules::resolve_effort;
 use super::*;
 
 /// A worker's pick [D2037]: what it runs, and what its `ran` keeps beside that for its life (its
@@ -53,7 +54,7 @@ pub(crate) fn resolve(
     let groups = groups(data, Some(me));
     let t = table(data, &groups);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
-    let all = jobs::all(&read(&data.join(FILE)), &groups);
+    let all = t["jobs"].as_array().cloned().unwrap_or_default();
     // An agent's own start names --title; retries, reviews, skill runs and `new` don't [D50].
     let own = flags("--title").is_some() && flags("pinned").is_none() && review.is_none();
     let (agent, model, routed, unasked) =
@@ -64,12 +65,13 @@ pub(crate) fn resolve(
         flags("--job").or(routed.clone())
     };
     let job = (asked.as_deref().and_then(|j| jobs::named(&all, j)))
-        .filter(|j| j["name"] != jobs::IMAGES)
+        .filter(|j| review.is_some() || !jobs::is_system(j))
         .cloned();
     if review.is_none() && !images && (job.is_none() && (asked.is_some() || model.is_none())) {
         return Err(refuse(&jobs::refusal(&all)));
     }
     let name = job.as_ref().map(|j| str_of(j, "name").to_string());
+    let job_id = job.as_ref().map(|j| str_of(j, "id").to_string());
     let mine = models::next_agent(parent, f).to_string();
     let maker =
         |e: &Value| adapters::get(str_of(e, "agent")).and_then(|x| x.maker(str_of(e, "model")));
@@ -90,11 +92,13 @@ pub(crate) fn resolve(
     let list = match &model {
         Some(m) => {
             let a = agent.clone().unwrap_or(mine);
-            vec![json!({"agent": a, "model": m, "effort": effort})]
+            vec![json!({"agent": a, "model": m, "effort": null})]
         }
         None => {
             let own = match images {
-                true => jobs::named(&all, jobs::IMAGES),
+                true => {
+                    jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
+                }
                 false => job.as_ref(),
             };
             let mut list = (own.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default();
@@ -171,9 +175,6 @@ pub(crate) fn resolve(
                     )));
                 }
             }
-            for e in list.iter_mut().filter(|_| effort.is_some()) {
-                e["effort"] = json!(effort);
-            }
             list
         }
     };
@@ -198,33 +199,15 @@ pub(crate) fn resolve(
             }
             continue;
         }
-        let efforts: Vec<&str> = (m["efforts"].as_array().into_iter().flatten())
-            .filter_map(Value::as_str)
-            .collect();
-        let high = efforts.contains(&"high");
-        // The switch's effort by its change's size, never past its entry's own [plan NH-5.1].
-        let rank = |x: &str| efforts.iter().position(|e| *e == x);
-        let sized = flags(super::REVIEW_EFFORT).filter(|s| {
-            rank(s).is_some_and(|at| {
-                e["effort"]
-                    .as_str()
-                    .and_then(rank)
-                    .is_none_or(|top| at <= top)
-            })
-        });
-        let want = (sized.as_deref())
-            .or(e["effort"].as_str())
-            .or((review.is_some() && high).then_some("high"));
-        // An effort a job's entry lacks passes it by, as a model it can't run does [D375].
-        let (runs_at, capped) = match effort_of(&rules, a, m, want) {
-            Ok(e) => e,
-            Err(why) if model.is_some() => return Err(refuse(&why)),
-            Err(_) => {
-                let shown = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
-                by_why.push((shown.into(), NO_EFFORT));
-                continue;
-            }
-        };
+        let (runs_at, effort_source) = resolve_effort(
+            m,
+            model.is_some(),
+            review.is_some(),
+            e["effort"].as_str(),
+            effort.as_deref(),
+            flags(super::REVIEW_EFFORT).as_deref(),
+            id,
+        )?;
         let Some(adapter) = adapters::get(a) else {
             continue;
         };
@@ -236,8 +219,13 @@ pub(crate) fn resolve(
             model: Some(id.into()),
             effort: runs_at.clone(),
             account: Some(base.clone()).filter(|b| !b.is_empty()),
-            ran: json!({"job": name, "name": shown, "label": label(data, &v, a, &base), "quota": null,
-                "effort": runs_at.or(m["default_effort"].as_str().map(String::from)), "capped": capped}),
+            ran: json!({
+                "job": name, "job_id": job_id, "name": shown,
+                "label": label(data, &v, a, &base), "quota": null,
+                "effort": runs_at.or(m["default_effort"].as_str().map(String::from)),
+                "effort_source": effort_source, "asked_effort": effort,
+                "capped": Value::Null,
+            }),
             hold: Value::Null,
         };
         if images {
@@ -391,17 +379,23 @@ pub(crate) fn next(
         .cloned()
         .or(spec.model.clone())
         .unwrap_or_default();
-    let all = jobs::all(&read(&data.join(FILE)), &groups);
-    let job = (l.ran["job"].as_str()).and_then(|j| jobs::named(&all, j));
+    let all = t["jobs"].as_array().cloned().unwrap_or_default();
+    let job = l.ran["job_id"]
+        .as_str()
+        .and_then(|id| jobs::by_id(&all, id))
+        .or_else(|| (l.ran["job"].as_str()).and_then(|j| jobs::named(&all, j)));
     let images = l.ran["images"] == true;
     let list = match job {
-        _ if images => (jobs::named(&all, jobs::IMAGES))
+        _ if images => jobs::by_id(&all, jobs::IMAGES_ID)
+            .or_else(|| jobs::named(&all, jobs::IMAGES))
             .and_then(|j| j["entries"].as_array().cloned())
             .unwrap_or_default(),
         Some(j) => j["entries"].as_array().cloned().unwrap_or_default(),
         None => vec![],
     };
+    let job_id = job.map(|j| str_of(j, "id").to_string());
     let job = job.map(|j| str_of(j, "name").to_string());
+    let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
     let at = list
         .iter()
         .position(|e| e["agent"] == backend.as_str() && e["model"] == now.as_str());
@@ -431,7 +425,15 @@ pub(crate) fn next(
         if same && adapter.accounts().is_none() {
             continue;
         }
-        let Ok((runs_at, capped)) = effort_of(&rules, a, m, e["effort"].as_str()) else {
+        let Ok((runs_at, effort_source)) = resolve_effort(
+            m,
+            false,
+            false,
+            e["effort"].as_str(),
+            asked_effort.as_deref(),
+            None,
+            id,
+        ) else {
             continue;
         };
         let base = account_for(data, &parent, &pf, a);
@@ -462,10 +464,13 @@ pub(crate) fn next(
                         job.as_deref().unwrap_or("")
                     ),
                 };
-                // Said outright, so another model never keeps the last one's effort.
                 let effort = runs_at.or(m["default_effort"].as_str().map(String::from));
-                let mut ran = json!({"agent": a, "model": id, "account": account, "job": job, "name": name,
-                    "effort": effort, "label": kept["label"], "quota": kept["quota"], "capped": capped, "note": note});
+                let mut ran = json!({
+                    "agent": a, "model": id, "account": account, "job": job, "job_id": job_id,
+                    "name": name, "effort": effort, "effort_source": effort_source,
+                    "asked_effort": asked_effort, "label": kept["label"], "quota": kept["quota"],
+                    "capped": Value::Null, "note": note
+                });
                 if images {
                     ran["images"] = true.into();
                 }
@@ -473,8 +478,8 @@ pub(crate) fn next(
                 return Ok(Ok(((adapter, account, Some(id.into()), effort), ran)));
             }
             Err(r) => {
-                if !same && out.last().is_none_or(|x| x != id) {
-                    let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
+                let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
+                if !same && out.last().is_none_or(|x| x != name) {
                     out.push(name.into());
                     by_why.push((name.into(), FULL));
                 }

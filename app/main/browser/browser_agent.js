@@ -96,6 +96,17 @@
     return ids.map((id) => element.getRootNode().getElementById?.(id)?.textContent || "").join(" ");
   };
 
+  /** Visible text of `element`, expanding open `<slot>` projections (Web Components). */
+  const deepText = (node) => {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent || "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    if (node.localName === "slot") return node.assignedNodes({ flatten: true }).map(deepText).join(" ");
+    if (node.shadowRoot) return [...node.shadowRoot.childNodes].map(deepText).join(" ");
+    if (node.querySelector?.("slot")) return [...node.childNodes].map(deepText).join(" ");
+    return node.innerText || node.textContent || "";
+  };
+
   /** The control's name, as a screen reader would say it. */
   const nameOf = (element) => {
     const candidates = [
@@ -104,7 +115,7 @@
       element.labels?.[0]?.innerText,
       element.localName === "input" && ["button", "submit", "reset"].includes(element.type) ? element.value : "",
       element.localName === "iframe" ? element.title : "",
-      element.localName === "textarea" || element.localName === "input" || element.isContentEditable ? "" : element.innerText,
+      element.localName === "textarea" || element.localName === "input" || element.isContentEditable ? "" : (element.querySelector?.("slot") || element.shadowRoot ? deepText(element) : element.innerText),
       element.getAttribute("placeholder"),
       element.getAttribute("alt"),
       element.querySelector?.("img[alt]")?.getAttribute("alt"),
@@ -316,41 +327,47 @@
     // A label's own text is its control's name, read with the control.
     // A display: contents wrapper passes `shown` with no box: its own text shows only while it's
     // visible (its elements check their own).
+    const visit = (child, labelling, quiet) => {
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (!quiet) line += ` ${child.textContent}`;
+        return;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) return;
+      const tag = child.localName;
+      if (SKIP.has(tag) || !shown(child)) return;
+      const role = roleOf(child);
+      if (role) {
+        flush();
+        // Nothing of a password field but that it is there: no ref to use, no name or value.
+        lines.push(isPassword(child) ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
+        return;
+      }
+      const block = BLOCK.test(tag);
+      if (block) flush();
+      // What it holds is read too: a card's own buttons are controls of theirs.
+      if (!labelling && isClickable(child)) {
+        flush();
+        lines.push(describe(child, "clickable"));
+      }
+      const heading = /^h[1-6]$/.test(tag) && !child.querySelector("a, button, input");
+      if (heading) {
+        const text = clean(child.querySelector("slot") ? deepText(child) : child.innerText);
+        if (text) lines.push(`${"#".repeat(Number(tag[1]))} ${text}`);
+        return;
+      }
+      if (tag === "slot") {
+        for (const assigned of child.assignedNodes({ flatten: true })) visit(assigned, labelling, quiet);
+        return;
+      }
+      if (tag === "img" && child.alt) line += ` [image: ${cut(clean(child.alt))}]`;
+      if (child.shadowRoot) walk(child.shadowRoot, labelling);
+      else walk(child, labelling || (tag === "label" && child.control !== null && child.contains(child.control)));
+      if (block) flush();
+    };
     const walk = (node, labelling = false) => {
       const quiet = labelling || (node.nodeType === Node.ELEMENT_NODE &&
         getComputedStyle(node).display === "contents" && getComputedStyle(node).visibility !== "visible");
-      for (const child of node.childNodes) {
-        if (child.nodeType === Node.TEXT_NODE) {
-          if (!quiet) line += ` ${child.textContent}`;
-          continue;
-        }
-        if (child.nodeType !== Node.ELEMENT_NODE) continue;
-        const tag = child.localName;
-        if (SKIP.has(tag) || !shown(child)) continue;
-        const role = roleOf(child);
-        if (role) {
-          flush();
-          // Nothing of a password field but that it is there: no ref to use, no name or value.
-          lines.push(isPassword(child) ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
-          continue;
-        }
-        const block = BLOCK.test(tag);
-        if (block) flush();
-        // What it holds is read too: a card's own buttons are controls of theirs.
-        if (!labelling && isClickable(child)) {
-          flush();
-          lines.push(describe(child, "clickable"));
-        }
-        const heading = /^h[1-6]$/.test(tag) && !child.querySelector("a, button, input");
-        if (heading) {
-          lines.push(`${"#".repeat(Number(tag[1]))} ${clean(child.innerText)}`);
-          continue;
-        }
-        if (tag === "img" && child.alt) line += ` [image: ${cut(clean(child.alt))}]`;
-        walk(child, labelling || (tag === "label" && child.control !== null && child.contains(child.control)));
-        if (child.shadowRoot) walk(child.shadowRoot);
-        if (block) flush();
-      }
+      for (const child of node.childNodes) visit(child, labelling, quiet);
     };
     if (document.body) walk(document.body);
     flush();
@@ -410,7 +427,9 @@
   const later = (error, waits) => (op.waits ? { error, waits, modals: modals(), page } : { error });
   /** Takes no input, by its own attribute, its fieldset's, or an aria-disabled on it or around it. */
   const disabled = (element) => {
-    for (let at = element; at; at = around(at)) if (at.getAttribute("aria-disabled") === "true") return true;
+    for (let at = element; at; at = around(at)) {
+      if (at.getAttribute("aria-disabled") === "true" || at.hasAttribute("inert")) return true;
+    }
     return Boolean(element.disabled) || element.matches(":disabled");
   };
   /** What keeps a control from being used that may pass: it doesn't show, or it's disabled. */
@@ -582,9 +601,10 @@
     if (stop) return stop;
     if (op.trusted) {
       element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-      // With no box it only takes the page's own click below.
       const place = placeOf(element);
       if (place) return place;
+      // Don't silently bypass trusted input / --confirm with a synthetic click when element is off-screen or zero-rect.
+      return later(`${op.target} has no clickable area in view now.`, "it to be clickable");
     }
     element.scrollIntoView({ block: "center", inline: "center" });
     watchEffect();
@@ -685,8 +705,8 @@
       element.value = option.value;
       element.dispatchEvent(new Event("input", { bubbles: true }));
       element.dispatchEvent(new Event("change", { bubbles: true }));
-    } else if (op.trusted && op.text) {
-      // Only where it is: the cursor goes there first, then { kind: "insert" }.
+    } else if (op.trusted && typeof op.text === "string") {
+      // Only where it is: the cursor goes there first, then { kind: "insert" } (works for clearing to "" too).
       const rect = element.getBoundingClientRect();
       return { point: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } };
     } else if (element.isContentEditable) {
@@ -752,9 +772,20 @@
       return siblings.length > 1 ? `${node.localName}:nth-of-type(${siblings.indexOf(node) + 1})` : node.localName;
     };
     const parts = [];
-    for (let node = element; node && node.nodeType === 1 && node.localName !== "html"; node = node.parentElement) {
+    for (let node = element; node && node.nodeType === 1 && node.localName !== "html"; ) {
       parts.unshift(piece(node));
       if (parts[0].startsWith("#")) break;
+      if (node.parentElement) {
+        node = node.parentElement;
+      } else {
+        const root = node.getRootNode();
+        if (root instanceof ShadowRoot && root.host) {
+          parts.unshift("::shadow");
+          node = root.host;
+        } else {
+          break;
+        }
+      }
     }
     const shortFile = (file) => String(file).replace(/^[a-z]+:\/\/[^/]*\//, "").replace(/[?#].*$/, "").split(/[\\/]/).slice(-3).join("/");
     const fiberKey = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
@@ -779,7 +810,10 @@
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     const styles = {};
-    for (const name of ["display", "position", "color", "background-color", "font-size", "font-family", "margin", "padding", "border-radius"]) styles[name] = style.getPropertyValue(name);
+    for (const name of ["display", "position", "flex-direction", "gap", "color", "background-color", "border", "font-size", "font-weight", "line-height", "font-family", "margin", "padding", "border-radius", "opacity", "z-index"]) {
+      const v = style.getPropertyValue(name);
+      if (v) styles[name] = v;
+    }
     return {
       url: location.href,
       selector: parts.join(" > "),
@@ -826,6 +860,8 @@
           if (!isPassword(element)) continue;
           const value = element.isContentEditable ? element.innerText : element.value;
           if (value) answer.values.push(value);
+          // Skip hidden/off-tile fixed elements (e.g. shotMarks visibility:hidden on tiles 2+) so they don't stamp phantom boxes.
+          if (getComputedStyle(element).visibility === "hidden") continue;
           for (const rect of element.getClientRects()) answer.fields.push(plain(rect));
         }
         return answer;
@@ -916,9 +952,10 @@
         const sentAt = Date.now();
         if (element.isContentEditable) document.getSelection()?.selectAllChildren(element);
         else element.select?.();
-        if (!document.execCommand("insertText", false, op.text)) {
+        const inserted = op.text === "" ? document.execCommand("delete", false) : document.execCommand("insertText", false, op.text);
+        if (!inserted) {
           setValue(element, op.text);
-          element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: op.text }));
+          element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: op.text === "" ? "deleteContentBackward" : "insertText", data: op.text }));
           element.dispatchEvent(new Event("change", { bubbles: true }));
         }
         // The edit itself and its synchronous updates are already in place. Watch for the work it scheduled next.

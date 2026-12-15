@@ -4,33 +4,34 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { Frame } from "../../../app/shared/client";
 import { applyListFrame, isHelper, type Project, type Row } from "../../../app/shared/rows";
+import { applySpacesFrame, type Folder, type Space } from "../../../app/shared/spaces";
 import { closed } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
 import { cached, keep } from "../cache";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { keepRoute } from "../pair/pair";
-import { forgetPush } from "../push";
+import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]. */
-type Lists = { rows: Row[]; projects: Project[]; ready: boolean; name: string; usage?: number };
+type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; folders: Folder[]; ready: boolean; name: string; usage?: number };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
-const EMPTY = { rows: [], projects: [], ready: false, mac: "" };
+const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
 /** The focused computer's lists. `mac`: its key, "" once its stream ended; rows of no computer now connected are inert. */
-export const lists = store<{ rows: Row[]; projects: Project[]; ready: boolean; mac: string }>(EMPTY);
+export const lists = store<{ rows: Row[]; projects: Project[]; spaces: Space[]; folders: Folder[]; ready: boolean; mac: string }>(EMPTY);
 const mirror = () => {
   const l = computers.get()[macNow()];
-  lists.set(l ? { rows: l.rows, projects: l.projects, ready: l.ready, mac: l.ready ? macNow() : "" } : EMPTY);
+  lists.set(l ? { rows: l.rows, projects: l.projects, spaces: l.spaces, folders: l.folders, ready: l.ready, mac: l.ready ? macNow() : "" } : EMPTY);
 };
 // The focus moved (or the focused stream ended): the screens read the computer in front now.
 onClosed(mirror);
 const put = (pk: string, l: Partial<Lists>, save = true) => {
-  const was = computers.get()[pk] ?? { rows: [], projects: [], ready: false, name: "" };
+  const was = computers.get()[pk] ?? { rows: [], projects: [], spaces: [], folders: [], ready: false, name: "" };
   const next = { ...was, ...l };
   computers.set({ ...computers.get(), [pk]: next });
-  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, name: next.name });
+  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, folders: next.folders, name: next.name });
   if (pk === macNow()) mirror();
 };
 
@@ -38,7 +39,7 @@ const put = (pk: string, l: Partial<Lists>, save = true) => {
 export function seed(macs: readonly { pk: string; name: string }[]) {
   for (const { pk, name } of macs) {
     const saved = computers.get()[pk] ? null : cached<Omit<Lists, "ready">>(pk, "lists");
-    if (saved) put(pk, { ...saved, name, ready: false }, false);
+    if (saved) put(pk, { ...saved, spaces: saved.spaces ?? [], folders: saved.folders ?? [], name, ready: false }, false);
   }
 }
 
@@ -52,9 +53,65 @@ export function showProject(pk: string, id: string, change: Partial<Project>) {
   return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof Project]])));
 }
 
-/** A session of the list, with the key of the computer it is on; a project too. */
+/** A session, project, space, or folder of the list, tagged with the key of the computer it is on. */
 export type Listed = Row & { mac: string };
 export type ListedProject = Project & { mac: string };
+export type ListedSpace = Space & { mac: string };
+export type ListedFolder = Folder & { mac: string };
+
+const decoratedRows = new WeakMap<Row[], Listed[]>();
+const decoratedProjects = new WeakMap<Project[], ListedProject[]>();
+const decoratedSpaces = new WeakMap<Space[], ListedSpace[]>();
+const decoratedFolders = new WeakMap<Folder[], ListedFolder[]>();
+const rowCache = new Map<string, WeakMap<Row, Listed>>();
+const projectCache = new Map<string, WeakMap<Project, ListedProject>>();
+
+function listedSpaces(pk: string, spaces: Space[]): ListedSpace[] {
+  let out = decoratedSpaces.get(spaces);
+  if (!out) (out = spaces.map((s) => ({ ...s, mac: pk })), decoratedSpaces.set(spaces, out));
+  return out;
+}
+
+function listedFolders(pk: string, folders: Folder[]): ListedFolder[] {
+  let out = decoratedFolders.get(folders);
+  if (!out) (out = folders.map((f) => ({ ...f, mac: pk })), decoratedFolders.set(folders, out));
+  return out;
+}
+
+function listedRows(pk: string, rows: Row[]): Listed[] {
+  let out = decoratedRows.get(rows);
+  if (out) return out;
+  let per = rowCache.get(pk);
+  if (!per) (per = new WeakMap(), rowCache.set(pk, per));
+  out = rows.map((row) => {
+    let wrapped = per!.get(row);
+    if (!wrapped) {
+      wrapped = { ...row, mac: pk };
+      per!.set(row, wrapped);
+    }
+    return wrapped;
+  });
+  decoratedRows.set(rows, out);
+  return out;
+}
+
+function listedProjects(pk: string, projects: Project[]): ListedProject[] {
+  let out = decoratedProjects.get(projects);
+  if (out) return out;
+  let per = projectCache.get(pk);
+  if (!per) (per = new WeakMap(), projectCache.set(pk, per));
+  out = projects.map((project) => {
+    let wrapped = per!.get(project);
+    if (!wrapped) {
+      wrapped = { ...project, mac: pk };
+      per!.set(project, wrapped);
+    }
+    return wrapped;
+  });
+  decoratedProjects.set(projects, out);
+  return out;
+}
+
 /**
  * The sessions list's view [phone-polish D24, D25]: with `pc` "all", the sessions and projects of every connected
  * paired computer, merged; with a computer's key, that one's (still shown, inert, once its stream ended). `pcs` are the
@@ -64,13 +121,26 @@ export function useSessions(pc: "all" | string) {
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   return useMemo(() => {
     const pcs = Object.entries(all).filter(([, l]) => l.ready).map(([pk, l]) => ({ pk, name: l.name }));
-    // All keeps each paired computer's rows while it's away, inert, in their places [D98 D108 D124].
     const keys = pc !== "all" ? [pc] : Object.keys(all);
+    if (keys.length === 1) {
+      const pk = keys[0]!;
+      const comp = all[pk];
+      return {
+        pcs,
+        ready: Boolean(comp?.ready),
+        rows: comp ? listedRows(pk, comp.rows) : [],
+        projects: comp ? listedProjects(pk, comp.projects) : [],
+        spaces: comp ? listedSpaces(pk, comp.spaces) : [],
+        folders: comp ? listedFolders(pk, comp.folders) : [],
+      };
+    }
     return {
       pcs,
       ready: keys.some((pk) => all[pk]?.ready),
-      rows: keys.flatMap((pk) => (all[pk]?.rows ?? []).map((row): Listed => ({ ...row, mac: pk }))),
-      projects: keys.flatMap((pk) => (all[pk]?.projects ?? []).map((project): ListedProject => ({ ...project, mac: pk }))),
+      rows: keys.flatMap((pk) => (all[pk] ? listedRows(pk, all[pk]!.rows) : [])),
+      projects: keys.flatMap((pk) => (all[pk] ? listedProjects(pk, all[pk]!.projects) : [])),
+      spaces: keys.flatMap((pk) => (all[pk] ? listedSpaces(pk, all[pk]!.spaces) : [])),
+      folders: keys.flatMap((pk) => (all[pk] ? listedFolders(pk, all[pk]!.folders) : [])),
     };
   }, [all, pc]);
 }
@@ -108,12 +178,13 @@ thread.subscribe(() => {
 });
 
 // Each computer's list subscription: the last push's number and the rows and projects held.
-type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project> };
+type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; folders: Folder[] };
 const subs = new Map<string, Sub>();
-const subOf = (pk: string) => subs.get(pk) ?? subs.set(pk, { re: 0, rows: new Map(), projects: new Map() }).get(pk)!;
+const subOf = (pk: string) => subs.get(pk) ?? subs.set(pk, { re: 0, rows: new Map(), projects: new Map(), spaces: [], folders: [] }).get(pk)!;
 
 // The open thread's computer, its watch's id, its last push's number, and rAF-batched streaming state.
 let threadMac = "";
+export const threadMacNow = () => threadMac;
 let threadRe = 0;
 let threadN: number | undefined;
 let olderRe = 0;
@@ -181,26 +252,35 @@ export function drop(pk: string) {
   if (pk === macNow()) mirror();
 }
 
-function subscribe(pk: string) {
+function subscribe(pk: string, partial = true) {
   const sub = subOf(pk);
   sub.n = undefined;
-  sub.re = send(pk, { op: "subscribe" }, (reply) => {
-    if (reply.re !== sub.re) return;
+  const req = partial ? { op: "subscribe", partial: true } : { op: "subscribe" };
+  const re = send(pk, req, (reply) => {
+    if (re !== sub.re) return;
     if (reply.ok === false) {
-      if (reply.error !== "closed") setTimeout(() => subOf(pk).re === reply.re && linkOf(pk).streamNow() >= 0 && subscribe(pk), 2000);
+      if (reply.error === "closed") return;
+      // Older daemons refuse `partial` on `subscribe`; fall back immediately to plain `subscribe`.
+      if (partial) return subscribe(pk, false);
+      setTimeout(() => subOf(pk).re === re && linkOf(pk).streamNow() >= 0 && subscribe(pk, false), 2000);
       return;
     }
     sub.rows = new Map((Array.isArray(reply.rows) ? (reply.rows as Row[]) : []).filter((row) => !isHelper(row)).map((row) => [row.id, row]));
     sub.projects = new Map((Array.isArray(reply.projects) ? (reply.projects as Project[]) : []).map((p) => [p.id, p]));
+    const sf = applySpacesFrame(reply, { spaces: [], folders: [] });
+    sub.spaces = sf.spaces;
+    sub.folders = sf.folders;
     sub.n = reply.n;
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true, usage: reply.usage as number | undefined });
+    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, folders: sub.folders, ready: true, usage: reply.usage as number | undefined });
   });
+  sub.re = re;
 }
 
 /** Opens a session's thread, on computer `mac` (by default the focused one, which it becomes); the computer follows one thread per connection, so the last one stops. */
 export function openThread(id: string, mac = macNow()) {
   focus(mac);
   flushThread();
+  void dismissSessionNotifications(id);
   const open = thread.get();
   if (open?.id === id && threadMac === mac && open.status !== "error") return;
   const session = cached<Session>(mac, `thread:${id}`);
@@ -210,8 +290,14 @@ export function openThread(id: string, mac = macNow()) {
 
 export function closeThread() {
   clearPendingThread();
+  const prevMac = threadMac;
+  const hadWatch = threadRe !== 0;
   thread.set(null);
   threadRe = 0;
+  threadN = undefined;
+  if (hadWatch && prevMac && linkOf(prevMac).streamNow() >= 0) {
+    send(prevMac, { op: "thread_unwatch" }, () => {});
+  }
 }
 
 function watch(id: string, held: Session | null, mac = macNow()) {
@@ -256,12 +342,15 @@ export function older(): boolean {
 export const termHandlers = new Set<(frame: Frame) => void>();
 /** Who takes a simulator's live pushes (`sim`): the native DeviceScreen open. */
 export const simHandlers = new Set<(frame: Frame) => void>();
+/** Who takes live computer browser tab audio chunks (`screenAudio`): Live browser view open. */
+export const screenAudioHandlers = new Set<(frame: Frame) => void>();
 
 function onFrame(pk: string, frame: Frame) {
   if (frame.route !== undefined) return void keepRoute(pk, frame.route).catch(() => {});
   // A terminal's, simulator's and site's live on the focused computer's stream; the thread's on its own computer's.
   if (frame.term !== undefined) return pk === macNow() && termHandlers.forEach((handler) => handler(frame));
   if (frame.sim !== undefined) return pk === macNow() && simHandlers.forEach((handler) => handler(frame));
+  if (frame.screenAudio !== undefined) return pk === macNow() && screenAudioHandlers.forEach((handler) => handler(frame));
   if (frame.tcp !== undefined) return pk === macNow() && onTcp(frame);
   if (frame.thread !== undefined) return pk === threadMac && applyThread(frame);
   const sub = subOf(pk);
@@ -269,8 +358,11 @@ function onFrame(pk: string, frame: Frame) {
   if (frame.n !== sub.n + 1) return subscribe(pk);
   // Applied before its number is taken: one that throws leaves the number where it was, so it is asked for again.
   applyListFrame(frame, sub.rows, sub.projects);
+  const sf = applySpacesFrame(frame, { spaces: sub.spaces, folders: sub.folders });
+  sub.spaces = sf.spaces;
+  sub.folders = sf.folders;
   sub.n = frame.n;
-  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true, usage: frame.usage });
+  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, folders: sub.folders, ready: true, usage: frame.usage });
 }
 
 function applyThread(frame: Frame) {

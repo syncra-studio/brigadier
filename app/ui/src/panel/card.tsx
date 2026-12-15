@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { FileTypeIcon, heldUrl } from "../components/composer/attachments";
 import { copyWithToast } from "../components/copy-button";
@@ -9,19 +9,18 @@ import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
-import { useDaemon } from "../daemon";
 import { fixBranch, updateBase } from "./git";
 import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
 import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
-import { Branch, CheckCircle, ChevronDown, Dot, DotsHorizontal, Spinner, Warning, X } from "../icons";
+import { Branch, ChevronDown, DotsHorizontal, Spinner, Warning } from "../icons";
 import { Offline } from "./source/branch";
 import { named, useBranchOp } from "./source/branch-ops";
 import type { SourceData, SourceOps } from "./source/data";
 import { branchOps } from "./source/view";
 import { Counts, Line, Rows } from "./source/rows";
 import { useBranchPicker } from "./branch-picker";
-import type { KeptPrs, Pr, SourceState } from "./types";
+import type { Pr, SourceState } from "./types";
 
 /** Sections folded by hand, by key, for every session's card, kept across restarts [D138]. */
 const FOLDS = "summary-folds";
@@ -35,8 +34,9 @@ const folds: Record<string, boolean> = JSON.parse(localStorage.getItem(FOLDS) ??
 export function CardSection({ title, fold, end, count, children }: { title: ReactNode; fold: string; end?: ReactNode; count?: number; children?: ReactNode }) {
   const body = useId();
   const [folded, setFolded] = useState(() => folds[fold] ?? false);
+  // Another window's folds since, kept: it writes the same key whole.
   const toggle = () => {
-    folds[fold] = !folded;
+    Object.assign(folds, JSON.parse(localStorage.getItem(FOLDS) ?? "{}"), { [fold]: !folded });
     localStorage.setItem(FOLDS, JSON.stringify(folds));
     setFolded(!folded);
   };
@@ -107,11 +107,65 @@ export const summaryReady = (data: SourceData) => Boolean(data.truth?.missing ||
 const TRY = "shrink-0 cursor-pointer rounded-sm text-link hover:underline focus-visible:focus-ring disabled:cursor-default disabled:opacity-disabled";
 
 /**
+ * The branch's menu [D141, D168, D169]: Copy branch; in your own folder Switch branch, its quick pick under `anchor`;
+ * Update while the base is behind its upstream; and for a session's branch with a remote, Compare branch, Create or
+ * Attach pull request and View PR. The Changes row's "…" and the sidebar's top pill both show it.
+ */
+export function useBranchMenu({ data, ops, nowMs, project = null, owner, prs = [], onViewPr, anchor }: { data: SourceData; ops: SourceOps; nowMs: number; project?: string | null; owner?: string; prs?: readonly Pr[]; onViewPr?: (pr: Pr) => void; anchor: RefObject<HTMLElement | null> }) {
+  const { source } = data;
+  const [updating, setUpdating] = useState(false);
+  const [updated, setUpdated] = useState<{ base: string; why: Unrebased | null } | { base: string; error: string } | null>(null);
+  const { folder, open, pickers } = useBranchPicker({ data, ops, nowMs, anchor, trigger: anchor });
+  // Update, while the base is behind its upstream: fast-forward it, then rebase the session's branch onto it [D6, D7].
+  const fresh = data.freshness;
+  const behind = Boolean(owner && source?.branch && fresh?.behind && fresh.upstream && !data.offline);
+  const update = () => {
+    const base = fresh?.name ?? "";
+    setUpdating(true);
+    setUpdated(null);
+    void updateBase().then((reply) => (setUpdating(false), setUpdated({ base, ...reply })));
+  };
+  // The branch's own open PRs.
+  const mine = prs.filter((pr) => pr.state === "open" && (!pr.branch || pr.branch === source?.branch));
+  const items = source && (
+    <>
+      <DropdownMenuItem disabled={!source.branch} onClick={() => source.branch && copyWithToast(source.branch, "branch name")}>
+        Copy branch
+      </DropdownMenuItem>
+      {folder && <DropdownMenuItem onClick={() => open("branch")}>Switch branch</DropdownMenuItem>}
+      {behind && (
+        <DropdownMenuItem disabled={updating} onClick={update}>
+          Update from {fresh!.upstream}
+        </DropdownMenuItem>
+      )}
+      {owner && source.remote && (
+        <>
+          <DropdownMenuSeparator />
+          {source.branch && (
+            <DropdownMenuItem
+              onClick={() =>
+                run(["host", owner, "compare", "", source.branch!])
+                  .then((reply) => window.brigadier?.openLink(String(reply.url)))
+                  .catch((cause) => showToast(errorText(cause), { tone: "error" }))
+              }
+            >
+              Compare branch
+            </DropdownMenuItem>
+          )}
+          {!mine.length && <DropdownMenuItem onClick={() => openPrDialog({ kind: "create", owner, repo: project, branch: source.branch ?? null, changed: source.staged.length + source.changes.length > 0 })}>Create pull request</DropdownMenuItem>}
+          <DropdownMenuItem onClick={() => openPrDialog({ kind: "attach", owner })}>Attach pull request</DropdownMenuItem>
+          {mine.length > 0 && <DropdownMenuItem onClick={() => onViewPr?.(mine[0]!)}>{mine.length > 1 ? "View PRs" : "View PR"}</DropdownMenuItem>}
+        </>
+      )}
+    </>
+  );
+  return { items, pickers, behind, update, updating, updated, setUpdated };
+}
+
+/**
  * The card's Changes section [D140 D141 D148 D149]: one row, "project · branch" with its +/− counts,
- * opening Review; its "…" copies the branch and, in your own folder, switches it (the composer's quick pick). A gone
- * folder, a read that failed and the checkout's notes are rows under it; disconnected, "Offline · 14:32" takes the
- * counts' place [D30, D1206]. A session's branch with a remote also has
- * Compare branch, Create pull request, Attach pull request and View PR [D168 D169].
+ * opening Review; its "…" is the branch's menu (useBranchMenu). A gone folder, a read that failed and the checkout's
+ * notes are rows under it; disconnected, "Offline · 14:32" takes the counts' place [D30, D1206].
  */
 export function ChangesCard({
   data,
@@ -136,17 +190,15 @@ export function ChangesCard({
   const offline = data.offline ?? false;
   const [fixing, setFixing] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
-  const [updating, setUpdating] = useState(false);
-  const [updated, setUpdated] = useState<{ base: string; why: Unrebased | null } | { base: string; error: string } | null>(null);
   const branchRow = useRef<HTMLDivElement>(null);
-  const { folder, open, pickers } = useBranchPicker({ data, ops, nowMs, anchor: branchRow, trigger: branchRow });
+  const { items, pickers, behind, update, updating, updated, setUpdated } = useBranchMenu({ data, ops, nowMs, project, owner, prs, onViewPr, anchor: branchRow });
 
   if (data.truth?.missing) {
     const restoring = data.restoring ?? false;
     return (
       <CardSection title="Changes" fold="changes">
         <WarnLine
-          text={data.truth.freed ? "Its folder was freed when it finished" : "This session's folder is gone"}
+          text={data.truth.freed ? "Its folder was freed when it finished" : "This chat's folder is gone"}
           end={
             data.truth.restorable ? (
               <button type="button" disabled={restoring || offline} onClick={ops.restore} className={TRY}>
@@ -188,15 +240,6 @@ export function ChangesCard({
   const detached = data.truth?.detached;
   const branch = data.naming ?? source.branch ?? source.rebasing?.branch ?? (detached ? `Detached at ${detached}` : data.truth ? "Unborn" : "…");
   const note = noteOf(data, updating);
-  // Update, while the base is behind its upstream: fast-forward it, then rebase the session's branch onto it [D6, D7].
-  const fresh = data.freshness;
-  const behind = Boolean(owner && source.branch && fresh?.behind && fresh.upstream && !offline);
-  const update = () => {
-    const base = fresh?.name ?? "";
-    setUpdating(true);
-    setUpdated(null);
-    void updateBase().then((reply) => (setUpdating(false), setUpdated({ base, ...reply })));
-  };
   const updateEnd = behind && !updating && (
     <button type="button" onClick={update} className={TRY}>
       Update
@@ -225,8 +268,6 @@ export function ChangesCard({
       )}
     </>
   );
-  // The branch's own open PRs.
-  const mine = prs.filter((pr) => pr.state === "open" && (!pr.branch || pr.branch === source.branch));
   const end = offline ? <Offline readAtMs={data.readAtMs ?? null} /> : (added > 0 || removed > 0) && <Counts added={added} removed={removed} />;
   return (
     <CardSection title="Changes" fold="changes">
@@ -237,36 +278,7 @@ export function ChangesCard({
           end={end}
           onClick={onReview}
           action={
-            <RowMenu label="Branch actions">
-              <DropdownMenuItem disabled={!source.branch} onClick={() => source.branch && copyWithToast(source.branch, "branch name")}>
-                Copy branch
-              </DropdownMenuItem>
-              {folder && <DropdownMenuItem onClick={() => open("branch")}>Switch branch</DropdownMenuItem>}
-              {behind && (
-                <DropdownMenuItem disabled={updating} onClick={update}>
-                  Update from {fresh!.upstream}
-                </DropdownMenuItem>
-              )}
-              {owner && source.remote && (
-                <>
-                  <DropdownMenuSeparator />
-                  {source.branch && (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        run(["host", owner, "compare", "", source.branch!])
-                          .then((reply) => window.brigadier?.openLink(String(reply.url)))
-                          .catch((cause) => showToast(errorText(cause), { tone: "error" }))
-                      }
-                    >
-                      Compare branch
-                    </DropdownMenuItem>
-                  )}
-                  {!mine.length && <DropdownMenuItem onClick={() => openPrDialog({ kind: "create", owner, repo: project, branch: source.branch ?? null, changed: uncommitted.length > 0 })}>Create pull request</DropdownMenuItem>}
-                  <DropdownMenuItem onClick={() => openPrDialog({ kind: "attach", owner })}>Attach pull request</DropdownMenuItem>
-                  {mine.length > 0 && <DropdownMenuItem onClick={() => onViewPr?.(mine[0]!)}>{mine.length > 1 ? "View PRs" : "View PR"}</DropdownMenuItem>}
-                </>
-              )}
-            </RowMenu>
+            <RowMenu label="Branch actions">{items}</RowMenu>
           }
         >
           {project ? `${project} · ${branch}` : branch}

@@ -17,10 +17,19 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
 import { afterTurn, effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
-import { accountChoices, accountId, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountChoices, accountId, effectiveAccount, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
+
+const settling = new Map<string, Promise<void>>();
+export const modelSetSettled = (id: string) => settling.get(id) ?? Promise.resolve();
+function trackSet(id: string, task: Promise<unknown>) {
+  const prev = settling.get(id) ?? Promise.resolve();
+  const next = prev.then(() => task).then(() => {}, () => {});
+  settling.set(id, next);
+  void next.finally(() => { if (settling.get(id) === next) settling.delete(id); });
+}
 
 /** Opens the open chat's model sheet: its /model, /effort and /fast [D54]. */
 export const askModel = store(0);
@@ -64,6 +73,8 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice; account?: string; connections?: Connections } | null>(null);
   // The Mac's agents and their logins, read as the sheet opens [D226].
   const [accounts, setAccounts] = useState<SwitchAgent[] | null>(null);
+  // Explicit account selected while browsing another provider before tapping one of its models.
+  const [otherAccounts, setOtherAccounts] = useState<Record<string, string>>({});
   // A login's look on its way: said, so a slow one isn't a lost tap.
   const [checking, setChecking] = useState(false);
   useEffect(() => {
@@ -102,15 +113,26 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       failed: (cause) => setError(String(cause)),
     });
   };
-  /** Another login of the chat's agent: what its connections change, then "Switch to X?" signed, as another agent [D225, D226]. */
-  const pickLogin = (account: string) => {
+  /** Another login of the chat's agent or another provider: what its connections change, then "Switch to X?" signed [D225, D226]. */
+  const pickLogin = (provider: string, account: string) => {
+    const targetGroup = ownGroups?.find((each) => each.provider === provider);
+    const firstModel = targetGroup?.models[0];
+    const targetChoice = provider === value.provider
+      ? value
+      : provider === row?.backend && row?.model
+        ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
+        : firstModel
+          ? { provider, model: firstModel.id, effort: firstModel.defaultEffort ?? null }
+          : null;
+    if (!targetChoice) return;
+    if (provider !== row?.backend) setOtherAccounts((was) => ({ ...was, [provider]: account }));
     const op = newId();
     const mine = ++looked.current;
     setChecking(true);
-    void run(setArgs(id, value, op, account, true)).then((reply) => {
+    void run(setArgs(id, targetChoice, op, account, true)).then((reply) => {
       if (mine !== looked.current) return;
       setChecking(false);
-      if (reply.ok) setSwitching({ op, choice: reply.choice ?? value, account, connections: reply.connections });
+      if (reply.ok) setSwitching({ op, choice: reply.choice ?? targetChoice, account, connections: reply.connections });
       else setError(failure(reply));
     });
   };
@@ -118,15 +140,15 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     looked.current++;
     setChecking(false);
     const op = newId();
-    if (choice.provider !== row?.backend) return (setOpen(false), setSwitching({ op, choice }));
+    if (choice.provider !== row?.backend) return (setOpen(false), setSwitching({ op, choice, account: otherAccounts[choice.provider] }));
     setPending({ op, choice });
     setError(null);
-    void run(setArgs(id, choice, op)).then((reply) => {
+    trackSet(id, run(setArgs(id, choice, op)).then((reply) => {
       if (reply.ok) return;
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));
       setError(failure(reply));
-    });
+    }));
   };
   if (connected && ownGroups && !row?.worker) opener.current = show;
   const picked = row?.picked;
@@ -135,18 +157,30 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   // The chat's login, as its CLI reports it and half hidden, is in the sheet, never on the pill [D127, D129, D133].
   const login = row?.account_label ? maskEmails(row.account_label) : undefined;
   const own = accounts?.find((each) => each.name === row?.backend && each.accounts);
-  // While no other agent is picked; one login, it's only named [D127, D133].
-  const logins = own && !(picked && picked.backend !== row?.backend) ? accountChoices(own) : [];
-  const loginName = (account: string) => `${logins.find((each) => each.value === accountId(own, account))?.label ?? login ?? ""} (${groups?.find((each) => each.provider === row?.backend)?.label ?? row?.backend})`;
+  const loginsOf = (provider: string) => {
+    const agent = accounts?.find((each) => each.name === provider && each.accounts);
+    const list = agent ? accountChoices(agent) : [];
+    return list.length > 1 ? list : [];
+  };
+  const loginName = (account: string, provider = row?.backend ?? "") => {
+    const agent = accounts?.find((each) => each.name === provider && each.accounts);
+    const choices = agent ? accountChoices(agent) : [];
+    const who = choices.find((each) => each.value === accountId(agent, account))?.label ?? (provider === row?.backend ? login ?? "" : "");
+    const label = groups?.find((each) => each.provider === provider)?.label ?? provider;
+    return who ? `${who} (${label})` : label;
+  };
   const modelName = model?.name ?? value.model;
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
+  const pickedLabel = picked
+    ? (picked.to_label ? maskEmails(picked.to_label) : picked.account != null ? loginName(picked.account, picked.backend) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))
+    : null;
   const notes = (
     <>
       {connected && !ownGroups && !error ? <Spinning words="Loading models…" /> : null}
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
       {checking ? <Text style={st.muted} numberOfLines={1}>{MODEL_WORDS.checking}</Text> : null}
-      {picked && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</Text> : null}
+      {pickedLabel && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(pickedLabel)}</Text> : null}
     </>
   );
   const pill = (
@@ -164,9 +198,15 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           groups={ownGroups}
           value={value}
           accounts={accounts}
-          logins={(provider) => (provider === row?.backend && logins.length > 1 ? logins : [])}
-          on={(provider) => (provider === row?.backend ? (pending?.account !== undefined ? accountId(own, pending.account) : loginOf(row, own)) : undefined)}
-          onLogin={(_, account) => pickLogin(account)}
+          logins={loginsOf}
+          on={(provider) => {
+            const agent = accounts?.find((each) => each.name === provider && each.accounts);
+            if (provider === row?.backend) return pending?.account !== undefined && pending.choice.provider === provider ? accountId(agent, pending.account) : loginOf(row, own);
+            if (pending?.account !== undefined && pending.choice.provider === provider) return accountId(agent, pending.account);
+            if (picked?.backend === provider && picked.account != null) return accountId(agent, picked.account);
+            return otherAccounts[provider] ?? (agent ? accountId(agent, effectiveAccount(agent) ?? "") : undefined);
+          }}
+          onLogin={pickLogin}
           onPick={change}
           onClose={() => setOpen(false)}
         />
@@ -176,7 +216,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           id={id}
           to={switching}
           groups={groups}
-          name={switching.account !== undefined ? loginName(switching.account) : undefined}
+          name={switching.account !== undefined ? loginName(switching.account, switching.choice.provider) : undefined}
           onDone={(reply) => {
             setSwitching(null);
             if (reply?.ok) setPending(switching);

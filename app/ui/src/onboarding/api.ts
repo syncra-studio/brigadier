@@ -56,8 +56,10 @@ declare global {
       onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
       /** Whether this load is the reload after the page died (main/crashes.ts), told once. */
       recovered?(): Promise<boolean>;
-      /** A scroll's news, for swiping [D3110]: it is a mouse's, its fingers lifted (momentum may follow), or it ended. */
-      onScroll(listener: (news: "mouse" | "lift" | "end") => void): () => void;
+      /** Native macOS NSEventMaskScrollWheel stream (crates/panel): phase, momentumPhase, deltas, timestamp and viewport coordinates. */
+      onScrollWheel?(
+        listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+      ): () => void;
       closesTab(on: boolean): void;
       /** Whether the app menu's key shortcuts are off for this page (while a press is recorded). */
       ignoreMenuKeys(on: boolean): void;
@@ -72,6 +74,12 @@ declare global {
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
+      /** The one Settings window at that route and row (main's settings-window.ts), opened or brought forward. */
+      openSettings(open: { route: string; row?: string; view?: string }): void;
+      /** In the Settings window: where a later openSettings moves it. */
+      onSettingsOpen(listener: (open: { route: string; row?: string; view?: string }) => void): () => void;
+      /** From the Settings window: the main window comes forward and gets `command` as a menu's. */
+      toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
       screens?: {
@@ -92,7 +100,7 @@ declare global {
       feedbackScreenshot(): Promise<string>;
       capture(what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
-      notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed">;
+      notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed" | "skipped">;
       /** Plays one of the notice sounds once, macOS only. */
       playNoticeSound(name: string): void;
       /** Asks for a sound file and makes it the notices' own; false when none was picked. */
@@ -112,6 +120,11 @@ declare global {
       updateStatus(): Promise<UpdateStatus>;
       onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
       checkForUpdates(): void;
+      /** Several main windows: says the chat this one shows; hears the chats the others show; brings the one with `chat` forward; opens one. */
+      windowShows(chat: string | null): void;
+      onWindows(listener: (chats: string[]) => void): () => void;
+      focusChat(chat: string): void;
+      openWindow(at: { space?: string; chat?: string }): void;
       /** A click on a notice, with its session. */
       onNoticeClick(listener: (session: string) => void): () => void;
       /** What macOS lets notices do now: not asked yet, off, allowed but on neither the desktop nor in Notification Center, or on; null where it can't be asked. */
@@ -124,14 +137,21 @@ declare global {
       /** The window the page is in, as macOS names it: main's pid and its CGWindowID, for Test screen access. */
       ownWindow(): Promise<{ pid: number; window: number } | null>;
       introBegin(): Promise<boolean>;
+      introDim(): Promise<void>;
       introShaped(): Promise<void>;
+      introLights(): Promise<void>;
+      introDimOut(fadeMs: number): Promise<void>;
       introFinish(fadeMs: number): Promise<void>;
       introRelease(): Promise<void>;
       onIntroEnded(listener: () => void): () => void;
+      /** A new window in place of this one, playing the first launch as the profile now says (main.ts). */
+      replayIntro(): void;
       /** The platform the window is drawn for: process.platform, or the dev flag's stand-in (BRIGADIER_FAKE_PLATFORM). */
       platform: string;
       /** Moves macOS's traffic lights to x (their y stays on the tab bar's centre line), as the sidebar opens, strips or closes. */
       trafficLights(x: number): void;
+      /** A tap on the trackpad (macOS; nothing elsewhere): NSHapticFeedbackPattern's generic, alignment or level change. */
+      haptic(pattern: "generic" | "alignment" | "level"): void;
     };
   }
 }
@@ -139,11 +159,20 @@ declare global {
 /** The first launch's window staging (main's intro.ts); outside the app's window, nothing happens. */
 export const intro = {
   begin: async () => (await window.brigadier?.introBegin()) ?? false,
+  dim: () => window.brigadier?.introDim(),
   shaped: () => window.brigadier?.introShaped(),
+  lights: () => window.brigadier?.introLights(),
+  dimOut: (fadeMs: number) => window.brigadier?.introDimOut(fadeMs),
   finish: (fadeMs: number) => window.brigadier?.introFinish(fadeMs),
   release: () => window.brigadier?.introRelease(),
   onEnded: (listener: () => void) => window.brigadier?.onIntroEnded(listener) ?? (() => {}),
 };
+
+/** Settings › Replay the intro: Rust unsees the intro, then a new window plays it; nothing else changes. */
+export async function replayIntro(): Promise<void> {
+  await run(["profile", "--replay"]);
+  window.brigadier?.replayIntro();
+}
 
 export const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -208,6 +237,7 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
         const next = (reply.agents as Agent[]).flatMap((agent) => (fresh.includes(agent) ? [agent] : (list?.filter((each) => each.name === agent.name) ?? [])));
         return done({ list: next, error: undefined });
       }
+      if (!cached) agentChanged(name);
       if (!list) return done({});
       done({ list: list.map((agent) => fresh.find((each) => each.name === agent.name) ?? agent), error: undefined });
     },
@@ -236,6 +266,10 @@ export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
 export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name, cached);
 
+// One agent changed in one window (Settings or the app) is read again in the other, as its storage event says.
+const agentChanged = (name: string) => localStorage.setItem("agentChanged", `${name} ${Date.now()}`);
+addEventListener("storage", (event) => event.key === "agentChanged" && event.newValue && void checkOne(event.newValue.split(" ")[0]!, true));
+
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error
  * is thrown. A check asked before it never lands over it.
@@ -247,6 +281,7 @@ export async function setEnabled(name: string, on: boolean): Promise<void> {
   try {
     const reply = await run(["settings", "agent", name, on ? "on" : "off"]);
     show((agent) => ({ ...agent, enabled: !(reply.agents_off as string[]).includes(name) }));
+    agentChanged(name);
   } catch (cause) {
     show((agent) => ({ ...agent, enabled: before }));
     throw cause;
@@ -282,6 +317,7 @@ export async function setModelOn(name: string, id: string, on: boolean): Promise
     const reply = await sent;
     const mine = (reply.models_off as string[]).filter((each) => each.startsWith(`${name}/`));
     show((agent) => ({ ...agent, models_off: mine.map((each) => each.slice(name.length + 1)) }));
+    agentChanged(name);
   } catch (cause) {
     show((agent) => ({ ...agent, models_off: before }));
     throw cause;
@@ -300,7 +336,7 @@ export async function changeAgentPath(agent: Agent): Promise<void> {
 }
 
 /** What onboarding keeps [D45]: undefined until loaded. */
-export type Profile = { name: string; intro_seen: boolean; onboarded: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
+export type Profile = { name: string; intro_version: number; intro_current: number; onboarded: boolean; /** The tour offered or taken [D3109]. */ tour_seen?: boolean; /** Settings › Git's "Write with"; null before any model is known [D1224]. */ git_writer?: { backend: string; model: string } | null };
 const profile = store<{ value?: Profile; error?: string }>({});
 export const useProfile = profile.use;
 
@@ -316,17 +352,12 @@ export function loadProfile(): void {
   );
 }
 
-/** The native folder picker, then the picked folder's repository as a project would take it, or null; nothing is added yet. */
-export async function pickRepo(): Promise<string | null> {
-  const picked = await window.brigadier?.pickFolder();
-  return picked ? ((await run(["projects", "--check", picked])).repo as string) : null;
-}
-
 /**
  * Changes the profile: shown at once, then the reply replaces it; on failure it goes back and
  * the error is thrown for the screen to show [D30].
  */
 let profileSaves = 0;
+addEventListener("storage", (event) => event.key === "profileSaved" && loadProfile());
 export async function setProfile(args: string[], shown: Partial<Profile>): Promise<Profile> {
   const before = profile.get().value;
   // Only the latest change's reply is shown, as replies can come back out of order.
@@ -335,6 +366,8 @@ export async function setProfile(args: string[], shown: Partial<Profile>): Promi
   try {
     const reply = (await run(["profile", ...args])) as Profile;
     if (mine === profileSaves) profile.set({ value: reply });
+    // The other window (Settings or the app) reads it again, as its storage event says.
+    localStorage.setItem("profileSaved", String(Date.now()));
     return reply;
   } catch (cause) {
     if (mine === profileSaves) profile.set({ value: before });

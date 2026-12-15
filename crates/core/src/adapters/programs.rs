@@ -11,13 +11,7 @@ pub fn programs(command: &str) -> Vec<String> {
             let text = p.text.trim();
             // Its program, past wrappers and their options (`timeout 60`, `env A=1`).
             let words = words(text);
-            let program = words.iter().position(|w| {
-                !(matches!(
-                    basename(w),
-                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec"
-                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
-                    || w.contains('='))
-            });
+            let program = prog_idx(&words);
             let inner = (program.and_then(|i| words.get(i..i + 3))).filter(|w| {
                 matches!(basename(&w[0]), "sh" | "bash" | "zsh") && matches!(&*w[1], "-c" | "-lc")
                     || basename(&w[0]) == "brigadier" && w[1] == "check"
@@ -47,13 +41,44 @@ pub fn last_part(command: &str) -> Option<String> {
     }
 }
 
+/// Index of the executable word in `w`, skipping leading env assignments and standard wrappers.
+fn prog_idx(w: &[String]) -> Option<usize> {
+    w.iter().position(|word| {
+        !(matches!(
+            basename(word),
+            "timeout" | "env" | "nice" | "nohup" | "time" | "exec"
+        ) || word.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+            || word.contains('='))
+    })
+}
+
+/// The commands a line's `brigadier check`s run, as each keeps them: its words past `check`, joined
+/// (its parts hold no redirection), a shell `-c` script's too.
+pub fn checks(command: &str) -> Vec<String> {
+    (parts(command).iter())
+        .flat_map(|p| {
+            let text = p.text.trim();
+            let w = words(text);
+            let at = prog_idx(&w);
+            match at.filter(|&i| {
+                w.len() > i + 2 && basename(&w[i]) == "brigadier" && w[i + 1] == "check"
+            }) {
+                Some(i) => vec![w[i + 2..].join(" ")],
+                None if script(text).is_some() => checks(&unwrap_shell(text)),
+                None => vec![],
+            }
+        })
+        .collect()
+}
+
 /// Whether a command line runs `brigadier check`, by any path to it, in any of its parts or a shell
 /// `-c` script's.
 pub fn runs_check(command: &str) -> bool {
     parts(command).iter().any(|p| {
         let text = p.text.trim();
         let w = words(text);
-        (w.len() > 1 && basename(&w[0]) == "brigadier" && w[1] == "check")
-            || script(text).is_some() && runs_check(&unwrap_shell(text))
+        prog_idx(&w).is_some_and(|i| {
+            w.len() > i + 1 && basename(&w[i]) == "brigadier" && w[i + 1] == "check"
+        }) || script(text).is_some() && runs_check(&unwrap_shell(text))
     })
 }

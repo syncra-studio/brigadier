@@ -12,7 +12,7 @@ pub(super) struct Words<'a> {
     pub(super) flags: HashSet<&'a str>,
 }
 
-const VALUES: [&str; 15] = [
+const VALUES: [&str; 19] = [
     "--tab",
     "--go",
     "--since",
@@ -22,12 +22,16 @@ const VALUES: [&str; 15] = [
     "--text",
     "--gone",
     "--ms",
+    "--mins",
     "--credential",
     "--field",
     "--kind",
     "--origin",
     "--label",
     "--subprofile",
+    "--viewports",
+    "--settle",
+    "--timeout",
 ];
 
 // Every tab stays after the turn now; --keep is still taken, as briefs and scripts pass it [D901].

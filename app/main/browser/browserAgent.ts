@@ -98,6 +98,7 @@ function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number
     const finish = (still: boolean) => {
       clearTimeout(timer);
       guest.off("did-start-navigation", navigating);
+      guest.off("render-process-gone", gone);
       guest.off("destroyed", gone);
       resolve(still);
     };
@@ -107,6 +108,7 @@ function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number
     };
     const timer = setTimeout(() => finish(true), most + 50);
     guest.on("did-start-navigation", navigating);
+    guest.once("render-process-gone", gone);
     guest.once("destroyed", gone);
     void runScript(guest, { kind, ms: 100, most, startUntil }).then(() => finish(true), gone);
   });
@@ -330,7 +332,7 @@ function watchUserInput(window: WebContents): void {
 /** Every tab's guest, from when it is made. */
 export function watchGuest(guest: WebContents): void {
   const id = guest.id;
-  watchActivity(guest);
+  watchActivity(guest, (guestId) => held.has(guestId));
   watchUserInput(guest);
   watchDevTools(guest);
   watchDialogs(guest);
@@ -350,6 +352,7 @@ type Call =
   | { call: "script"; guest: number; op: Record<string, unknown> }
   | { call: "screen"; guest: number; op: Record<string, unknown> }
   | { call: "screenInput"; guest: number; op: Record<string, any> }
+  | { call: "mediaSourceId"; guest: number }
   | { call: "attach"; guest: number }
   | { call: "release"; guest: number }
   | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
@@ -390,9 +393,20 @@ export function installBrowserAgent(): void {
         return screenCall(guest, call.op, () => held.has(guest.id));
       case "screenInput":
         return screenInput(guest, call.op.token, (send) => phoneInput(guest, call.op, send, (type) => sending.set(guest.id, type), keyEvents), call.op.kind === "dialog").finally(() => sending.delete(guest.id));
+      case "mediaSourceId":
+        return guest.getMediaSourceId(event.sender);
       case "script":
         if (call.op.kind === "sweep" || call.op.kind === "secretFill") throw new Error("Unknown agent call");
-        if (call.op.kind === "eval") return evalOnPage(guest, String(call.op.script));
+        if (call.op.kind === "eval") {
+          if (devToolsOpen(guest)) return { paused: "devtools" };
+          const wasHeld = held.has(guest.id);
+          if (!wasHeld) await attach(guest).catch(() => {});
+          try {
+            return await evalOnPage(guest, String(call.op.script));
+          } finally {
+            if (!wasHeld && !guest.isDestroyed()) await release(guest).catch(() => {});
+          }
+        }
         keepAwake(guest);
         if (call.op.kind === "insert") {
           const delayed = await mayDebounce(guest).catch(() => true);
@@ -470,7 +484,14 @@ export function installBrowserAgent(): void {
       case "signInStop":
         return stopOf(guest);
       case "fillSecret":
-        return fillSecretInPage(guest, call);
+        return fillSecretInPage(guest, call, (target) =>
+          acting(target, async () => {
+            sending.set(target.id, "keyDown");
+            target.sendInputEvent({ type: "keyDown", keyCode: "Return" });
+            target.sendInputEvent({ type: "char", keyCode: "Return" });
+            target.sendInputEvent({ type: "keyUp", keyCode: "Return" });
+          }),
+        );
       default:
         throw new Error("Unknown agent call");
     }

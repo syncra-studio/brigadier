@@ -92,7 +92,7 @@ export function askWords(approval: PendingApproval): AskWords {
       };
     // Who it goes to always shows; the agent's reason goes under it.
     case "message":
-      return { kind: "Message", title: `Send a message to ${approval.to ?? "another session"}?`, detail: reason ?? undefined, allow: "Send", deny: "Don't send" };
+      return { kind: "Message", title: `Send a message to ${approval.to ?? "another chat"}?`, detail: reason ?? undefined, allow: "Send", deny: "Don't send" };
     case "browser":
       return { kind: "Browser", title: reason || "Go ahead in the browser?", allow: "Go ahead", deny: "Don't" };
     case "computer":
@@ -111,7 +111,7 @@ export const approvalSubject = ({ command, host, paths, input }: PendingApproval
 export const APPROVAL_WORDS = {
   allowOnce: "Allow once",
   deny: "Deny",
-  allowSession: "Allow for this session",
+  allowSession: "Allow for this chat",
   allowThis: "Allow this?",
   send: "Send",
   sendInstead: "Send instead",
@@ -129,12 +129,12 @@ export const WAITING_FOR_YOU = "Waiting for you";
 export const ASKED = {
   cwd: (cwd: string) => `in ${cwd}`,
   paths: (paths: readonly string[]) => `with ${paths.join(", ")}`,
-  host: (host: string) => `${host} isn’t on this session’s list of allowed sites.`,
+  host: (host: string) => `${host} isn’t on this chat’s list of allowed sites.`,
 };
 
 /** The "Allow for this session" button's tip, from what the grant covers (D177); its words never change [D167]. */
 export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"]>): string {
-  const kept = "Not saved across sessions.";
+  const kept = "Not saved across chats.";
   if (scope === "edits") return `Allow file changes inside ${pattern} in this chat. Edits outside it still ask. ${kept}`;
   if (scope === "tool") return `Allow ${pattern} in this chat. ${kept}`;
   if (scope === "site") return `Allow scripts, clicks, typing, deletes and sends on ${pattern} in this chat. Paying, cards, passwords, codes and sign-in still ask. ${kept}`;
@@ -142,9 +142,9 @@ export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"
   return `Allow commands that start with ${pattern} in this chat. ${kept}`;
 }
 
-export const WITHDRAWN = "withdrawn";
+const WITHDRAWN = "withdrawn";
 /** Withdrawn because its agent stopped (its process gone), not by the agent: it may ask again. */
-export const CUT = "withdrawn: its agent stopped";
+const CUT = "withdrawn: its agent stopped";
 
 /** The session that started a worker, which a request it answers names [D131], until its title is known. */
 export const PARENT = "Its parent";
@@ -210,7 +210,7 @@ export function answersLine(items: QuestionItem[], answers: (string | null)[] | 
 const WHY: Record<string, string> = {
   answered: "Already answered",
   uncertain: "Your earlier answer may not have reached the agent",
-  not_running: "The session that asked has ended",
+  not_running: "The chat that asked has ended",
   disconnected: "Brigadier isn't running",
 };
 

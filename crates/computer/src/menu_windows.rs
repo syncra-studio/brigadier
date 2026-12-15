@@ -15,6 +15,9 @@ pub(super) fn menu(app: &Target, p: &Value) -> Action {
     let mut matches = Vec::new();
     find_menu(root, by, &path, 0, &mut matches);
     let [(menu, pos, id, label)] = matches.as_slice() else {
+        if by.is_some() && matches.is_empty() {
+            return Err(UNAVAILABLE);
+        }
         return Err(
             "No unique enabled Windows menu command matches. Use a visible control or ask the user.",
         );

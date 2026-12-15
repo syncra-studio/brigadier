@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useSessionDevices } from "../device/views";
 import { Dock, PullRequestOpen, StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
-import { useHomeProject } from "../home/start";
+import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
 import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
@@ -19,20 +19,23 @@ import { useDaemon, useRow } from "../daemon";
 import { useNoteRun } from "../note/run";
 import { newId } from "../session/store";
 import { keysOf } from "../shortcuts";
-import { LocalServers } from "../browser/new-tab";
+import { BrowserPins, BrowserRecents, LocalServers, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
-import { RightPanelSlot, useDevicesExpanded } from "./right-panel";
+import { MOCKUPS_WORDS } from "../../../shared/mockup";
+import { Grid } from "../icons/tab";
+import { useSessionMockups } from "../mockup/store";
+import { Side, useDevicesExpanded } from "./right-panel";
 import { Pips } from "../device/places";
 
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
+const LazyMockupsTab = lazy(() => import("../mockup/list").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
-import { SummarySlot } from "./summary-card";
 import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
@@ -57,42 +60,60 @@ function Card({ why, children }: { why: string | null; children: ReactNode }) {
   );
 }
 
-/** The old app's New tab, under the browser's toolbar: what's picked replaces it [D361, D388, D244, D508]. */
+/** The New tab, under the browser's toolbar: tools, square pins, live local servers, recent sites, and notes [D361, D388, D244, D508]. */
 function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; archived: boolean; active: boolean }) {
-  const shut = archived ? "This session is archived." : null;
+  const shut = archived ? "This chat is archived." : null;
+  const mockups = useSessionMockups(owner).length;
+  const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
+  const { data, pinSite, unpinSite } = useBrowserNewTab(owner, tab, active);
   return (
     <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 py-8 text-label text-foreground">
-      <div className="mx-auto flex w-full max-w-192 flex-col gap-4">
-        <h2 className="font-medium">Tools</h2>
-        <div className="grid grid-cols-2 gap-2 @new-tab:grid-cols-3">
-          <Card why={shut}>
-            <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "terminal")} className={TOOL}>
-              <span className={TOP}>
-                <Dock className={ICON} />
-                <Kbd>{keysOf("terminal")[0]}</Kbd>
-              </span>
-              <span className={LABEL}>Terminal</span>
-            </button>
-          </Card>
-          <Card why={shut}>
-            <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "note", newId())} className={TOOL}>
-              <span className={TOP}>
-                <StickyNote className={ICON} />
-                <Kbd>{keysOf("new-note")[0]}</Kbd>
-              </span>
-              <span className={LABEL}>New note</span>
-            </button>
-          </Card>
-          <Card why={null}>
-            <button type="button" onClick={() => replaceTab(owner, tab.id, "pr", "list")} className={TOOL}>
-              <span className={TOP}>
-                <PullRequestOpen className={ICON} />
-              </span>
-              <span className={LABEL}>Pull requests</span>
-            </button>
-          </Card>
-        </div>
-        <LocalServers owner={owner} active={active} onOpen={(url) => replaceTab(owner, tab.id, "browser", url)} />
+      <div className="mx-auto flex w-full max-w-192 flex-col gap-6">
+        <section aria-label="Tools" className="flex flex-col gap-2">
+          <h2 className="text-xs font-medium text-muted-foreground">Tools</h2>
+          <div className="grid grid-cols-2 gap-2 @new-tab:grid-cols-3">
+            <Card why={shut}>
+              <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "terminal")} className={TOOL}>
+                <span className={TOP}>
+                  <Dock className={ICON} />
+                  <Kbd>{keysOf("terminal")[0]}</Kbd>
+                </span>
+                <span className={LABEL}>Terminal</span>
+              </button>
+            </Card>
+            <Card why={shut}>
+              <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "note", newId())} className={TOOL}>
+                <span className={TOP}>
+                  <StickyNote className={ICON} />
+                  <Kbd>{keysOf("new-note")[0]}</Kbd>
+                </span>
+                <span className={LABEL}>New note</span>
+              </button>
+            </Card>
+            <Card why={null}>
+              <button type="button" onClick={() => replaceTab(owner, tab.id, "pr", "list")} className={TOOL}>
+                <span className={TOP}>
+                  <PullRequestOpen className={ICON} />
+                </span>
+                <span className={LABEL}>Pull requests</span>
+              </button>
+            </Card>
+            {mockups > 0 && (
+              <Card why={null}>
+                <button type="button" onClick={() => replaceTab(owner, tab.id, "mockups")} className={TOOL}>
+                  <span className={TOP}>
+                    <Grid className={ICON} />
+                    <span className="text-xs text-muted-foreground tabular-nums">{mockups}</span>
+                  </span>
+                  <span className={LABEL}>{MOCKUPS_WORDS.name}</span>
+                </button>
+              </Card>
+            )}
+          </div>
+        </section>
+        <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
+        <LocalServers owner={owner} active={active} onOpen={openUrl} />
+        <BrowserRecents data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
         <NoteList owner={owner} active={active} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
       </div>
     </div>
@@ -113,8 +134,8 @@ function NoteList({ owner, active, onOpen }: { owner: string; active: boolean; o
   }, [run, active]);
   if (notes.length === 0) return null;
   return (
-    <section aria-label="Notes" className="flex flex-col gap-2">
-      <h2 className="font-medium">Notes</h2>
+    <section aria-label="Notes" className="flex flex-col gap-1.5">
+      <h2 className="text-xs font-medium text-muted-foreground">Notes</h2>
       <ul className="flex flex-col">
         {notes.map((note) => (
           <li key={note.id}>
@@ -150,9 +171,17 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
   return <FileViewer owner={owner} path={path} read={useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
 }
 
+/** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet). */
+function useInProject(owner: string): boolean {
+  const home = useHomeProject();
+  const row = useRow(owner);
+  const start = useStart(owner);
+  return owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
+}
+
 /**
  * The page under the tab bar: the chat, which stays as it was (scrolled, its draft typed) under the open tabs, each
- * keeping its place too, with only the one in front showing. Beside it, the right panel's mount point.
+ * keeping its place too, with only the one in front showing: the main card. Beside it, the side's cards.
  */
 const REVIEW = "@";
 
@@ -162,14 +191,14 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
+  const project = useInProject(owner);
   useSessionDevices(owner);
   return (
-    // Clipped sideways only: the right panel reaches up beside the tab bar, to the window's top.
-    <main className="flex min-h-0 flex-1 overflow-x-clip bg-background">
-      <div className={cx("relative flex min-h-0 min-w-0 flex-1", expanded && "hidden")}>
+    <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
+      <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background", expanded && "hidden")}>
         <Pips owner={owner} active={!expanded} />
-        <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <SummarySlot owner={owner}>{children}</SummarySlot>
+        <div inert={active !== CHAT} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip space-tint">
+          {children}
         </div>
         {tabs.map((tab) => (
           <div
@@ -177,7 +206,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
             role="tabpanel"
             aria-label={TAB_KINDS[tab.kind].name}
             inert={tab.id !== active}
-            className={cx("absolute inset-0 flex flex-col", tab.id === active ? "bg-background" : "undrawn")}
+            className={cx("absolute inset-0 flex flex-col", tab.id === active ? "space-tint" : "undrawn")}
           >
             {/* On Home a PR named in full (`host/owner/name#n`) is read by the Pull Requests page's own owner, needing no checkout [D159]. */}
             <HostOf.Provider key={host} value={owner === HOME && tab.kind === "pr" && isRef(tab.target) ? REVIEW : host}>
@@ -208,6 +237,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
               ) : tab.kind === "mockup" ? (
                 <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
+              ) : tab.kind === "mockups" ? (
+                <LazyMockupsTab owner={owner} />
               ) : (
                 // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                 <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>
@@ -219,7 +250,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
           </div>
         ))}
       </div>
-      <RightPanelSlot owner={owner} />
+      <Side owner={owner} project={project} />
     </main>
   );
 }

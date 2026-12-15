@@ -151,7 +151,7 @@ export function pathOf(url: string): string {
 
 /** A reply's message card [D477]: a fenced `brigadier-message` block's JSON, which Brigadier draws as its own card. */
 export type Message = { to: string; state?: string; text: string; quote?: { from: string; text: string } };
-export const MESSAGE_FENCE = "brigadier-message";
+const MESSAGE_FENCE = "brigadier-message";
 
 const said = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 const maybe = (value: unknown) => value === undefined || typeof value === "string";
@@ -160,7 +160,7 @@ const maybe = (value: unknown) => value === undefined || typeof value === "strin
  * A message card's JSON as its card; null when it doesn't parse or doesn't fit, so the fence stays a code block.
  * Questions go to the question card through the agent's question tool, never a reply card [D484].
  */
-export function messageOf(json: string): Message | null {
+function messageOf(json: string): Message | null {
   let m: Record<string, any> | undefined;
   try {
     m = JSON.parse(json);
@@ -178,7 +178,7 @@ const WRITING = /^(text|txt|plain|plaintext)$/i;
  * fence, in the reply's own font [D520]; a finished Mermaid fence as its diagram, code while it arrives [D53]; else code,
  * titled by the words after its language, a diff's file. A bare `text` fence is output, logs or an error, so code [D749].
  */
-export type Fence = { kind: "preview" | "writing"; title: string } | { kind: "message"; message: Message | null } | { kind: "diagram" } | { kind: "code"; title?: string };
+type Fence = { kind: "preview" | "writing"; title: string } | { kind: "message"; message: Message | null } | { kind: "diagram" } | { kind: "code"; title?: string };
 export function fenceOf(language: string, meta: string | null | undefined, text: string, live: boolean): Fence {
   if (language === "preview") return { kind: "preview", title: meta || "Preview" };
   if (language === "mermaid" && !live) return { kind: "diagram" };
@@ -240,7 +240,7 @@ const DIR = String.raw`(?:${SEG}|\.\.?)`;
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
  * `~/a.png`, `src/a.ts:12`, `../a.png`, `sub/..`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
-export const WORD = new RegExp(
+const WORD = new RegExp(
   String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${DIR}\/)*(?:${SEG}|\.\.(?![\w./-])|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|\.\.(?![\w./-])|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|${SPACED}[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
   "g",
 );

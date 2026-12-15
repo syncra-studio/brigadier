@@ -21,23 +21,26 @@ export type Device = { code: string; page: string };
 const KIND_LABEL = { server: "MCP server", skill: "Skill" } as const;
 
 /** Information's two columns: what, then its value. */
-export function Information({ rows }: { rows: [string, ReactNode][] }) {
+export function Information({ rows, title = "Information", card = false }: { rows: [string, ReactNode][]; title?: string; card?: boolean }) {
+  const list = (
+    <div className="flex flex-col gap-2.5 text-label">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-center">
+          <span className="w-40 shrink-0 text-quiet-foreground">{label}</span>
+          <span className="min-w-0 flex-1">{value}</span>
+        </div>
+      ))}
+    </div>
+  );
   return (
-    <SettingsSection title="Information" setting="Information">
-      <div className="flex flex-col gap-2.5 text-label">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-center">
-            <span className="w-40 shrink-0 text-quiet-foreground">{label}</span>
-            <span className="min-w-0 flex-1">{value}</span>
-          </div>
-        ))}
-      </div>
+    <SettingsSection title={title} setting="Information">
+      {card ? <SettingsCard className="px-4 py-3.5">{list}</SettingsCard> : list}
     </SettingsSection>
   );
 }
 
 /** Every agent that gets it, by mark and name: on an item's page, all of them [D579]. */
-export function WorksWith({ agents, marks }: { agents: string[]; marks: Record<string, string | null> }) {
+function WorksWith({ agents, marks }: { agents: string[]; marks: Record<string, string | null> }) {
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       {agents.map((agent) => (
@@ -319,7 +322,7 @@ export function DetailsPage({
         )}
         {item?.sign_in === "cli" && <Through item={item} name={name} actions={actions} onOwnApp={entry?.app ? () => onInstall(true) : undefined} />}
         {item && (
-        <SettingsSection title="Projects" description="Where it's on. New sessions pick up changes." setting="Projects">
+        <SettingsSection title="Projects" description="Where it's on. New chats pick up changes." setting="Projects">
           <RadioGroup
             aria-label="Where it's on"
             value={some ? "some" : "all"}

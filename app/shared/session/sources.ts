@@ -1,7 +1,7 @@
 // What a session drew on, from its thread's rows, as the desktop's Sources card and the phone's sheet list it [D153 D154].
 import type { Item } from "../thread";
 
-export type Source = { kind: "link"; url: string } | { kind: "server" | "skill"; name: string };
+type Source = { kind: "link"; url: string } | { kind: "server" | "skill"; name: string };
 
 const URLS = /https?:\/\/[^\s<>()"'`\]]+/g;
 

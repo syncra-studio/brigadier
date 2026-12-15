@@ -41,7 +41,7 @@ pub fn now(data: &Path, id: &str, name: &str) -> io::Result<Value> {
     }
     let error = match (reply["error"].as_str(), reply["why"].as_str()) {
         (Some("not_running"), _) => "The agent isn't running. Send it a message first.",
-        (Some("busy"), _) => "The session is busy. Try again.",
+        (Some("busy"), _) => "The chat is busy. Try again.",
         // Its adapter's refusal, or the agent's own.
         (Some("unsupported" | "agent"), Some(why)) => why,
         _ => "The agent couldn't run it.",

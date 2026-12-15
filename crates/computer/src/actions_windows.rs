@@ -22,8 +22,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[path = "button_windows.rs"]
 mod buttons;
+#[path = "controls_windows.rs"]
+mod controls;
 #[path = "menu_windows.rs"]
 mod menus;
+#[path = "msaa_windows.rs"]
+mod msaa;
 
 static ACTION: Mutex<()> = Mutex::new(());
 static WATCH_PID: AtomicU32 = AtomicU32::new(0);
@@ -109,6 +113,7 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
             "The window is minimized. Ask the user to restore it, then read it again.".into(),
         );
     }
+    let window = controls::resolve_modal(window, pid, p, owner)?;
     let app = Target { pid, window };
     let before = front();
     if before.0.is_none() {
@@ -298,11 +303,15 @@ fn pointer(app: &Target, p: &Value) -> Action {
         return click(app, child, p);
     }
     if kind == "scroll" {
-        let (message, page) = match p["direction"].as_str() {
-            Some("up") => (WM_VSCROLL, SB_PAGEUP),
-            Some("down") => (WM_VSCROLL, SB_PAGEDOWN),
-            Some("left") => (WM_HSCROLL, SB_PAGELEFT),
-            Some("right") => (WM_HSCROLL, SB_PAGERIGHT),
+        let dir = p["direction"].as_str().unwrap_or_default();
+        if !controls::is_scrollable(child, dir) {
+            return Err(UNAVAILABLE);
+        }
+        let (message, page) = match dir {
+            "up" => (WM_VSCROLL, SB_PAGEUP),
+            "down" => (WM_VSCROLL, SB_PAGEDOWN),
+            "left" => (WM_HSCROLL, SB_PAGELEFT),
+            "right" => (WM_HSCROLL, SB_PAGERIGHT),
             _ => return Err(UNAVAILABLE),
         };
         for i in 0..p["amount"].as_u64().unwrap_or(1).clamp(1, 10) {
@@ -315,21 +324,23 @@ fn pointer(app: &Target, p: &Value) -> Action {
 }
 
 fn click(app: &Target, child: HWND, target: &Value) -> Action {
-    if child == app.window {
-        return Err(UNAVAILABLE);
+    if child != app.window {
+        let name = class(child);
+        if controls::is_button(&name) {
+            app.check(child)?;
+            buttons::check(child, target)?;
+            let parent = unsafe { GetParent(child) };
+            let id = unsafe { GetDlgCtrlID(child) } as u16;
+            app.check(child)?;
+            // BN_CLICKED is zero in the high word. Notify the native parent without asking the button
+            // to simulate a press, which would focus it.
+            return app.post(parent, WM_COMMAND, usize::from(id), child as isize);
+        }
+        if controls::is_listbox(&name) {
+            return controls::listbox_click(app, child, target);
+        }
     }
-    let name = class(child);
-    if !(name.eq_ignore_ascii_case("Button") || name.starts_with("WindowsForms10.BUTTON.")) {
-        return Err(UNAVAILABLE);
-    }
-    app.check(child)?;
-    buttons::check(child, target)?;
-    let parent = unsafe { GetParent(child) };
-    let id = unsafe { GetDlgCtrlID(child) } as u16;
-    app.check(child)?;
-    // BN_CLICKED is zero in the high word. Notify the native parent without asking the button
-    // to simulate a press, which would focus it.
-    app.post(parent, WM_COMMAND, usize::from(id), child as isize)
+    msaa::click(app, target)
 }
 
 fn capture_point(window: HWND, p: &Value) -> Result<POINT, &'static str> {
@@ -391,59 +402,43 @@ fn capture_point(window: HWND, p: &Value) -> Result<POINT, &'static str> {
     })
 }
 
-// Standard, Unicode Win32 Edit only. Choose the exact native control underneath the
-// freshly read UIA rectangle. Rich edit, web and composite editors use other contracts.
+// Win32 Edit, ComboBox, single-edit containers (NumericUpDown), else MSAA `put_accValue`.
 fn insert(app: &Target, p: &Value) -> Action {
-    const EM_GETSEL: u32 = 0x00b0;
-    const EM_REPLACESEL: u32 = 0x00c2;
-    const EM_GETPASSWORDCHAR: u32 = 0x00d2;
     let coords = p["frame"].as_array().ok_or(UNAVAILABLE)?;
     let [x, y, w, h] = coords.as_slice() else {
         return Err(UNAVAILABLE);
     };
-    let (x, y, w, h) = (
+    let frame = [
         x.as_f64().ok_or(UNAVAILABLE)?,
         y.as_f64().ok_or(UNAVAILABLE)?,
         w.as_f64().ok_or(UNAVAILABLE)?,
         h.as_f64().ok_or(UNAVAILABLE)?,
-    );
-    let edit = at(app.window, point(&json!([x + w / 2.0, y + h / 2.0]))?)?;
-    let name = class(edit);
-    let mut bounds = RECT::default();
-    if !(name.eq_ignore_ascii_case("Edit") || name.starts_with("WindowsForms10.EDIT."))
-        || unsafe { IsWindowUnicode(edit) } == 0
-        || unsafe { GetWindowRect(edit, &mut bounds) } == 0
-        || [bounds.left, bounds.top, bounds.right, bounds.bottom]
-            .into_iter()
-            .zip([x, y, x + w, y + h])
-            .any(|(a, b)| (f64::from(a) - b).abs() > 2.0)
-    {
-        return Err(UNAVAILABLE);
-    }
-    app.check(edit)?;
-    let style = unsafe { GetWindowLongW(edit, GWL_STYLE) };
+    ];
     let text = p["text"]
         .as_str()
         .filter(|s| !s.contains('\0'))
         .ok_or(UNAVAILABLE)?;
-    if style & (ES_PASSWORD | ES_READONLY) != 0
-        || message(edit, EM_GETPASSWORDCHAR, 0, 0) != Some(0)
+    let hit = at(
+        app.window,
+        point(&json!([
+            frame[0] + frame[2] / 2.0,
+            frame[1] + frame[3] / 2.0
+        ]))?,
+    )?;
+    let name = class(hit);
+    let role = p["role"].as_str().unwrap_or_default();
+    if controls::is_edit(&name) {
+        return controls::insert_edit_for(app, hit, frame, role, text);
+    }
+    if controls::is_combo(&name) {
+        return controls::combo_type(app, hit, text);
+    }
+    if hit != app.window
+        && let Some(edit) = controls::only_edit_child(hit, frame, role)
     {
-        return Err("The control is protected or read-only. Ask the user.");
+        return controls::insert_edit(app, edit, None, text);
     }
-    if style & ES_MULTILINE == 0 && text.contains(['\r', '\n']) {
-        return Err("This field only accepts one line.");
-    }
-    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    let caret = message(edit, EM_GETSEL, 0, 0).ok_or(UNAVAILABLE)? as u32;
-    if caret == u32::MAX || caret & 0xffff != caret >> 16 {
-        return Err(
-            "The field has a selection or its caret could not be verified. Its text was kept.",
-        );
-    }
-    app.check(edit)?;
-    message(edit, EM_REPLACESEL, 1, text.as_ptr() as isize).ok_or(UNKNOWN)?;
-    Ok(())
+    msaa::type_text(app, p, text)
 }
 
 fn class(window: HWND) -> String {

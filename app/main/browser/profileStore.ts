@@ -47,7 +47,9 @@ async function clearProfile(profileId: string): Promise<void> {
 function closePopupsOf(profileId: string): void {
   const profileSession = session.fromPartition(profilePartition(profileId));
   for (const contents of webContents.getAllWebContents()) {
-    if (contents.session === profileSession) BrowserWindow.fromWebContents(contents)?.destroy();
+    if (contents.session === profileSession && contents.getType() === "window") {
+      BrowserWindow.fromWebContents(contents)?.destroy();
+    }
   }
 }
 

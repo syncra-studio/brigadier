@@ -2,12 +2,13 @@ import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } fr
 import { flushSync } from "react-dom";
 
 import { cx } from "../../components/cx";
+import { ROW_FILL } from "../../components/nav";
 import { InfoTip } from "../../components/thread/tip";
 import { Warning } from "../../icons";
+import { HIDE_ON_HOVER } from "../../sidebar/row";
 
-/** A card row, 28 tall at radius 6, and its hover wash [D139]. */
-export const ROW = "flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-start text-label";
-export const ROW_HOVER = "hover:bg-summary-row-hover focus-visible:focus-ring";
+/** A card row, 28 tall at the sidebar row's radius, and its hover the sidebar row's (ROW_FILL). */
+const ROW = "flex h-7 w-full min-w-0 items-center gap-2 rounded-row px-2 text-start text-label";
 
 /**
  * One row of the card, 28 tall [D139]: an icon in a 20 wide slot, the words and what ends them.
@@ -22,15 +23,14 @@ export function Line({ icon, end, onClick, action, title, className, children }:
       title={title}
       className={cx(
         ROW,
-        onClick && cx("cursor-pointer", ROW_HOVER),
-        Boolean(action) && "group-hover/row:bg-summary-row-hover group-has-data-popup-open/row:bg-summary-row-hover",
+        onClick && cx("cursor-pointer", action ? "focus-visible:focus-ring" : ROW_FILL),
         className,
       )}
     >
       {icon && <span aria-hidden className="flex min-w-5 shrink-0 items-center justify-center svg:size-4">{icon}</span>}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {end && (
-        <span className={cx("flex shrink-0 items-center gap-1.5 text-label text-muted-foreground tabular-nums", Boolean(action) && "group-hover/row:invisible group-has-focus-visible/row:invisible group-has-data-popup-open/row:invisible")}>
+        <span className={cx("flex shrink-0 items-center gap-1.5 text-label text-muted-foreground tabular-nums", Boolean(action) && HIDE_ON_HOVER)}>
           {end}
         </span>
       )}
@@ -38,15 +38,10 @@ export function Line({ icon, end, onClick, action, title, className, children }:
   );
   if (!action) return row;
   return (
-    <div className="group/row relative min-w-0">
+    // The fill is the whole row's, its action beside the words in place of its end, as a sidebar row's.
+    <div className="group/row flex min-w-0 items-center rounded-row hover:bg-fill has-data-popup-open:bg-fill">
       {row}
-      <span
-        data-slot="summary-row-action"
-        className={cx(
-          "row-backing row-backing-hover pointer-events-none absolute inset-y-0 end-0 flex items-center rounded-e-sm ps-4 pe-1 opacity-0 transition-opacity",
-          "group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100",
-        )}
-      >
+      <span data-slot="summary-row-action" className="hidden shrink-0 items-center pe-1 group-hover/row:flex group-has-focus-visible/row:flex has-data-popup-open:flex">
         {action}
       </span>
     </div>

@@ -18,6 +18,7 @@ export type ActivityPush = {
     detail: string;
     startedAt: number;
     pendingCount: number;
+    title?: string;
   };
 };
 
@@ -43,7 +44,7 @@ export const configured = (env: Env) => Boolean(env.APNS_KEY && env.APNS_KEY_ID 
 
 async function postApns(env: Env, device: string, headers: Record<string, string>, payload: object) {
   const body = JSON.stringify(payload);
-  if (body.length > MAX) return 413;
+  if (utf8(body).length > MAX) return 413;
   const r = await fetch(`${env.APNS_URL ?? "https://api.push.apple.com"}/3/device/${device}`, {
     method: "POST",
     headers: { authorization: `bearer ${await token(env)}`, ...headers },
@@ -55,11 +56,19 @@ async function postApns(env: Env, device: string, headers: Record<string, string
 
 // One sealed notification to APNs, kept nowhere: the extension replaces the fixed text with what `e` opens to.
 // APNs' status, or 413 when it wouldn't fit.
-export async function apns(env: Env, device: string, sealed: string) {
+export async function apns(env: Env, device: string, sealed: string, collapse?: string) {
+  const expiration = String(Math.floor(Date.now() / 1000) + 86_400);
+  const headers: Record<string, string> = {
+    "apns-push-type": "alert",
+    "apns-topic": TOPIC,
+    "apns-priority": "10",
+    "apns-expiration": expiration,
+  };
+  if (collapse) headers["apns-collapse-id"] = collapse;
   return postApns(
     env,
     device,
-    { "apns-push-type": "alert", "apns-topic": TOPIC, "apns-priority": "10" },
+    headers,
     { aps: { alert: { body: FALLBACK }, "mutable-content": 1, sound: "default" }, e: sealed },
   );
 }
@@ -71,13 +80,22 @@ export async function apnsActivity(env: Env, device: string, payload: ActivityPu
     event: payload.event,
     "content-state": payload.cs,
   };
-  if (payload.event === "end" && payload.dismiss !== undefined) {
+  if (payload.event === "update") {
+    aps["stale-date"] = payload.ts + 1800;
+    aps["relevance-score"] = payload.cs.state === "needs" ? 100 : 75;
+  } else if (payload.dismiss !== undefined) {
     aps["dismissal-date"] = payload.dismiss;
   }
+  // Always use priority 10 for Live Activity updates (already throttled to 15s on the daemon) so iOS doesn't delay them.
   return postApns(
     env,
     device,
-    { "apns-push-type": "liveactivity", "apns-topic": `${TOPIC}.push-type.liveactivity`, "apns-priority": "10" },
+    {
+      "apns-push-type": "liveactivity",
+      "apns-topic": `${TOPIC}.push-type.liveactivity`,
+      "apns-priority": "10",
+      "apns-expiration": String(payload.ts + 1800),
+    },
     { aps },
   );
 }

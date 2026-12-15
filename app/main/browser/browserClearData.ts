@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, session, webContents, type Session, type WebContents } from "electron";
 
-import { toAppPages } from "./appPage";
+import { toOneAppPage } from "./appPage";
 import { forgetLocalCerts } from "./localCerts";
 import { profileFolderName, profileOfStorage, profilePartition } from "./profiles";
 
@@ -19,20 +19,28 @@ export type EngineClear = { sinceMs: number | null; cookies: boolean; cache: boo
 type Seen = { cookies: Map<string, CookieKey & { lastMs: number | null }>; sites: Map<string, number> };
 /** What waits for the next send, by profile: a site can set dozens of cookies at once, and this is the main thread. */
 const waiting = new Map<string, Seen>();
+const pausedProfiles = new Set<string>();
 let sendSoon: ReturnType<typeof setTimeout> | null = null;
+const FLUSH_DATES_MS = 15_000;
+
+/** Suppresses per-cookie date churn during bulk browser imports. */
+export function pauseDateTracking(profileId: string, paused: boolean): void {
+  if (paused) pausedProfiles.add(profileId);
+  else pausedProfiles.delete(profileId);
+}
 
 function seenBy(profileId: string): Seen {
   let seen = waiting.get(profileId);
   if (!seen) waiting.set(profileId, (seen = { cookies: new Map(), sites: new Map() }));
-  sendSoon ??= setTimeout(send, 1000);
+  sendSoon ??= setTimeout(send, FLUSH_DATES_MS);
   return seen;
 }
 
-/** To the page, which gives it to Rust. */
+/** To one app window, which gives it to Rust without duplicating writes across open windows. */
 function send(): void {
   sendSoon = null;
   for (const [profile, { cookies, sites }] of waiting) {
-    toAppPages("brigadier:browser-dates", {
+    toOneAppPage("brigadier:browser-dates", {
       profile,
       cookies: [...cookies.values()],
       sites: [...sites].map(([origin, lastMs]) => ({ origin, lastMs })),
@@ -41,11 +49,19 @@ function send(): void {
   waiting.clear();
 }
 
+app.on("before-quit", () => {
+  if (sendSoon) {
+    clearTimeout(sendSoon);
+    send();
+  }
+});
+
 /** Dates a profile's cookies from the moment its session opens. */
 export function watchProfileCookies(created: Session): void {
   const profileId = profileOfStorage(created.storagePath ?? null);
   if (!profileId) return;
   created.cookies.on("changed", (_event, cookie, cause, removed) => {
+    if (pausedProfiles.has(profileId)) return;
     // An overwrite comes as a removal and a set: the set says when it changed.
     if (removed && cause === "overwrite") return;
     const domain = cookie.domain ?? "";
@@ -89,6 +105,7 @@ function originsSince(profileId: string, profileSession: Session, sinceMs: numbe
 
 async function clearCookiesAndSiteData(profileId: string, profileSession: Session, { sinceMs, dated }: EngineClear): Promise<void> {
   if (sinceMs === null || dated === null) {
+    waiting.delete(profileId);
     await profileSession.clearData({ dataTypes: ["cookies", ...STORAGE_KINDS] });
     await profileSession.clearAuthCache();
     // An import into an open profile waits there for the next start, which would sign it back in.

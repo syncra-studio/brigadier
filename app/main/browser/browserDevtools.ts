@@ -29,8 +29,9 @@ const fronts = new Map<number, { view: WebContentsView; window: BrowserWindow }>
 function placeFront(guestId: number, bounds: Bounds | null): void {
   const front = fronts.get(guestId);
   if (!front) return;
-  front.view.setVisible(bounds !== null);
-  if (bounds) front.view.setBounds({ x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) });
+  const visible = bounds !== null && bounds.width > 0 && bounds.height > 0;
+  front.view.setVisible(visible);
+  if (visible) front.view.setBounds({ x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) });
 }
 
 function dropFront(guestId: number): void {
@@ -53,12 +54,18 @@ async function openDevTools(sender: WebContents, guest: WebContents, bounds: Bou
   });
   // DevTools takes the debugger: Pick ends, and the app hears it as its next ask fails.
   pickOff(guest);
-  fronts.set(guest.id, { view, window });
+  const entry = { view, window };
+  fronts.set(guest.id, entry);
+  guest.once("destroyed", () => dropFront(guest.id));
+  view.webContents.once("destroyed", () => devToolsEnded(guest));
   placeFront(guest.id, bounds);
   window.contentView.addChildView(view);
   await beforeDevTools(guest);
-  view.webContents.once("destroyed", () => devToolsEnded(guest));
-  guest.once("destroyed", () => dropFront(guest.id));
+  // If guest was destroyed or DevTools was closed while awaiting beforeDevTools, clean up instead of attaching.
+  if (guest.isDestroyed() || view.webContents.isDestroyed() || fronts.get(guest.id) !== entry) {
+    if (fronts.get(guest.id) === entry) dropFront(guest.id);
+    return;
+  }
   guest.setDevToolsWebContents(view.webContents);
   guest.openDevTools({ mode: "detach", activate: false });
 }
@@ -67,6 +74,8 @@ type Device = { width: number; height: number; pixelRatio: number; userAgent: st
 
 /** What each emulated tab was told, and its own user agent to go back to. */
 const devices = new Map<number, { device: Device; ownAgent: string }>();
+const deviceListeners = new WeakSet<WebContents>();
+const deviceScaleOf = (guestId: number): number => devices.get(guestId)?.device.scale ?? 1;
 
 function applyDevice(guest: WebContents, device: Device): void {
   guest.enableDeviceEmulation({
@@ -86,6 +95,9 @@ function setDevice(guest: WebContents, device: Device): boolean {
   if (!kept) {
     kept = { device, ownAgent: guest.getUserAgent() };
     devices.set(guest.id, kept);
+  }
+  if (!deviceListeners.has(guest)) {
+    deviceListeners.add(guest);
     // Emulation belongs to a page's widget: a load that swaps the widget drops it, so each document gets it again.
     guest.on("did-start-navigation", (details) => {
       const now = devices.get(guest.id);
@@ -153,7 +165,7 @@ export function installBrowserDevtools(): void {
         pickOff(guest);
         return null;
       case "spot":
-        return spotAt(guest, args.x ?? 0, args.y ?? 0);
+        return spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
       case "describe":
         return describePicked(guest, args.node ?? 0);
       case "scroll":
@@ -162,7 +174,7 @@ export function installBrowserDevtools(): void {
         wheel(guest, { x: args.x ?? 0, y: args.y ?? 0, deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 });
         return null;
       case "crop":
-        return crop(guest, args.bounds as Bounds);
+        return crop(guest, args.bounds as Bounds, deviceScaleOf(guest.id));
       case "shot":
         return shot(guest, args.whole === true, args.copy === true);
       default:

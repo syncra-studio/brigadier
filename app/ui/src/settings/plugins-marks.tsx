@@ -32,7 +32,7 @@ const BRAND_MARKS = {
   vercel: { title: "Vercel", path: "M24 22.525H0l12-21.05 12 21.05z" },
 } as const satisfies Record<string, { title: string; path: string }>;
 
-export type Brand = keyof typeof BRAND_MARKS;
+type Brand = keyof typeof BRAND_MARKS;
 
 /** Each mark's words in a server's name, then the parts of a command or an address only its servers have. */
 const BRANDS: [Brand, names: string[], details: string[]][] = [

@@ -5,6 +5,7 @@ use brigadier_core as core;
 use brigadier_core::adapters::{Adapter, setup};
 use brigadier_frames::log::{self, Reader};
 use serde_json::{Value, json};
+use std::io;
 use std::path::Path;
 
 /// Whether run `id`'s host has its command running, and whether that's a guess: a host still there
@@ -18,6 +19,17 @@ pub(crate) fn runs(data: &Path, id: &str) -> (bool, bool) {
             (there, there)
         }
     }
+}
+
+/// A run still going is shown again; an ended one is replaced.
+pub fn still_running(data: &Path, id: &str) -> io::Result<Option<Value>> {
+    if core::session_dir(data, id).join("session.json").exists() {
+        if runs(data, id).0 {
+            return Ok(Some(json!({"ok": true, "id": id, "running": true})));
+        }
+        super::close(data, id)?;
+    }
+    Ok(None)
 }
 
 /// A setup run's state; with the agent, the code page or device code a running sign-in printed,

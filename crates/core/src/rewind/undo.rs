@@ -317,7 +317,7 @@ fn run(data: &Path, spec: &Spec, op: &str, live: Lives) -> Result<Value, Value> 
     if live(spec, &f).jobs > 0 {
         return Err(refused(
             "jobs",
-            "Background work from this session is still running. Stop it first.",
+            "Background work from this chat is still running. Stop it first.",
         ));
     }
     let store = Store::of(spec).filter(|_| r.target.is_some());
@@ -328,7 +328,7 @@ fn run(data: &Path, spec: &Spec, op: &str, live: Lives) -> Result<Value, Value> 
     let here =
         (store.as_ref()).and_then(|s| sharer(data, spec, s, &[], live).map(|(_, with)| with));
     if let Some(with) = here.or_else(|| super::repos::busy(data, spec, &r.repos, live)) {
-        let name = (crate::load(data, &with).ok()).map_or("Another session".into(), |o| {
+        let name = (crate::load(data, &with).ok()).map_or("Another chat".into(), |o| {
             crate::share::title(&o).to_string()
         });
         return Err(refused(

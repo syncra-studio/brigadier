@@ -1,34 +1,34 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ModelChoice, ModelGroup, PickerProps } from "../components/composer/model-picker";
+import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
-import { Select } from "../components/select";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, accountId, INHERIT_ACCOUNT, nowOn } from "../../../shared/accounts";
+import { accountChoices, accountId, effectiveAccount, hasRoom, providerHasRoom } from "../../../shared/accounts";
+import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
 import { SetupRow, launching } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
-import { errorText, run, useAgents, useProfile } from "../onboarding/api";
+import { errorText, run, useAgents } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
 import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { carries } from "../../../shared/rows";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { daemonRun } from "../session/composer";
-import type { Draft } from "../components/composer/draft";
+import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
-import { OvernightPill } from "../sessions/overnight-parts";
 import { asGroups, levelsOf } from "../session/model";
-import { choiceOf, latestOf, type ModelRow, startModel } from "../../../shared/session/model";
+import { choiceOf, latestOf, listedAs, type ModelRow, startModel } from "../../../shared/session/model";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
-import { discard, draftKey, pickHomeProject, retry, setHomeDraft, start, useHomeDraft, useHomeProject, useStarting } from "./start";
+import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
+import { scheduleDraft } from "../scheduled/chip";
 import { useRepo } from "./branch";
-import { HomeView } from "./view";
+import { barOpen, HomeView, InBar } from "./view";
 import { dropWarm, warmFor } from "./warm";
 import { prName } from "../pull-requests/route";
 import { useReviewProject } from "../pull-requests/review";
@@ -36,39 +36,54 @@ import { useReviewProject } from "../pull-requests/review";
 /** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
 type LevelGroup = ModelGroup & { levels: PermissionLevel[]; level: PermissionLevel | null; held: boolean };
 
+/** A draft of its own (New schedule's): its state and words kept by its form, its start handed back as arguments, nothing of Home's touched. */
+export type OwnDraft = {
+  draft: DraftState;
+  set: (change: Partial<DraftState>) => void;
+  key: string;
+  words?: Draft;
+  onWords: (words: Draft) => void;
+  onStart: (args: string[]) => void;
+  /** Why its send is held, as the composer holds Home's. */
+  held?: string;
+  submit: { current: (() => void) | null };
+};
+
 /** What a row tells of the model its session last ran on (1q's fold). */
 type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | "picked">;
+
+/** Each model's name by "agent/id", as lists came: finds a pick under the id another login lists the same model by. */
+const seenNames = new Map<string, string>();
+/** The login each pick was made on, as its list named it: one another login doesn't offer gives way to its start model. */
+const pickedOn = new WeakMap<ModelChoice, string | null | undefined>();
 
 /**
  * Home's draft on Rust's data [D161], a project's or Chats'. The model: the one picked here, else the project's last session's, else the first an agent offers there,
  * one on this computer first; only a model the list still has counts [D129].
  */
-export function HomeDraft() {
+export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string; own?: OwnDraft }) {
   const { daemon, rows, projects: savedProjects } = useDaemon();
-  const name = useProfile().value?.name ?? "";
   const projects = useProjects()?.filter((each) => !each.pending);
-  const draft = useHomeDraft();
-  const accounts = useAccounts().agents;
+  const shared = useHomeDraft();
+  // The review only from its own prop: Home stays mounted under a PR's sheet and must not take the review's look [D162].
+  const draft = mine ? mine.draft : { ...shared, review };
+  const set = mine?.set ?? setHomeDraft;
+  const { agents: accounts, switchAgents, switchAccounts } = useAccounts();
+  const allowAccountSwitch = switchAccounts !== false || switchAgents === true;
+  const allowAgentSwitch = switchAgents === true;
+  const now = Date.now();
   const starting = useStarting();
-  const key = draftKey(draft);
+  const key = mine?.key ?? draftKey(draft);
   const ran: Ran[] = [
     ...((rows ?? []) as Ran[]),
     ...[...starting.values()]
       .filter((entry) => entry.model && !entry.fork && !rows?.some((row) => row.id === entry.id))
       .map((entry) => ({ project: entry.project, sent: entry.sent ?? Date.now(), backend: entry.model!.provider, model: entry.model!.model, effort: entry.model!.effort })),
   ];
-  // A project added from here is picked once Rust has it (the old app opened its draft).
-  const before = useRef<Set<string> | null>(null);
-  const added = before.current && projects?.find((each) => !before.current!.has(each.id));
-  useEffect(() => {
-    if (!added) return;
-    before.current = null;
-    void pickHomeProject(added.id);
-  }, [added]);
   // A PR's review chat is in the project of its repository when there's one, else in none, the agent reading it through gh [D162 D198].
   const home = useHomeProject();
   const reviewIn = useReviewProject(draft.review);
-  const project = draft.review ? (projects?.find((each) => each.id === reviewIn) ?? null) : home;
+  const project = mine || draft.review ? (projects?.find((each) => each.id === (mine ? draft.project : reviewIn)) ?? null) : home;
 
   const [listed, setListed] = useState<{ key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] } | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -83,28 +98,31 @@ export function HomeDraft() {
   // The project's saved place, Existing worktree's gone from it once read: New worktree.
   const saved = savedWorkIn(project, repo.info?.worktrees);
   const waiting = !once && id !== undefined && draft.existing === id;
-  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
+  const placed = draft.place?.project === id ? draft.place : undefined;
+  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : placed ? placed.workIn : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
-  const globalPicks = (accounts ?? []).map((agent) => [agent.name, nowOn(agent)]);
+  const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
   // A pick the repository no longer has falls back; until it's read, the pick stands.
   const base = known(spot?.base, repo.info && [...repo.info.branches, ...(repo.info.upstreams ?? [])], (each) => each === spot?.base);
   // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
-  const [carry, setCarry] = useState(false);
+  const [carry, setCarry] = useState(placed?.carry ?? false);
   const carryShown = workIn === "worktree" && !draft.review && carries(repo.info, base);
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
-  const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
+  const worktree = placed ? (placed.worktree ?? null) : once?.worktree ?? (waiting ? null : saved.worktree);
   /** A place picked here is the project's own from now on, shown at once [D30]. */
   const saveWorkIn = (next: WorkIn, path?: string) => {
     if (!project) return;
+    if (mine) return set({ place: { project: project.id, workIn: next, worktree: path } });
     const pick = workInPick(project, repo.info?.worktrees, next, path);
     setHomeDraft({ once: undefined, existing: pick ? undefined : project.id });
     if (!pick) return;
     setProject(project, pick.change, ["--work-in", pick.arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
   };
   const groups = listed?.key === listKey ? listed.groups : null;
+  groups?.forEach((group) => group.models.forEach((each) => seenNames.set(`${group.provider}/${each.id}`, each.name)));
   // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.
   const freshOf = (provider: string | undefined) => listed?.key === listKey && provider !== undefined
     && (listed.fresh.includes(provider) || !listed.groups.some((each) => each.provider === provider));
@@ -138,11 +156,18 @@ export function HomeDraft() {
       );
     }, failed);
   };
-  // Leaving Home ends the chat opened while typing there [D202].
-  useEffect(() => dropWarm, []);
+  // Leaving Home or changing active accounts ends the chat opened while typing there [D202].
+  useEffect(() => (mine ? undefined : dropWarm), [listKey]);
   useEffect(() => {
     if (daemon) load();
     return () => { asked.current++; };
+  }, [daemon, listKey]);
+  // An agent, its models or the default level changed in the Settings window: listed again at once.
+  useEffect(() => {
+    if (!daemon) return;
+    const changed = (event: StorageEvent) => (event.key === "agentChanged" || event.key === "settingsSaved" && event.newValue?.includes("default_level")) && load();
+    addEventListener("storage", changed);
+    return () => removeEventListener("storage", changed);
   }, [daemon, listKey]);
   // Signed in or installed some other way meanwhile (a terminal): it shows when the window comes back, the list kept meanwhile.
   const missing = groups?.some((group) => group.unavailable);
@@ -154,9 +179,24 @@ export function HomeDraft() {
 
   const last = latestOf(ran, id ?? null);
   const lastChoice = last ? choiceOf(last as ModelRow) : null;
-  const accountFor = (provider: string) => project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
-  const picked = draft.pickedModel ?? null;
-  const projectDefault = picked ? undefined : project?.default_agent;
+  const accountFor = (provider: string) => {
+    const raw = project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
+    if (raw === undefined || !allowAccountSwitch) return raw;
+    const own = accounts?.find((each) => each.name === provider);
+    const matched = own?.accounts?.list.find((each) => each.id === accountId(own, raw));
+    return matched && !hasRoom(matched, now) ? undefined : raw;
+  };
+  const normAccount = (provider: string, acc: string | null | undefined) =>
+    acc == null ? acc : accountId(accounts?.find((each) => each.name === provider), acc);
+  const pinned = draft.pickedModel ?? null;
+  const pinnedGroup = groups?.find((each) => each.provider === pinned?.provider);
+  const asListed = listedAs(pinned, groups, seenNames);
+  // A pick made on another login (switched here, or routed) that this one doesn't offer, even by name, gives way to its start model; one picked on this login stays and says so.
+  const gone = Boolean(pinned && pickedOn.has(pinned) && normAccount(pinned.provider, pickedOn.get(pinned)) !== normAccount(pinned.provider, pinnedGroup?.account) && freshOf(pinned.provider)
+    && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
+  const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
+  const availableProvider = allowAgentSwitch && accounts?.length ? (provider: string) => providerHasRoom(accounts.find((each) => each.name === provider), now) : undefined;
+  const projectDefault = picked || (availableProvider && project?.default_agent && !availableProvider(project.default_agent)) ? undefined : project?.default_agent;
   const preferred = projectDefault ?? picked?.provider ?? lastChoice?.provider;
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
@@ -167,7 +207,7 @@ export function HomeDraft() {
   const fresh = Boolean(offered?.length && offered.every((each) => freshOf(each.provider)));
   const selected = picked
     ? picked
-    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh)
+    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh, seenNames, availableProvider)
       ?? (fixed ? candidate : null);
   const listedModel = groups?.find((group) => group.provider === selected?.provider)?.models.find((model) => model.id === selected?.model);
   const model = selected && freshOf(selected.provider) && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
@@ -175,9 +215,13 @@ export function HomeDraft() {
     : selected;
   // Sync resolved model for Note chat only; never overwrites `pickedModel`.
   const same = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) => a === b || Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast);
+  // Only the composer whose draft is shown writes it: Home behind the bar, or under a PR's review draft, would undo it each render, a loop.
+  // A PR's review chat never writes it, for the same reason.
+  const inBar = useContext(InBar);
+  const behind = (barOpen.use() && !inBar) || shared.review !== review;
   useEffect(() => {
-    if (!same(model, draft.model)) setHomeDraft({ model });
-  }, [model, draft.model]);
+    if (!mine && !review && !behind && !same(model, draft.model)) setHomeDraft({ model });
+  }, [behind, model, draft.model]);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);
   const provider = model?.provider ?? preferred;
@@ -191,38 +235,39 @@ export function HomeDraft() {
   // Keep the provider rail mounted when an account changes. Models from the previous account can't be picked.
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
-      ?? nowOn(accounts?.find((each) => each.name === group.provider));
-    if (!freshOf(group.provider) && wanted !== undefined && (wanted !== group.account || (!group.unavailable && !group.models.length))) {
+      ?? effectiveAccount(accounts?.find((each) => each.name === group.provider), undefined, now, allowAccountSwitch);
+    if (!freshOf(group.provider) && wanted !== undefined && (normAccount(group.provider, wanted) !== normAccount(group.provider, group.account) || (!group.unavailable && !group.models.length))) {
       return { ...group, models: [], loading: true };
     }
     return group;
   }) ?? null;
-  const accountPicker: NonNullable<PickerProps["accountPicker"]> = (group, container) => {
-    const name = group.provider;
-    const settings = accounts?.find((each) => each.name === name && each.accounts);
-    const options = settings ? accountChoices(settings) : [];
-    const picked = draft.accounts?.[name];
-    const preferred = accountFor(name);
-    if (options.length < 2 && picked === undefined && preferred === undefined) return null;
-    // Rust's prediction for the model picked here, which a limit of its own can send elsewhere [D182].
-    const inherited = preferred ?? nowOn(settings, model?.provider === name ? model.model : undefined) ?? (picked === undefined ? group.account : undefined);
-    const label = options.find((choice) => choice.value === (inherited != null ? accountId(settings, inherited) : undefined))?.label ?? "Account unavailable";
-    return (
-      <Select
-        label={`${group.label} account`}
-        value={picked ?? INHERIT_ACCOUNT}
-        className="max-w-36"
-        placeholder="Account unavailable"
-        container={container}
-        options={[{ value: INHERIT_ACCOUNT, label: `Default (${label})`, shown: label }, ...options]}
-        onChange={(value) => {
+  // The picker's account row for each agent browsed: Automatic starts on Rust's prediction for the model picked here,
+  // which a limit of its own can send elsewhere [D182]; a login picked here reloads its agent's models.
+  const usageFor = (each: string): PickerUsage => {
+    const own = accounts?.find((item) => item.name === each && item.accounts);
+    const picked = draft.accounts?.[each];
+    const fromProject = accountFor(each);
+    const options = own ? accountChoices(own) : [];
+    const inherited = fromProject ?? effectiveAccount(own, each === model?.provider ? model.model : undefined, now, allowAccountSwitch) ?? (picked === undefined ? groups?.find((group) => group.provider === each)?.account : undefined);
+    const list = options.length > 1 || picked !== undefined || fromProject !== undefined;
+    return {
+      // The computer's own login ("") is drawn as its merged row, as the session picker does.
+      account: picked ?? (fromProject !== undefined ? accountId(own, fromProject) : undefined),
+      accounts: list ? {
+        value: picked,
+        automatic: options.find((choice) => choice.value === (inherited != null ? accountId(own, inherited) : undefined))?.label ?? "Account unavailable",
+        onPick: (value) => {
           const picks = { ...draft.accounts };
-          if (value === INHERIT_ACCOUNT) delete picks[name];
-          else picks[name] = value;
-          setHomeDraft({ accounts: picks });
-        }}
-      />
-    );
+          if (value === undefined) delete picks[each];
+          else picks[each] = value;
+          // Held as a pick, so the model shown stays while the new login's models load and the picker stays open.
+          const hold = candidate || !model ? undefined : model;
+          const was = draft.pickedModel ?? hold;
+          if (was && !pickedOn.has(was)) pickedOn.set(was, groups?.find((group) => group.provider === was.provider)?.account);
+          set({ accounts: picks, ...(hold ? { model, pickedModel: hold } : {}) });
+        },
+      } : undefined,
+    };
   };
   const verify = showAccount || projectDefault != null;
   const badPick = Boolean(picked && freshOf(picked.provider) && (!agent || agent.unavailable || !listedModel));
@@ -233,30 +278,27 @@ export function HomeDraft() {
   const levels = agent ? levelsOf(agent.levels, agent.provider, model?.model, groups) : [];
   const other = agent?.level && !levels.includes(agent.level) ? levels[0] : undefined;
   const pick = !agent || agent.held ? undefined : levels.includes(draft.level!) ? draft.level : other;
+  const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry };
 
   return (
     <>
       <HomeView
         // Drawn again on another draft's words: the composer reads `initial` as it mounts.
         key={key}
-        name={name}
         review={draft.review && prName(draft.review)}
         // Its project is looked up first: until then it can't start.
         projects={draft.review && reviewIn === undefined ? undefined : projects}
         project={project}
         // What's in the other draft is Rust's to say.
-        onProject={(id) => (daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
-        onNoProject={() => (daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
-        onAddProject={(path) => {
-          before.current = new Set(projects?.map((each) => each.id));
-          openAddProject(path);
-        }}
+        onProject={(id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
+        onNoProject={() => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
+        onAddProject={openAddProject}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined}
         onWorkIn={(next) => saveWorkIn(next)}
         repo={repo}
         base={base}
-        onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch }, once: undefined })}
+        onBase={(branch) => id && set({ spot: { project: id, base: branch }, once: undefined })}
         carry={carry}
         onCarry={carryShown ? setCarry : undefined}
         worktree={worktree}
@@ -265,36 +307,35 @@ export function HomeDraft() {
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
-        onModel={(choice) => (dropWarm(), setHomeDraft({ pickedModel: choice, model: choice }))}
-        accountPicker={accountPicker}
+        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set({ pickedModel: choice, model: choice }))}
+        usageFor={usageFor}
         pickerProvider={provider}
-        accountBlocked={accountBlocked}
+        accountBlocked={mine?.held ?? accountBlocked}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
-        level={
-          agent && (
-            <>
-              <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => setHomeDraft({ level })} />
-              <OvernightPill on={draft.overnight === true} onChange={(overnight) => setHomeDraft({ overnight })} />
-            </>
-          )
-        }
+        level={agent && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} />}
         overnight={draft.overnight === true}
-        onOvernight={(overnight) => setHomeDraft({ overnight })}
+        onOvernight={mine ? undefined : (overnight) => setHomeDraft({ overnight })}
         modelError={listError}
         offline={!daemon}
         leaving={project?.leaving}
         draft={key}
-        initial={draftOf(key)}
-        onDraft={(text) => {
+        initial={mine ? mine.words : draftOf(key)}
+        onDraft={mine ? mine.onWords : (text) => {
           keepDraft(daemonRun, key, text);
           // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
           if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, chosen);
         }}
-        loadDraft={() => loadDraft(daemonRun, key)}
+        loadDraft={mine ? undefined : () => loadDraft(daemonRun, key)}
         focus={draft.focus}
-        fresh={(rows?.filter((row) => !row.archived).length ?? 0) < 3}
-        onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
+        onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
+        // Home's own draft as a schedule: it empties as a send does, and nothing starts now.
+        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, when, done) => model && !accountBlocked && scheduleDraft({ name: "", when, start: startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
+          keepDraft(daemonRun, key, EMPTY_DRAFT);
+          setHomeDraft({ overnight: undefined });
+          done();
+        })}
+        submit={mine?.submit}
       />
       <SetUpAgentDialog
         name={setUp}

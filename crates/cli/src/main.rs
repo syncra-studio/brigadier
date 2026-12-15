@@ -51,6 +51,7 @@ fn main() {
         }
         return;
     }
+    let args = brigadier::relay::mockup_paths(args);
     // Claude's edit hook keeps a folder chat's edits out of the repos' own checkouts [D494].
     let hook = args
         .get(1)
@@ -91,7 +92,9 @@ fn main() {
             process::exit(2);
         }
         // A device's screen, driven or read past `brigadier sim`.
-        if let Some(why) = brigadier_core::adapters::guard::device::drives(&command) {
+        if let Some(why) =
+            brigadier_core::adapters::guard::device::drives(&command).filter(|_| sims_on())
+        {
             eprintln!("{why}");
             process::exit(2);
         }
@@ -166,7 +169,7 @@ fn main() {
         }
         return;
     }
-    let args = brigadier::a2ui_input(sim_paths(typed(args)));
+    let args = brigadier::a2ui_input(brigadier::sim::resolve_paths(typed(args)));
     let mut out = match agent_call(&data, &args) {
         None => {
             brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -211,57 +214,12 @@ fn complain(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
-/// Simulator commands that take a file resolve it from this shell's folder.
-fn sim_paths(mut args: Vec<String>) -> Vec<String> {
-    if args.first().map(String::as_str) != Some("sim") {
-        return args;
-    }
-    // --device and a lead's --asked can appear before the verb or after it.
-    let words: Vec<usize> = (1..args.len())
-        .filter(|&i| {
-            !args[i].starts_with("--") && !["--device", "--asked"].contains(&&*args[i - 1])
-        })
-        .collect();
-    let nth = match words.first().map(|&i| args[i].as_str()) {
-        // `install android|jdk|ios` is Settings › Simulators' setup, not a file.
-        Some("install")
-            if words.get(1).is_some_and(|&i| {
-                matches!(args[i].as_str(), "android" | "jdk" | "ios" | "openh264")
-            }) =>
-        {
-            return args;
-        }
-        Some("install" | "screenshot") => 1,
-        Some("launch")
-            if words.get(1).is_some_and(|&i| {
-                let arg = &args[i];
-                brigadier::sim::artifact_extension(arg).is_some_and(|ext| {
-                    let path = std::path::Path::new(arg);
-                    arg.contains(['/', '\\'])
-                        || if ext == "app" {
-                            path.is_dir()
-                        } else {
-                            path.is_file()
-                        }
-                })
-            }) =>
-        {
-            1
-        }
-        Some("push") => 2,
-        // `set route <file>`, not `set route stop`.
-        Some("set")
-            if words.get(1).is_some_and(|&i| args[i] == "route")
-                && words.get(2).is_some_and(|&i| args[i] != "stop") =>
-        {
-            2
-        }
-        _ => return args,
-    };
-    if let (Some(&at), Ok(here)) = (words.get(nth), std::env::current_dir()) {
-        args[at] = here.join(&args[at]).to_string_lossy().into_owned();
-    }
-    args
+/// Whether Simulators is on for this session's data: off, raw simctl and adb stay the agent's.
+fn sims_on() -> bool {
+    let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+    let data = (session.as_deref().and_then(|d| d.parent()?.parent()))
+        .map_or_else(brigadier_core::data_dir, Path::to_path_buf);
+    brigadier::mods::simulators_on(&data)
 }
 
 /// `computer type` takes its text on stdin, never on the command line, where others could read it [D902].
@@ -460,6 +418,7 @@ fn shell(command: &str) -> ! {
     if let Some(why) = (!hook)
         .then(|| brigadier_core::adapters::guard::device::drives(command))
         .flatten()
+        .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
     {
         eprintln!("{why}");

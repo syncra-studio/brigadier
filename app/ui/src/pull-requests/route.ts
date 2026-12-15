@@ -36,12 +36,14 @@ function kept<T>(key: string, initial: T) {
     localStorage.setItem(key, JSON.stringify(next));
     set(next);
   };
+  // Another window's change is this one's too, so its next write doesn't undo it.
+  addEventListener("storage", (event) => event.key === key && event.newValue !== null && set(JSON.parse(event.newValue) as T));
   return value;
 }
 
 export const pinned = kept<PrRow[]>("pullRequests.pinned", []);
 /** The PRs open as the page's tabs, in their order; a pasted link's is its bare ref until its row is known. */
-export const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
+const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
 /** Each PR's review chat, by ref: the session its first message started [D162]. */
 export const reviewChats = kept<Record<string, string>>("pullRequests.chats", {});
 
@@ -62,14 +64,6 @@ export function openPrPage(row: PrRow | string): void {
   if (!open) prTabs.set([...now, tab]);
   else if (typeof row !== "string") prTabs.set(now.with(now.indexOf(open), tab));
   window.location.hash = prPageHash(tab.ref);
-}
-
-/** Closes PR `ref`'s tab; the one in front shows its left neighbour, else the list, as the session tab bar does. */
-export function closePrTab(ref: string, front: string): void {
-  const now = prTabs.get();
-  const at = now.findIndex((each) => each.ref === ref);
-  prTabs.set(now.filter((each) => each.ref !== ref));
-  if (ref === front) window.location.hash = prPageHash(at > 0 ? now[at - 1]!.ref : "");
 }
 
 export function togglePin(row: PrRow): void {

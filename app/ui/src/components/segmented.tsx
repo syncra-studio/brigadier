@@ -13,7 +13,7 @@ export const Segment = BaseToggle;
 /**
  * `tip` names a choice whose label is only an icon, and shows as its tooltip.
  */
-export type Choice<T extends string> = {
+type Choice<T extends string> = {
   value: T;
   label: ReactNode;
   tip?: string;

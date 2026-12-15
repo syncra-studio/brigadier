@@ -31,7 +31,7 @@ export function StoragePage() {
 }
 
 /** The kinds' rows say what goes, so Free up space asks no confirm. */
-export function StorageView({ storage, online = true, rows }: { storage: Storage; online?: boolean; rows?: SessionRow[] }) {
+function StorageView({ storage, online = true, rows }: { storage: Storage; online?: boolean; rows?: SessionRow[] }) {
   if (storage.error)
     return (
       <SettingsPage title="Storage">

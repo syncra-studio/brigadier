@@ -10,7 +10,6 @@ export type Heard = { ok: true; text: string } | { ok: false; error: string; mis
 export const VOICE = {
   status: ["voice", "status"],
   get: ["voice", "get"],
-  remove: ["voice", "remove"],
   transcribe: (clip: string) => ["voice", "transcribe", clip],
 } as const;
 
@@ -28,7 +27,6 @@ export const VOICE_WORDS = {
   stop: "Stop dictation",
   cancel: "Cancel dictation",
   send: "Send",
-  turning: "Turning speech into text…",
   failed: "Couldn't turn that into text",
   retry: "Retry",
   discard: "Discard",
@@ -41,9 +39,4 @@ export const VOICE_WORDS = {
   denied: "Brigadier can't use the microphone",
   openSettings: "Open Settings",
   offline: "Voice needs your computer. The keyboard's mic still works.",
-  model: "Voice model",
-  modelLine: "Turns speech into text on this computer, in 25 European languages",
-  remove: "Remove",
-  removeTitle: "Remove the voice model?",
-  removeBody: "The mic offers to download it again next time.",
 } as const;

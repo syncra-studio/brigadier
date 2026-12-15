@@ -360,7 +360,7 @@ fn over(o: &Overnight) -> bool {
 fn finish(data: &Path, id: &str, why: Option<&str>) -> io::Result<u64> {
     change(&core::session_dir(data, id), |o| {
         if o.night() {
-            end(o, false, why);
+            end(data, id, o, false, why);
         }
         Ok(())
     })?;

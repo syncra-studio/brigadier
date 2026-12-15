@@ -45,14 +45,22 @@ function started(guest: number): void {
   requestWaiters.get(guest)?.forEach((check) => check());
 }
 
+const STALE_PENDING_MS = 120_000;
+function prunePending(now: number): void {
+  if (pending.size < 32) return;
+  for (const [id, sent] of pending) if (now - sent.started > STALE_PENDING_MS) pending.delete(id);
+}
+
 /** The session's requests, by the guest each came from. Observers only: they can't hold up or change a request. */
 export function watchNetwork(session: Session): void {
   const { webRequest } = session;
   webRequest.onSendHeaders(({ id, webContentsId, method, url, resourceType, requestHeaders }) => {
     if (!webContentsId) return;
+    const now = Date.now();
+    prunePending(now);
     const prior = pending.get(id);
     const wait = AWAITED.has(resourceType) && !eventStream(requestHeaders.Accept ?? requestHeaders.accept);
-    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? Date.now(), wait });
+    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? now, wait });
     if (!prior && wait) started(webContentsId);
   });
   webRequest.onResponseStarted(({ id, responseHeaders }) => {
@@ -130,13 +138,13 @@ const UNCAUGHT = `new Promise((told) => {
   addEventListener("error", heard, true);
 })`;
 
-/** A tab's pages and console. */
-export function watchActivity(guest: WebContents): void {
+/** A tab's pages and console. Secret sweeping runs only while an agent holds the tab (or on demand in sweptAndScrubbed). */
+export function watchActivity(guest: WebContents, isActive: (id: number) => boolean): void {
   const id = guest.id;
-  // A password field's value is looked for when the page may just have logged it, or is about to leave it.
+  // A password field's value is looked for when an agent is active and the page may have logged it or is leaving.
   guest.on("did-start-navigation", (details) => {
     if (details.isMainFrame) started(id);
-    if (details.isMainFrame && !details.isSameDocument) sweepNow(guest);
+    if (details.isMainFrame && !details.isSameDocument && isActive(id)) sweepNow(guest);
   });
   guest.on("did-navigate", (_event, url, status) => add(id, "navigation", `page ${shownUrl(url)} (${status})`));
   guest.on("did-navigate-in-page", (_event, url, isMainFrame) => {
@@ -146,10 +154,9 @@ export function watchActivity(guest: WebContents): void {
   guest.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (code !== -3) add(id, "error", `load failed${isMainFrame ? "" : " in a frame"}: ${description} (${code}) ${shownUrl(url)}`);
   });
-  // A popup that keeps its opener (a sign-in, say) is a real window of the user's, not a tab: an agent has no verbs for
-  // it and sees nothing inside it, only that it opened and closed. The page's own result comes back in this tab.
+  // A popup that keeps its opener (a sign-in, say) is a real window of the user's, not a tab: an agent can still target it via --tab.
   guest.on("did-create-window", (window, { url }) => {
-    add(id, "navigation", `opened a separate window at ${shownUrl(url)}. Only the user can see and use it, not you: ask them if it needs them.`);
+    add(id, "navigation", `opened a separate window at ${shownUrl(url)}.`);
     window.once("closed", () => { if (!guest.isDestroyed()) add(id, "navigation", "that separate window closed"); });
   });
   // agent.ts tells a navigate whose page stayed by this line.
@@ -160,13 +167,13 @@ export function watchActivity(guest: WebContents): void {
     for (;;) {
       const said: unknown = await guest.executeJavaScript(UNCAUGHT).catch(() => null);
       if (!Array.isArray(said)) return;
-      sweepSoon(guest);
+      if (isActive(id)) sweepSoon(guest);
       // The page's own answer: whatever it holds is only ever made text.
       for (const each of said) add(id, "error", `uncaught: ${String(each?.message)} (${shownUrl(String(each?.source))}:${Number(each?.line)})`);
     }
   });
   guest.on("console-message", ({ level, message, sourceId, lineNumber }) => {
-    sweepSoon(guest);
+    if (isActive(id)) sweepSoon(guest);
     add(id, "console", `console ${level}: ${message} (${shownUrl(sourceId)}:${lineNumber})`);
   });
 }
@@ -187,6 +194,8 @@ export function activityOf(guest: number, since: number, kinds: readonly string[
   const shown = found.slice(-ANSWER_MOST);
   const lines = shown.map((line) => line.text);
   if (wanted("network")) {
+    const now = Date.now();
+    prunePending(now);
     for (const sent of pending.values()) if (sent.guest === guest) lines.push(`${sent.method} ${shownUrl(sent.url)} (no answer yet)`);
   }
   return { lines, next: tab.next - 1, dropped: gone + found.length - shown.length };

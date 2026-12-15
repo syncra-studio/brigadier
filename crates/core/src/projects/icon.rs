@@ -1,6 +1,7 @@
-//! A project's own icon, picked in its settings: initials on one of the sidebar's tile colours
-//! (`tag:<0-9>`), an emoji (`emoji:<it>`), or an image copied into the project's folder
-//! (`image:<file>`). None: the folder's logo (logo.rs), else its initials on their own colour.
+//! A project's own icon, picked in its settings: an emoji (`emoji:<it>`) or an image copied into
+//! the project's folder (`image:<file>`). None: the folder's logo (logo.rs), else its initials.
+//! `tag:<0-9>`, one of the sidebar's tile colours, is saved as the project's colour, its icon kept;
+//! no colour: its name's (app/shared rows.ts hueOf).
 
 use super::{dir, err, logo};
 use std::fs::{self, OpenOptions};
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The sidebar's tile colours (app/ui sidebar/row.tsx TAGS).
-const TAGS: u32 = 10;
+pub(crate) const TAGS: u32 = 10;
 /// Proposed: an icon image is at most this big.
 pub(super) const IMAGE_BYTES: u64 = 5 << 20;
 const IMAGE_KINDS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -23,14 +24,27 @@ pub(super) fn checked(
 ) -> io::Result<(Option<String>, Option<String>)> {
     Ok(match value.split_once(':') {
         None if value.is_empty() => (None, None),
-        Some(("tag", n)) if n.parse::<u32>().is_ok_and(|n| n < TAGS) => (Some(value.into()), None),
+        Some(("tag", _)) if tag(value).is_some() => (Some(value.into()), None),
         Some(("emoji", e)) if one_emoji(e) => (Some(value.into()), None),
         Some(("image", path)) => {
-            let name = copy(data, id, Path::new(path))?;
+            let name = copy(&dir(data, id), Path::new(path))?;
             (Some(format!("image:{name}")), Some(name))
         }
         _ => return err(format!("\"{value}\" isn't an icon.")),
     })
+}
+
+/// The colour `tag:<n>` names, n below `TAGS`.
+pub(super) fn tag(value: &str) -> Option<u8> {
+    let n = value.strip_prefix("tag:")?.parse::<u8>().ok();
+    n.filter(|&n| u32::from(n) < TAGS)
+}
+
+/// A colour was once an icon, `tag:<n>`: kept as its colour, its logo shown again.
+pub(super) fn untag(p: &mut super::Project) {
+    if let Some(n) = p.icon.as_deref().and_then(tag) {
+        (p.colour, p.icon) = (Some(n), None);
+    }
 }
 
 /// After the save: the image it no longer shows goes, the old one once saved, else the new copy
@@ -52,7 +66,7 @@ pub(super) fn tidy(data: &Path, id: &str, saved: Option<Option<String>>, copied:
 
 /// Whether `e` is one emoji, as near as a check without Unicode's tables gets: one base character,
 /// with its modifiers, selectors and keycap, others joined to it by ZWJ, or a flag's two letters.
-fn one_emoji(e: &str) -> bool {
+pub(crate) fn one_emoji(e: &str) -> bool {
     let (mut bases, mut joined, mut letters) = (0, false, 0);
     for c in e.chars() {
         match c {
@@ -77,9 +91,10 @@ fn one_emoji(e: &str) -> bool {
     bases == 1 && letters <= 2 && e.chars().count() <= 11
 }
 
-/// Copies a picked image into the project's folder as `icon-<ns>-<n>.<kind>`: a new name each
-/// time, so the window never shows the one it had cached and no copy lands on another.
-fn copy(data: &Path, id: &str, from: &Path) -> io::Result<String> {
+/// Copies a picked image into `to` (a project's or a space's own folder) as `icon-<ns>-<n>.<kind>`:
+/// a new name each time, so the window never shows the one it had cached and no copy lands on
+/// another.
+pub fn copy(to: &Path, from: &Path) -> io::Result<String> {
     let kind = from
         .extension()
         .and_then(|e| e.to_str())
@@ -108,13 +123,13 @@ fn copy(data: &Path, id: &str, from: &Path) -> io::Result<String> {
     if !is(&kind, &bytes) {
         return not_image();
     }
-    fs::create_dir_all(dir(data, id))?;
+    fs::create_dir_all(to)?;
     // Nanoseconds, so a name a set in the same instant just freed isn't taken again.
     let ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     for n in 0.. {
-        let (name, to) = (format!("icon-{ns}-{n}.{kind}"), dir(data, id));
+        let name = format!("icon-{ns}-{n}.{kind}");
         match OpenOptions::new()
             .write(true)
             .create_new(true)

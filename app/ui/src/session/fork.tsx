@@ -36,7 +36,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
   const read = () =>
     ask({ op: "run", args: ["fork", row.id, "--latest"] }, (reply) => {
       setOffer(reply.ok ? (reply as unknown as Latest) : undefined);
-      setError(reply.ok ? undefined : String(reply.message ?? reply.error ?? "Couldn't check this session"));
+      setError(reply.ok ? undefined : String(reply.message ?? reply.error ?? "Couldn't check this chat"));
     });
   return (
     <DropdownMenuSub onOpenChange={(open) => open && read()}>
@@ -59,7 +59,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
             <ErrorLine size="sm" error={error} />
           </div>
         ) : (
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem disabled aria-busy>
             <MenuRow icon={<Spinner className="animate-spin" />} title="Checking its latest answer" />
           </DropdownMenuItem>
         )}

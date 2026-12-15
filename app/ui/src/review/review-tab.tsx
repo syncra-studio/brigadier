@@ -6,7 +6,6 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
-import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
 import { Skeleton } from "../components/skeleton";
 import { useKept } from "../thread/kept";
@@ -20,7 +19,7 @@ import type { DiffComment, FileContents, PatchContents, Review, ReviewFile, Revi
  * by default with split and wrap. Unwired: what it shows and what it asks come through props (D388).
  */
 
-export type ReviewTabProps = {
+type ReviewTabProps = {
   scope: ReviewScope;
   /** None where the scope is fixed (a PR's Files changed): no scope menu then. */
   onScope?: (scope: ReviewScope) => void;

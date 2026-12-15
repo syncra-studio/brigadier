@@ -13,6 +13,7 @@ const HASH = String.fromCharCode(35);
 
 const THEME_KEYS = [
   "background",
+  "ground",
   "card",
   "foreground",
   "chatTitle",
@@ -116,17 +117,20 @@ module.exports = function withLiveActivity(config) {
 
   config = withXcodeProject(config, (c) => {
     const project = c.modResults;
-    if (project.pbxTargetByName(NAME)) return c;
-    const objects = project.hash.project.objects;
-    objects.PBXTargetDependency ??= {};
-    objects.PBXContainerItemProxy ??= {};
+    let target = project.pbxTargetByName(NAME);
+    if (!target) {
+      const objects = project.hash.project.objects;
+      objects.PBXTargetDependency ??= {};
+      objects.PBXContainerItemProxy ??= {};
 
-    const group = project.addPbxGroup(FILES, NAME, NAME);
-    project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
-    const target = project.addTarget(NAME, "app_extension", NAME, `${c.ios.bundleIdentifier}.LiveActivity`);
-    project.addBuildPhase(SOURCES, "PBXSourcesBuildPhase", "Sources", target.uuid);
-    project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
-    project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+      const group = project.addPbxGroup(FILES, NAME, NAME);
+      project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
+      target = project.addTarget(NAME, "app_extension", NAME, `${c.ios.bundleIdentifier}.LiveActivity`);
+      project.addBuildPhase(SOURCES, "PBXSourcesBuildPhase", "Sources", target.uuid);
+      project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
+      project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+      project.addTargetAttribute("DevelopmentTeam", c.ios.appleTeamId, target);
+    }
 
     const configs = project.pbxXCBuildConfigurationSection();
     for (const key of Object.keys(configs)) {
@@ -146,7 +150,6 @@ module.exports = function withLiveActivity(config) {
         TARGETED_DEVICE_FAMILY: c.ios.supportsTablet ? '"1,2"' : '"1"',
       });
     }
-    project.addTargetAttribute("DevelopmentTeam", c.ios.appleTeamId, target);
     return c;
   });
 

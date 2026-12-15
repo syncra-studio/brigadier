@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
-import { highlight } from "../../../app/shared/highlight";
+import { highlight, highlightSync } from "../../../app/shared/highlight";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, fontWeight, mono, space, spacing, syntax } from "../theme";
 import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
@@ -57,11 +57,12 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
   );
 }
 
-/** The highlighter's escaped HTML for `code`, keeping the highlighted prefix while streaming so colors never flicker. */
+/** The highlighter's escaped HTML for `code`, synchronous on warm grammars (zero flash) and prefix-preserving while streaming. */
 function useHighlight(code: string, language: string): { html: string | null; prefix: string } {
+  const sync = useMemo(() => (language ? highlightSync(code, language) : null), [code, language]);
   const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
   useEffect(() => {
-    if (!language) return;
+    if (!language || sync !== undefined) return;
     let live = true;
     const timer = setTimeout(() => {
       highlight(code, language).then(
@@ -73,7 +74,9 @@ function useHighlight(code: string, language: string): { html: string | null; pr
       live = false;
       clearTimeout(timer);
     };
-  }, [code, language]);
+  }, [code, language, sync]);
+  if (typeof sync === "string") return { html: sync, prefix: code };
+  if (sync === null) return { html: null, prefix: "" };
   if (!done || done.language !== language || !done.html) return { html: null, prefix: "" };
   if (done.code === code || code.startsWith(done.code)) return { html: done.html, prefix: done.code };
   return { html: null, prefix: "" };

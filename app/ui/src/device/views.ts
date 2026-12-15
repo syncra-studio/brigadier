@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import type { Listed } from "../../../shared/device";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
-import { setPanelOpen, setPanelView } from "../panel/memory";
+import { setPanelDevice } from "../panel/memory";
 import { own } from "../shell/tab-store";
 
 /*
@@ -91,7 +91,7 @@ export function windowHeard(device: string, owner: string, bounds?: Bounds) {
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
   heardWindows(reply);
   if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
-  if (opensPanel && reply.show?.in === "panel" && reply.show.chat) setPanelView(reply.show.chat, "device");
+  if (opensPanel && reply.show?.in === "panel" && reply.show.chat) setPanelDevice(reply.show.chat, true);
   const owner = typeof reply.session === "string" ? reply.session : session;
   const cur = slotOf(owner);
   if (typeof reply.rev !== "number" || reply.rev < cur.rev || (reply.rev === cur.rev && !again)) return;
@@ -210,7 +210,7 @@ export function useSessionDevices(owner: string) {
     const returned = returns.get(at);
     if (!returned) return;
     returns.delete(at);
-    if (now.tabs.some((device) => returned.has(device))) setPanelView(key, "device");
+    if (now.tabs.some((device) => returned.has(device))) setPanelDevice(key, true);
   }, [loaded, at, key, now.tabs]);
 }
 
@@ -258,12 +258,12 @@ export function toPanel(device: string) {
     const rest = without(now, device);
     return { ...rest, tabs: [...rest.tabs, device], active: device };
   });
-  if (shows) setPanelView(shows, "device");
+  if (shows) setPanelDevice(shows, true);
 }
 
 const leavePanel = (device: string) => {
   const cur = slotOf(session).views;
-  if (shows && cur.tabs.length === 1 && cur.tabs[0] === device) setPanelOpen(shows, false);
+  if (shows && cur.tabs.length === 1 && cur.tabs[0] === device) setPanelDevice(shows, false);
 };
 
 export const showTab = (device: string) => change((now) => ({ ...now, active: device }));

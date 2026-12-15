@@ -2,7 +2,7 @@ import { Button } from "../button";
 import { ErrorLine } from "../error-line";
 import { LabeledDivider } from "../labeled-divider";
 import { STARTED_STATUS as STATUS, type StartedStatus, startedWords, startFailed } from "../../../../shared/words";
-export type { StartedStatus };
+;
 
 
 /**

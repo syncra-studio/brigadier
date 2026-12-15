@@ -59,7 +59,7 @@ export function swapWords(parts: Draft["parts"], was: string, now: string): Draf
 }
 
 /** How a message goes: at once, or while a turn runs, queued after it or steered into it. */
-export type SendMode = "now" | "queue" | "steer";
+type SendMode = "now" | "queue" | "steer";
 
 /** The way a send goes: while a turn runs Enter queues, ⌘Enter (`other`) steers where the agent can [D65 Q7]. */
 export function sendMode(running: boolean, other: boolean, canSteer: boolean): SendMode {

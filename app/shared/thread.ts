@@ -1,6 +1,7 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Mockup } from "./mockup";
+import type { OvernightReceipt } from "./overnight";
 import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
@@ -347,6 +348,8 @@ export type Item = Base &
         done: { title: string; proof: string; more?: string | null }[];
         left: { title: string; why: string; next?: string | null }[];
         decided: { title: string; why: string; /** What it could be instead. */ other?: string | null }[];
+        /** Tool-sealed receipt computed by Rust from real saved artifacts. */
+        receipt?: OvernightReceipt | null;
       }
     /**
      * An agent's browser tab handed to the user (a sign-in, a captcha, its ask, a takeover): waiting, then settled in
@@ -356,8 +359,6 @@ export type Item = Base &
     /** An event the UI can't draw yet, kept as it came. */
     | { kind: "unknown"; raw: unknown }
   );
-
-export type Kind = Item["kind"];
 
 /** Whether a finished worker merged its branch back into its parent's, by Rust's result [D97]. */
 export type Merge = { into: string; ok: boolean };
@@ -387,7 +388,8 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     ...session,
     items,
     turns,
-    work: work.length ? [...(session.work ?? []), ...work] : session.work,
+    // A block carried on comes again by its turn id: its new work replaces its old.
+    work: work.length ? [...(session.work ?? []).filter((each) => !work.some((w) => w.turnId === each.turnId)), ...work] : session.work,
     setup: "setup" in frame ? frame.setup : session.setup,
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,

@@ -150,6 +150,13 @@ pub(super) fn serve(
                     Some("computer") => brigadier::computer::agent(&data, &id, &args, &rows, &here),
                     _ => brigadier::agent::run(&data, &id, &args, &rows, &here),
                 };
+                // A lead's change to spaces or folders goes out before its reply, as the app's does.
+                if args.first().is_some_and(|a| a == "spaces")
+                    && reply["ok"] == true
+                    && reply["changed"] == true
+                {
+                    super::lists::publish(&state, &data, vec![], vec![], None, None);
+                }
                 reply["re"] = re;
                 let _ = out.send(reply.to_string());
             });

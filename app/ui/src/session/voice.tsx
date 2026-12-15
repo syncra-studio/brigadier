@@ -48,13 +48,16 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
       void call<VoiceModel>(VOICE.status).then((model) => {
         if (live.current && model.ok) setEnabled(Boolean(model.installed && model.on));
       });
+    const other = (event: StorageEvent) => event.key === "voiceChanged" && check();
     check();
     window.addEventListener("brigadier:voice-changed", check);
+    window.addEventListener("storage", other);
     window.addEventListener("focus", check);
     return () => {
       live.current = false;
       rec.current?.end();
       window.removeEventListener("brigadier:voice-changed", check);
+      window.removeEventListener("storage", other);
       window.removeEventListener("focus", check);
     };
   }, []);

@@ -1,7 +1,7 @@
 //! The text one result writes [D3006]: how it ended, its branch and commits, the diff stat,
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
-use super::measured::measured_in;
+use super::measured::{measured_in, summed_stat};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, take};
 use crate::owner;
@@ -51,19 +51,25 @@ pub(in crate::workers) fn own(dir: &str, start: &str) -> Option<Vec<String>> {
         .filter(|(_, how)| core::git::needs::made(how))
         .map(|(sha, _)| sha)
         .collect();
-    let range = git(dir, &["rev-list", &format!("{start}..HEAD")])?;
+    let range = git(dir, &["rev-list", "--no-merges", &format!("{start}..HEAD")])?;
     let kept = range.lines().filter(|sha| mine.contains(sha));
     Some(kept.map(String::from).collect())
 }
 
-/// Count of the worker's own commits in `range`: what it merged or rebased onto of others' isn't
-/// counted. All of `range` where its reflog doesn't reach `start`.
-fn mine(dir: &str, start: Option<&str>, range: &str) -> usize {
+/// The worker's own commits in `range`: what it merged or rebased onto of others' isn't counted.
+/// Where its reflog doesn't reach `start`, its own line's: a merge brings others' in off it.
+fn mine(dir: &str, start: Option<&str>, range: &str) -> Vec<String> {
     let own = start.and_then(|s| own(dir, s));
-    let all = git(dir, &["log", "--format=%H", range]).unwrap_or_default();
+    let first = ["--first-parent"].into_iter().filter(|_| own.is_none());
+    let args: Vec<&str> = (["log", "--no-merges", "--format=%H"].into_iter())
+        .chain(first)
+        .chain([range])
+        .collect();
+    let all = git(dir, &args).unwrap_or_default();
     all.lines()
         .filter(|c| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c)))
-        .count()
+        .map(String::from)
+        .collect()
 }
 
 /// Writes one result: the sender's record, first, in the parent's folder [D54]. Then the worker's
@@ -157,7 +163,8 @@ pub(in crate::workers) fn write_as(
     let landed = core::worktrees::merged(&dir).unwrap_or(true);
     // Its own commits since it began; merged once they're all in the parent's branch [D97].
     let start = (core::worktrees::lands(&dir).ok().flatten()).map(|l| l.base_commit);
-    let made = (start.as_deref()).map_or(0, |c| mine(&cwd, Some(c), &format!("{c}..HEAD")));
+    let list = (start.as_deref()).map_or(vec![], |c| mine(&cwd, Some(c), &format!("{c}..HEAD")));
+    let made = list.len();
     let merged = landed && made > 0;
     let mut merge = String::new();
     // Whether it merged, and its review's line, go up under its Checks lines: no commit list of
@@ -166,7 +173,7 @@ pub(in crate::workers) fn write_as(
     if let (Some(branch), Some(base)) = (&branch, &base) {
         // Merged, its own commits are what it did; `base..HEAD` would be none.
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
-        let ahead = mine(&cwd, start.as_deref(), &format!("{from}..HEAD"));
+        let ahead = mine(&cwd, start.as_deref(), &format!("{from}..HEAD")).len();
         commits = if merged { made } else { ahead };
         let n = match merged {
             true => format!("{made} commits of its own"),
@@ -186,12 +193,21 @@ pub(in crate::workers) fn write_as(
             (false, 0) => "HEAD".into(),
             _ => fork(&cwd, base),
         };
-        let stat =
-            git(&cwd, &["diff", "--shortstat", &format!("{own}...HEAD")]).unwrap_or_default();
+        // Merged, with others' work merged or rebased into it on the way: since it began holds
+        // theirs too, so its own commits' changes, summed.
+        let all = git(&cwd, &["rev-list", "--count", &format!("{own}..HEAD")]);
+        let summed = merged && all.and_then(|n| n.trim().parse().ok()) != Some(made);
+        let range = format!("{own}...HEAD");
+        let (num, stat) = match summed {
+            true => summed_stat(&cwd, &list),
+            false => {
+                let diff = |w| git(&cwd, &["diff", w, &range]).unwrap_or_default();
+                (diff("--numstat"), diff("--shortstat"))
+            }
+        };
         if !stat.trim().is_empty() {
             text += &format!("{}\n", stat.trim());
         }
-        let num = git(&cwd, &["diff", "--numstat", &format!("{own}...HEAD")]).unwrap_or_default();
         for line in num.lines() {
             let mut n = line
                 .split_whitespace()
@@ -235,7 +251,7 @@ pub(in crate::workers) fn write_as(
         };
         let from = fork(&at, &base);
         let start = (core::worktrees::lands(&rec).ok().flatten()).map(|l| l.base_commit);
-        let made = mine(&at, start.as_deref(), &format!("{from}..HEAD"));
+        let made = mine(&at, start.as_deref(), &format!("{from}..HEAD")).len();
         let extra = match made {
             0 => String::new(),
             _ => format!(" (commit subjects omitted; git log: `brigadier read {wid}`)"),
@@ -273,7 +289,7 @@ pub(in crate::workers) fn write_as(
     if error.is_none() {
         text += &format!("Ran on {}.\n", ran.join(" · "));
     }
-    let held = review::said(data, l, wid, turn, &mut top);
+    let held = review::said(data, l, wid, turn, &f, &mut top);
     text.insert_str(head, &top);
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
     let (said, until) =
@@ -281,7 +297,8 @@ pub(in crate::workers) fn write_as(
     // A late wake's own words only: its turn's were in that turn's result already.
     let turns = || last_by(data, wid, turn, until).filter(|_| !of.late);
     let own = last_by(data, wid, &said, until).or_else(turns);
-    let last = (review::batch(l).or(held)).or_else(|| own.clone());
+    let batch = (!of.late).then(|| review::batch(l).or(held)).flatten();
+    let last = batch.or_else(|| own.clone());
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
@@ -318,7 +335,9 @@ pub(in crate::workers) fn write_as(
         &cwd,
         &f,
         turn,
+        review::held(l, turn),
         (ended.as_ref()).filter(|e| e["id"] == turn),
+        |d, c| crate::check::kept_for_worker(d, wid, c),
     );
     text += &said;
     text.insert_str(head, &checks);

@@ -122,7 +122,7 @@ export function SendButton({
         : W.stop
       : state === "resume"
         ? W.resume
-        : (blocked ?? (run ? (running ? W.runAfter : W.runNow) : to !== undefined ? sendTo(to) : asNew ? "Start as a new session" : onSendNew ? `${verb} ${keysOf("send")[0]} · Start as a new session ${keysOf("start-new")[0]}` : verb));
+        : (blocked ?? (run ? (running ? W.runAfter : W.runNow) : to !== undefined ? sendTo(to) : asNew ? "Start as a new chat" : onSendNew ? `${verb} ${keysOf("send")[0]} · Start as a new chat ${keysOf("start-new")[0]}` : verb));
   // A circle, as the old app's: not the icon-button corner (D27-D29 are about ghost icons).
   return (
     <Tooltip>

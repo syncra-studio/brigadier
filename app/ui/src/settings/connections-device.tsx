@@ -29,9 +29,7 @@ export type Device = {
 const LIVE_MS = 60_000;
 
 /** Signed in on a way now (a phone idle on a page asks nothing), or heard from lately. */
-export const liveNow = (device: Device, now = Date.now()) => !!device.via || (device.seen !== null && now - device.seen < LIVE_MS);
-
-const lastSeen = (device: Device) => `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
+const liveNow = (device: Device, now = Date.now()) => !!device.via || (device.seen !== null && now - device.seen < LIVE_MS);
 
 /**
  * One device as a row, as plain as the page (D53): its name, how it is connected or when it last was and where it works now (`away`: a way from away is up; D57), and Revoke access

@@ -39,7 +39,7 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         let title = r["title"]
             .as_str()
             .filter(|t| !t.is_empty())
-            .unwrap_or("New session");
+            .unwrap_or("New chat");
         json!({"id": r["id"], "type": "chat", "label": title})
     };
     // The owner's own workers, oldest first; the ones still on hand can take a message directly.

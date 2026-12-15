@@ -8,7 +8,7 @@
 ## Theme
 
 - Add no token without picking it from the old theme or getting the owner's OK.
-- The UI/UX reference is the old app, kept in the private plan repo.
+- The UI/UX reference is the old app, kept in brigadier-private.
 
 ## Where code goes
 

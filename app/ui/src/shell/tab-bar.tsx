@@ -10,18 +10,18 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
-import { keysOf, matches, pressOf } from "../shortcuts";
+import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
 import { OtherTab } from "./other-tab";
-import { useCommandHeld, useTabKeys } from "./tab-keys";
+import { useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
-import { blocked } from "./titlebar";
-import { usePanelShown } from "./right-panel";
+import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
 
 /** The closing slide, --duration-session-tab-close: 0.1s [D49]. */
@@ -29,7 +29,7 @@ const CLOSING_MS = 100;
 
 // The titlebar row: across the window's top from its start edge, everything on its middle
 // line, its last button 8 from the window's end [D43 D44 D48 D823 D40].
-export const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
+const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
 // A press is a click until it moves: a drag that started on the press would take the click.
 export const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
@@ -39,7 +39,7 @@ const CHIP = "group:";
 
 /**
  * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, cut at 120 and whole
- * in a tip on hover, left of its tabs, and its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
+ * in a tip on hover, left of its tabs, folded with how many it hides, and after them its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
  * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
  * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
@@ -71,10 +71,11 @@ function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner
                 }}
                 className="focus-visible:focus-ring"
               >
-                {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
                 <span ref={label} className="truncate">
                   {name}
                 </span>
+                {folded && <span className="shrink-0 font-normal opacity-70">{tabs.length}</span>}
+                {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
                 {state && state !== "working" && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-chip-dot" />}
               </button>
             }
@@ -158,8 +159,8 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. */
-export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
+/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `under`: a page's sheet is over it. */
+export function TabBar({ owner, row, offline, title, under }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string; under?: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   const now = useTabs(owner);
@@ -168,8 +169,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const archived = Boolean(row?.archived);
   useTabKeys(owner, archived);
   const presence = useTabPresence(tabs);
-  // The open right panel takes the row's end, its own head there (mockup A).
-  const panel = usePanelShown(owner);
+  const { open: sidebarOpen, library } = useSidebar();
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
   // no other tab there's no chip: the chat's title plain, none for New chat, and "+" at the
   // row's end with the chat's buttons [D831 D196].
@@ -184,13 +184,6 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   }, [read]);
   const order = tabOrder(now);
   const strip = useRef<HTMLDivElement>(null);
-  // Holding ⌘: each tab ⌘1…⌘8 in the strip's order, the last ⌘9, as ⌘1–9 pick them (selectNumber) [D48].
-  const held = useCommandHeld();
-  const keycap = (id: string) => {
-    if (!held) return undefined;
-    const at = order.indexOf(id);
-    return at === order.length - 1 ? pressOf("CmdOrCtrl+9") : at >= 0 && at < 8 ? pressOf(`CmdOrCtrl+${at + 1}`) : undefined;
-  };
   const list = useRef<HTMLDivElement>(null);
   // Safari's and Chrome's: a tab closed with the pointer leaves each other tab its width until the pointer leaves the
   // row, so the next tab's × comes under it, even where closing the front puts its opener in front elsewhere [D848 D3113].
@@ -201,14 +194,15 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     closeTab(owner, id);
   };
   const thaw = () => tabsHere().forEach((tab) => delete tab.dataset.frozen);
-  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main closes the window.
-  const closes = !(owner === HOME && active === CHAT);
+  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main
+  // closes the window. A page's sheet over it takes ⌘W itself.
+  const closes = under || !(owner === HOME && active === CHAT);
   useEffect(() => window.brigadier?.closesTab(closes), [closes]);
   useEffect(() => () => window.brigadier?.closesTab(false), []);
   useEffect(
     () =>
       window.brigadier?.onMenu((command) => {
-        if (command !== "close-tab" || blocked()) return;
+        if (command !== "close-tab" || tabsBlocked()) return;
         const front = tabsOf(owner).active;
         if (front === CHAT) leave(row);
         else closeTab(owner, front);
@@ -318,20 +312,20 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
       <Plus />
     </TooltipIconButton>
   );
-  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={active !== CHAT && tabs[0]?.id !== active} order={order} keycap={bare ? undefined : keycap(CHAT)} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && active !== CHAT && tabs[0]?.id !== active} keycap={bare ? undefined : keycap(CHAT)} />;
+  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={active !== CHAT && tabs[0]?.id !== active} order={order} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && active !== CHAT && tabs[0]?.id !== active} />;
   // A pill on the row [D71].
   const reconnecting = offline && <span role="status" className="flex h-7 shrink-0 items-center rounded-capsule bg-fill px-3 text-label text-warning">Reconnecting…</span>;
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
   return (
     <>
-      <header data-slot="session-tabs" data-settled={settled || undefined} data-ruled={!bare || owner !== HOME || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded"} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
+      <header data-slot="session-tabs" data-settled={settled || undefined} inert={sidebarOpen && library} onPointerLeave={thaw} className={cx(BAR, "session-tab-bar")}>
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} data-count={shownOrder.length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
-            <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
+            <div ref={strip} data-count={shownOrder.length - 1} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex items-center self-stretch overflow-x-auto empty:hidden">
               {/* Held inside the strip, which is a tab high: it moves along the row only. */}
               <DragDropProvider
                 sensors={SENSORS}
@@ -382,13 +376,11 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
                   const selected = tab.id === active;
                   const closing = presence.closing.has(tab.id);
                   const next = presence.tabs.slice(at + 1).find(shown);
-                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
+                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && Boolean(next) && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
                 })}
               </DragDropProvider>
             </div>
           </div>
-          {/* With only the chat, "+" slides to the end, with the chat's buttons [D39 D831 D836 D196]. */}
-          <span aria-hidden data-bare={bare || undefined} className="session-tab-spacer" />
           {newTab}
           {reconnecting}
         </div>

@@ -33,11 +33,15 @@ pub fn ensure(
     carry: bool,
 ) -> io::Result<()> {
     match project.kind == KIND {
-        // In its session's folder, never made again once a delete (Remove project's) took it.
-        true => match fs::create_dir(&spec.cwd) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-            made => made,
-        },
+        // In its session's folder, under its lock, as `worktrees::create`: never made again once a
+        // delete (Remove project's) took it.
+        true => {
+            let _one = worktrees::lock(&spec.dir)?;
+            match spec.dir.join("session.json").exists() {
+                true => fs::create_dir_all(&spec.cwd),
+                false => err("This chat is gone."),
+            }
+        }
         false => worktrees::ensure(spec, project, base, title, carry),
     }
 }

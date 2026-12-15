@@ -8,14 +8,13 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { setDiscoverPref, useDiscoverPref } from "../home/discover";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
-import { startTour } from "../onboarding/tour";
-import { GENERAL_WORDS, KEEP_AWAKE } from "../../../shared/settings";
-import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
+import { MB, transfer } from "../sidebar/updates";
+import { GENERAL_WORDS, KEEP_AWAKE, sleptLine } from "../../../shared/settings";
+import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { SettingsPage, SettingsSection } from "./parts";
-import { closeSettings } from "./shell";
+import { toApp } from "./shell";
 
 const RECHECK_MS = 2000;
 
@@ -27,13 +26,14 @@ export const GENERAL_ROWS = {
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
-  discover: { label: "Show starter tiles on Home", description: "Interactive shortcuts for mockups, parallel workers and capabilities above the Home composer", section: "Help" },
+  replay: { label: "Replay the intro", description: "The opening animation again, then back to the app", section: "Help" },
+  feedback: GENERAL_WORDS.feedback,
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
   updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
 } as const;
 
-export { KEEP_AWAKE };
+;
 
 /** A change shown at once; what it failed with stays under its row until the next try [D30]. */
 export function useSave() {
@@ -49,12 +49,9 @@ export function useSave() {
 
 export function GeneralPage() {
   const { value: settings, error } = useSettings();
-  const { daemon, rows } = useDaemon();
+  const { daemon } = useDaemon();
   const update = useUpdateStatus();
   const appVersion = update?.appVersion ?? daemon?.version;
-  const discover = useDiscoverPref();
-  const freshHome = (rows?.filter((row) => !row.archived).length ?? 0) < 3;
-  const discoverShown = discover === "on" || (discover === "auto" && freshHome);
   // A paired phone can change the same settings while this page is open.
   useEffect(() => {
     if (!daemon) return;
@@ -82,24 +79,19 @@ export function GeneralPage() {
           <PowerSection settings={settings} />
         </div>
       )}
-      {/* The tour over the app, so Settings closes first [D3109]. */}
+      {/* The tour, the intro and feedback are the main window's: it comes forward to show them [D3109]. */}
       <SettingsSection title="Help">
         <SettingsCard>
           <SettingsRow label={GENERAL_ROWS.tour.label} description={GENERAL_ROWS.tour.description}>
-            <Button
-              variant="soft"
-              size="sm"
-              onClick={() => {
-                closeSettings();
-                // After the app is back in front, so the tour lights its parts.
-                requestAnimationFrame(startTour);
-              }}
-            >
+            <Button variant="soft" size="sm" onClick={() => toApp("tour")}>
               Start
             </Button>
           </SettingsRow>
-          <SettingsRow label={GENERAL_ROWS.discover.label} description={GENERAL_ROWS.discover.description}>
-            <Switch aria-label={GENERAL_ROWS.discover.label} checked={discoverShown} onCheckedChange={setDiscoverPref} />
+          <ReplayRow />
+          <SettingsRow label={GENERAL_ROWS.feedback.label} description={GENERAL_ROWS.feedback.description}>
+            <Button variant="soft" size="sm" onClick={() => toApp("feedback")}>
+              Send feedback
+            </Button>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
@@ -117,6 +109,17 @@ export function GeneralPage() {
         </SettingsCard>
       </SettingsSection>
     </SettingsPage>
+  );
+}
+
+/** Help's replay: the intro once more, in a new window (main.ts). */
+function ReplayRow() {
+  return (
+    <SettingsRow label={GENERAL_ROWS.replay.label} description={GENERAL_ROWS.replay.description}>
+      <Button variant="soft" size="sm" onClick={() => toApp("replay-intro")}>
+        Replay
+      </Button>
+    </SettingsRow>
   );
 }
 
@@ -193,18 +196,14 @@ function useUpdateStatus() {
   return update;
 }
 
-const fmtBytes = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
-
 /** Updates, the old app's row: the channel, then what Check now found, Download for a newer one [D1], and Restart once it's downloaded. */
 function UpdatesRow({ update }: { update: UpdateStatus | null }) {
   if (!update) return null;
   const { status, channel, waiting } = update;
   const downloadLine = () => {
     if (status.state !== "downloading") return "";
-    const parts = [`${Math.round(status.percent)}%`];
-    if (status.total) parts.push(`${fmtBytes(status.transferred ?? 0)} / ${fmtBytes(status.total)}`);
-    if (status.speed && status.speed > 0) parts.push(`${fmtBytes(status.speed)}/s`);
-    return `Downloading Brigadier ${status.version}… ${parts.join(" · ")}`;
+    // The update menu's own line: "41% · 61 / 148 MB · 6.8 MB/s".
+    return `Downloading Brigadier ${status.version}… ${status.total ? transfer(status.transferred ?? 0, status.total, status.speed) : `${Math.round(status.percent)}%`}`;
   };
   const line =
     status.state === "off"
@@ -214,7 +213,7 @@ function UpdatesRow({ update }: { update: UpdateStatus | null }) {
         : status.state === "latest"
           ? "Up to date."
           : status.state === "available"
-            ? `Brigadier ${status.version} is available${status.size ? ` (${fmtBytes(status.size)})` : ""}.`
+            ? `Brigadier ${status.version} is available${status.size ? ` (${Math.round(status.size / MB)} MB)` : ""}.`
             : status.state === "downloading"
               ? downloadLine()
               : status.state === "ready"
@@ -225,7 +224,7 @@ function UpdatesRow({ update }: { update: UpdateStatus | null }) {
   return (
     <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : (status.state === "ready" || status.state === "available") && status.error ? `Couldn't update: ${status.error}` : null}>
       {status.state === "ready" ? (
-        <Button variant="soft" size="sm" disabled={waiting} onClick={() => window.brigadier?.restartToUpdate()}>
+        <Button variant="default" size="sm" disabled={waiting} onClick={() => window.brigadier?.restartToUpdate()}>
           Restart
         </Button>
       ) : status.state === "downloading" ? (
@@ -233,7 +232,7 @@ function UpdatesRow({ update }: { update: UpdateStatus | null }) {
           Cancel
         </Button>
       ) : status.state === "available" ? (
-        <Button variant="soft" size="sm" onClick={() => window.brigadier?.downloadUpdate()}>
+        <Button variant="default" size="sm" onClick={() => window.brigadier?.downloadUpdate()}>
           Download
         </Button>
       ) : (
@@ -275,6 +274,17 @@ function PowerSection({ settings }: { settings: Settings }) {
   const save = useSave();
   const lidSave = useSave();
   const lid = useLid();
+  const slept = useDaemon().lid?.slept;
+  // Seen once the page is left or its window closes, as the old Keep awake menu marked it on close.
+  useEffect(() => {
+    if (!slept) return;
+    const seen = () => seenSlept(slept.at);
+    addEventListener("pagehide", seen);
+    return () => {
+      removeEventListener("pagehide", seen);
+      seen();
+    };
+  }, [slept?.at]);
   return (
     <SettingsSection title="Power">
       <SettingsCard>
@@ -291,6 +301,7 @@ function PowerSection({ settings }: { settings: Settings }) {
             />
           </SettingsRow>
         )}
+        {slept && <SettingsRow label={sleptLine(slept)} />}
       </SettingsCard>
     </SettingsSection>
   );

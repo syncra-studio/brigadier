@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { handleFromApp } from "./browser/appPage";
-import { app, clipboard, ClipboardItem, ipcMain, nativeImage, shell } from "electron";
+import { app, clipboard, ClipboardItem, nativeImage, shell } from "electron";
 
 /*
  * A device's screenshots and recordings, as its capture thumbnail uses them (app/ui/src/device/capture.tsx, D131).
@@ -43,7 +43,7 @@ export function serveCaptures(): void {
     if (image.isEmpty()) throw new Error("The window screenshot was empty.");
     return image.toDataURL();
   });
-  ipcMain.handle("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
+  handleFromApp("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
     const file = captureFile(at);
     if (!file) throw new Error("This file is no longer here");
     if (what === "reveal") return shell.showItemInFolder(file);

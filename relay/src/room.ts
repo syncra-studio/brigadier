@@ -156,8 +156,8 @@ export class Room extends DurableObject<Env> {
     return status;
   }
 
-  async push(addr: string, key: string, device: string, sealed: string): Promise<number> {
-    return this.sendPush(addr, key, () => apns(this.env, device, sealed));
+  async push(addr: string, key: string, device: string, sealed: string, collapse?: string): Promise<number> {
+    return this.sendPush(addr, key, () => apns(this.env, device, sealed, collapse));
   }
 
   async activity(addr: string, key: string, device: string, payload: ActivityPush): Promise<number> {
@@ -228,7 +228,11 @@ export class Room extends DurableObject<Env> {
       const held = this.paused(s);
       if (held) return this.cut(held);
       const why = await this.settle(ws, b.length - 5, this.price.message);
-      phone.send(b.subarray(5));
+      try {
+        phone.send(b.subarray(5));
+      } catch {
+        await this.gone(phone);
+      }
       if (why) this.cut(why);
     } else if (b[4] === CLOSE) {
       phone.serializeAttachment({ ...seat(phone), ok: false });
@@ -295,7 +299,11 @@ export class Room extends DurableObject<Env> {
     if (!mac) return this.gone(ws, OFFLINE);
     if (this.paused(seat(mac) as Mac)) return this.gone(ws, PAUSED);
     const why = await this.settle(mac, msg.byteLength, this.price.message);
-    mac.send(frame(s.stream, DATA, new Uint8Array(msg)));
+    try {
+      mac.send(frame(s.stream, DATA, new Uint8Array(msg)));
+    } catch {
+      await this.gone(mac);
+    }
     if (why) this.cut(why);
   }
 

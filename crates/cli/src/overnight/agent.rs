@@ -4,7 +4,9 @@
 
 use crate::agent::refuse;
 use crate::workers;
-use brigadier_core::overnight::{Decision, Item, Left, Overnight, Proof, Report, change, load};
+use brigadier_core::overnight::{
+    Decision, Invariant, Item, Left, Overnight, Proof, Report, change, load,
+};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
@@ -12,7 +14,7 @@ use std::path::Path;
 
 pub(crate) const HELP: &str = include_str!("help.txt");
 
-const FLAGS: [&str; 12] = [
+const FLAGS: [&str; 16] = [
     "--item",
     "--may",
     "--why",
@@ -24,6 +26,10 @@ const FLAGS: [&str; 12] = [
     "--next",
     "--fact",
     "--url",
+    "--try",
+    "--invariant",
+    "--check",
+    "--proves-broken",
     "--json",
 ];
 
@@ -31,11 +37,13 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if args.len() < 2 || args.iter().any(|a| a == "--help") {
         return json!({"ok": true, "text": HELP});
     }
-    let (act, mut said, mut flags) = (args[1].as_str(), None, vec![]);
+    let (act, mut said, mut flags, mut accept_downgrade, mut as_json) =
+        (args[1].as_str(), None, vec![], false, false);
     let mut rest = args[2..].iter().map(String::as_str);
     while let Some(a) = rest.next() {
         match a {
-            "--json" => {}
+            "--json" => as_json = true,
+            "--accept-downgrade" => accept_downgrade = true,
             a if FLAGS.contains(&a) => match rest.next().map(str::trim) {
                 Some(v) if !v.is_empty() => flags.push((a, v)),
                 _ => return refuse(&format!("{a} needs a value.")),
@@ -51,6 +59,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     let call = Call {
         said: said.unwrap_or(""),
         flags,
+        accept_downgrade,
     };
     let dir = core::session_dir(data, me);
     if workers::link(data, me).is_some() {
@@ -62,12 +71,41 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if !load(&dir).on() {
         return refuse("Overnight is off: only the user turns it on.");
     }
+    if act == "receipt" {
+        let o = load(&dir);
+        let r = super::receipt::compute(data, me, &o, false, None);
+        if as_json {
+            return json!({"ok": true, "receipt": r});
+        }
+        let verdict = r["verdict"].as_str().unwrap_or("needs_work");
+        let blockers: Vec<&str> = r["blockers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let warnings: Vec<&str> = r["warnings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut out = format!("Receipt verdict: {verdict}");
+        if !blockers.is_empty() {
+            out.push_str(&format!("\nBlockers:\n- {}", blockers.join("\n- ")));
+        }
+        if !warnings.is_empty() {
+            out.push_str(&format!("\nWarnings:\n- {}", warnings.join("\n- ")));
+        }
+        return json!({"ok": true, "text": out, "receipt": r});
+    }
     let done = match act {
         "ready" => ready(&dir, &call),
         "decided" => decided(&dir, &call),
         "proven" => proven(data, me, &dir, &call),
         "left" => left(&dir, &call),
-        "report" => report(&dir, &call),
+        "invariant" => invariant_cmd(data, me, &dir, &call),
+        "report" => report(data, me, &dir, &call),
         _ => Err(no(
             "Not an Overnight command. `brigadier help overnight` lists them.",
         )),
@@ -82,6 +120,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
 struct Call<'a> {
     said: &'a str,
     flags: Vec<(&'a str, &'a str)>,
+    accept_downgrade: bool,
 }
 
 impl Call<'_> {
@@ -132,6 +171,12 @@ fn ready(dir: &Path, call: &Call) -> io::Result<String> {
             ));
         }
         (o.words, o.may, o.told) = (words, call.all("--may"), true);
+        if let Some(stmt) = call.one("--invariant") {
+            o.invariant = Some(Invariant {
+                statement: stmt,
+                ..Invariant::default()
+            });
+        }
         o.items = (items.into_iter())
             .map(|title| Item {
                 title,
@@ -366,27 +411,56 @@ fn rest(o: &Overnight) -> String {
     }
 }
 
-fn report(dir: &Path, call: &Call) -> io::Result<String> {
+fn invariant_cmd(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> {
+    let stmt = match call.said {
+        "" => load(dir)
+            .invariant
+            .map(|i| i.statement)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| no("Say what must not break, in quotes."))?,
+        s => s.to_string(),
+    };
+    let check_cmd = call.need("--check")?;
+    let broken_cmd = call.need("--proves-broken")?;
+    super::invariant::run(data, me, dir, stmt, check_cmd, broken_cmd)
+}
+
+fn report(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> {
     let report = Report {
         summary: call.words("how it went")?,
         facts: call.all("--fact"),
         url: call.one("--url"),
+        try_first: call.all("--try"),
     };
+    let mut probe = load(dir);
+    in_night(&probe)?;
+    if probe.items.is_empty() {
+        return Err(no(
+            "There's no done list: run `brigadier overnight ready` first.",
+        ));
+    }
+    let open = probe.open();
+    if !open.is_empty() {
+        return Err(no(&format!(
+            "Not done: {}. Prove each, or leave it with why.",
+            open.join("; ")
+        )));
+    }
+    probe.report = Some(report.clone());
+    let receipt = super::receipt::compute(data, me, &probe, false, None);
+    let gate = super::receipt::report_gate_blockers(&receipt);
+    if !gate.is_empty() && !call.accept_downgrade {
+        return Err(no(&format!(
+            "Receipt check refused report (verdict would be Needs work):\n- {}\nFix and re-verify before reporting, or re-run with --accept-downgrade to report honestly as Needs work.",
+            gate.join("\n- ")
+        )));
+    }
+    let verdict = receipt["verdict"].as_str().unwrap_or("needs_work");
     change(dir, |o| {
         in_night(o)?;
-        if o.items.is_empty() {
-            return Err(no(
-                "There's no done list: run `brigadier overnight ready` first.",
-            ));
-        }
-        let open = o.open();
-        if !open.is_empty() {
-            return Err(no(&format!(
-                "Not done: {}. Prove each, or leave it with why.",
-                open.join("; ")
-            )));
-        }
         o.report = Some(report);
-        Ok("Kept. The night ends as your turn does: end it now, with nothing left running.".into())
+        Ok(format!(
+            "Kept (sealed verdict: {verdict}). The night ends as your turn does: end it now, with nothing left running."
+        ))
     })
 }

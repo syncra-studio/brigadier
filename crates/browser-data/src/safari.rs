@@ -277,6 +277,9 @@ fn parse_page(page: &[u8], now_unix: i64, out: &mut Cookies) {
         };
         match parse_record(record) {
             Some(cookie) if cookie.expires_unix.is_some_and(|e| e < now_unix) => out.expired += 1,
+            Some(cookie) if crate::is_bound_auth_cookie(&cookie.domain, &cookie.name) => {
+                out.skipped_bound += 1;
+            }
             Some(cookie) => out.cookies.push(cookie),
             None => out.unreadable += 1,
         }
@@ -297,7 +300,7 @@ fn parse_record(record: &[u8]) -> Option<Cookie> {
         return None;
     }
     // Saturating float-to-int conversion; any real expiry fits.
-    let expires_unix = expiry.floor() as i64 + APPLE_EPOCH_OFFSET_SECS;
+    let expires_unix = (expiry.floor() as i64).saturating_add(APPLE_EPOCH_OFFSET_SECS);
     Some(Cookie {
         name,
         value,

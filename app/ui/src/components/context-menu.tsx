@@ -11,7 +11,6 @@ export {
 
 /** A menu opened by a right-click (or the context-menu key) on its trigger, styled like the others. */
 export const ContextMenu = BaseContextMenu.Root;
-export type ContextMenuActions = BaseContextMenu.Root.Actions;
 export const ContextMenuTrigger = BaseContextMenu.Trigger;
 
 export function ContextMenuContent({
@@ -23,6 +22,7 @@ export function ContextMenuContent({
   alignOffset,
   collisionAvoidance,
   anchor,
+  children,
   ...props
 }: MenuContentProps) {
   return (
@@ -40,7 +40,9 @@ export function ContextMenuContent({
           data-slot="context-menu-content"
           className={cx(menuSurface, "max-h-available overflow-x-hidden overflow-y-auto", className)}
           {...props}
-        />
+        >
+          {children}
+        </BaseContextMenu.Popup>
       </BaseContextMenu.Positioner>
     </BaseContextMenu.Portal>
   );

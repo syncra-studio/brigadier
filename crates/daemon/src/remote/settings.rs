@@ -152,13 +152,18 @@ fn plugin(key: &str, sets: bool) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
-/// `routing set`'s table: the four keys the desktop sends, each its kind; Rust checks the rest.
+/// `routing set`'s table: `jobs` + `review`, plus optional legacy `rules` / `images`; Rust checks the rest.
 fn table(raw: &str) -> Result<(), Fail> {
     let t = json_of(raw)?;
-    let ok = t.as_object().is_some_and(|o| o.len() == 3 || o.len() == 4)
+    let Some(o) = t.as_object() else {
+        return Err(REFUSED);
+    };
+    let known = |k: &String| matches!(k.as_str(), "jobs" | "review" | "rules" | "images");
+    let ok = (2..=4).contains(&o.len())
+        && o.keys().all(known)
         && t["jobs"].is_array()
-        && t["rules"].is_array()
         && t["review"].is_boolean()
+        && (t["rules"].is_null() || t["rules"].is_array())
         && (t["images"].is_null() || t["images"].is_object());
     ok.then_some(()).ok_or(REFUSED)
 }

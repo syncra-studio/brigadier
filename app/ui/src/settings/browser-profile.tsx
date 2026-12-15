@@ -7,6 +7,7 @@ import { Input } from "../components/input";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
+import { showToast } from "../components/toast";
 import { plural } from "../panel/words";
 import { ClearBrowsingDataDialog } from "./browser-clear";
 import { ProfileDeleteDialog, useSessionIds } from "./browser-profile-dialogs";
@@ -28,6 +29,9 @@ export function ProfileDetailPage({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState(profile?.name ?? "");
   useEffect(() => {
+    if (profile) setName(profile.name);
+  }, [profile?.id, profile?.name]);
+  useEffect(() => {
     let current = true;
     profileCounts(id).then(
       (found) => current && setCounts(found),
@@ -48,12 +52,18 @@ export function ProfileDetailPage({ id }: { id: string }) {
   const isDefault = fallback.id === id;
   const only = !canDelete(id);
   const sessions = sessionsOn(id, picks, sessionIds);
-  const on = sessions === 0 ? "No sessions are on it." : sessions === 1 ? "1 session is on it." : `${sessions} sessions are on it.`;
+  const on = sessions === 0 ? "No chats are on it." : sessions === 1 ? "1 chat is on it." : `${sessions} chats are on it.`;
   const saveName = () => {
     const trimmed = name.trim();
     const taken = profiles.some((each) => each.id !== id && each.name.toLowerCase() === trimmed.toLowerCase());
-    if (!trimmed || taken) setName(profile.name);
-    else if (trimmed !== profile.name) void renameProfile(id, trimmed);
+    if (taken) {
+      showToast("Another profile already has this name.", { tone: "error" });
+      setName(profile.name);
+    } else if (!trimmed) {
+      setName(profile.name);
+    } else if (trimmed !== profile.name) {
+      void renameProfile(id, trimmed);
+    }
   };
   return (
     <SettingsPage title={profile.name} mark={<ProfileDisc profile={profile} size="xl" />} description={`${isDefault ? "The default profile. " : ""}${on}`}>
@@ -64,7 +74,7 @@ export function ProfileDetailPage({ id }: { id: string }) {
               aria-label="Name"
               value={name}
               maxLength={40}
-              className="h-7 w-52"
+              className="h-control-sm w-52"
               onChange={(event) => setName(event.target.value)}
               onBlur={saveName}
               onKeyDown={(event) => {
@@ -75,8 +85,8 @@ export function ProfileDetailPage({ id }: { id: string }) {
           <SettingsRow label="Colour">
             <ProfileSwatches value={profile.hue} onChange={(hue) => void recolourProfile(id, hue)} />
           </SettingsRow>
-          <SettingsRow label="Default for new sessions" description="One profile is always the default. To change it, turn this on for another profile.">
-            <Switch checked={isDefault} disabled={isDefault} aria-label="Default for new sessions" onCheckedChange={(checked) => checked && void makeDefaultProfile(id)} />
+          <SettingsRow label="Default for new chats" description="One profile is always the default. To change it, turn this on for another profile.">
+            <Switch checked={isDefault} disabled={isDefault} aria-label="Default for new chats" onCheckedChange={(checked) => checked && void makeDefaultProfile(id)} />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

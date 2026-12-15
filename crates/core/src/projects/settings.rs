@@ -33,7 +33,9 @@ pub struct Change {
     /// `Some(None)`: the default one.
     pub browser_profile: Option<Option<String>>,
     pub pinned: Option<Option<u64>>,
-    /// `""`, `tag:<n>`, `emoji:<it>` or `image:<path>`, whose file is copied in (icon.rs).
+    pub out_of_sidebar: Option<bool>,
+    /// `""`, `emoji:<it>` or `image:<path>`, whose file is copied in (icon.rs); `tag:<n>` sets the
+    /// colour, keeping the icon.
     pub icon: Option<String>,
 }
 
@@ -93,13 +95,15 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             .map(|(icon, copied)| (Some(icon), copied))?,
         None => (None, None),
     };
+    let colour = icon.as_ref().and_then(|i| icon::tag(i.as_deref()?));
+    let icon = icon.filter(|_| colour.is_none());
     let done = change(data, |list| {
         let now = find(list, id)?.folder.clone();
         if let Some(folder) = folder.filter(|f| Path::new(&now) != f) {
             taken(list, &folder)?;
             let p = find(list, id)?;
             if count > 0 {
-                let sessions = if count == 1 { "session" } else { "sessions" };
+                let sessions = if count == 1 { "chat" } else { "chats" };
                 return err(format!(
                     "\"{}\" has {count} {sessions}, so its folder can't change.",
                     p.name
@@ -164,6 +168,12 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         }
         if let Some(pinned) = new.pinned {
             p.pinned = pinned;
+        }
+        if let Some(out) = new.out_of_sidebar {
+            p.out_of_sidebar = out;
+        }
+        if colour.is_some() {
+            p.colour = colour;
         }
         let old = icon.map(|icon| std::mem::replace(&mut p.icon, icon));
         Ok((old, p.clone()))

@@ -1,4 +1,4 @@
-//! Settings › Simulators' Build tools. Gradle runs on a JDK it can't fetch itself: the Android
+//! Extensions › Simulators' Build tools. Gradle runs on a JDK it can't fetch itself: the Android
 //! Gradle Plugin 9.5 needs 17 or newer (developer.android.com/build/releases/gradle-plugin). With
 //! none found, Brigadier puts in the JetBrains Runtime, the JDK Google recommends and Android Studio
 //! bundles (developer.android.com/build/jdks), pinned, under `<data>/jdk/`, fetched as sdk.rs fetches

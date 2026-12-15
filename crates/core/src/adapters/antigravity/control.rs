@@ -18,10 +18,11 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     let mut env = base_env(spec, exe, &keys);
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     #[cfg(target_os = "linux")]
-    if !has_env(&env, "SSL_CERT_FILE") && !has_env(&env, "SSL_CERT_DIR") {
-        if let Some(ca) = linux_ca_bundle() {
-            set_env(&mut env, "SSL_CERT_FILE", ca);
-        }
+    if !has_env(&env, "SSL_CERT_FILE")
+        && !has_env(&env, "SSL_CERT_DIR")
+        && let Some(ca) = linux_ca_bundle()
+    {
+        set_env(&mut env, "SSL_CERT_FILE", ca);
     }
     if spec.account.is_some() {
         set_env(&mut env, "AGY_ACP_FORCE_FILE_STORAGE", "1");

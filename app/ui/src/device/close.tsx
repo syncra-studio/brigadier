@@ -17,8 +17,8 @@ import { closeTab, useViews, viewsSession } from "./views";
 
 const asking = store<{ session: string; device: string; name: string } | null>(null);
 
-function shutDown(device: string) {
-  ask({ op: "sim_control", device, control: "shutdown" }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" }));
+export function shutDown(device: string, then?: () => void) {
+  ask({ op: "sim_control", device, control: "shutdown" }, (reply) => (reply.ok || showToast(String(reply.error), { tone: "error" }), then?.()));
 }
 
 /** The panel tab's ✕ for `device`. */

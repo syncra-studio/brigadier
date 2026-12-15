@@ -5,7 +5,7 @@ import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 /** A project as Rust keeps it [D165, D171]: `trusted`: adding a project trusts it, false marks it untrusted [D85]; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
-export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; icon?: string | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
+export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; /** Taken out of the sidebar: not one of its spaces, its sessions still in the Library and All sessions. */ out_of_sidebar?: boolean; /** Its spot in the order dragged, from Rust's list. */ place?: number; /** The space it's in, and its group there closed (spaces.ts). */ space?: string; folded?: boolean; icon?: string | null; /** Its colour, picked beside its icon (Rust's projects/icon.rs), a place in the tiles; null: its name's (`hueOf`). */ colour?: number | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
 /** An id made here for a project being added, so its row shows at once and settles by it [D30]. */
 export const newProjectId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** A session's row; `mark` and the facts behind it (reason, resets, sent, finished) are Rust's [D173]. */
@@ -22,8 +22,15 @@ export type Row = {
   /** The daemon's own switch of its limit is due or under way: it stays working meanwhile [C6, D51] (proposed). */
   switching?: boolean;
   project: string | null;
+  /** The space it shows in, and the folder it's in there or null (spaces.ts). */
+  space?: string;
+  within?: string | null;
   /** When it was pinned (ms), or null [D185]. */
   pinned?: number | null;
+  /** Till when it's snoozed (ms), out of the Inbox's sections; null when it isn't (snooze.ts). */
+  snoozed?: number | null;
+  /** Where a drag put it among the unpinned (a key as `sent`), till its next send; null when none. */
+  placed?: number | null;
   /** When it was archived (ms), or null; and an archive, restore or delete under way, or a delete that left something [D180]. */
   archived?: number | null;
   lifecycle?: { op: "archive" | "restore" | "delete"; left?: string[] } | null;
@@ -263,7 +270,7 @@ const STATE_WORDS: Record<string, string | null> = {
   stalled: "Stalled · no output for a while",
   unresponsive: "Not responding",
   no_turn_started: STILL_STARTING,
-  error: "Couldn't read this session",
+  error: "Couldn't read this chat",
   stopped: "Stopped",
   idle: null,
   new: null,
@@ -288,6 +295,9 @@ export function retryWords(reason: unknown, brief = false): string {
   return `${head}${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
 }
 
+/** A pending approval waits as a question does; only its reason says which [D173]. */
+export const isApproval = (row: Pick<Row, "state"> & { reason?: unknown }) => row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason;
+
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
 export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
@@ -300,8 +310,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
     if (carry) return `${words} · ${carry}`;
     return resetAhead(row.resets) ? `${words} · resets ${hhmm(row.resets)}` : words;
   }
-  // A pending approval waits as a question does; only its reason says which [D173].
-  if (row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) return "Needs you · approval";
+  if (isApproval(row)) return "Needs you · approval";
   // Answered, with subagents, workers, cards or background jobs active.
   if ((row.mark === "working" || row.mark === "needs" || row.mark === "background") && (row.state === "idle" || row.state === "idle_jobs" || row.state === "stopped")) return MARK_WORDS[row.mark];
   if (row.state === "retrying") return retryWords(row.reason, true);

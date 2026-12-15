@@ -79,6 +79,8 @@ struct State {
     missed: Vec<(String, Value)>,
     /// Steers a start carried, by that start's client id, till its `userMessage` comes.
     carrying: Vec<(String, Vec<(String, Value)>)>,
+    /// The last `turn/start` settings (model, effort, tier, policy, cwd), kept for missed steers.
+    last_turn: Value,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -124,6 +126,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         steers: vec![],
         missed: vec![],
         carrying: vec![],
+        last_turn: Value::Null,
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -219,6 +222,12 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         if let Some(cwd) = params["cwd"].as_str() {
             st.cwd = cwd.into();
         }
+        let mut kept = params.clone();
+        if let Some(o) = kept.as_object_mut() {
+            o.remove("input");
+            o.remove("clientUserMessageId");
+        }
+        st.last_turn = kept;
         let then = steer::carry(st, &mut params, cid);
         ask(st, "turn/start", params, then);
     } else if !c["steer"].is_null() || c["interrupt"] == true {

@@ -18,6 +18,7 @@ mod drafts;
 mod find;
 mod live;
 mod page;
+mod pairs;
 mod peer;
 mod pick;
 mod rows;
@@ -26,8 +27,11 @@ mod steer;
 mod subagents;
 mod team;
 mod turn;
+mod work;
 
 pub use saved::{Rows, Saved};
+pub use team::MockupMark;
+pub use work::in_block;
 
 /// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].
 pub const FROM_LEAD: &str = "(From your lead) ";
@@ -71,6 +75,14 @@ struct Open {
     joins: Option<(u64, String, String)>,
     /// The reply row's text through its `show_draft` card, that the words being written follow.
     after: Option<String>,
+    /// A worker's result or the agent's own wake opened it, no message since: the next wake carries it on.
+    #[serde(default)]
+    wake: bool,
+    /// Its questions to the user answered so far, and whether one closed its work and waits [Option A].
+    #[serde(default)]
+    phase: usize,
+    #[serde(default)]
+    phase_closed: bool,
 }
 
 impl Open {
@@ -171,6 +183,9 @@ pub struct Thread {
     /// The thought still being written, by index, until its whole text comes [D6].
     #[serde(default)]
     thinking: Option<usize>,
+    /// Each mockup card's row and title, by mockup id, and the option a Build message picked, oldest first.
+    #[serde(default)]
+    mockups: Vec<(String, team::MockupMark)>,
 }
 
 impl Thread {
@@ -232,6 +247,9 @@ impl Thread {
             }
         }
         if answering {
+            if item["origin"] == "user" {
+                self.mockup_pick(item["text"].as_str().unwrap_or(""));
+            }
             if let Some(at) = self.open.as_mut().and_then(|o| o.asked.take()) {
                 self.items[at]["answer"] = item["text"].clone();
                 self.items[at]["files"] = json!([item["parts"]["files"]]);
@@ -239,6 +257,7 @@ impl Thread {
                 self.unwait_row(at);
             }
             self.end_wait(ts);
+            self.reopen(None, ts);
         } else if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
@@ -347,6 +366,11 @@ impl Thread {
                 self.children.retain(|_, &mut c| c != at);
             }
         }
+        // Ended while its question waited: its block already settled there [Option A].
+        if o.phase_closed {
+            self.ended = None;
+            return;
+        }
         let denied = (self.items.range(o.from..self.items.len()))
             .filter(|r| r["kind"] == "approval" && r["decision"] == "denied")
             .count()
@@ -364,17 +388,14 @@ impl Thread {
             self.changed_items.insert(at);
         }
         o.answered(status == "done");
-        let mut work = Value::Null;
-        // "Worked for" folds a done turn's work up to its answer, and leaves its waits out [D77]. Its
-        // questions, with the user's answers, stay visible inside it [D99].
-        if let (true, true, Some(first), Some(answer)) =
-            (status == "done", o.input, o.first, o.answer)
-        {
-            let kept = o.kept_till(answer);
-            if first + (kept.len() as u64) < answer {
-                work = json!({"turnId": o.id, "folded": [first, answer - 1], "kept": kept, "denied": denied});
+        // "Worked for" folds a done turn's real work up to its answer, and leaves its waits out [D77].
+        // Its questions, with the user's answers, stay visible inside it [D99].
+        let work = match (status == "done", o.input, o.first, o.answer) {
+            (true, true, Some(first), Some(answer)) => {
+                self.worked(&o.id, first, answer - 1, o.kept_till(answer), denied)
             }
-        }
+            _ => Value::Null,
+        };
         if cut {
             self.hold_cut(o);
         } else {
@@ -412,30 +433,6 @@ impl Thread {
         }
     }
 
-    /// A turn's own last reply: in its block, from its first row till a turn that isn't its
-    /// carry-on starts, so neither a reply from before it nor one to a later steer.
-    pub fn last_said(&self, turn: &str) -> Option<String> {
-        let at = self.starts.iter().rposition(|s| s.0 == turn);
-        let (block, from, to) = match at {
-            Some(at) => {
-                let (_, block, from, _) = &self.starts[at];
-                let next = self.starts[at + 1..].iter().find(|s| !s.3);
-                (
-                    block.as_str(),
-                    *from,
-                    next.map_or(self.items.len(), |s| s.2),
-                )
-            }
-            // A thread folded before starts were kept: any row of its id.
-            None => (turn, 0, self.items.len()),
-        };
-        (from..to)
-            .rev()
-            .map(|at| &self.items[at])
-            .find(|i| i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == block)
-            .and_then(|i| i["text"].as_str().map(String::from))
-    }
-
     /// Adds a row; its `n` is its place in the thread, counting from 1, and its id follows from it.
     fn add(&mut self, row: Value) -> usize {
         self.add_as(row, None)
@@ -468,6 +465,7 @@ impl Thread {
             o.first = Some(n);
         }
         self.asked(&row, n);
+        self.mockup_mark(&row, n);
         self.mark_row(&mut row);
         self.items.push(row);
         self.changed_items.insert(at);
@@ -477,23 +475,5 @@ impl Thread {
     /// Only unfinished script or CLI startup needs the host's live state.
     pub fn setup_running(&self, setup: &Value) -> bool {
         self.startup.running(setup)
-    }
-}
-
-/// A map with pair keys, as JSON can hold it: a list of `[key, value]`.
-mod pairs {
-    use serde::{Deserialize, Deserializer, Serializer};
-    use std::collections::HashMap;
-
-    type Keys = HashMap<(String, String), usize>;
-
-    pub fn serialize<S: Serializer>(keys: &Keys, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(keys.iter())
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Keys, D::Error> {
-        Ok(Vec::<((String, String), usize)>::deserialize(d)?
-            .into_iter()
-            .collect())
     }
 }

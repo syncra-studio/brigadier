@@ -271,7 +271,7 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     crate::attach::note::settle(data);
     if crate::attach::note::holds(&spec.dir) {
         return Err(io::Error::other(
-            "a note of this session waits for its chat to stop before it moves to the project; try again then",
+            "a note of this chat waits for it to stop before it moves to the project; try again then",
         ));
     }
     // Marked first: its row goes at once, and a crash during the stop goes on at the next start.
@@ -285,6 +285,9 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     let reply = session::delete(&spec, &f.fold, drop);
     if reply["ok"] == true {
         crate::workers::prune_reviews(data);
+        // Gone already: a pins file that can't be written only leaves a tile the app hides.
+        let _ = crate::pins::drop_session(data, id);
+        let _ = core::spaces::drop_session(data, id);
         // Standalone CLI delete (daemon not running): clean sim-records synchronously too.
         if !core::os::is_daemon_mode() {
             crate::sim::removed(data, id);
@@ -367,8 +370,15 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         // one session's time instead of their sum, so the dialog can open with it [D463].
         let all = &all;
         let by = std::time::Instant::now() + SIZE_FOR;
-        let (facts, lost) = std::thread::scope(|t| {
+        let (facts, lost, simulators) = std::thread::scope(|t| {
             let lost = t.spawn(|| core::worktrees::lost::losses(data, &ids, true));
+            // Its Home draft's devices and its note chats' go with it too.
+            let simulators = t.spawn(|| {
+                let mut all = ids.clone();
+                all.extend(chats.iter().cloned());
+                all.push(format!("@home:{id}"));
+                crate::sim::stopping(data, &all)
+            });
             let mut facts = vec![];
             for chunk in ids.chunks(16) {
                 let each: Vec<_> = (chunk.iter())
@@ -388,7 +398,8 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
                     .collect();
                 facts.extend(each.into_iter().map(|h| h.join().expect("check thread")));
             }
-            (facts, lost.join().expect("check thread"))
+            let simulators = simulators.join().expect("check thread");
+            (facts, lost.join().expect("check thread"), simulators)
         });
         let (mut worktrees, mut bytes, mut over, mut merged, mut branches, mut working) =
             (0, 0, false, 0, vec![], vec![]);
@@ -415,7 +426,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
             "worktrees": worktrees, "bytes": bytes, "over": over, "merged": merged, "branches": branches,
-            "removing": project.removing, "lost": lost}),
+            "removing": project.removing, "lost": lost, "simulators": simulators}),
         );
     }
     // Settling needs a host, which is refused once the project is marked as being removed.

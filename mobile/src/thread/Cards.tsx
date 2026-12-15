@@ -170,6 +170,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
   const { width, fontScale } = useWindowDimensions();
   const stack = fontScale >= 1.35 || width < 340;
   const shown = describe(approval);
+  const secureForm = approval.id.startsWith("browser-secret-");
   const reasonKey = `${owner}\n${approval.id}`;
   const [typed, setReason] = useState(() => reasons.get(reasonKey) ?? "");
   const setTyped = (next: string) => (reasons.set(reasonKey, next), setReason(next));
@@ -199,7 +200,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const icon = ICONS[approval.action] ?? Key;
   const activeError = local ?? error;
-  const hasBody = Boolean(shown.body || activeError);
+  const hasBody = Boolean(shown.body || secureForm || activeError);
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <CardHeader
@@ -223,6 +224,9 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
       {hasBody ? (
         <ScrollView style={st.scroll} contentContainerStyle={st.body} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
           {shown.body || null}
+          {secureForm ? (
+            <Text style={st.description}>Enter this secret privately in Brigadier on your computer so it stays sealed in Keychain, or decline below.</Text>
+          ) : null}
           <Problem error={activeError} onDismiss={onDismiss} />
         </ScrollView>
       ) : null}
@@ -231,6 +235,8 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
           <CardInput label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} />
           {reason ? (
             <DialogButton title={approval.action === "message" ? APPROVAL_WORDS.sendInstead : APPROVAL_WORDS.send} variant="default" size="card" onPress={deny} />
+          ) : secureForm ? (
+            <DialogButton title={shown.deny ?? APPROVAL_WORDS.deny} variant="secondary" size="card" onPress={deny} />
           ) : (
             <View style={st.buttonStack}>
               {approval.grant ? (

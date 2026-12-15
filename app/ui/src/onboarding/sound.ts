@@ -4,9 +4,15 @@
  * policy doesn't let it fetch its own files.
  */
 
-const GAIN = 0.6;
+import { INTRO_T } from "./intro-canvas";
+
+const GAIN = 1;
+/** Lookahead before playback starts, so the audio graph settles before beat 0. */
+const START_LEAD_S = 0.05;
 /** How long it fades out over when the welcome closes before it has finished. */
 const FADE_S = 0.6;
+/** How long it fades out over by itself, from the moment the Continue button has landed. */
+const OUTRO_S = 5;
 
 let loading: Promise<{ context: AudioContext; buffer: AudioBuffer }> | null = null;
 
@@ -27,8 +33,15 @@ export function preloadWelcomeSound(): Promise<{ context: AudioContext; buffer: 
   return loading;
 }
 
-/** Plays it once; resolves, as it starts, to a function that fades it out. Rejects if it can't play. */
-export async function playWelcomeSound(): Promise<() => void> {
+type PlayedWelcomeSound = {
+  /** Fades the track out and stops it. */
+  stop: () => void;
+  /** Elapsed seconds from the track's start, driven by the audio clock and continuing smoothly after playback ends. */
+  clock: () => number;
+};
+
+/** Plays it once; resolves, as it starts, to its stop handle and audio clock. Rejects if it can't play. */
+export async function playWelcomeSound(): Promise<PlayedWelcomeSound> {
   const { context, buffer } = await preloadWelcomeSound();
   await context.resume();
   if (context.state !== "running") throw new Error(`the welcome sound can't play (${context.state})`);
@@ -38,21 +51,38 @@ export async function playWelcomeSound(): Promise<() => void> {
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.connect(gain);
+  const startAt = context.currentTime + START_LEAD_S;
   let stopped = false;
+  let handoff: { at: number; wall: number } | null = null;
+  const lockHandoff = () => {
+    handoff ??= { at: Math.max(0, context.currentTime - startAt), wall: performance.now() };
+  };
   source.addEventListener("ended", () => {
     stopped = true;
+    lockHandoff();
     source.disconnect();
     gain.disconnect();
     loading = null;
     void context.close().catch(() => {});
   });
-  source.start();
-  return () => {
-    if (stopped) return;
-    stopped = true;
-    const now = context.currentTime;
-    gain.gain.setValueAtTime(gain.gain.value, now);
-    gain.gain.linearRampToValueAtTime(0, now + FADE_S);
-    source.stop(now + FADE_S);
+  // The welcome is all there once Continue lands, so the track bows out then instead of playing on to its end.
+  const outroAt = startAt + INTRO_T.go[1];
+  gain.gain.setValueAtTime(GAIN, outroAt);
+  gain.gain.linearRampToValueAtTime(0, outroAt + OUTRO_S);
+  source.start(startAt);
+  source.stop(outroAt + OUTRO_S);
+  return {
+    clock: () =>
+      handoff
+        ? handoff.at + (performance.now() - handoff.wall) / 1000
+        : Math.max(0, context.currentTime - startAt),
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      const now = context.currentTime;
+      gain.gain.cancelAndHoldAtTime(now);
+      gain.gain.linearRampToValueAtTime(0, now + FADE_S);
+      source.stop(Math.min(now + FADE_S, outroAt + OUTRO_S));
+    },
   };
 }

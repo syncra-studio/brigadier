@@ -21,10 +21,10 @@ import { ProfileDeleteDialog, ProfileDialog, useSessionIds } from "./browser-pro
 import { SettingsSection } from "./parts";
 
 /** How a profile started and how many sessions are on it. */
-export const profileLine = (sessions: number, importedFrom?: string): string =>
-  `${importedFrom ? `Imported from ${importedFrom}` : "Started empty"} · ${sessions === 0 ? "No sessions" : plural(sessions, "session")}`;
+const profileLine = (sessions: number, importedFrom?: string): string =>
+  `${importedFrom ? `Imported from ${importedFrom}` : "Started empty"} · ${sessions === 0 ? "No chats" : plural(sessions, "chat")}`;
 
-export const profileHref = (id: string) => `#settings/browser/profile/${encodeURIComponent(id)}`;
+const profileHref = (id: string) => `#settings/browser/profile/${encodeURIComponent(id)}`;
 
 /** Settings › Browser's Profiles: the list to reorder and open, and which one new sessions start on. */
 export function ProfilesSection() {
@@ -34,7 +34,7 @@ export function ProfilesSection() {
   const sessions = useSessionIds();
   const [creating, setCreating] = useState(false);
   const [origins, setOrigins] = useState<Partial<Record<string, string>>>({});
-  useEffect(() => void importOrigins().then(setOrigins), []);
+  useEffect(() => void importOrigins().then(setOrigins), [profiles]);
   return (
     <SettingsSection
       title="Profiles"
@@ -73,8 +73,8 @@ export function ProfilesSection() {
         </DragDropProvider>
       </SettingsCard>
       <SettingsCard>
-        <SettingsRow label="New sessions start on" description="You can switch any session from the browser toolbar">
-          <Select label="New sessions start on" value={fallback.id} onChange={(id) => void makeDefaultProfile(id)} options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
+        <SettingsRow label="New chats start on" description="You can switch any chat from the browser toolbar">
+          <Select label="New chats start on" value={fallback.id} onChange={(id) => void makeDefaultProfile(id)} options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
         </SettingsRow>
       </SettingsCard>
       <ProfileDialog open={creating} onOpenChange={setCreating} />
@@ -89,7 +89,7 @@ function ProfileRow({ profile, index, count, isDefault, sessions, importedFrom }
   const [deleting, setDeleting] = useState(false);
   const only = count === 1;
   return (
-    <div ref={ref} data-slot="profile-row" data-profile={profile.id} className={cx("flex items-center gap-3 bg-card px-4 py-3", isDragging && "opacity-80")}>
+    <div ref={ref} data-slot="profile-row" data-profile={profile.id} className={cx("flex items-center gap-3 px-4 py-3", isDragging && "rounded-settings bg-popover opacity-80 shadow-material")}>
       <button
         ref={handleRef}
         type="button"
@@ -131,13 +131,13 @@ function ProfileRow({ profile, index, count, isDefault, sessions, importedFrom }
             <div role="group" aria-label="Colour" className="p-2">
               <ProfileSwatches value={profile.hue} onChange={(hue) => void recolourProfile(profile.id, hue)} />
             </div>
-            <DropdownMenuSeparator className="mx-2" />
+            <DropdownMenuSeparator />
             <DropdownMenuItem disabled={isDefault} onClick={() => void makeDefaultProfile(profile.id)}>
               Make default
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setClearing(true)}>Clear browsing data</DropdownMenuItem>
             <DropdownMenuItem onClick={() => (window.location.hash = profileHref(profile.id))}>Open details</DropdownMenuItem>
-            <DropdownMenuSeparator className="mx-2" />
+            <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" disabled={only || isDefault} onClick={() => setDeleting(true)}>
               {only ? "Delete (last profile)" : isDefault ? "Delete (default profile)" : "Delete"}
             </DropdownMenuItem>

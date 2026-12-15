@@ -1,5 +1,5 @@
-//! What each job would run now, for Settings › Routing: each model's quota or why it can't run, on
-//! the account new work starts on, named. Only shown: nothing is reserved and no CLI is asked.
+//! What each job would run now, for Settings › Routing: each model's quota (structured + text)
+//! or why it can't run, on the account new work starts on. Read-only: nothing is reserved.
 
 use super::place::{Snapshot, place_in};
 use super::*;
@@ -30,32 +30,32 @@ fn why_off(
     None
 }
 
-/// "Weekly 43%, resets 14:05", "Full until 15:10", "Hidden in Settings", and whether it can't run.
+/// Structured state for one entry: text summary, `off` flag, and raw quota fields for UsageBar UI.
 fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Value, bool) {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     if let Some(why) = why_off(snap, groups, rules, agent, id) {
-        return (capital(why).into(), true);
+        return (json!({"text": capital(why), "off": true}), true);
     }
     let Some(a) = adapters::get(agent) else {
-        return ("Its agent is off or not set up".into(), true);
+        return (
+            json!({"text": "Its agent is off or not set up", "off": true}),
+            true,
+        );
     };
-    // From the base a start takes, so a line names the account new work starts on [D182].
     let base = accounts::start::base_in(&snap.accounts, &snap.usage, agent);
     match place_in(snap, a, id, &base) {
         Ok(account) => {
-            // The shortest window with a fresh sample that meters it.
             let meters =
                 |w: &usage::Window| (w.models.as_ref()).is_none_or(|m| m.iter().any(|x| x == id));
             let found = (usage::of_in(&snap.usage, agent, &account, snap.now).into_iter())
                 .filter(|w| w.used.is_some() && meters(w))
                 .min_by_key(|w| w.minutes.unwrap_or(u64::MAX));
-            let text = found.map(|w| {
+            let text = found.as_ref().map(|w| {
                 let resets = w
                     .resets
                     .map_or(String::new(), |at| format!(", resets {}", clock(at)));
                 format!("{} {}%{resets}", w.name, w.used.unwrap_or(0))
             });
-            // On the account it would take, as Providers and Usage name the one in use [D182].
             let on = Some(super::receipt::label_in(
                 &snap.data,
                 &snap.accounts,
@@ -64,49 +64,76 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
                 &account,
             ))
             .filter(|l| !l.is_empty());
-            let text = [text, on].into_iter().flatten().collect::<Vec<_>>();
-            (json!((!text.is_empty()).then(|| text.join(" · "))), false)
+            let joined = [text, on.clone()].into_iter().flatten().collect::<Vec<_>>();
+            let out = json!({
+                "text": (!joined.is_empty()).then(|| joined.join(" · ")),
+                "off": false,
+                "used": found.as_ref().and_then(|w| w.used),
+                "window": found.as_ref().map(|w| w.name.clone()),
+                "resets": found.as_ref().and_then(|w| w.resets),
+                "account": on,
+            });
+            (out, false)
         }
-        Err(Some(at)) => (format!("Full until {}", clock(at)).into(), true),
-        Err(None) => ("Full".into(), true),
+        Err(Some(at)) => (
+            json!({"text": format!("Full until {}", clock(at)), "off": true, "full": true, "resets": at}),
+            true,
+        ),
+        Err(None) => (json!({"text": "Full", "off": true, "full": true}), true),
     }
 }
 
-/// Each job by its name: `runs`, the line its row shows, and `entries`, by "agent/model".
+/// Each job by its name: `runs`, structured `active` / `skipped`, and per-entry quota by "agent/model".
 pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
     let snap = Snapshot::load(data);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let mut out = serde_json::Map::new();
     for j in t["jobs"].as_array().into_iter().flatten() {
         let (mut entries, mut first, mut runs) = (serde_json::Map::new(), None, None);
+        let (mut active, mut skipped) = (Value::Null, Value::Null);
+        let is_images = j["id"] == jobs::IMAGES_ID || j["name"] == jobs::IMAGES;
+        let is_review = j["id"] == jobs::REVIEW_ID || j["name"] == jobs::REVIEW;
         for e in j["entries"].as_array().into_iter().flatten() {
             let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = model_of(groups, agent, id);
             let name = m.and_then(|m| m["name"].as_str()).unwrap_or(id);
-            // Images passes by a model that no longer makes images, as `--images` does [D298].
-            let (text, off) =
-                match j["name"] == jobs::IMAGES && m.is_some_and(|m| m["draws"] != true) {
-                    true => ("Doesn't make images".into(), true),
-                    false => state(&snap, groups, &rules, e),
-                };
+            let (entry_state, off) = match is_images && m.is_some_and(|m| m["draws"] != true) {
+                true => (json!({"text": "Doesn't make images", "off": true}), true),
+                false => state(&snap, groups, &rules, e),
+            };
             if !off && runs.is_none() {
-                let effort = m.and_then(|m| effort_of(&rules, agent, m, e["effort"].as_str()).ok());
-                let effort = (effort.and_then(|x| x.0))
-                    .or(m.and_then(|m| m["default_effort"].as_str().map(String::from)))
-                    .map_or(String::new(), |x| format!(" · {}", level(&x)));
-                runs = Some(format!("{name}{effort}"));
+                let has_efforts =
+                    m.is_some_and(|m| m["efforts"].as_array().is_some_and(|a| !a.is_empty()));
+                let pinned = e["effort"].as_str();
+                let effort_word = match (has_efforts, pinned) {
+                    (false, _) => None,
+                    (true, Some(p)) => Some(level(p)),
+                    (true, None) => Some("Auto".into()),
+                };
+                let tail = effort_word
+                    .as_deref()
+                    .map_or(String::new(), |w| format!(" · {w}"));
+                runs = Some(format!("{name}{tail}"));
+                active = json!({
+                    "agent": agent,
+                    "model": id,
+                    "name": name,
+                    "effort": pinned,
+                    "auto": has_efforts && pinned.is_none(),
+                });
             }
             if off && runs.is_none() && first.is_none() {
-                first = Some(match text.as_str().and_then(|t| t.strip_prefix("Full")) {
+                let txt = entry_state["text"].as_str().unwrap_or("");
+                first = Some(match txt.strip_prefix("Full") {
                     Some(until) => format!("{name} is full{until}"),
                     None => format!("{name} can't run"),
                 });
+                skipped = json!({"name": name, "reason": txt});
             }
-            entries.insert(format!("{agent}/{id}"), json!({"text": text, "off": off}));
+            entries.insert(format!("{agent}/{id}"), entry_state);
         }
-        let review = j["name"] == jobs::REVIEW;
         let runs = match (runs, first) {
-            (Some(_), _) if review => {
+            (Some(_), _) if is_review => {
                 "Runs the first not on the author's agent or of its company".into()
             }
             (Some(r), None) => format!("Runs {r}"),
@@ -116,7 +143,7 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
         };
         out.insert(
             str_of(j, "name").into(),
-            json!({"runs": runs, "entries": entries}),
+            json!({"runs": runs, "active": active, "skipped": skipped, "entries": entries}),
         );
     }
     out.into()

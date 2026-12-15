@@ -80,7 +80,7 @@ export function DiffView<T>(props: DiffViewProps<T>) {
 }
 
 /** The change's lines as text, while the engine loads. */
-export function PlainLines({ source, wrap }: { source: DiffSource; wrap: boolean }) {
+function PlainLines({ source, wrap }: { source: DiffSource; wrap: boolean }) {
   const lines =
     source.kind === "sides"
       ? source.after.replace(/\n$/, "").split("\n")

@@ -76,7 +76,17 @@ pub fn starts_agent(command: &str) -> Option<String> {
         .collect();
     started(
         command,
-        &|file, _| names.contains(&file.to_string()).then(|| file.into()),
+        &|file, words| {
+            if !names.contains(&file.to_string()) {
+                return None;
+            }
+            let rest: Vec<String> = words.collect();
+            let info_only = !rest.is_empty()
+                && rest
+                    .iter()
+                    .all(|w| matches!(w.as_str(), "--version" | "-V" | "--help" | "-h"));
+            (!info_only).then(|| file.into())
+        },
         0,
         false,
     )

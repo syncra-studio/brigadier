@@ -3,7 +3,8 @@ import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } fr
 import type { OpenKind } from "../components/composer/chip";
 import { openWorker } from "../workers/live";
 import type { ComposerFieldHandle } from "../components/composer/field";
-import { type Commands, type Mention, PlusMenu, type SlashCommand } from "../components/composer/menus";
+import { type Commands, type Mention, type SlashCommand } from "../components/composer/menus";
+import { PlusMenu } from "../components/composer/plus-menu";
 import { TOOL_COMMANDS } from "../components/composer/tools";
 import { viewImage } from "../components/image-viewer";
 import { showToast } from "../components/toast";
@@ -13,7 +14,7 @@ import { openAttachment, openFile, openTab, selectTab } from "../shell/tab-store
 import type { Runner } from "./composer";
 import { SETTINGS_PAGES, type SettingsPageId } from "../settings/pages";
 import { ROUTING_ROWS } from "../settings/routing";
-import { openSettings } from "../settings/shell";
+import { openSettings, openSettingsRoute } from "../settings/shell";
 import { HOME_DRAFT } from "./draft";
 import { type ListedCommand, listedCommand, typedChip } from "../../../shared/menus";
 import type { Draft } from "../components/composer/draft";
@@ -111,7 +112,7 @@ export const useListedCommands = (owner: string | undefined) => useSyncExternalS
 const toolPage = (id: string): [SettingsPageId, string?] | undefined =>
   (({ computer: ["computerUse"], browser: ["browser"], image: ["routing", ROUTING_ROWS.images.label], research: ["routing", ROUTING_ROWS.jobs.label], workers: ["routing", ROUTING_ROWS.jobs.label] }) as Record<string, [SettingsPageId, string?]>)[id];
 
-const pluginPage = (key: string) => void (location.hash = `#settings/plugins/${encodeURIComponent(key)}`);
+const pluginPage = (key: string) => openSettingsRoute(`plugins/${encodeURIComponent(key)}`);
 /** A name as the library keys it, as crates/core/src/library.rs `key_name`: `plugin:slack:slack` → `slack`, `my_db` → `my-db`. */
 const plainName = (name: string) =>
   Array.from(name.slice(name.lastIndexOf(":") + 1), (c) => (/[a-zA-Z0-9]/.test(c) ? c : "-"))

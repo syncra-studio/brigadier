@@ -1,6 +1,6 @@
 // The computer's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's
 // pages (settings/pages.ts) that mean something away from the computer, each a native page over the last, Back to it,
-// Done to leave; and each project's settings. Not here: Capabilities (phone pairing & plugins stay on the computer),
+// Done to leave; and each project's settings. Not here: Extensions (phone pairing & plugins stay on the computer),
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
@@ -87,7 +87,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
   const navigation = useNavigation();
   // iOS's band under the bar goes once the page's rows are on screen: react-native-screens hides a screen's edge effects
   // only on the scroll view it finds when they change, and in the commit that mounts the rows it doesn't find it yet [D87 D91].
-  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: EDGELESS } as object))), [navigation]);
+  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: { ...EDGELESS } } as object))), [navigation]);
   // Mount pages after initialization so they read only the selected computer's settings [D61].
   if (!ready) return null;
   return (
@@ -197,7 +197,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
         {Platform.OS === "ios" ? (
-          <Row label="Live Activities" line="Shows active sessions on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+          <Row label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
             <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
           </Row>
         ) : null}

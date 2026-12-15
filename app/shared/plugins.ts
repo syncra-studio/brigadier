@@ -58,10 +58,8 @@ export const PLUGINS_LINE = "What your agents can use, in every project or only 
 
 /** The page's groups, for Settings search; the page and its sidebar draw these words. */
 export const PLUGINS_ROWS = {
-  service: { label: "Services", description: "A service's MCP server and the skills that came with it" },
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
   server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
-  extension: { label: "Extensions", description: "Brigadier extensions: Voice, Computer use, Simulators, Phone Connections and your own" },
 } as const;
 
 export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {
@@ -71,22 +69,14 @@ export const STATUS: Record<Status, { label: string; variant: "success" | "warni
   off: { label: "Off", variant: "secondary" },
 };
 
-/** Where an item is on, as its tag: "Global", a project's name, "3 projects"; null when it's in none. */
-export function chipOf(value: { projects: { id: string; name: string }[] }, item: Item): string | null {
-  if ("all" in item.scope) return "Global";
-  const names = item.scope.projects.map((id) => value.projects.find((project) => project.id === id)?.name ?? id);
-  if (names.length === 0) return null;
-  return names.length === 1 ? names[0]! : `${names.length} projects`;
-}
-
 /** What removing one does, before it goes. */
 export function removeLine(item: Item): string {
-  if (item.kind === "server") return "Removes it from Brigadier's library. Sessions already running keep it until they end.";
+  if (item.kind === "server") return "Removes it from Brigadier's library. Chats already running keep it until they end.";
   const folders = item.folders ?? [];
   return [
     item.from
-      ? "It leaves Brigadier's list, the / menu and brigadier skill, and Brigadier stops giving it to new sessions. Agents already running keep it until they end."
-      : "It leaves Brigadier's list, the / menu and brigadier skill, its copy is deleted, and Brigadier stops giving it to new sessions.",
+      ? "It leaves Brigadier's list, the / menu and brigadier skill, and Brigadier stops giving it to new chats. Agents already running keep it until they end."
+      : "It leaves Brigadier's list, the / menu and brigadier skill, its copy is deleted, and Brigadier stops giving it to new chats.",
     folders.length > 0 && `Your own ${folders.length === 1 ? "folder stays" : "folders stay"}: ${folders.join(", ")}. An agent's own CLI may still find the skill there.`,
     "Add it again to bring it back.",
   ]

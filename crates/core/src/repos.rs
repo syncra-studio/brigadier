@@ -107,7 +107,7 @@ pub fn protected(home: &Path, path: &Path) -> bool {
 }
 
 /// When a repository was last worked in: its index's or HEAD's last change.
-fn used_ms(repo: &Path) -> u64 {
+pub(crate) fn used_ms(repo: &Path) -> u64 {
     let modified = |f: &str| {
         fs::metadata(repo.join(".git").join(f))
             .and_then(|m| m.modified())

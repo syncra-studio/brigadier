@@ -12,18 +12,14 @@ pub(in crate::sim) fn list(
     all: &[Device],
     rows: &[Value],
 ) -> String {
-    let title = |id: &str| -> String {
-        rows.iter()
-            .find(|r| r["id"] == id)
-            .and_then(|r| r["title"].as_str())
-            .unwrap_or(id)
-            .into()
-    };
     let held = |d: &Device| {
         let owner = holder::holder(&d.udid).or_else(|| holder::active_lease(data, &d.udid));
         match owner {
             Some(h) if h == me || h == chat => " · yours".to_string(),
-            Some(h) => format!(" · in use by \"{}\"", title(&h)),
+            Some(h) => format!(
+                " · in use by {}",
+                super::place::who(data, rows, me, chat, &h)
+            ),
             None => String::new(),
         }
     };
@@ -33,14 +29,18 @@ pub(in crate::sim) fn list(
                 "{} · {} · {}{} · {}",
                 d.name,
                 d.os,
-                if d.booted { "booted" } else { "shut down" },
+                match () {
+                    _ if d.booting || crate::sim::create::booting(&d.udid).is_some() => "booting",
+                    _ if d.booted => "booted",
+                    _ => "shut down",
+                },
                 held(d),
                 d.udid
             )
         })
         .collect();
     match lines.is_empty() {
-        true => "No simulators or emulators: Settings › Simulators installs them.".into(),
+        true => "No simulators or emulators: Extensions › Simulators installs them.".into(),
         false => lines.join("\n"),
     }
 }

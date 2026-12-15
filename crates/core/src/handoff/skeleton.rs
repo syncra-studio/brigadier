@@ -4,21 +4,20 @@
 //! Immutable Fact Bank (depth <= 1 archive) -> Historical Skeleton -> Recency (live state &
 //! workboard). `BRIGADIER_LEGACY_NOTE=1` restores the old summary-based note for drills.
 
-use super::records::key;
-use super::state::short;
+mod blocks;
+
+use self::blocks::{TurnBlock, blocks, clip, words};
 use super::text::{clock, head, tail};
 use super::{Past, board, note, state};
-use crate::archive::Entry;
 use crate::{Spec, fold::Fold};
 
-/// Section character budgets.
-const RULES: usize = 12_000;
-const FACT_BANK: usize = 16_000;
-const HISTORY: usize = 60_000;
-const RECOVERY_HISTORY: usize = 20_000;
-const LIVE: usize = 8_000;
-/// Short Q&A threshold for deterministic depth-1 archiving when history overflows `HISTORY`.
-const SHORT_FACT: usize = 300;
+/// Section character budgets: every message has one canonical home (no copying recent turns
+/// across sections), keeping the carried packet lean (~20-25k tokens even on long sessions).
+const RULES: usize = 10_000;
+const FACT_BANK: usize = 54_000;
+const HISTORY: usize = 18_000;
+const RECOVERY_HISTORY: usize = 12_000;
+const LIVE: usize = 6_000;
 
 /// Skeleton renewal is the default; `BRIGADIER_LEGACY_NOTE=1` opts back into the old summary note.
 pub fn on() -> bool {
@@ -33,223 +32,112 @@ pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
     }
 }
 
-/// `s` whole up to `max` characters, else its start and end around a pointer to it whole.
-fn clip(id: &str, e: &Entry, max: usize) -> String {
-    let s = e.text.trim_end();
-    let n = s.chars().count();
-    if n <= max {
-        return s.into();
-    }
-    let (a, b) = (max / 2, max / 4);
-    let end: String = s.chars().skip(n - b).collect();
-    let cut = n - a - b;
-    let at = &e.at;
-    format!(
-        "{}\n...[truncated {cut} chars; full: brigadier read {id}#{at}]...\n{end}",
-        head(s, a).trim_end_matches('…')
-    )
-}
-
-/// One-line deterministic receipt for a tool step or worker result (no raw tool output).
-fn receipt(id: &str, e: &Entry) -> String {
-    let first = e.text.lines().next().unwrap_or("");
-    let changed = match e.files.is_empty() {
-        true => String::new(),
-        false => format!(" (changed {})", e.files.join(", ")),
-    };
-    match e.from {
-        "error" => format!("- failed: {} [ref: {id}#{}]\n", head(first, 80), e.at),
-        "worker" => {
-            let summary: String = e
-                .text
-                .lines()
-                .filter(|l| {
-                    l.starts_with("Worker ")
-                        || l.starts_with("Checks:")
-                        || l.starts_with("Merged into ")
-                        || l.starts_with("Not checked:")
-                })
-                .take(3)
-                .map(|l| short(l, 160))
-                .collect::<Vec<_>>()
-                .join(" | ");
-            let summary = if summary.is_empty() {
-                short(first, 120)
-            } else {
-                summary
-            };
-            format!(
-                "- Worker {} reported: {} [ref: brigadier read {}]\n",
-                e.who, summary, e.who
-            )
-        }
-        _ if e.who.is_empty() => format!("- changed {} [ref: {id}#{}]\n", e.files.join(", "), e.at),
-        _ => format!(
-            "- {} {}{changed} [ref: {id}#{}]\n{}",
-            e.who,
-            head(first, 80),
-            e.at,
-            (e.out.lines().next()).map_or(String::new(), |l| format!("{l}\n"))
-        ),
+/// Section 1: authoritative primacy items not already verbatim in Sections 2–4: worker brief,
+/// opening user goal if it fell off Section 2, explicit `brigadier keep` lines, and card answers
+/// that Section 4's 8-answer user board doesn't carry.
+fn user_range(id: &str, p: &Past) -> String {
+    match (p.entries.first(), p.entries.last()) {
+        (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {} --user", a.at, b.at),
+        _ => format!("brigadier read {id} --user"),
     }
 }
 
-/// A rendered history chunk tied to its turn number and whether it holds a short Q&A fact.
-struct TurnBlock {
-    turn: usize,
-    text: String,
-    fact: Option<String>,
-}
-
-/// Renders the conversation as per-turn blocks, capturing short raw Q&A pairs for depth-1 overflow.
-fn blocks(id: &str, p: &Past) -> Vec<TurnBlock> {
-    let starts = super::pointers::conversations(p);
-    let stretch = |at: &str| {
-        (starts.iter())
-            .filter(|s| key(&s.0) <= key(at))
-            .count()
-            .max(1)
-    };
-    let (mut out, mut turn, mut on, mut lane) = (Vec::<TurnBlock>::new(), 0, 0, "");
-    let (mut cur, mut u_short, mut a_short) = (String::new(), None::<String>, Vec::<String>::new());
-    let flush = |out: &mut Vec<TurnBlock>,
-                 turn: usize,
-                 cur: &mut String,
-                 u_short: &mut Option<String>,
-                 a_short: &mut Vec<String>| {
-        if cur.is_empty() {
-            return;
-        }
-        let a = std::mem::take(a_short);
-        let a = (!a.is_empty()).then(|| head(&a.join(" | "), SHORT_FACT * 2));
-        let fact = match (u_short.take(), a) {
-            (Some(q), Some(a)) => Some(format!("- [T{turn}] Q: {q} | A: {a}\n")),
-            (None, Some(a)) => Some(format!("- [T{turn}] A: {a}\n")),
-            _ => None,
-        };
-        out.push(TurnBlock {
-            turn,
-            text: std::mem::take(cur),
-            fact,
-        });
-    };
-    let clean = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    for e in p.entries.iter().filter(|e| e.from != "summary") {
-        let said = matches!(e.from, "user" | "peer" | "worker");
-        if said || turn == 0 {
-            flush(&mut out, turn, &mut cur, &mut u_short, &mut a_short);
-            turn += 1;
-            lane = "";
-        }
-        let k = stretch(&e.at);
-        if k != on {
-            cur += &format!("\n--- Stretch {k} ---\n");
-            on = k;
-        }
-        let now = match e.from {
-            "user" => "User",
-            "peer" => "Session",
-            "agent" => "Assistant",
-            "worker" => "Worker",
-            _ => "Tools",
-        };
-        if now != lane || now != "Tools" {
-            cur += &format!("[Turn {turn} | {now}]\n");
-            lane = now;
-        }
-        if e.from == "user" && e.text.trim().chars().count() <= SHORT_FACT {
-            u_short = Some(clean(&e.text));
-        }
-        if e.from == "agent" && e.text.trim().chars().count() <= SHORT_FACT {
-            let line = clean(&e.text);
-            if !line.is_empty() && !a_short.contains(&line) {
-                a_short.push(line);
-            }
-        }
-        cur += &match e.from {
-            "user" | "peer" => format!("{}\n", clip(id, e, 8_000)),
-            "agent" => format!("{}\n", clip(id, e, 4_000)),
-            _ => receipt(id, e),
-        };
-    }
-    flush(&mut out, turn, &mut cur, &mut u_short, &mut a_short);
-    out
-}
-
-/// Section 1: worker brief (if any), user messages, and delivered card answers verbatim within `cap`.
-fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
+fn rules(spec: &Spec, p: &Past, pin_goal: bool, cap: usize) -> String {
     let id = spec.id.as_str();
     let mut out = String::from("\n=== 1. USER RULES & CORRECTIONS (AUTHORITATIVE) ===\n");
+    let mut left = cap;
+    let mut add = |s: &str| {
+        if s.len() <= left {
+            left -= s.len();
+            out += s;
+            true
+        } else {
+            false
+        }
+    };
     if let Some(b) = note::brief(spec) {
-        out += &format!(
+        let s = format!(
             "Your brief from your lead, verbatim:\n{}\n",
             head(&b, (cap / 2).max(512))
         );
+        add(&s);
     }
-    // Chronologically merge user messages and delivered question-card answers (`p.answers`).
-    let mut items: Vec<((u8, u64), String)> = p
-        .entries
-        .iter()
-        .filter(|e| e.from == "user")
-        .map(|e| {
-            (
-                key(&e.at),
-                format!("- [{id}#{}] {}\n", e.at, clip(id, e, 8_000)),
-            )
-        })
-        .collect();
-    for (at, text, by, ord) in &p.answers {
-        let who = match by.is_empty() {
-            true => String::new(),
-            false => format!(" from {by}"),
-        };
-        items.push((
-            *ord,
-            format!("- [{id}#{at} answer{who}] {}\n", head(text.trim(), 8_000)),
+    if pin_goal && let Some(e) = p.entries.iter().find(|e| e.from == "user") {
+        let max = (cap / 2).clamp(512, 4_000);
+        add(&format!(
+            "- [{id}#{} goal] {}\n",
+            e.at,
+            clip(id, e, &words(&spec.dir, e), max)
         ));
     }
-    items.sort_by_key(|(ord, _)| *ord);
-    let (mut kept, mut left) = (vec![], cap);
-    for (_, line) in items.into_iter().rev() {
+    for l in crate::keeps::list(&spec.dir) {
+        let t = if l.ts == 0 {
+            String::new()
+        } else {
+            format!(" {}", clock(l.ts, p.end))
+        };
+        if !add(&format!("- [kept{t}] {}\n", l.text.trim())) {
+            break;
+        }
+    }
+    // Section 4's board lists the newest 8 user card answers; carry older user answers and all
+    // non-user answers (Overnight, lead, reviewer) here so none are duplicated or lost.
+    let mut board = vec![];
+    for a in p.answers.iter().rev().filter(|a| a.2.is_empty()).take(8) {
+        board.push(a.0.as_str());
+    }
+    let mut extra = vec![];
+    for (at, text, by, ord) in &p.answers {
+        if !by.is_empty() || !board.contains(&at.as_str()) {
+            let who = if by.is_empty() {
+                String::new()
+            } else {
+                format!(" from {by}")
+            };
+            extra.push((
+                *ord,
+                format!("- [{id}#{at} answer{who}] {}\n", head(text.trim(), 1_000)),
+            ));
+        }
+    }
+    extra.sort_by_key(|(ord, _)| *ord);
+    let mut kept = vec![];
+    for (_, line) in extra.into_iter().rev() {
         if line.len() > left {
             out += &format!(
-                "(older user instructions omitted — before acting, run `brigadier read {id} --user` to read the original goal and any constraints needed for your next step)\n"
+                "(older instructions omitted — run `{}` oldest first)\n",
+                user_range(id, p)
             );
             break;
         }
         left -= line.len();
         kept.push(line);
     }
-    out + &kept.into_iter().rev().collect::<String>()
+    for line in kept.into_iter().rev() {
+        out += &line;
+    }
+    if left == cap {
+        out += "(all user messages are in Sections 2–3 below)\n";
+    }
+    out
 }
 
-/// Section 2: explicit kept lines plus deterministic depth-1 short Q&A facts from spilled turns.
-fn fact_bank(spec: &Spec, p: &Past, spilled: &[TurnBlock], cap: usize) -> String {
-    let mut lines: Vec<String> = crate::keeps::list(&spec.dir)
-        .into_iter()
-        .map(|l| match l.ts {
-            0 => format!("- [kept] {}\n", l.text.trim()),
-            ts => format!("- [kept {}] {}\n", clock(ts, p.end), l.text.trim()),
-        })
-        .collect();
-    for b in spilled {
-        if let Some(f) = &b.fact {
-            lines.push(f.clone());
-        }
-    }
+/// Section 2: deterministic depth-1 archive of turns spilled from Section 3, newest first.
+/// Returns `(rendered, dropped_oldest)` so Section 1 pins the opening goal if the bank overflowed.
+fn fact_bank(spilled: &[TurnBlock], cap: usize) -> (String, bool) {
     let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
-    if lines.is_empty() || cap == 0 {
-        return out + "Empty.\n";
+    let total = spilled.iter().filter(|b| b.fact.is_some()).count();
+    let mut left = cap;
+    let mut facts: Vec<&str> = (spilled.iter().rev())
+        .filter_map(|b| b.fact.as_deref())
+        .take_while(|l| (l.len() <= left).then(|| left -= l.len()).is_some())
+        .collect();
+    let dropped = facts.len() < total;
+    facts.reverse();
+    if facts.is_empty() {
+        return (out + "Empty.\n", dropped);
     }
-    let (mut kept, mut left) = (vec![], cap);
-    for l in lines.into_iter().rev() {
-        if l.len() > left {
-            break;
-        }
-        left -= l.len();
-        kept.push(l);
-    }
-    out + &kept.into_iter().rev().collect::<String>()
+    (out + &facts.concat(), dropped)
 }
 
 /// Metadata describing why a renewal/switch/fork hand-off is being built.
@@ -287,7 +175,7 @@ fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> Strin
     body += &note::workers(spec, f, p).0;
     body += &board::section(spec, f, p);
     body += &super::todo(f, p);
-    let (work, others, branch) = state::work(spec, p, ctx.was);
+    let (work, others, branch) = state::work(spec, p, ctx.was, false);
     if !work.is_empty() || !others.is_empty() {
         body += &format!("\n## The work\n{work}{others}");
     }
@@ -304,18 +192,16 @@ fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> Strin
     let step = if ctx.why.is_empty() {
         String::new()
     } else {
-        format!(
-            "{}\n",
-            super::step::next(
-                &spec.id,
-                p,
-                ctx.why,
-                ctx.last,
-                &branch,
-                ctx.pending,
-                ctx.ahead
-            )
-        )
+        let s = super::step::next(
+            &spec.id,
+            p,
+            ctx.why,
+            ctx.last,
+            &branch,
+            ctx.pending,
+            ctx.ahead,
+        );
+        format!("{s}\n")
     };
     tail_block += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
     let body_cap = cap.saturating_sub(tail_block.len()).max(512);
@@ -374,13 +260,18 @@ fn render(
         );
     }
     let (spilled, recent) = split_history(all, hist_cap);
-    out += &rules(spec, p, rules_cap);
-    out += &fact_bank(spec, p, spilled, bank_cap);
+    let (bank, dropped) = fact_bank(spilled, bank_cap);
+    out += &rules(spec, p, dropped, rules_cap);
+    out += &bank;
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if !spilled.is_empty() {
         let last_spilled = spilled.last().map_or(0, |b| b.turn);
+        let range = match (p.entries.first(), p.entries.last()) {
+            (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {}", a.at, b.at),
+            _ => format!("brigadier read {id} --last 1000"),
+        };
         out += &format!(
-            "(turns 1–{last_spilled} archived to Fact Bank above; full log: `brigadier read {id} --last 1000`)\n"
+            "(turns 1–{last_spilled} archived to Fact Bank above; full log oldest first: `{range}`)\n"
         );
     }
     out += &recent;
@@ -395,19 +286,21 @@ fn render(
 pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: usize) -> String {
     let id = spec.id.as_str();
     let minimal = || {
-        let mut s = format!(
-            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `brigadier read {id} --user` for full history and rules.]",
-            reason(ctx.why, ctx.from)
-        );
-        if !ctx.pending.is_empty() && !ctx.ahead {
-            s += "\n\n=== CURRENT INPUT ===";
-        }
-        s
+        let tail = if !ctx.pending.is_empty() && !ctx.ahead {
+            "\n\n=== CURRENT INPUT ==="
+        } else {
+            ""
+        };
+        format!(
+            "[Session {id}: {}. Context room is tight — run `brigadier read {id} --note` and `{}` for full history and rules.]{tail}",
+            reason(ctx.why, ctx.from),
+            user_range(id, p)
+        )
     };
     if room == 0 {
         return minimal();
     }
-    let all = blocks(id, p);
+    let all = blocks(spec, p);
     let mut caps = (RULES, FACT_BANK, HISTORY, LIVE);
     let mut out = render(spec, f, p, &all, ctx, caps);
     // Fit to the destination model's token room: trim history -> fact bank -> rules -> live body.
@@ -416,17 +309,13 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
         if used <= room {
             return out;
         }
-        let excess_chars = (used - room).saturating_mul(3).max(1_024);
-        if caps.2 > 0 {
-            caps.2 = caps.2.saturating_sub(excess_chars);
-        } else if caps.1 > 0 {
-            caps.1 = caps.1.saturating_sub(excess_chars);
-        } else if caps.0 > 0 {
-            caps.0 = caps.0.saturating_sub(excess_chars);
-        } else if caps.3 > 512 {
-            caps.3 = caps.3.saturating_sub(excess_chars).max(512);
-        } else {
-            break;
+        let over = (used - room).saturating_mul(3).max(1_024);
+        match caps {
+            (_, _, h, _) if h > 0 => caps.2 = h.saturating_sub(over),
+            (_, b, _, _) if b > 0 => caps.1 = b.saturating_sub(over),
+            (r, _, _, _) if r > 0 => caps.0 = r.saturating_sub(over),
+            (_, _, _, l) if l > 512 => caps.3 = l.saturating_sub(over).max(512),
+            _ => break,
         }
         out = render(spec, f, p, &all, ctx, caps);
     }
@@ -440,11 +329,8 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
 /// Emergency post-compaction recovery block: never reads any CLI's compaction summary text.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let id = spec.id.as_str();
-    let all = blocks(id, p);
+    let all = blocks(spec, p);
     let (spilled, recent) = split_history(&all, RECOVERY_HISTORY);
-    let mut out = format!(
-        "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n"
-    );
     let ctx = Context {
         why: "",
         from: "",
@@ -453,10 +339,10 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
         ahead: false,
         was: None,
     };
-    out += &rules(spec, p, RULES);
-    out += &fact_bank(spec, p, spilled, FACT_BANK);
-    out += "\n=== 3. RECENT CONVERSATION SKELETON ===\n";
-    out += &recent;
-    out += &live(spec, f, p, &ctx, LIVE);
-    out
+    let (bank, dropped) = fact_bank(spilled, FACT_BANK);
+    format!(
+        "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n{}{bank}\n=== 3. RECENT CONVERSATION SKELETON ===\n{recent}{}",
+        rules(spec, p, dropped, RULES),
+        live(spec, f, p, &ctx, LIVE)
+    )
 }

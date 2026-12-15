@@ -193,7 +193,8 @@ pub fn handle(method: &str, p: &Value) -> Result<Value, String> {
 /// stirred since its begin [D40].
 pub fn held(rpc: &Value) -> bool {
     rpc["method"] == "tools/call"
-        && ["click", "type_text"].contains(&rpc["params"]["name"].as_str().unwrap_or(""))
+        && ["click", "type_text", "set_value", "scroll"]
+            .contains(&rpc["params"]["name"].as_str().unwrap_or(""))
         && actions::stirred()
 }
 

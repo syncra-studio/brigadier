@@ -30,7 +30,7 @@ export function GitPage() {
 const AUTOSAVE_MS = 800;
 
 /** Git, the old app's page [D1224, D2004], now Configuration's last sections: Write with, the commit and pull request styles, co-author lines, the branch prefix. */
-export function GitSections() {
+function GitSections() {
   const settings = useSettings().value;
   const commitRules = useSave();
   const omit = useSave();
@@ -190,7 +190,7 @@ function WriterRow() {
   const value: ModelChoice | null = saved && { provider: saved.backend, model: saved.model, effort: null };
   const name = saved ? (groups?.find((group) => group.provider === saved.backend)?.models.find((model) => model.id === saved.model)?.name ?? saved.model) : groups ? "No models yet" : "";
   return (
-    <SettingsRow label={GIT_ROWS.writer.label} description={gone ? "Not available now, so the session's own agent writes them on its light model" : GIT_ROWS.writer.description} error={error}>
+    <SettingsRow label={GIT_ROWS.writer.label} description={gone ? "Not available now, so the chat's own agent writes them on its light model" : GIT_ROWS.writer.description} error={error}>
       {usable.length > 0 && value ? (
         <ModelPicker
           groups={usable}

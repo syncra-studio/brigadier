@@ -28,19 +28,22 @@ export const userComposing = (): boolean => composingElement !== null && composi
 /** Holds the user's focus through an input to `page`; the answer puts it back. A window's page (null) isn't in this one. */
 export function guardFocus(page: HTMLElement | null, giveBack: () => void): () => void {
   if (!page) return () => {};
-  if (inFlight === 0) userElement = document.activeElement;
+  const previous = inFlight === 0 ? document.activeElement : (document.activeElement && document.activeElement !== page ? document.activeElement : userElement);
+  userElement = previous;
   inFlight += 1;
-  const previous = userElement;
+  let released = false;
   const restore = () => {
-    if (document.activeElement !== page) return;
+    if (document.activeElement !== page && document.hasFocus()) return;
     if (previous instanceof HTMLElement && previous !== page && previous !== document.body && previous.isConnected) previous.focus({ preventScroll: true });
     else giveBack();
   };
   return () => {
+    if (released) return;
+    released = true;
     restore();
     setTimeout(() => {
       restore();
-      inFlight -= 1;
+      inFlight = Math.max(0, inFlight - 1);
       if (inFlight === 0) userElement = null;
     }, LATE_FOCUS_RECHECK_MS);
   };

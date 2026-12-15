@@ -10,6 +10,15 @@ final class SimRegistry {
     static let shared = SimRegistry()
     private let lock = NSLock()
     private var views: [String: WeakSimView] = [:]
+    private struct BufferedFrame {
+        let codec: String
+        let b64: String
+        let rot: Int
+        let turn: Int
+        let at: TimeInterval
+    }
+    /// Short-lived buffer for initial IDR/SPS/PPS frames arriving before `<SimView>` mounts.
+    private var buffered: [String: [BufferedFrame]] = [:]
 
     private final class WeakSimView {
         weak var value: SimView?
@@ -18,7 +27,14 @@ final class SimRegistry {
 
     func register(_ watch: String, view: SimView) {
         guard !watch.isEmpty else { return }
-        lock.withLock { views[watch] = WeakSimView(view) }
+        let queued: [BufferedFrame] = lock.withLock {
+            views[watch] = WeakSimView(view)
+            return buffered.removeValue(forKey: watch) ?? []
+        }
+        let now = Date().timeIntervalSince1970
+        for frame in queued where now - frame.at < 3.0 {
+            view.enqueueBase64(codec: frame.codec, b64: frame.b64, rot: frame.rot, turn: frame.turn)
+        }
     }
 
     func unregister(_ watch: String, view: SimView) {
@@ -28,13 +44,23 @@ final class SimRegistry {
         }
     }
 
-    func push(watch: String, codec: String, data: Data, rot: Int, turn: Int) {
-        let target = lock.withLock { views[watch]?.value }
-        target?.enqueue(codec: codec, data: data, rot: rot, turn: turn)
+    func pushBase64(watch: String, codec: String, b64: String, rot: Int, turn: Int) {
+        let target: SimView? = lock.withLock {
+            if let v = views[watch]?.value { return v }
+            var list = buffered[watch] ?? []
+            if list.count >= 8 { list.removeFirst(list.count - 7) }
+            list.append(BufferedFrame(codec: codec, b64: b64, rot: rot, turn: turn, at: Date().timeIntervalSince1970))
+            buffered[watch] = list
+            return nil
+        }
+        target?.enqueueBase64(codec: codec, b64: b64, rot: rot, turn: turn)
     }
 
     func reset(watch: String) {
-        let target = lock.withLock { views[watch]?.value }
+        let target = lock.withLock {
+            buffered.removeValue(forKey: watch)
+            return views[watch]?.value
+        }
         target?.resetDecoder()
     }
 }
@@ -52,6 +78,7 @@ final class SimView: ExpoView {
     private let displayLayer = AVSampleBufferDisplayLayer()
     private let pngView = UIImageView()
     private let decodeQueue = DispatchQueue(label: "sh.brigadier.sim.decode", qos: .userInteractive)
+    private let keyframeLock = NSLock()
     private var formatDesc: CMVideoFormatDescription?
     private var lastSps: Data?
     private var lastPps: Data?
@@ -77,11 +104,30 @@ final class SimView: ExpoView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        applyTransformAndBounds(turns: currentTurns)
+    }
+
+    /// Applies rotation via `bounds` + `position`/`center` (never setting `.frame` under a non-identity transform).
+    private func applyTransformAndBounds(turns: Int) {
+        let angle = -CGFloat(turns) * (.pi / 2)
+        let swapped = turns % 2 != 0
+        let contentBounds = CGRect(
+            x: 0,
+            y: 0,
+            width: swapped ? bounds.height : bounds.width,
+            height: swapped ? bounds.width : bounds.height
+        )
+        let mid = CGPoint(x: bounds.midX, y: bounds.midY)
+        let transform = CGAffineTransform(rotationAngle: angle)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        displayLayer.frame = bounds
+        displayLayer.setAffineTransform(transform)
+        displayLayer.bounds = contentBounds
+        displayLayer.position = mid
         CATransaction.commit()
-        pngView.frame = bounds
+        pngView.transform = transform
+        pngView.bounds = contentBounds
+        pngView.center = mid
     }
 
     func resetDecoder() {
@@ -90,40 +136,36 @@ final class SimView: ExpoView {
             self.formatDesc = nil
             self.lastSps = nil
             self.lastPps = nil
+            self.currentTurns = 0
             DispatchQueue.main.async {
                 self.displayLayer.flushAndRemoveImage()
                 self.pngView.image = nil
                 self.pngView.isHidden = true
+                self.applyTransformAndBounds(turns: 0)
             }
         }
     }
 
-    func enqueue(codec: String, data: Data, rot: Int, turn: Int) {
-        let totalTurns = ((rot + turn) % 4 + 4) % 4
-        if totalTurns != currentTurns {
-            currentTurns = totalTurns
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                let angle = -CGFloat(totalTurns) * (.pi / 2)
-                self.displayLayer.setAffineTransform(CGAffineTransform(rotationAngle: angle))
-                self.pngView.transform = CGAffineTransform(rotationAngle: angle)
-                self.displayLayer.frame = self.bounds
-                self.pngView.frame = self.bounds
-            }
-        }
-
-        if codec == "png" {
-            guard let img = UIImage(data: data) else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.pngView.isHidden = false
-                self.pngView.image = img
-            }
-            return
-        }
-
+    func enqueueBase64(codec: String, b64: String, rot: Int, turn: Int) {
         decodeQueue.async { [weak self] in
-            self?.decodeAnnexB(data)
+            guard let self, let data = Data(base64Encoded: b64) else { return }
+            let totalTurns = ((rot + turn) % 4 + 4) % 4
+            if totalTurns != self.currentTurns {
+                self.currentTurns = totalTurns
+                DispatchQueue.main.async { [weak self] in
+                    self?.applyTransformAndBounds(turns: totalTurns)
+                }
+            }
+            if codec == "png" {
+                guard let img = UIImage(data: data) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.pngView.isHidden = false
+                    self.pngView.image = img
+                }
+                return
+            }
+            self.decodeAnnexB(data)
         }
     }
 
@@ -132,26 +174,33 @@ final class SimView: ExpoView {
         let nals = Self.splitAnnexB(data)
         guard !nals.isEmpty else { return }
 
-        var sps: Data?
-        var pps: Data?
+        var spsChanged = false
+        var ppsChanged = false
+        var isIdr = false
         var slices: [Data] = []
 
         for nal in nals {
             guard let first = nal.first else { continue }
             let nalType = first & 0x1F
             switch nalType {
-            case 7: sps = nal
-            case 8: pps = nal
-            case 1...5: slices.append(nal)
+            case 7:
+                if nal != lastSps { lastSps = nal; spsChanged = true }
+            case 8:
+                if nal != lastPps { lastPps = nal; ppsChanged = true }
+            case 5:
+                isIdr = true
+                slices.append(nal)
+            case 1...4:
+                slices.append(nal)
             default: break
             }
         }
 
-        if let sps, let pps, (sps != lastSps || pps != lastPps || formatDesc == nil) {
+        var resetDecoderBefore = false
+        if let sps = lastSps, let pps = lastPps, (spsChanged || ppsChanged || formatDesc == nil) {
             if let desc = Self.makeFormatDescription(sps: sps, pps: pps) {
+                resetDecoderBefore = formatDesc != nil && (spsChanged || ppsChanged)
                 formatDesc = desc
-                lastSps = sps
-                lastPps = pps
             }
         }
 
@@ -214,15 +263,30 @@ final class SimView: ExpoView {
                 Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
             )
+            if resetDecoderBefore {
+                CFDictionarySetValue(
+                    dict,
+                    Unmanaged.passUnretained(kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding).toOpaque(),
+                    Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
+                )
+            }
         }
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.pngView.isHidden = true
-            if self.displayLayer.status == .failed {
+            let needsFlush: Bool
+            if #available(iOS 17.4, *) {
+                needsFlush = self.displayLayer.status == .failed || self.displayLayer.requiresFlushToResumeDecoding
+            } else {
+                needsFlush = self.displayLayer.status == .failed
+            }
+            if needsFlush {
                 self.displayLayer.flush()
-                self.requestKeyframeIfNeeded()
-                return
+                if !isIdr {
+                    self.requestKeyframeIfNeeded()
+                    return
+                }
             }
             self.displayLayer.enqueue(sampleBuffer)
         }
@@ -230,8 +294,12 @@ final class SimView: ExpoView {
 
     private func requestKeyframeIfNeeded() {
         let now = Date().timeIntervalSince1970
-        guard now - askedKeyframeAt > 0.5 else { return }
-        askedKeyframeAt = now
+        let shouldAsk = keyframeLock.withLock { () -> Bool in
+            guard now - askedKeyframeAt > 0.5 else { return false }
+            askedKeyframeAt = now
+            return true
+        }
+        guard shouldAsk else { return }
         DispatchQueue.main.async { [weak self] in
             self?.onNeedKeyframe([:])
         }

@@ -235,18 +235,25 @@ fn read_if(
     Ok(Some(s))
 }
 
+/// No app and nothing to read: the Home screen, whose icons the simulator doesn't expose.
+const HOME: &str = "(no elements: the Home screen's icons can't be read. Start an app with `brigadier sim launch <bundle id|package>` or `brigadier sim open <url>`; if one is still opening, snapshot again)\n";
+
 /// The whole screen as the agent reads it.
 pub(super) fn shown(device: &str, s: &Screen) -> String {
     shown_with_ids(device, s, false)
 }
 
 fn shown_with_ids(device: &str, s: &Screen, ids: bool) -> String {
+    // iOS names no app for the Home screen or a SpringBoard prompt (its label is blank or a space);
+    // only a prompt has words of its own.
+    let blank = s.app.trim().is_empty();
+    let home = blank && !s.items.iter().any(|(_, e)| e.role == "StaticText");
     let mut out = format!(
         "{device} · {}\n",
-        if s.app.is_empty() {
-            "no app in front"
-        } else {
-            &s.app
+        match blank {
+            true if home => "the Home screen (no app in front)",
+            true => "a system prompt (no app in front)",
+            false => &s.app,
         }
     );
     for (r, e) in &s.items {
@@ -256,7 +263,11 @@ fn shown_with_ids(device: &str, s: &Screen, ids: bool) -> String {
         }
         out.push('\n');
     }
-    if s.items.is_empty() {
+    if home && s.items.is_empty() {
+        out += HOME;
+    } else if home {
+        out += "(the Home screen: tap an app's icon, or start one with `brigadier sim launch <bundle id|package>` or `brigadier sim open <url>`)\n";
+    } else if s.items.is_empty() {
         out += "(no elements: the app may still be starting; snapshot again)\n";
     }
     if s.keyboard {
@@ -328,7 +339,8 @@ pub(super) fn snapshot(
         scrollable: s.scrollable,
     };
     let mut out = shown_with_ids(device, &filtered, ids);
-    if filtered.items.is_empty() {
+    if filtered.items.is_empty() && !s.items.is_empty() {
+        out = out.replace(HOME.trim_end(), "(no elements match this snapshot filter)");
         out = out.replace(
             "(no elements: the app may still be starting; snapshot again)",
             "(no elements match this snapshot filter)",
@@ -353,7 +365,7 @@ pub(super) fn diff(a: &Screen, b: &Screen) -> String {
         lines.push(format!(
             "now in {}",
             if b.app.trim().is_empty() {
-                "no app"
+                "no app (the Home screen or a system prompt)"
             } else {
                 &b.app
             }
@@ -362,7 +374,8 @@ pub(super) fn diff(a: &Screen, b: &Screen) -> String {
     for (r, e) in &b.items {
         match a.get(*r) {
             None => lines.push(format!("+ e{r} {}", e.line())),
-            Some(was) if was != e => {
+            // What the agent reads: a frame's sub-point size alone would print the same line twice.
+            Some(was) if was.line() != e.line() => {
                 lines.push(format!("~ e{r} {} (was {})", e.line(), was.line()))
             }
             _ => {}

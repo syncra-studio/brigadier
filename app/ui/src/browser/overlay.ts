@@ -13,6 +13,7 @@
 import { useSyncExternalStore } from "react";
 
 import { tabAnywhere, tabsOf } from "../shell/tab-store";
+import { onHoleSync, surfaceCorners } from "./hole";
 import type { BrowserBounds } from "./layer";
 
 type Overlay = {
@@ -76,6 +77,9 @@ export function installAgentOverlays(): void {
   layer = document.createElement("div");
   layer.id = "brigadier-agent-layer";
   document.getElementById("brigadier-tab-layer")?.after(layer);
+  onHoleSync(() => {
+    for (const overlay of overlays.values()) placeFrame(overlay);
+  });
   // The keyboard can't reach a page under a shield by Tab or by anything else in the app: the shield takes it.
   document.addEventListener("focusin", (event) => {
     if (!(event.target instanceof HTMLElement) || event.target.tagName !== "WEBVIEW") return;
@@ -98,7 +102,19 @@ function placeFrame({ frame, placed }: Overlay): void {
   frame.dataset.top = String(placed.y);
   frame.dataset.width = String(placed.width);
   frame.dataset.height = String(placed.height);
+  const { tl, tr, br, bl } = surfaceCorners(placed);
+  frame.dataset.tl = String(tl);
+  frame.dataset.tr = String(tr);
+  frame.dataset.br = String(br);
+  frame.dataset.bl = String(bl);
 }
+
+const syncGroupColor = (id: string, element: HTMLElement) => {
+  const found = tabAnywhere(id);
+  const color = found?.tab.driver ? tabsOf(found.owner).groups[found.tab.driver]?.color : undefined;
+  if (color) element.dataset.groupColor = color;
+  else delete element.dataset.groupColor;
+};
 
 /** A driven tab's overlay: `onUsed` hears Take over, `onStop` Stop, `onWheel` the user's scrolling. */
 export function raiseShield(id: string, page: HTMLElement, bounds: BrowserBounds | null, onUsed: () => void, onWheel: Overlay["onWheel"], onStop: () => void): void {
@@ -114,7 +130,7 @@ export function raiseShield(id: string, page: HTMLElement, bounds: BrowserBounds
     overlay = { frame, pill, cursor: null, name: null, at: null, placed: bounds, shielded: false, onUsed, onWheel, onStop };
     overlays.set(id, overlay);
     const own = overlay;
-    // The user's click or key on the page doesn't reach it: the pill's Take over shows, one more press away.
+    // The user's click or key on the page doesn't reach it: pulses and focuses the pill's Take over button.
     const take = (event: Event) => {
       if (!own.shielded || pill.contains(event.target as Node)) return;
       event.preventDefault();
@@ -132,6 +148,7 @@ export function raiseShield(id: string, page: HTMLElement, bounds: BrowserBounds
     layer?.append(frame);
     changed();
   }
+  syncGroupColor(id, overlay.frame);
   overlay.onUsed = onUsed;
   overlay.onWheel = onWheel;
   overlay.onStop = onStop;
@@ -145,16 +162,17 @@ export function raiseShield(id: string, page: HTMLElement, bounds: BrowserBounds
 
 /**
  * The shield goes and the cursor with it: the tab is the user's now, or no one drives it. When the agent lets go,
- * `fade` keeps a still copy of the pill and the glow fading out for half a second, as Chrome's [D909].
+ * `fade` keeps a still copy of the pill and the glow fading out briefly, never intercepting clicks [D909].
  */
 export function dropOverlay(id: string, fade = false): void {
   const overlay = overlays.get(id);
+  doings.delete(id);
   if (!overlay) return;
   if (fade && overlay.frame.hasAttribute("data-shown") && !stillMotion()) {
     const ghost = overlay.frame.cloneNode(true) as HTMLDivElement;
     ghost.toggleAttribute("data-fading", true);
     overlay.frame.after(ghost);
-    setTimeout(() => ghost.remove(), 500);
+    setTimeout(() => ghost.remove(), 380);
   }
   overlay.frame.remove();
   overlays.delete(id);

@@ -1,3 +1,4 @@
+import AVFoundation
 import ExpoModulesCore
 import Network
 import WebKit
@@ -49,12 +50,18 @@ public class SiteModule: Module {
 @available(iOS 17.0, *)
 enum Stores {
     private static var all: [String: WKWebsiteDataStore] = [:]
+    private static var order: [String] = []
     private static var port: UInt16 = 0
 
     static func of(_ session: String) -> WKWebsiteDataStore {
         if let store = all[session] { return store }
         let store = WKWebsiteDataStore.nonPersistent()
         all[session] = store
+        order.append(session)
+        while order.count > 16 {
+            let old = order.removeFirst()
+            all.removeValue(forKey: old)
+        }
         aim(store)
         return store
     }
@@ -128,15 +135,20 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func show() {
+        Self.ensurePlaybackAudio()
         if web == nil {
             let config = WKWebViewConfiguration()
             if #available(iOS 17.0, *), html.isEmpty { config.websiteDataStore = Stores.of(session) } else { config.websiteDataStore = .nonPersistent() }
+            config.allowsInlineMediaPlayback = true
+            config.mediaTypesRequiringUserActionForPlayback = []
             if desktop { config.userContentController.addUserScript(Self.wide) }
             let web = WKWebView(frame: bounds, configuration: config)
             web.navigationDelegate = self
             web.uiDelegate = self
             web.allowsBackForwardNavigationGestures = true
+            #if DEBUG
             web.isInspectable = true
+            #endif
             addSubview(web)
             self.web = web
         }
@@ -183,9 +195,20 @@ class SiteView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     /// The page's viewport as the Mac's frame: 1280 wide, whatever it asks for.
     static let wide = WKUserScript(source: "(function(){var d=document,m=d.querySelector('meta[name=viewport]');if(!m){m=d.createElement('meta');m.name='viewport';(d.head||d.documentElement).appendChild(m)}m.content='width=1280'})()", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
 
+    /// Ensures WebKit <audio>, <video>, and Web Audio play through iPhone speakers even if the mute switch is on or after dictation.
+    private static func ensurePlaybackAudio() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            if session.category != .playback {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            }
+            try session.setActive(true)
+        } catch {}
+    }
+
     /// The Mac's CSP for a one-file page (main/browser/mockupCheck.ts), first in its head.
     static func sealed(_ html: String) -> String {
-        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'\">"
+        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'\">"
         guard let head = html.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) else { return csp + html }
         var page = html
         page.insert(contentsOf: csp, at: head.upperBound)

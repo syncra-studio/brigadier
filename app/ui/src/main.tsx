@@ -1,6 +1,6 @@
+import { newWindow, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -15,21 +15,27 @@ import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
-import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
+import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
-import { PrTabs } from "./pull-requests/tabs";
-import { NotesNav } from "./notes/nav";
-import { notesPageOf, type OpenNote } from "./notes/route";
-import { Chat, Key } from "./icons";
+import { notesPageOf } from "./notes/route";
+import { openScheduled, scheduledPageOf } from "./scheduled/route";
+import { morningPageOf } from "./overnight/route";
+import { useScheduledFromRust } from "./scheduled/store";
+import { matches } from "./shortcuts";
+import { Chat } from "./icons";
 import { EmptyState } from "./components/empty-state";
+import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
-import { GlobalSearch } from "./palette/palette";
-import { AddProjectHost } from "./projects/add-project";
-import { listenToMenu } from "./projects/store";
-import { FeedbackDialog } from "./feedback/dialog";
+import { endLaunchScreen, Splash } from "./splash";
+import { closeSearch, GlobalSearch } from "./palette/palette";
+import { ExtensionsSheet } from "./settings/plugins-sheet";
+import { AddProjectSheet } from "./projects/sheet";
+import { landing, listenToMenu } from "./projects/adding";
+import { setShowProject } from "./projects/store";
+import { FeedbackBar } from "./feedback/bar";
 import { FolderDrop } from "./shell/folder-drop";
-import { useAllProjects, useProjects } from "./projects/projects";
+import { keepInSidebar, useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
@@ -49,12 +55,15 @@ import { FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { CapabilitiesNav } from "./settings/plugins-nav";
-import { listenToSettingsKeys, SettingsNav, SettingsView, settingsPageOf } from "./settings/shell";
+import { appPlace, inSettingsWindow, listenToSettingsKeys, SettingsWindow } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { Strip } from "./sidebar/strip";
+import { tintOf } from "./sidebar/row";
+import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
+import { draftSpace, heldIntensity, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
+import { INBOX } from "./sidebar/space";
+import { Library, useLibrary } from "./sidebar/library";
 import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
@@ -64,10 +73,12 @@ import { installLinks } from "./browser/links";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const PrInbox = lazy(() => import("./pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
+const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default: m.PrCards })));
 const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
+const ScheduledPage = lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage })));
+const MorningPage = lazy(() => import("./overnight/morning-page").then((m) => ({ default: m.MorningPage })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
@@ -77,26 +88,45 @@ const onHash = (listener: () => void) => {
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-// The screen that was open comes back when the app reopens; Accounts is Settings › Providers now [D2004, D2054].
-if (!window.location.hash) window.location.hash = localStorage.getItem("route") ?? "";
-if (window.location.hash === "#accounts" || window.location.hash === "#settings/accounts") window.location.hash = "#settings/providers";
+// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and Settings is a
+// window of its own, so the main window never opens on either.
+if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
+if (window.location.hash === "#accounts" || (!inSettingsWindow && window.location.hash.startsWith("#settings"))) window.location.hash = "";
 // A project's settings were a page; they're a dialog now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
-// Settings isn't kept: it reopens on what it was opened from, as the old app's lastSelection had it.
+// The Settings window's routes aren't the main window's to reopen on.
 window.addEventListener("hashchange", () => window.location.hash.startsWith("#settings") || localStorage.setItem("route", window.location.hash));
 
 function App() {
   const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
-  // Where it started: a page entered while it loads is told from one it launched on.
-  const [launched] = useState(hash);
-  const open = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
+  // Pull Requests, Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
+  const onSheet = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null;
+  const under = onSheet ? appPlace() : hash;
+  const open = under.startsWith("#thread/") ? decodeURIComponent(under.slice("#thread/".length)) : null;
+  // Its last page, held while it fades out.
+  const sheetHash = useRef(hash);
+  if (onSheet) sheetHash.current = hash;
   // Rust's rows, with the sessions Home is still starting [D30].
   const rows = useStartingRows(open);
   const chats = reviewChats.use();
   useDeviceWindows();
-  // ⌘N and File › New Chat: the draft last open, from anywhere [D184].
-  useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
+  // The schedules, for their page and the sidebar's Clock on the chats their runs started.
+  useScheduledFromRust();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matches(event, "scheduled")) return;
+      event.preventDefault();
+      if (scheduledPageOf(window.location.hash) === null) openScheduled();
+      else window.location.hash = appPlace();
+    };
+    addEventListener("keydown", onKeyDown);
+    return () => removeEventListener("keydown", onKeyDown);
+  }, []);
+  // ⌘N and File › New Chat: Home's composer from anywhere, in the space showing [D184].
+  useEffect(() => window.brigadier?.onMenu((command) => {
+    if (command === "new-session") { closeSearch(); requestAnimationFrame(newChat); }
+  }), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
     if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
     else toastManager.close("daemon-warning");
@@ -122,8 +152,8 @@ function App() {
   useFreshAccounts(usage);
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
   useNotices(open);
-  // A window held clear for the first launch's intro (main's intro.ts) shows at once when there's none.
-  const playsIntro = profile.value && !profile.value.onboarded && !profile.value.intro_seen && hash !== "#states";
+  // A window held clear for the intro (main's intro.ts) shows at once when this version has already been seen.
+  const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current && hash !== "#states";
   const knownNot = playsIntro === false || hash === "#states" || Boolean(refused || profile.error);
   useEffect(() => {
     if (knownNot) void intro.release()?.catch((error: unknown) => console.error(error));
@@ -131,7 +161,7 @@ function App() {
   // The launch screen stays until the first screen has loaded under it: the profile, the sidebar's rows and the open
   // chat, so the app appears once, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
   const thread = useThread();
-  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || (saved !== undefined && (open === null || (thread?.id === open && thread.status !== "loading")))));
+  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (saved !== undefined && (open === null || (thread?.id === open && thread.status !== "loading")))));
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
@@ -142,54 +172,51 @@ function App() {
   }, [loaded]);
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
-  if (!profile.value.onboarded) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
-  const settings = settingsPageOf(hash);
-  if (settings !== null) {
-    return (
-      <Shell hash={hash} launched={launched} active={null} rows={rows} settings={settings}>
-        <SettingsView page={settings} />
-      </Shell>
-    );
-  }
-  const prs = prPageOf(hash);
-  if (prs !== null) {
-    // The page is a tab bar: the list [D243], then each PR opened, filling the page with its review chat floating over it [D237].
-    const chat = prs ? chats[prs] : undefined;
-    // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
-    const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
-    return (
-      <Shell hash={hash} launched={launched} active={live ?? null} rows={rows} prs={prs}>
+  if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
+  const prs = prPageOf(sheetHash.current);
+  const notes = notesPageOf(sheetHash.current);
+  const scheduled = scheduledPageOf(sheetHash.current);
+  const morning = morningPageOf(sheetHash.current);
+  // The PR picked with its review chat floating over it [D237].
+  const chat = prs ? chats[prs] : undefined;
+  // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
+  const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
+  const sheet = (
+    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : morning !== null ? "Morning summary" : "Notes"} page>
+      <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
-        {prs ? (
-          <PrPage key={prs} target={prs} chat={live}>
-            {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
-          </PrPage>
-        ) : (
-          <PrInbox />
-        )}
+          {prs !== null ? (
+            // The list [D243], and the PR picked.
+            <PrCards current={prs}>
+              {prs && (
+                <Suspense fallback={<main className="page-card flex-1" />}>
+                  <PrPage key={prs} target={prs} chat={live}>
+                    {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
+                  </PrPage>
+                </Suspense>
+              )}
+            </PrCards>
+          ) : notes !== null ? (
+            <NotesPage open={notes || null} />
+          ) : morning !== null ? (
+            <MorningPage focused={morning} />
+          ) : (
+            scheduled !== null && <ScheduledPage picked={scheduled} />
+          )}
         </Suspense>
-      </Shell>
-    );
-  }
-  const notes = notesPageOf(hash);
-  if (notes !== null) {
-    return (
-      <Shell hash={hash} launched={launched} active={null} rows={rows} notes={notes || null}>
-        <Suspense fallback={null}>
-          <NotesPage open={notes || null} />
-        </Suspense>
-      </Shell>
-    );
-  }
+      </div>
+    </Sheet>
+  );
+  // One thread is open at a time: a review chat's in the sheet leaves the chat under it undrawn.
   if (open !== null) {
     return (
-      <Shell hash={hash} launched={launched} active={open} rows={rows}>
-        <SessionThread id={open} rows={rows} offline={daemon === null} />
+      <Shell hash={hash} active={open} rows={rows} sheet={sheet}>
+        {!(onSheet && live) && <SessionThread id={open} rows={rows} offline={daemon === null} />}
       </Shell>
     );
   }
   return (
-    <Shell hash={hash} launched={launched} active={null} rows={rows}>
+    <Shell hash={hash} active={null} rows={rows} sheet={sheet}>
       <Home>
         <HomeDraft />
       </Home>
@@ -197,28 +224,62 @@ function App() {
   );
 }
 
-// The strip and sidebar beside every screen after onboarding [D173, D174]; shown and its width kept across launches. The
-// shell [D69]: no frame, the strip and sidebar flush at the window's start and the main area from its edge to the window's
-// end, the titlebar row across both. Settings keeps the sidebar shown with its nav in place of the sessions [D2004].
-function Shell({ hash, launched, active, rows, settings, prs, notes, children }: { hash: string; launched: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
+// The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
+// launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
+// end, the titlebar row across both.
+function Shell({ hash, active, rows, sheet, children }: { hash: string; active: string | null; rows: Row[] | undefined; sheet: ReactNode; children: ReactNode }) {
   const { daemon, indexing } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
   const [open, setOpen] = useStored("sidebar.open", true);
   const [width, setWidth] = useStored<number | null>("sidebar.width", null);
-  useSeen(rows?.find((row) => row.id === active));
-  // One tab bar for every page but Settings, kept as the page changes so its tabs change smoothly: the
+  // This window's space (sidebar/here.ts): the Inbox, or one of the user's, whose colour the window takes; a project's
+  // id kept from before spaces is its space, and one gone is the first.
+  const kept = useSpaceHere();
+  const { spaces: listed } = useDaemon();
+  const seen = useSpaces();
+  const draft = draftSpace.use();
+  const old = projects?.find((project) => project.id === kept);
+  const space = kept === ALL ? ALL : draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
+  const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  const held = heldIntensity.use();
+  const intensity = held && held.id === here?.id ? held.intensity : here?.intensity;
+  // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
+  useEffect(() => void (listed && projects && space !== kept && setSpaceHere(space)), [listed, projects, space, kept]);
+  const setSpace = setSpaceHere;
+  // Search, Add project and Open folder show a project: in its space, back in the sidebar if it was out; one just
+  // added or moved here from a door lands in the space showing.
+  useEffect(
+    () =>
+      void setShowProject((id) => {
+        const project = projects?.find((each) => each.id === id);
+        if (project?.out_of_sidebar) void keepInSidebar(project, true);
+        if (!project) return;
+        const at = spaceHere();
+        if (landing.get()?.id === id && at && at !== ALL) void keepDraft().then((kept) => kept && putProject(project, at));
+        // From the Inbox, it lands in its own space.
+        else if (at !== ALL || landing.get()?.id === id) setSpace(seen.ofProject(project));
+      }),
+    [projects, seen],
+  );
+  // Opening a chat in another space goes to it; the Inbox stays.
+  const followed = useRef<string | null>(null);
+  const activeRow = rows?.find((row) => row.id === active);
+  useEffect(() => {
+    if (!activeRow || followed.current === activeRow.id) return;
+    followed.current = activeRow.id;
+    if (space !== ALL && seen.ofRow(activeRow) !== space) setSpace(seen.ofRow(activeRow));
+  }, [activeRow, space, seen]);
+  useSeen(activeRow);
+  // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
-  // The Pull Requests page lights its strip button [D194].
-  const pulls = hash.startsWith("#pull-requests");
-  const home = active === null && settings === undefined && prs === undefined && notes === undefined;
-  const rail = (squares?: ReactNode) => (
-    <Strip hash={hash} launched={launched} pulls={pulls} settings={settings}>
-      {squares}
-    </Strip>
-  );
+  const home = active === null;
+  useWindowShows(active, here?.name ?? INBOX, home ? "New chat" : titled?.title || "Untitled");
+  // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
+  useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
+  const { pane } = useLibrary();
   return (
     <div
       className="fixed inset-0"
@@ -227,13 +288,14 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth}>
-        {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={here ? tintOf(here) : undefined} data-intensity={here ? (intensity ?? undefined) : undefined} data-library={pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
         <AppSidebar
           // A rebuild's rows as they're folded, till the first whole list.
           rows={rows ?? indexing}
           projects={projects ?? []}
           active={active}
+          space={space}
+          onSpace={setSpace}
           offline={daemon === null}
           onOpen={openSession}
           // Archived, its project's draft, or Chats'; deleted, its project no longer known, the draft last open [D184].
@@ -242,27 +304,22 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
             if (gone) newSession(gone.project);
             else newChat();
           }}
-          onNewChat={newChat}
-          rail={rail}
-          // Capabilities is a Settings page with its own sidebar, the sidebar's Capabilities row its way there [D138].
-          nav={settings?.startsWith("plugins") ? <CapabilitiesNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
-          pulls={pulls}
+          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={daemon === null} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
         />
-        {/* Settings' page is the main area too. */}
-        <div className="main-surface flex min-w-0 flex-1 flex-col overflow-clip pt-tab-bar">{children}</div>
-        {/* The Pull Requests page's is its own: the list and its PRs [D237]. */}
-        {settings === undefined && prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
-        {prs !== undefined && <PrTabs current={prs} />}
+        <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} under={prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null || morningPageOf(hash) !== null} />
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
+        {/* In the sidebar's reach: the tour opens and closes the Library. */}
+        <TourHost home={home} />
       </SidebarProvider>
+      {sheet}
       <ProjectSettingsHost />
       <RemoveProjectHost />
-      <FeedbackDialog />
+      <FeedbackBar />
       {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
       <CloseDeviceDialog />
       <FolderDrop />
-      <TourHost home={home} />
     </div>
   );
 }
@@ -281,33 +338,6 @@ function Home({ children }: { children: ReactNode }) {
       </TabbedMain>
     </>
   );
-}
-
-/** Fades the launch screen (index.html) out over the first screen; at once under the intro, which needs the window clear. */
-function endLaunchScreen(now = false): void {
-  const splash = document.getElementById("splash");
-  if (!splash || (!now && "leaving" in splash.dataset)) return;
-  splash.dataset.leaving = "";
-  // A timer, not transitionend: a covered window runs no transitions.
-  setTimeout(() => splash.remove(), now ? 0 : parseFloat(getComputedStyle(splash).transitionDuration) * 1000);
-}
-
-/** While the launch screen is up, why the app can't load, quietly under its mark: a refusal, a failed read, or a daemon long unreached [D12]. */
-function SplashLine() {
-  const { daemon, refused, stuck } = useDaemon();
-  const { error } = useProfile();
-  // A screen that never comes once the daemon answers, as when the app throws, isn't left hidden under it; outside the
-  // app's boundary, so a throw doesn't clear it. A daemon still coming back keeps it up [D11].
-  const why = refused ?? error ?? (daemon === null && stuck ? "Daemon not reachable · reconnecting…" : undefined);
-  // Not while it says why: under it the app has nothing to show.
-  const up = Boolean(daemon) && !why;
-  useEffect(() => {
-    if (!up) return;
-    const timer = setTimeout(endLaunchScreen, 10_000);
-    return () => clearTimeout(timer);
-  }, [up]);
-  const splash = document.getElementById("splash");
-  return why && splash ? createPortal(<p className="absolute translate-y-14 text-sm text-muted-foreground">{why}</p>, splash) : null;
 }
 
 /** A row the pointer rests on is peeked shortly, so a sweep down the sidebar folds nothing; a press or focus at once. */
@@ -398,8 +428,8 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   );
 }
 
-// View › Add project… and File › Open Folder… (⌘O) [D165].
-listenToMenu();
+// View › Add project… and File › Open Folder… (⇧⌘O) [D165], the main window's.
+if (!inSettingsWindow) listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();
 // The Review diff's engine loads at idle, so the first diff opened draws at once (the old app's warmCode).
@@ -407,14 +437,14 @@ void import("./review/diff-view").then((view) => view.warmReview());
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
-if (Screen || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
+if (Screen || inSettingsWindow || new URLSearchParams(location.search).has("device")) endLaunchScreen(true);
 
 // The platform the window is drawn for, which the `win:` styles read [new-design].
 if (window.brigadier) document.documentElement.dataset.platform = window.brigadier.platform;
 // A device's own window (D57) is that device alone: no tabs layer, and never agents' browser calls.
 const deviceWindow = new URLSearchParams(location.search).get("device");
 // The browser's pages, under the app, and the agents' calls on them.
-if (window.brigadier && !deviceWindow) {
+if (window.brigadier && !deviceWindow && !inSettingsWindow) {
   installTabLayer();
   installBrowserAgent();
 }
@@ -426,6 +456,12 @@ createRoot(document.getElementById("root")!).render(
       <Suspense>
         <Screen />
       </Suspense>
+    ) : inSettingsWindow ? (
+      <>
+        <SettingsWindow />
+        <Toaster className="top-titlebar pt-2" />
+        <ImageViewerHost />
+      </>
     ) : deviceWindow ? (
       <>
         <DeviceWindowPage device={deviceWindow} />
@@ -438,9 +474,10 @@ createRoot(document.getElementById("root")!).render(
         <DrawBoundary summary="This view couldn’t be shown" className="mx-auto w-full max-w-reading px-6 pt-8">
           <App />
         </DrawBoundary>
-        <SplashLine />
-        <AddProjectHost />
+        <Splash />
         <GlobalSearch />
+        <ExtensionsSheet />
+        <AddProjectSheet />
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />
         <PrDialogHost />

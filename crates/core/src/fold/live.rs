@@ -58,6 +58,9 @@ pub struct Job {
     pub start_us: u64,
     /// Its command, as the agent ran it.
     pub label: String,
+    /// `label` is its CLI's own words for it, not whatever its tree runs now.
+    #[serde(skip)]
+    pub named: bool,
     /// Under the live agent, which its CLI tells of its end.
     #[serde(skip)]
     pub under: bool,
@@ -138,8 +141,8 @@ const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
 /// Each topmost process proven the session's and born in one of its ended turns' tool windows, still
 /// alive, whatever became of its agent. Its CLI's server, the helpers it names and the MCP servers
-/// its config gives it, whenever each started, are never a job, nor what runs them on their own
-/// pipes; what runs under one can be.
+/// its config gives it, whenever each started and whether or not their CLI still runs, are never a
+/// job, nor what runs them on their own pipes; what runs under one can be.
 fn left_running(
     fold: &Fold,
     all: &[procs::Proc],
@@ -163,22 +166,23 @@ fn left_running(
         .flatten()
         .map(|p| p.pid)
         .collect();
-    let helpers = (fold.child.as_ref())
-        .and_then(|c| crate::adapters::get(&c.backend))
-        .map_or(&[][..], |a| a.helpers());
+    let adapter = (fold.child.as_ref()).and_then(|c| crate::adapters::get(&c.backend));
+    let helpers = adapter.map_or(&[][..], |a| a.helpers());
     let own = |p: &procs::Proc| {
         let argv = procs::args(p.pid).map(|a| a.0).unwrap_or_default();
         let name = argv.first().map(|a| procs::program_name(a));
-        name.is_some_and(|n| helpers.contains(&n))
+        name.is_some_and(|n| helpers.contains(&n)) || adapter.is_some_and(|a| a.owns(&argv))
     };
     let server = child.map(|c| server(all, c)).unwrap_or_default();
     // The CLI itself, which starts its MCP servers on its own pipes to them.
     let cli: BTreeSet<i32> = child.into_iter().chain(server.iter().copied()).collect();
     let backend = fold.child.as_ref().map_or("", |c| c.backend.as_str());
     let lines = std::cell::OnceCell::new();
+    // An MCP server whose CLI is gone, launchd's or the system's since a rebirth, is still one.
+    let orphan = |p: &procs::Proc| !mine.iter().any(|q| q.pid == p.ppid);
     let started = |p: &procs::Proc| {
         own(p)
-            || (cli.contains(&p.ppid)
+            || ((cli.contains(&p.ppid) || orphan(p))
                 && (procs::stdio(p.pid).is_some() || !procs::STDIO_KNOWN)
                 && {
                     let argv = procs::args(p.pid).map(|a| a.0).unwrap_or_default();
@@ -260,15 +264,14 @@ fn left_running(
         let keys: BTreeSet<_> = tree.filter_map(|q| copy_of(&q)).collect();
         // Two copies' under one launcher are neither's: one's Stop would end the other.
         let copy = (keys.len() == 1).then(|| keys.into_iter().next()).flatten();
+        let typed = (task.as_ref())
+            .and_then(|t| fold.typed.get(t))
+            .filter(|s| !s.trim().is_empty());
         left.push(Job {
             pid: p.pid,
             start_us: p.start_us,
-            label: (task
-                .as_ref()
-                .and_then(|t| fold.typed.get(t))
-                .filter(|s| !s.trim().is_empty())
-                .cloned())
-            .unwrap_or_else(|| label(all, p.pid)),
+            named: typed.is_some(),
+            label: typed.cloned().unwrap_or_else(|| label(all, p.pid)),
             under,
             task,
             copy,

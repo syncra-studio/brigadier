@@ -52,7 +52,13 @@ pub(super) fn ended(st: &mut State) {
         return;
     }
     let first = st.missed[0].0.clone();
-    let mut params = json!({"threadId": st.thread, "input": [], "clientUserMessageId": first});
+    let mut params = match st.last_turn.is_object() {
+        true => st.last_turn.clone(),
+        false => json!({}),
+    };
+    params["threadId"] = st.thread.clone().into();
+    params["input"] = json!([]);
+    params["clientUserMessageId"] = first.into();
     let then = carry(st, &mut params, String::new());
     ask(st, "turn/start", params, then);
 }

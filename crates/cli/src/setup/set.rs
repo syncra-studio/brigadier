@@ -63,6 +63,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         // Empty: the default one, saved [D769].
         browser_profile: browser.map(|id| Some(id.to_string()).filter(|id| !id.is_empty())),
         pinned: None,
+        out_of_sidebar: None,
         // `""|tag:N|emoji:E|image:PATH`: an image is copied in.
         icon: flag(args, "--icon").map(String::from),
     };
@@ -71,4 +72,15 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     // The answer stays saved when a CLI's own entry can't be written [D166].
     let failed = core::trust::sync(data, &project.id, None);
     Ok(json!({"ok": true, "project": project, "trust_errors": failed}))
+}
+
+/// `projects sidebar <id> [--off]`: one of the sidebar's spaces, or with --off taken out; nothing
+/// is deleted.
+pub fn sidebar(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
+    let change = projects::Change {
+        out_of_sidebar: Some(args.iter().any(|a| a == "--off")),
+        ..Default::default()
+    };
+    let project = projects::set(data, id, change)?;
+    Ok(json!({"ok": true, "project": project}))
 }

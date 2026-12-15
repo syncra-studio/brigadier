@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 // A MessagePort can't cross contextBridge, so it reaches the page as a transfer.
 ipcRenderer.on("daemon-port", (event) => {
@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   },
   recovered: (): Promise<boolean> => ipcRenderer.invoke("recovered"),
   trafficLights: (x: number) => ipcRenderer.send("traffic-lights", x),
+  haptic: (pattern: "generic" | "alignment" | "level") => ipcRenderer.send("haptic", pattern),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pickFolders: (options?: { at?: string; multi?: boolean }) => ipcRenderer.invoke("pick-folders", options),
   pickFile: (title: string, at?: string) => ipcRenderer.invoke("pick-file", { title, at }),
@@ -40,10 +41,15 @@ contextBridge.exposeInMainWorld("brigadier", {
     ipcRenderer.on("menu", heard);
     return () => void ipcRenderer.off("menu", heard);
   },
-  onScroll: (listener: (news: "mouse" | "lift" | "end") => void) => {
-    const heard = (_event: unknown, news: "mouse" | "lift" | "end") => listener(news);
-    ipcRenderer.on("scroll", heard);
-    return () => void ipcRenderer.off("scroll", heard);
+  onScrollWheel: (
+    listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+  ) => {
+    const heard = (_event: unknown, raw: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => {
+      const zoom = webFrame.getZoomFactor() || 1;
+      listener(zoom === 1 ? raw : { ...raw, x: raw.x / zoom, y: raw.y / zoom });
+    };
+    ipcRenderer.on("scroll-wheel", heard);
+    return () => void ipcRenderer.off("scroll-wheel", heard);
   },
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean) => ipcRenderer.send("ignore-menu-keys", on),
@@ -57,6 +63,14 @@ contextBridge.exposeInMainWorld("brigadier", {
   },
   focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
   openChat: (session: string) => ipcRenderer.send("device-window-chat", session),
+  // Settings' own window (settings-window.ts): opened at a route and row, told where to go next, and its asks of the app.
+  openSettings: (open: { route: string; row?: string; view?: string }) => ipcRenderer.send("open-settings", open),
+  onSettingsOpen: (listener: (open: { route: string; row?: string; view?: string }) => void) => {
+    const heard = (_event: unknown, open: { route: string; row?: string; view?: string }) => listener(open);
+    ipcRenderer.on("settings-open", heard);
+    return () => void ipcRenderer.off("settings-open", heard);
+  },
+  toMain: (command: string, args?: string[]) => ipcRenderer.send("to-main", command, args),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
   screens: {
@@ -99,6 +113,15 @@ contextBridge.exposeInMainWorld("brigadier", {
     ipcRenderer.on("notice-click", heard);
     return () => void ipcRenderer.off("notice-click", heard);
   },
+  /** Several main windows (windows.ts): the chat this one shows, the chats the others show, and opening one. */
+  windowShows: (chat: string | null) => ipcRenderer.send("window-shows", chat),
+  onWindows: (listener: (chats: string[]) => void) => {
+    const heard = (_event: unknown, chats: string[]) => listener(chats);
+    ipcRenderer.on("windows", heard);
+    return () => void ipcRenderer.off("windows", heard);
+  },
+  focusChat: (chat: string) => ipcRenderer.send("focus-chat", chat),
+  openWindow: (at: { space?: string; chat?: string }) => ipcRenderer.send("open-window", at),
   /** The app's own update, offered, downloading or ready (update.ts) [D2003, D1]. */
   appUpdate: () => ipcRenderer.invoke("app-update"),
   onAppUpdate: (listener: (update: unknown) => void) => {
@@ -123,9 +146,13 @@ contextBridge.exposeInMainWorld("brigadier", {
   openPrivacySettings: (pane: "accessibility" | "screenRecording") => ipcRenderer.send("open-privacy-settings", pane),
   ownWindow: () => ipcRenderer.invoke("own-window"),
   introBegin: () => ipcRenderer.invoke("intro-begin"),
+  introDim: () => ipcRenderer.invoke("intro-dim"),
   introShaped: () => ipcRenderer.invoke("intro-shaped"),
+  introLights: () => ipcRenderer.invoke("intro-lights"),
+  introDimOut: (fadeMs: number) => ipcRenderer.invoke("intro-dim-out", fadeMs),
   introFinish: (fadeMs: number) => ipcRenderer.invoke("intro-finish", fadeMs),
   introRelease: () => ipcRenderer.invoke("intro-release"),
+  replayIntro: () => ipcRenderer.send("replay-intro"),
   onIntroEnded: (listener: () => void) => {
     const heard = () => listener();
     ipcRenderer.on("intro-ended", heard);
@@ -142,6 +169,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),
   onGuestPermissionRefused: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission-refused", (_event, details) => listener(details)),
   onGuestEscape: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-escape", (_event, details) => listener(details)),
+  onGuestAction: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-action", (_event, details) => listener(details)),
   onGuestKey: (listener: () => void) => void ipcRenderer.on("brigadier:guest-key", () => listener()),
   onPageSwipe: (listener: (details: unknown) => void) => {
     const heard = (_event: unknown, details: unknown) => listener(details);
@@ -164,6 +192,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
   checkMockup: (url: string, viewport?: "desktop" | "mobile") => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
+  auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
   captureRect: (rect: { x: number; y: number; width: number; height: number }): Promise<string | null> =>
     ipcRenderer.invoke("brigadier:capture-rect", rect),
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),

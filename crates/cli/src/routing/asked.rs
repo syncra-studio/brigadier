@@ -48,9 +48,68 @@ pub(super) fn check(
     Ok((agent, model, routed, unasked_model))
 }
 
+/// Generic vendor, tier, or qualifier tokens that alone never identify a specific model.
+const GENERIC_TOKENS: &[&str] = &[
+    "gpt",
+    "claude",
+    "gemini",
+    "codex",
+    "opencode",
+    "openai",
+    "anthropic",
+    "google",
+    "pro",
+    "flash",
+    "mini",
+    "nano",
+    "lite",
+    "max",
+    "ultra",
+    "plus",
+    "free",
+    "fast",
+    "turbo",
+    "beta",
+    "alpha",
+    "preview",
+    "latest",
+    "exp",
+    "experimental",
+    "chat",
+    "code",
+    "coder",
+    "instruct",
+    "thinking",
+    "think",
+    "reasoning",
+    "model",
+    "models",
+    "big",
+    "small",
+    "large",
+    "medium",
+    "high",
+    "low",
+    "new",
+    "old",
+    "orchestrator",
+];
+
+/// Leading vendor/provider prefixes that users often omit ("6.3 astra", "opus 5.5").
+const VENDOR_PREFIXES: &[&str] = &[
+    "gpt",
+    "claude",
+    "gemini",
+    "opencode",
+    "openai",
+    "anthropic",
+    "google",
+];
+
 /// The job a worker start's `--model` runs on: none where the user named the model in this
-/// session's own messages, so it runs as named; else the first job holding it (on `agent` where
-/// named), Images for `images`, in that job's order; refused with the jobs where none holds it.
+/// session's own messages (or confirmed a question card naming it), so it runs as named; else the
+/// first job holding it (on `agent` where named), Images for `images`, in that job's order;
+/// refused with the jobs where none holds it.
 fn unasked(
     parent: &Spec,
     groups: &[Value],
@@ -59,19 +118,77 @@ fn unasked(
     model: &str,
     images: bool,
 ) -> Result<Option<String>, Value> {
-    // Its id, its name ("Opus 5.5") and that name's first word ("opus"), as people say them.
-    let mut names = vec![model.to_lowercase()];
+    // Exact ids/names, token sets (matching hyphen/space/reordered forms like "gpt-astra-6.3"),
+    // and distinctive single-word shorthands ("opus", "astra") that aren't another model's name.
+    let mut exact = vec![model.to_lowercase()];
+    let mut sets: Vec<Vec<String>> = vec![];
+    let mut short: Vec<String> = vec![];
+    let other_exact: std::collections::BTreeSet<String> = groups
+        .iter()
+        .flat_map(|g| g["models"].as_array().into_iter().flatten())
+        .filter(|m| m["id"].as_str() != Some(model))
+        .flat_map(|m| {
+            [m["id"].as_str(), m["name"].as_str()]
+                .into_iter()
+                .flatten()
+                .map(str::to_lowercase)
+        })
+        .collect();
+    let mut add_form = |s: &str| {
+        let lower = s.to_lowercase();
+        if !exact.contains(&lower) {
+            exact.push(lower.clone());
+        }
+        let body = lower.rsplit_once('/').map_or(lower.as_str(), |(_, r)| r);
+        let toks = tokens(body);
+        if toks.len() >= 2 {
+            sets.push(toks.clone());
+            if toks
+                .first()
+                .is_some_and(|f| VENDOR_PREFIXES.contains(&f.as_str()))
+            {
+                let tail = toks[1..].to_vec();
+                if tail.len() >= 2 && tail.iter().any(|t| t.chars().any(char::is_alphabetic)) {
+                    sets.push(tail);
+                }
+            }
+        }
+    };
+    add_form(model);
     for g in groups
         .iter()
         .filter(|g| agent.is_none_or(|a| g["provider"] == a))
     {
         let m = model_of(groups, str_of(g, "provider"), model);
-        if let Some(name) = m.and_then(|m| m["name"].as_str()).map(str::to_lowercase) {
-            names.extend(name.split_whitespace().next().map(String::from));
-            names.push(name);
+        if let Some(name) = m.and_then(|m| m["name"].as_str()) {
+            add_form(name);
+            let lower = name.to_lowercase();
+            // Existing first-word shorthand ("Opus 5.5" -> "opus") plus distinctive codenames
+            // in hyphenated names ("GPT-6.3-Astra" -> "astra"), skipping generic/ambiguous words.
+            for tok in tokens(&lower) {
+                let is_word = tok.len() >= 3 && tok.chars().all(char::is_alphabetic);
+                if is_word
+                    && !GENERIC_TOKENS.contains(&tok.as_str())
+                    && !other_exact.contains(&tok)
+                    && !short.contains(&tok)
+                {
+                    short.push(tok);
+                }
+            }
         }
     }
-    let said = (user_said(&parent.dir).iter()).any(|t| names.iter().any(|n| words(t, n)));
+    let matches_model = |t: &str| {
+        exact.iter().any(|n| words(t, n))
+            || short.iter().any(|n| words(t, n))
+            || (!sets.is_empty() && {
+                let mt = tokens(t);
+                sets.iter().any(|want| token_window(&mt, want))
+            })
+    };
+    let said = user_said(&parent.dir)
+        .iter()
+        .chain(confirmed_questions(&parent.dir).iter())
+        .any(|t| matches_model(t));
     if said {
         return Ok(None);
     }
@@ -90,6 +207,111 @@ fn unasked(
             jobs::listed(all)
         ))),
     }
+}
+
+/// Splits text into lowercase alphanumeric tokens so "gpt-6.3-astra", "gpt-astra-6.3", and
+/// "gpt 6.3 astra" share the same token multiset.
+fn tokens(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether all tokens of `want` (with multiplicity) appear within a tight window of `haystack`,
+/// allowing transposed order or minor filler words without matching unrelated parts of a message.
+fn token_window(haystack: &[String], want: &[String]) -> bool {
+    let span = want.len() + 2;
+    if haystack.len() < want.len() || want.is_empty() {
+        return false;
+    }
+    for start in 0..=haystack.len() - want.len() {
+        let end = (start + span).min(haystack.len());
+        let slice = &haystack[start..end];
+        let mut used = vec![false; slice.len()];
+        let all = want.iter().all(|w| {
+            if let Some(i) = (0..slice.len()).find(|&i| !used[i] && slice[i] == *w) {
+                used[i] = true;
+                true
+            } else {
+                false
+            }
+        });
+        if all {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a user's answer to a question card clearly approves the proposed action.
+fn affirmative(answer: &str) -> bool {
+    let toks = tokens(answer);
+    let first = toks.first().map(String::as_str).unwrap_or("");
+    let second = toks.get(1).map(String::as_str).unwrap_or("");
+    matches!(
+        first,
+        "yes"
+            | "yeah"
+            | "yep"
+            | "yup"
+            | "sure"
+            | "ok"
+            | "okay"
+            | "confirm"
+            | "confirmed"
+            | "approved"
+            | "approve"
+            | "allow"
+            | "proceed"
+            | "agreed"
+            | "agree"
+    ) || matches!(
+        (first, second),
+        ("go", "ahead") | ("do", "it") | ("sounds", "good") | ("please", "do") | ("go", "for")
+    )
+}
+
+/// Question card prompt texts that the human user affirmatively answered in session `dir`
+/// (excluding Overnight, parent, or reviewer auto-answers).
+fn confirmed_questions(dir: &Path) -> Vec<String> {
+    let mut cards = std::collections::HashMap::<String, Vec<String>>::new();
+    let mut confirmed = vec![];
+    let _ = core::rewind::read_active(dir, |i| {
+        if i["kind"] == "question"
+            && let Some(id) = i["id"].as_str()
+        {
+            let mut texts: Vec<String> = (i["request"]["items"].as_array().into_iter().flatten())
+                .filter_map(|q| q["text"].as_str().map(str::to_lowercase))
+                .collect();
+            if texts.is_empty() {
+                let t = str_of(i, "text");
+                if !t.is_empty() {
+                    texts.push(t.to_lowercase());
+                }
+            }
+            cards.insert(id.into(), texts);
+        } else if i["kind"] == "input"
+            && i["origin"] == "user"
+            && i["control"]["kind"] == "answer"
+            && i["control"]["by"].is_null()
+            && let Some(req) = i["control"]["request"].as_str()
+            && let Some(prompts) = cards.get(req)
+        {
+            if let Some(reply) = i["control"]["reply"].as_str() {
+                if affirmative(reply) {
+                    confirmed.extend(prompts.iter().cloned());
+                }
+            } else if let Some(answers) = i["control"]["answers"].as_array() {
+                for (prompt, ans) in prompts.iter().zip(answers.iter()) {
+                    if ans.as_str().is_some_and(affirmative) {
+                        confirmed.push(prompt.clone());
+                    }
+                }
+            }
+        }
+    });
+    confirmed
 }
 
 /// Whether `text` holds `name` as words of its own: "opus" in "use opus.", not in "opuses" or

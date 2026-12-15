@@ -94,9 +94,15 @@ export function SecureFormCard({
           event.preventDefault();
           void submit();
         }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing || disabled) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onAnswer("deny");
+        }}
       >
         <div className="flex min-w-0 flex-col gap-2.5 px-4 pt-3.5 pb-2.5">
-          <div className="flex min-w-0 items-center gap-2 text-code leading-5 text-card-kind svg:size-4.5 svg:shrink-0">
+          <div className="flex min-w-0 items-center gap-2 text-code leading-5 text-card-kind svg:size-4 svg:shrink-0">
             <Lock aria-hidden />
             <span className="shrink-0">Secure input</span>
             {approval.agent && <span className="truncate">· {approval.agent}</span>}

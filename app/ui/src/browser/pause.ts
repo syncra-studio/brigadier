@@ -126,6 +126,14 @@ export function devToolsChanged(id: string, open: boolean): void {
   if (owner && isPaused(id)) tell(owner.session, id, true).catch(tellFailed);
 }
 
+/** Draft handoff notes preserved across tab/session switches while a tab is paused. */
+const noteDrafts = new Map<string, string>();
+export const pauseNoteOf = (id: string): string => noteDrafts.get(id) ?? "";
+export const setPauseNote = (id: string, note: string): void => {
+  if (note) noteDrafts.set(id, note);
+  else noteDrafts.delete(id);
+};
+
 /** The browser tabs whose page shows now. */
 const showing = new Set<string>();
 
@@ -154,6 +162,7 @@ export function pageUsed(id: string): void {
 export function handBack(id: string, done = false, closedFrom?: string, note?: string): void {
   const session = state.paused[id];
   if (session === undefined) return;
+  noteDrafts.delete(id);
   const driver = closedFrom ?? driverOf(id)?.driver;
   const said = closedFrom === undefined ? note?.trim() : undefined;
   const told = !driver ? null

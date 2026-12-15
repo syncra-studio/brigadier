@@ -160,6 +160,15 @@ impl Adapter for Claude {
         false
     }
 
+    /// Its Git file watcher, `git fsmonitor--daemon run` with its locked-down `-c` flags, and the
+    /// `sh` that wraps it; a watcher the agent or user starts lacks those flags.
+    fn owns(&self, argv: &[String]) -> bool {
+        let has = |a: &str| argv.iter().any(|x| x == a);
+        argv.ends_with(&["fsmonitor--daemon".into(), "run".into()])
+            && has("protocol.ext.allow=never")
+            && has("core.hooksPath=/dev/null")
+    }
+
     /// The turn that takes a message or a steer echoes its UUID; an answer or a stop is taken as
     /// written [D66], and so are an answer's images, which go just before it: no turn runs to
     /// echo them till the answer that lets it go on.
@@ -443,24 +452,19 @@ impl Adapter for Claude {
     fn rewind(&self, spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         cleanup::rewind(spec, resume, cut)
     }
-
     fn forking(&self) -> Option<&dyn Fork> {
         Some(self)
     }
-
     fn external(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         cleanup::external(spec, resume)
     }
-
     fn scratch(&self, spec: &Spec, resume: &str) -> Vec<PathBuf> {
         cleanup::scratch_of(spec, resume)
     }
-
     /// Its small model, by its family's name [D1029].
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
         ModelInfo::of_family(models, "haiku").map(|m| m.id.clone())
     }
-
     fn glance(&self, models: &[ModelInfo]) -> Option<String> {
         self.cheap(None, models)
     }

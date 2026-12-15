@@ -9,14 +9,14 @@ import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { heights, keepHeights, type Heights } from "./left";
-import { takePlace } from "./place";
+import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
-import { useRow } from "../daemon";
+import { type Paged, useRow } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { ScrollFade } from "../components/scroll-fade";
 
@@ -370,6 +370,29 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     fill();
   }, [follow, data]);
 
+  // A row asked for from elsewhere (a mockup's Show in chat): there once drawn, its turns loaded first if not held.
+  const shown = useSyncExternalStore(onShow, () => shownRow(id));
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (shown === undefined || id === undefined || !listed) return;
+    const at = data.findIndex((line) => line.type === "item" && line.item.n === shown);
+    if (at >= 0) {
+      takeShown(id);
+      asked.current = null;
+      return void requestAnimationFrame(() => toIndex(at));
+    }
+    const jump = (sourceRef.current as { jump?: (n: number) => Promise<Paged> }).jump;
+    if (asked.current !== shown && jump) {
+      asked.current = shown;
+      // Not ready yet: asked again once the rows come; failed otherwise: dropped.
+      void jump(shown).then((paged) => {
+        if (paged.ok) return;
+        asked.current = null;
+        if (paged.error !== "loading") takeShown(id);
+      });
+    }
+  }, [shown, data, id, listed, toIndex]);
+
   // Words here would flash on every open; the column stays empty for the moment it takes.
   if (!listed && !session) return <Loading />;
   if (!listed) return <p className="flex h-full items-center justify-center text-sm text-muted-foreground">No messages yet</p>;
@@ -440,7 +463,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           tabIndex={jumps ? undefined : -1}
           onClick={jumps ? () => (after === null ? follow.jump(running) : ((toLatest.current = true), source.latest?.())) : undefined}
           className={cx(
-            "group/jump flex size-control-md cursor-pointer items-center justify-center rounded-capsule border border-border bg-background bg-clip-padding text-foreground transition-opacity focus-visible:focus-ring motion-reduce:transition-none",
+            "group/jump flex size-control-md cursor-pointer items-center justify-center rounded-capsule border border-border ground-fill bg-clip-padding text-foreground transition-opacity focus-visible:focus-ring motion-reduce:transition-none",
             jumps ? "pointer-events-auto" : "opacity-0",
           )}
         >

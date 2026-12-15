@@ -14,12 +14,15 @@ use std::time::{Duration, Instant};
 pub(super) fn retuned(
     spec: &Spec,
     call: Call,
-    mut base: Value,
+    base: &mut Value,
     child: Running,
     bytes: String,
     ids: &[String],
-) -> Result<Value, Value> {
-    let took = confirm(spec, call, &base, child, bytes, ids);
+) -> Result<(), Value> {
+    let took = confirm(spec, call, base, child, bytes, ids);
+    if took.as_ref().is_err_and(|r| r["error"] == "no_child") {
+        return Err(took.unwrap_err());
+    }
     if let Ok(Some(level)) = &took {
         base["setup"]["level"] = level.as_str().into();
     }
@@ -30,7 +33,7 @@ pub(super) fn retuned(
     noted.map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
     // The confirming moved the log: the message goes only if nothing else did.
     base["if_len"] = idle(spec, call, true)?.0.into();
-    Ok(base)
+    Ok(())
 }
 
 /// Hands a setup to the idle child on its own, then waits for its reply to each request: the turn
@@ -60,6 +63,9 @@ fn confirm(
         req["spawn"] = spawn.into();
     }
     let reply = call(req).map_err(|e| refused(e.to_string()))?;
+    if reply["error"] == "no_child" {
+        return Err(reply);
+    }
     if reply["result"] != "delivered" {
         return Err(refused(format!("the new setup wasn't delivered: {reply}")));
     }
@@ -96,7 +102,7 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
             .is_some_and(|caps| caps.iter().any(|c| c == "switch"))
     {
         return Err(
-            json!({"ok": false, "result": "refused", "error": "old_host", "message": "This session's host is on an older build. It moves to the new one once nothing runs."}),
+            json!({"ok": false, "result": "refused", "error": "old_host", "message": "This chat's host is on an older build. It moves to the new one once nothing runs."}),
         );
     }
     let len = ping["len"].as_u64().ok_or(changed.clone())?;

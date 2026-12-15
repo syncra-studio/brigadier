@@ -30,11 +30,11 @@ export type SessionRow = {
   project: string | null;
   /** Its labels' names, in the order given [D3101, D3103]. */
   labels?: string[];
-} & Pick<Row, "pinned" | "touched" | "archived" | "lifecycle" | "forkOf" | "folder" | "worker" | "running" | "holding" | "workersBusy" | "workerNeeds" | "workerBg" | "background" | "watches">;
+} & Pick<Row, "space" | "within" | "pinned" | "snoozed" | "placed" | "touched" | "archived" | "lifecycle" | "forkOf" | "folder" | "worker" | "running" | "holding" | "workersBusy" | "workerNeeds" | "workerBg" | "background" | "watches">;
 
-export type Project = { id: string; name: string; folder: string; icon?: string | null };
+export type Project = { id: string; name: string; folder: string; icon?: string | null; colour?: number | null };
 
-export { resetWords } from "../../../shared/words";
+;
 export { hueOf, projectInitials, statusWords } from "../../../shared/rows";
 import { resetAhead, statusWords } from "../../../shared/rows";
 

@@ -6,7 +6,9 @@
 mod screen;
 pub use screen::screen;
 mod asks;
+mod audit;
 mod cards;
+mod flight;
 mod handoff;
 mod keys;
 mod parse;
@@ -17,7 +19,7 @@ use crate::agent::refuse;
 use brigadier_core as core;
 use parse::{Words, words};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -25,6 +27,8 @@ use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 pub(crate) use cards::{answered, ours};
+use flight::Flying;
+pub use flight::unless_acting;
 pub(crate) use text::HELP;
 
 /// How long the app may take over a call: the page loads before and after it and its wait for the
@@ -37,10 +41,13 @@ const PAUSE_WAIT: Duration = Duration::from_secs(50);
 /// A call the app hasn't answered yet: the connection it went to, and who waits.
 type Waiting = (u64, Sender<Value>);
 
+/// A read of a tab: `(gen, text, started_ms)`.
+type LastRead = (u64, String, u64);
+
 #[derive(Default)]
 pub(super) struct Hub {
-    /// The app's connections that run calls; the newest runs them.
-    pub(super) pages: Mutex<Vec<(u64, Sender<String>)>>,
+    /// The app's connections that run calls, with the chat each one's window shows.
+    pub(super) pages: Mutex<Vec<(u64, Sender<String>, String)>>,
     calls: Mutex<HashMap<String, Waiting>>,
     /// The tabs the user took over, with the agents whose calls wait on each for Continue.
     paused: Mutex<HashMap<String, Vec<String>>>,
@@ -50,9 +57,8 @@ pub(super) struct Hub {
     /// The user's yes to one call until it goes through, by agent, tab and the call itself. In
     /// memory only, so nothing typed is ever written down.
     grants: Mutex<HashMap<(String, String, String), Value>>,
-    /// Each tab's last read: its page load and text, for the next read's changes, who read it and
-    /// when its call began (ms).
-    reads: Mutex<HashMap<String, (u64, String, String, u64)>>,
+    /// Each agent's last read of each tab, by `(driver, tab)`.
+    reads: Mutex<HashMap<(String, String), LastRead>>,
     /// The tab each agent works in now.
     tabs: Mutex<HashMap<String, String>>,
     /// The session whose tabs each agent worked in this turn, so its turn's end lets go of them all,
@@ -68,23 +74,34 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The app's connection `conn` runs the agents' calls from now on.
-pub fn page(conn: u64, out: Sender<String>) {
+/// The app's connection `conn` runs the agents' calls from now on, first those of `chat`, the
+/// chat its window shows ("" for none).
+pub fn page(conn: u64, out: Sender<String>, chat: &str) {
     let mut pages = lock(&HUB.pages);
-    pages.retain(|(c, _)| *c != conn);
-    pages.push((conn, out));
+    pages.retain(|(c, _, _)| *c != conn);
+    pages.push((conn, out, chat.to_string()));
 }
 
-/// Connection `conn` went: what waits on it fails at once, and with no window left the tabs it
-/// paused go with it.
+/// The page that runs `owner`'s calls: its chat's window, else the newest.
+pub(super) fn page_for(owner: &str) -> Option<(u64, Sender<String>)> {
+    let pages = lock(&HUB.pages);
+    let page = pages.iter().rfind(|p| !owner.is_empty() && p.2 == owner);
+    page.or(pages.last()).map(|(c, out, _)| (*c, out.clone()))
+}
+
+/// Connection `conn` went: what waits on it fails at once, the tabs paused from it go on, and
+/// with no window left every paused tab goes with it.
 pub fn leave(conn: u64) {
     let mut pages = lock(&HUB.pages);
-    pages.retain(|(c, _)| *c != conn);
+    pages.retain(|(c, _, _)| *c != conn);
     lock(&HUB.calls).retain(|_, (c, _)| *c != conn);
     if pages.is_empty() {
         lock(&HUB.paused).clear();
         HUB.pause_changed.notify_all();
         handoff::ended();
+    } else {
+        drop(pages);
+        handoff::closed(conn);
     }
 }
 
@@ -104,6 +121,8 @@ pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
             // How many of the tab's agent's (arg 5) calls the hand-back lets go on: with none, the
             // app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
+            let from = page_for(session).filter(|_| arg(4) == "true");
+            handoff::by(arg(3), from.map(|(conn, _)| conn));
             handoff::noted(data, session, arg(3), arg(4) == "true", arg(6));
             let mine = waiting.iter().filter(|w| arg(5).is_empty() || *w == arg(5));
             return Ok(json!({"ok": true, "waiting": mine.count()}));
@@ -164,7 +183,7 @@ fn unpaused(tab: &str, me: &str, until: Instant, here: &dyn Fn() -> bool) -> boo
 /// Sends `op` to the app's page and waits for its answer, the call's wait at most.
 fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> bool) -> Value {
     let failed = |m: &str| json!({"result": "failed", "message": m});
-    let Some((conn, out)) = lock(&HUB.pages).last().cloned() else {
+    let Some((conn, out)) = page_for(owner) else {
         return failed("Brigadier's window isn't open, so its browser can't be used now.");
     };
     let id = core::adapters::uuid();
@@ -176,7 +195,10 @@ fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> b
         lock(&HUB.calls).remove(&id);
         return failed("Brigadier's window closed before it answered.");
     }
-    let until = Instant::now() + CALL_WAIT;
+    let until = Instant::now()
+        + op["callWaitMs"]
+            .as_u64()
+            .map_or(CALL_WAIT, Duration::from_millis);
     loop {
         match answer.recv_timeout(Duration::from_millis(500)) {
             Ok(v) => return v,
@@ -229,7 +251,9 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
-    if let Some(reply) = secrets::handle(data, me, level, &w, here) {
+    if let Some(reply) =
+        secrets::handle(data, me, level, &w, here).or_else(|| audit::handle(data, me, &w, here))
+    {
         lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
         return reply;
     }
@@ -309,30 +333,29 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
 /// the pause's wait at most, then hears `paused`. A call whose agent went never reaches the tab.
 fn held(owner: &str, me: &str, label: &str, op: &Value, here: &dyn Fn() -> bool) -> Value {
     let until = Instant::now() + PAUSE_WAIT;
-    // A window's id is its tab's and its own (windows.ts): the user takes over the tab.
     let tab_of = |id: &str| id.split('/').next().unwrap_or(id).to_string();
     let on = op["tab"].as_str().unwrap_or("");
-    let tab = &tab_of(on);
+    let mut tab = tab_of(on);
     let at = brigadier_frames::log::now_ms();
     lock(&HUB.owners).insert(me.to_string(), (owner.to_string(), at));
-    // The app decides whether a close can settle a request for the user's help immediately.
     let mut close = op["op"] == "close";
     loop {
-        if !close && !tab.is_empty() && !unpaused(tab, me, until, here) {
-            // The window it is on stays its target, as any answer's does.
-            lock(&HUB.tabs).insert(me.to_string(), on.to_string());
-            return json!({"result": "paused", "tab": on});
+        if !close && !tab.is_empty() && !unpaused(&tab, me, until, here) {
+            let target = if on.is_empty() { tab.as_str() } else { on };
+            lock(&HUB.tabs).insert(me.to_string(), target.to_string());
+            return json!({"result": "paused", "tab": target});
         }
         let let_go = HUB.let_go.load(Ordering::Relaxed);
         let result = call(owner, me, label, op, here);
         close = false;
-        // The user took the tab over as the call reached it: wait as for any pause.
         if result["result"] == "paused" && Instant::now() < until && here() {
-            let mut set = lock(&HUB.paused);
-            // A Continue since the call went may be newer than this answer: the page is asked again.
-            if HUB.let_go.load(Ordering::Relaxed) == let_go {
-                set.entry(tab_of(result["tab"].as_str().unwrap_or(tab)))
-                    .or_default();
+            let paused_tab = tab_of(result["tab"].as_str().unwrap_or(&tab));
+            if !paused_tab.is_empty() {
+                tab = paused_tab;
+                let mut set = lock(&HUB.paused);
+                if HUB.let_go.load(Ordering::Relaxed) == let_go {
+                    set.entry(tab.clone()).or_default();
+                }
             }
             continue;
         }
@@ -385,8 +408,7 @@ pub fn row_seen(
 /// its group, as Claude in Chrome's do [D894 D901]. `finished` is when it ended (ms): the daemon
 /// may hear of it late, and what its next turn did since stays.
 pub fn turn_ended(me: &str, finished: u64) {
-    // The user may use its tabs until its next turn: their next read is whole, not their changes.
-    lock(&HUB.reads).retain(|_, (_, _, by, at)| by != me || *at > finished);
+    lock(&HUB.reads).retain(|(by, _), (_, _, at)| by != me || *at > finished);
     let owner = {
         let mut owners = lock(&HUB.owners);
         if owners.get(me).is_some_and(|(_, at)| *at > finished) {
@@ -397,7 +419,7 @@ pub fn turn_ended(me: &str, finished: u64) {
     let Some((owner, _)) = owner else {
         return;
     };
-    let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
+    let Some((_, out)) = page_for(&owner) else {
         return;
     };
     let op = json!({"op": "end"});
@@ -405,17 +427,15 @@ pub fn turn_ended(me: &str, finished: u64) {
     let _ = out.send(push.to_string());
 }
 
-/// Session `me` was rewound: drop stale approval cards, read diffs, paused waits, and coaching
-/// state from dropped turns without closing the user's open browser tabs.
+/// Session `me` was rewound: drop stale cards, read diffs, and waits without unpausing other sessions' tabs.
 pub fn rewound(me: &str) {
     cards::gone(me);
-    lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
+    lock(&HUB.reads).retain(|(by, _), _| by != me);
     lock(&HUB.last_action).remove(me);
     let mut paused = lock(&HUB.paused);
-    paused.retain(|_, waiting| {
+    for waiting in paused.values_mut() {
         waiting.retain(|w| w != me);
-        !waiting.is_empty()
-    });
+    }
     HUB.pause_changed.notify_all();
 }
 
@@ -423,64 +443,20 @@ pub fn rewound(me: &str) {
 pub fn gone(me: &str) {
     cards::gone(me);
     lock(&HUB.tabs).remove(me);
-    lock(&HUB.owners).remove(me);
-    lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
-    let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
+    let target = lock(&HUB.owners).remove(me).map(|(o, _)| o);
+    lock(&HUB.reads).retain(|(by, _), _| by != me);
+    let route = target.as_deref().unwrap_or(me);
+    let Some((_, out)) = page_for(route) else {
         return;
     };
     let op = json!({"op": "gone"});
-    let push = json!({"browser": {"id": "", "owner": me, "driver": me, "label": "", "op": op}});
+    let push = json!({"browser": {"id": "", "owner": route, "driver": me, "label": "", "op": op}});
     let _ = out.send(push.to_string());
-}
-
-/// Calls under way, by agent, and the sessions whose agent is being closed, which start none.
-type Flight = (BTreeMap<String, usize>, BTreeSet<String>);
-static FLIGHT: Mutex<Flight> = Mutex::new((BTreeMap::new(), BTreeSet::new()));
-
-/// One call of an agent's under way, till dropped.
-struct Flying(String);
-
-impl Flying {
-    fn start(me: &str) -> Option<Flying> {
-        let mut f = lock(&FLIGHT);
-        if f.1.contains(me) {
-            return None;
-        }
-        *f.0.entry(me.to_string()).or_default() += 1;
-        Some(Flying(me.to_string()))
-    }
-}
-
-impl Drop for Flying {
-    fn drop(&mut self) {
-        let mut f = lock(&FLIGHT);
-        if let Some(n) = f.0.get_mut(&self.0) {
-            *n -= 1;
-            if *n == 0 {
-                f.0.remove(&self.0);
-            }
-        }
-    }
-}
-
-/// Runs `close` unless session `me` works in the browser: a call of its under way, answered or
-/// not, or its turn's tabs not yet let go. None of its calls starts meanwhile. None: it works.
-pub fn unless_acting<T>(me: &str, close: impl FnOnce() -> T) -> Option<T> {
-    {
-        let mut f = lock(&FLIGHT);
-        if f.0.contains_key(me) || lock(&HUB.owners).contains_key(me) {
-            return None;
-        }
-        f.1.insert(me.to_string());
-    }
-    let out = close();
-    lock(&FLIGHT).1.remove(me);
-    Some(out)
 }
 
 /// The tab closed, or its page moved on: its last read goes.
 fn forget(tab: &str) {
     cards::closed(tab);
-    lock(&HUB.reads).remove(tab);
+    lock(&HUB.reads).retain(|(_, t), _| t != tab);
     lock(&HUB.grants).retain(|(_, t, _), _| t != tab);
 }

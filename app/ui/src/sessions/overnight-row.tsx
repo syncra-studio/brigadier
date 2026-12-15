@@ -7,7 +7,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../componen
 import { cx } from "../components/cx";
 import { SettingsCard } from "../components/settings-card";
 import { ThreadLine } from "../components/thread/line";
-import { Check, ChevronRightAlt, Moon, Shuffle, Sun, XCircleFilled } from "../icons";
+import { Check, ChevronRightAlt, Compare, Moon, Shuffle, Sun, XCircleFilled } from "../icons";
+import { openMorning } from "../overnight/route";
+import { BlockersList, HeroShot, InvariantRow, ReviewTally, TryFirstList, VerdictBadge } from "../overnight/receipt-parts";
 import { openReview } from "../panel/open";
 import { draftOf, onDraft } from "../session/draft";
 import { putBack } from "../session/side";
@@ -17,6 +19,7 @@ import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
 import { duration, hhmm } from "../thread/words";
 import { plainText } from "../../../shared/draft";
+import { RECEIPT_WORDS } from "../../../shared/overnight";
 import { changeWords, MORNING_WORDS, morningOutcome, nextWords } from "../../../shared/thread";
 
 type OvernightItem = Extract<Item, { kind: "overnight" }>;
@@ -87,7 +90,10 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
       <SettingsCard split={false} className="mt-5 rounded-overlay pb-2">
         <div className="sunrise flex flex-col gap-3 px-4 pt-6 pb-4">
           <div className="flex flex-col gap-1">
-            <p className="font-display text-2xl">Good morning</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-display text-2xl">Good morning</p>
+              {item.receipt && <VerdictBadge receipt={item.receipt} />}
+            </div>
             <p className="text-sm text-timeline-title">{morningOutcome(item.summary)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -97,9 +103,21 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
                 Try it
               </Button>
             )}
+            <Button size="sm" variant="outline" onClick={() => openMorning(session)}>
+              <Compare /> {RECEIPT_WORDS.compare}
+            </Button>
           </div>
           {item.facts.length > 0 && <p className="text-xs text-muted-foreground">{item.facts.join(" · ")}</p>}
         </div>
+        {item.receipt && (
+          <div className="flex flex-col gap-3 px-4 pt-3">
+            {session && <HeroShot session={session} receipt={item.receipt} />}
+            <BlockersList receipt={item.receipt} />
+            <TryFirstList receipt={item.receipt} />
+            <InvariantRow receipt={item.receipt} />
+            <ReviewTally receipt={item.receipt} />
+          </div>
+        )}
         {item.left.length > 0 && (
           <>
             <Heading count={item.left.length}>{MORNING_WORDS.left}</Heading>

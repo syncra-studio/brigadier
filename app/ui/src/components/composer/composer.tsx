@@ -19,7 +19,7 @@ export const COLUMN = "mx-auto box-content max-w-reading px-4";
  * the thread's text edges [D208], its bottom as far up the page's panel as the panel is in the frame
  * [D55 D823]. What sits above the card (the rail, a decision) stacks in it too.
  */
-export function Composer({ className, ...props }: ComponentProps<"div">) {
+function Composer({ className, ...props }: ComponentProps<"div">) {
   // A block in a full-width box inside the thread's scrollbar gutters, as the thread's rows are, so its box-content column
   // fills the same width theirs does.
   // Raised over the thread's bottom fade and jump button: the reading column's translate (summary-column) makes the
@@ -45,18 +45,18 @@ function ComposerCard({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="composer-card"
       onMouseDown={focusField}
-      className={cx("relative flex w-full cursor-text flex-col gap-1 rounded-composer bg-composer p-2 shadow-composer", className)}
+      className={cx("relative flex w-full cursor-text flex-col gap-1 rounded-composer p-2 glass", className)}
       {...props}
     />
   );
 }
 
 /** The card's bottom row: tools on the left (`ComposerTools`), then a picker and Send. */
-export function ComposerFooter({ className, ...props }: ComponentProps<"div">) {
+function ComposerFooter({ className, ...props }: ComponentProps<"div">) {
   return <div data-slot="composer-footer" className={cx("relative flex items-center gap-1", className)} {...props} />;
 }
 
-export function ComposerTools({ className, ...props }: ComponentProps<"div">) {
+function ComposerTools({ className, ...props }: ComponentProps<"div">) {
   return <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-0.5", className)} {...props} />;
 }
 
@@ -76,9 +76,9 @@ export function ComposerPill({ className, ...props }: Omit<BaseButton.Props, "cl
     <BaseButton
       type="button"
       className={cx(
-        "inline-flex h-control-sm min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2 text-sm text-muted-foreground",
+        "inline-flex h-control-xs min-w-0 shrink-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground",
         "transition-all hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
-        "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-md svg:shrink-0",
+        "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-sm svg:shrink-0",
         className,
       )}
       {...props}
@@ -95,7 +95,8 @@ export function PillDivider() {
  * The one composer Home and a session mount [D2108]: the rail over the card, the card's tiles over
  * its field (`children`), and the footer in the old app's order: + and the permission pill side by side, then
  * `status`, the model, the mic and Send [D2106, D2111, D152]. `above` (an approval) takes the card's place
- * while `hidden`; `after` holds its dialogs.
+ * while `hidden`; `after` holds its dialogs. With `line` (Home's), the card is one row, + then the field, `status`, the
+ * mic and Send, and `line` goes under it.
  */
 export function SharedComposer({
   rail,
@@ -110,39 +111,52 @@ export function SharedComposer({
   send,
   after,
   shell,
-  look,
+  line,
   children,
   ...card
-}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** A class the whole composer wears, but as a shell command. */ look?: string }) {
+}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean }) {
   return (
-    <Composer className={shell ? undefined : look}>
+    <Composer>
       <ComposerRail>{rail}</ComposerRail>
       {above}
       <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
         {tiles}
-        {children}
-        <ComposerFooter>
-          <ComposerTools>
-            {shell ? (
-              <span className="flex h-control-sm min-w-0 items-center gap-2 px-2 text-sm">
-                <span className="truncate text-link">{COMPOSER_WORDS.shell}</span>
-                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                  <Kbd>Esc</Kbd> to exit
-                </span>
-              </span>
-            ) : (
-              <>
-                {plus}
-                {level}
-              </>
-            )}
-          </ComposerTools>
-          {status}
-          {!shell && model}
-          {!shell && voice}
-          {send}
-        </ComposerFooter>
+        {line ? (
+          <div className="flex items-center gap-1">
+            {plus}
+            <div className="min-w-0 flex-1">{children}</div>
+            {status}
+            {voice}
+            {send}
+          </div>
+        ) : (
+          <>
+            {children}
+            <ComposerFooter>
+              <ComposerTools>
+                {shell ? (
+                  <span className="flex h-control-sm min-w-0 items-center gap-2 px-2 text-sm">
+                    <span className="truncate text-link">{COMPOSER_WORDS.shell}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                      <Kbd>Esc</Kbd> to exit
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    {plus}
+                    {level}
+                  </>
+                )}
+              </ComposerTools>
+              {status}
+              {!shell && model}
+              {!shell && voice}
+              {send}
+            </ComposerFooter>
+          </>
+        )}
       </ComposerCard>
+      {line}
       {after}
     </Composer>
   );

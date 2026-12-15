@@ -9,18 +9,25 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const MAX_WATCHES: usize = 4;
 const MAX_AGE: Duration = Duration::from_secs(8 * 3600);
 const THROTTLE: Duration = Duration::from_secs(15);
+const IDLE_GRACE: Duration = Duration::from_secs(2);
+const END_RETRY: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub(super) struct Activity {
+    loaded: bool,
     watches: HashMap<(String, String), Watch>,
 }
 
 struct Watch {
     token: String,
     started_at: u64,
+    registered_unix: u64,
     registered: Instant,
+    last_ts: u64,
     last_sent: Option<Snapshot>,
     last_sent_at: Option<Instant>,
+    idle_since: Option<Instant>,
+    ending: Option<(Instant, u8)>,
 }
 
 #[derive(PartialEq, Eq, Clone)]
@@ -28,6 +35,7 @@ struct Snapshot {
     event: &'static str,
     state: &'static str,
     detail: String,
+    title: String,
     pending_count: usize,
 }
 
@@ -48,9 +56,11 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
     if !known {
         return json!({"re": re, "ok": false, "error": allow::REFUSED});
     }
+    load(s, &s.data.clone());
     if token.is_empty() {
         if session == "*" {
             s.activity.watches.retain(|(d, _), _| d != device);
+            save(s, &s.data);
             return json!({"re": re, "ok": true});
         }
         if brigadier_core::check_id(session).is_err() {
@@ -59,6 +69,7 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
         s.activity
             .watches
             .remove(&(device.to_string(), session.to_string()));
+        save(s, &s.data);
         return json!({"re": re, "ok": true});
     }
 
@@ -107,17 +118,24 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
     }
 
     let now_s = unix_s();
+    let initial = HOST
+        .get()
+        .and_then(|h| (h.row)(session))
+        .and_then(|r| initial_snapshot(&r));
     match s.activity.watches.get_mut(&key) {
         Some(existing) => {
             if existing.token != token {
                 existing.token = token.to_string();
-                existing.last_sent = None;
-                existing.last_sent_at = None;
+                existing.last_sent = initial;
+                existing.last_sent_at = Some(Instant::now());
             }
             if let Some(ts) = started_arg {
                 existing.started_at = ts;
             }
             existing.registered = Instant::now();
+            existing.registered_unix = now_s;
+            existing.idle_since = None;
+            existing.ending = None;
         }
         None => {
             s.activity.watches.insert(
@@ -125,14 +143,119 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
                 Watch {
                     token: token.to_string(),
                     started_at: started_arg.unwrap_or(now_s),
+                    registered_unix: now_s,
                     registered: Instant::now(),
-                    last_sent: None,
-                    last_sent_at: None,
+                    last_ts: now_s,
+                    last_sent: initial,
+                    last_sent_at: Some(Instant::now()),
+                    idle_since: None,
+                    ending: None,
                 },
             );
         }
     }
+    save(s, &s.data);
     json!({"re": re, "ok": true, "push": can_push(s, &s.data)})
+}
+
+fn initial_snapshot(r: &Value) -> Option<Snapshot> {
+    if !r["archived"].is_null() || !r["lifecycle"].is_null() {
+        return None;
+    }
+    let title = r["title"].as_str().unwrap_or("").trim().to_string();
+    match r["mark"].as_str() {
+        Some("needs") => Some(Snapshot {
+            event: "update",
+            state: "needs",
+            detail: needs_detail(r),
+            title,
+            pending_count: 0,
+        }),
+        Some("working") => Some(Snapshot {
+            event: "update",
+            state: "working",
+            detail: working_detail(r).to_string(),
+            title,
+            pending_count: 0,
+        }),
+        _ => None,
+    }
+}
+
+fn load(s: &mut State, data: &Path) {
+    if s.activity.loaded {
+        return;
+    }
+    s.activity.loaded = true;
+    let Ok(raw) = std::fs::read_to_string(data.join("remote/activity.json")) else {
+        return;
+    };
+    let Ok(Value::Array(saved)) = serde_json::from_str::<Value>(&raw) else {
+        return;
+    };
+    let now_s = unix_s();
+    for item in saved {
+        let (Some(device), Some(session), Some(token)) = (
+            item["device"].as_str(),
+            item["session"].as_str(),
+            item["token"].as_str(),
+        ) else {
+            continue;
+        };
+        let started_at = item["started_at"].as_u64().unwrap_or(now_s);
+        let registered_unix = item["registered_unix"].as_u64().unwrap_or(now_s);
+        let last_ts = item["last_ts"].as_u64().unwrap_or(0);
+        let age = now_s.saturating_sub(registered_unix);
+        if age >= MAX_AGE.as_secs() {
+            continue;
+        }
+        let registered = Instant::now()
+            .checked_sub(Duration::from_secs(age))
+            .unwrap_or_else(Instant::now);
+        s.activity.watches.insert(
+            (device.to_string(), session.to_string()),
+            Watch {
+                token: token.to_string(),
+                started_at,
+                registered_unix,
+                registered,
+                last_ts,
+                last_sent: None,
+                last_sent_at: None,
+                idle_since: None,
+                ending: None,
+            },
+        );
+    }
+}
+
+fn save(s: &State, data: &Path) {
+    if data.as_os_str().is_empty() {
+        return;
+    }
+    let path = data.join("remote/activity.json");
+    if s.activity.watches.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return;
+    }
+    let list: Vec<Value> = s
+        .activity
+        .watches
+        .iter()
+        .map(|((device, session), w)| {
+            json!({
+                "device": device,
+                "session": session,
+                "token": w.token,
+                "started_at": w.started_at,
+                "registered_unix": w.registered_unix,
+                "last_ts": w.last_ts,
+            })
+        })
+        .collect();
+    if let Ok(bytes) = serde_json::to_vec(&list) {
+        let _ = brigadier_core::write_atomic(&path, &bytes);
+    }
 }
 
 fn can_push(s: &State, data: &Path) -> bool {
@@ -140,13 +263,36 @@ fn can_push(s: &State, data: &Path) -> bool {
 }
 
 pub(super) fn forget_device(s: &mut State, device: &str) {
+    let before = s.activity.watches.len();
     s.activity.watches.retain(|(d, _), _| d != device);
+    if s.activity.watches.len() != before {
+        save(s, &s.data);
+    }
+}
+
+pub(super) fn on_answer(s: &mut State, token: &str, status: u64) {
+    let before = s.activity.watches.len();
+    if status == 410 || status == 400 {
+        s.activity.watches.retain(|_, w| w.token != token);
+    } else if status == 200 {
+        s.activity
+            .watches
+            .retain(|_, w| w.token != token || w.ending.is_none());
+    }
+    if s.activity.watches.len() != before {
+        save(s, &s.data);
+    }
 }
 
 pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
+    load(s, data);
+    let before = s.activity.watches.len();
     s.activity
         .watches
-        .retain(|_, w| w.registered.elapsed() < MAX_AGE);
+        .retain(|_, w| w.registered.elapsed() < MAX_AGE && w.ending.is_none_or(|(_, n)| n < 3));
+    if s.activity.watches.len() != before {
+        save(s, data);
+    }
     if s.activity.watches.is_empty() || !can_push(s, data) {
         return;
     }
@@ -164,8 +310,9 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
         .collect();
 
     let now_s = unix_s();
+    let now_i = Instant::now();
     let mut pending = vec![];
-    for (key, w) in &s.activity.watches {
+    for (key, w) in &mut s.activity.watches {
         let session = &key.1;
         let row = HOST
             .get()
@@ -180,6 +327,9 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             Some(r) if !r["archived"].is_null() || !r["lifecycle"].is_null() => {
                 ("end", "done", "Done".to_string(), Some(now_s))
             }
+            Some(r) if r["notice"]["held"] == true => {
+                ("update", "working", "Switching account".to_string(), None)
+            }
             Some(r) => match r["mark"].as_str() {
                 Some("needs") => ("update", "needs", needs_detail(r), None),
                 Some("working") => ("update", "working", working_detail(r).to_string(), None),
@@ -187,79 +337,113 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
                     "end",
                     "error",
                     error_detail(r).to_string(),
-                    Some(now_s + 180),
+                    Some(now_s + 60),
                 ),
-                _ => ("end", "done", "Done".to_string(), Some(now_s + 90)),
+                _ => ("end", "done", "Done".to_string(), Some(now_s + 30)),
             },
         };
 
+        // Brief grace period before ending a done session so queued follow-up turns don't kill the LA.
+        if event == "end" && state == "done" && row.is_some() {
+            let since = *w.idle_since.get_or_insert(now_i);
+            if since.elapsed() < IDLE_GRACE {
+                continue;
+            }
+        } else {
+            w.idle_since = None;
+        }
+        if event != "end" {
+            w.ending = None;
+        }
+
+        let title = row
+            .as_ref()
+            .and_then(|r| r["title"].as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
         let snap = Snapshot {
             event,
             state,
             detail: detail.clone(),
+            title: title.clone(),
             pending_count,
         };
-        if w.last_sent.as_ref() == Some(&snap) {
-            continue;
-        }
-        let same_kind = w
-            .last_sent
-            .as_ref()
-            .is_some_and(|prev| prev.event == event && prev.state == state);
-        if same_kind && w.last_sent_at.is_some_and(|at| at.elapsed() < THROTTLE) {
-            continue;
+        if event == "end" {
+            if let Some((at, attempts)) = w.ending
+                && (attempts >= 3 || at.elapsed() < END_RETRY)
+            {
+                continue;
+            }
+        } else {
+            if w.last_sent.as_ref() == Some(&snap) {
+                continue;
+            }
+            let same_kind = w
+                .last_sent
+                .as_ref()
+                .is_some_and(|prev| prev.event == event && prev.state == state);
+            if same_kind && w.last_sent_at.is_some_and(|at| at.elapsed() < THROTTLE) {
+                continue;
+            }
         }
 
+        let ts = now_s.max(w.last_ts + 1);
+        w.last_ts = ts;
+        let mut cs = json!({
+            "state": state,
+            "detail": detail,
+            "startedAt": w.started_at,
+            "pendingCount": pending_count,
+        });
+        if !title.is_empty() {
+            cs["title"] = title.into();
+        }
         let mut payload = json!({
             "t": "activity",
             "token": w.token,
             "event": event,
-            "ts": now_s,
-            "cs": {
-                "state": state,
-                "detail": detail,
-                "startedAt": w.started_at,
-                "pendingCount": pending_count,
-            }
+            "ts": ts,
+            "cs": cs
         });
         if let Some(d) = dismiss {
             payload["dismiss"] = d.into();
         }
-        pending.push((key.clone(), payload, snap, event == "end"));
+        pending.push((key.clone(), w.token.clone(), payload, snap, event == "end"));
     }
 
-    for (key, payload, snap, ended) in pending {
-        if ended {
-            s.activity.watches.remove(&key);
-        } else if let Some(w) = s.activity.watches.get_mut(&key) {
+    for (key, token, payload, snap, ended) in pending {
+        if let Some(w) = s.activity.watches.get_mut(&key) {
             w.last_sent = Some(snap);
-            w.last_sent_at = Some(Instant::now());
+            w.last_sent_at = Some(now_i);
+            if ended {
+                let prev = w.ending.map_or(0, |(_, n)| n);
+                w.ending = Some((now_i, prev.saturating_add(1)));
+            }
         }
-        super::push::send_to_relay(s, data, &payload);
+        super::push::send_to_relay(s, data, &payload, token, true);
     }
 }
 
 fn clip_detail(prefix: &str, raw: &str) -> String {
-    let mut clean = String::new();
-    for word in raw.split_whitespace() {
-        if !clean.is_empty() {
-            clean.push(' ');
-        }
-        clean.push_str(word);
-        if clean.chars().count() > 56 {
-            break;
-        }
-    }
+    let clean: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if clean.is_empty() {
         return prefix.to_string();
     }
     let full = format!("{prefix}: {clean}");
-    if full.chars().count() > 56 {
-        let trimmed: String = full.chars().take(55).collect();
-        format!("{}…", trimmed.trim_end())
-    } else {
-        full
+    if full.encode_utf16().count() <= 60 {
+        return full;
     }
+    let mut out = String::new();
+    let mut units = 0;
+    for ch in full.chars() {
+        if units + ch.len_utf16() > 59 {
+            break;
+        }
+        out.push(ch);
+        units += ch.len_utf16();
+    }
+    format!("{}…", out.trim_end())
 }
 
 fn needs_detail(row: &Value) -> String {
@@ -267,22 +451,15 @@ fn needs_detail(row: &Value) -> String {
         .as_str()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    match row["state"].as_str() {
-        Some("waiting_answer") => {
-            if row["reason"].get("approval").is_some() {
-                text.map_or_else(|| "Needs approval".into(), |t| clip_detail("Approve", t))
-            } else {
-                text.map_or_else(
-                    || "Waiting for answer".into(),
-                    |t| clip_detail("Question", t),
-                )
-            }
+    let (empty, prefix) = match row["state"].as_str() {
+        Some("waiting_answer") if row["reason"].get("approval").is_some() => {
+            ("Needs approval", "Approve")
         }
-        Some("sign_in") => {
-            text.map_or_else(|| "Needs sign-in".into(), |t| clip_detail("Sign in", t))
-        }
-        _ => text.map_or_else(|| "Needs you".into(), |t| clip_detail("Needs you", t)),
-    }
+        Some("waiting_answer") => ("Waiting for answer", "Question"),
+        Some("sign_in") => ("Needs sign-in", "Sign in"),
+        _ => ("Needs you", "Needs you"),
+    };
+    text.map_or_else(|| empty.into(), |t| clip_detail(prefix, t))
 }
 
 fn working_detail(row: &Value) -> &'static str {

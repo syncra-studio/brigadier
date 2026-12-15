@@ -13,15 +13,29 @@ export function applyStagedStorage(stagedRoot: string, partitionsRoot: string, a
     return;
   }
   for (const folder of staged) {
-    const target = path.join(partitionsRoot, folder);
-    for (const name of SITE_STORAGE) {
-      const from = path.join(stagedRoot, folder, name);
-      if (!fs.existsSync(from)) continue;
-      fs.mkdirSync(target, { recursive: true });
-      fs.rmSync(path.join(target, name), { recursive: true, force: true });
-      fs.renameSync(from, path.join(target, name));
+    try {
+      const target = path.join(partitionsRoot, folder);
+      for (const name of SITE_STORAGE) {
+        const from = path.join(stagedRoot, folder, name);
+        if (!fs.existsSync(from)) continue;
+        fs.mkdirSync(target, { recursive: true });
+        const dest = path.join(target, name);
+        fs.rmSync(dest, { recursive: true, force: true });
+        try {
+          fs.renameSync(from, dest);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code === "EXDEV") {
+            fs.cpSync(from, dest, { recursive: true });
+            fs.rmSync(from, { recursive: true, force: true });
+          } else {
+            throw err;
+          }
+        }
+      }
+      fs.rmSync(path.join(stagedRoot, folder), { recursive: true, force: true });
+      applied(folder);
+    } catch (error) {
+      console.warn("Could not apply staged browser storage:", folder, error);
     }
-    fs.rmSync(path.join(stagedRoot, folder), { recursive: true, force: true });
-    applied(folder);
   }
 }

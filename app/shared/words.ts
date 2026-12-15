@@ -95,7 +95,7 @@ export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";
 export const STARTED_STATUS: Record<StartedStatus, string> = { working: "Working", needs: "Needs you", done: "Done", stopped: "Stopped", failed: "Failed" };
 
 /** A worktree's setup, by how it went: while it runs, the whole start, its worktree then its agent; once done, the worktree it left. */
-export const SETUP_TITLES = { running: "Starting the session", done: "Started the session", failed: "Couldn't start the session" };
+export const SETUP_TITLES = { running: "Starting the chat", done: "Started the chat", failed: "Couldn't start the chat" };
 
 /** The old app's setupStepWords; Rust has already folded the states and ordered the steps. */
 export function setupStepWords(step: SetupStep): string {
@@ -127,20 +127,20 @@ export const setupStepError = (step: SetupStep) =>
 export const REWIND_CANT: Record<string, string> = {
   unreadable: "Files stay: this turn's snapshot couldn't be read.",
   not_git: "Files can't go back: this folder isn't a git folder.",
-  no_folder: "Files can't go back: this session's folder is missing.",
+  no_folder: "Files can't go back: this chat's folder is missing.",
   missing: "Files can't go back: no snapshot was taken of this turn.",
 };
 
 // Proposed words, shown to the owner on screen [D1068].
-export const FORK_FILES: Record<"snapshot" | "none" | "gone" | "sourceGone", string> = {
+const FORK_FILES: Record<"snapshot" | "none" | "gone" | "sourceGone", string> = {
   snapshot: "Files as they were at this message",
   none: "Today's files: this message has no snapshot",
   gone: "Files as they were · their commit is gone, so it starts from today's base",
-  sourceGone: "Today's files: the session it came from is gone",
+  sourceGone: "Today's files: the chat it came from is gone",
 };
 
 // Proposed words: each repo of a folder chat by where its copy's files come from [D3105].
-export const FORK_REPO_FILES = [
+const FORK_REPO_FILES = [
   ["snapshot", "As they were at this message"],
   ["none", "Today's files, no snapshot of this message"],
   ["gone", "As they were, from today's base: their commit is gone"],
@@ -169,7 +169,7 @@ export const UNKNOWN_STEP = "This step isn’t shown yet · details inside";
 export const ORDER: StepKind[] = ["edit", "read", "list", "search", "run", "web", "agent", "skill", "other"];
 
 /** An MCP server as the user knows it, as the old app's: "atlassian" is "Atlassian". */
-export function connectorName(server: string): string {
+function connectorName(server: string): string {
   const words = server.replace(/[_-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "an integration";
 }
@@ -199,7 +199,7 @@ export const actionWords = (name: string) =>
     .trim();
 
 /** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line,
- * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose page in Capabilities fixes it. */
+ * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose page in Extensions fixes it. */
 export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Turn on" | "Retry"; agent: string | null; extension: "sim" | "computer" | null };
 export function toolFix(command: string, output: string): ToolFix | null {
   if (!/\bbrigadier\s+(skill\s+run|mcp|sim|computer)\b/.test(command)) return null;
@@ -259,7 +259,7 @@ const ENDED: Record<Turn["status"], string> = {
 };
 
 /** "Working for 12s" while the turn runs (from `now`), "Worked for 3m 4s" once it's done. */
-export function workWords(turn: Turn, work: Work | undefined, now: number): string {
+function workWords(turn: Turn, work: Work | undefined, now: number): string {
   // Live, one clock from the turn's start that never resets [D128]; ended, like Rust's `Work.ms`, its waits on the user don't count.
   const live = turn.status === "running" || turn.held;
   const ms = work?.ms ?? (live ? now - turn.startedAt : (turn.endedAt ?? now) - turn.startedAt - (turn.waitedMs ?? 0));
@@ -337,7 +337,7 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
         ? { words: item.live ? `Model for next turn: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
         : { words: `This request went to ${item.to}`, tip: item.from ? `The agent sent this request on from ${item.from}.` : "The agent sent this request on to another model." };
     case "stopped": {
-      const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New session"} stopped it` : "Stopped";
+      const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New chat"} stopped it` : "Stopped";
       return { words: item.ms === null ? who : `${who} after ${duration(item.ms)}` };
     }
     // A worker's Pause, in its own thread: Resume carries it on [D90].
@@ -437,17 +437,17 @@ export const startedStatus = (row: Pick<Row, "mark" | "state" | "archived">): St
   (row.archived ? null : STARTED_MARKS[row.mark ?? ""]) ?? (row.state === "stopped" ? "stopped" : "done");
 
 /** A started session's line [D204, D206]: on its way, then started, from its base where it has one. */
-export const startedWords = (starting: boolean, base?: string | null) => (starting ? "Starting a new session" : base ? `Started a new session from ${base}` : "Started a new session");
+export const startedWords = (starting: boolean, base?: string | null) => (starting ? "Starting a new chat" : base ? `Started a new chat from ${base}` : "Started a new chat");
 
 /** Why it couldn't start, and what it left behind. */
 export const startError = (item: { error?: string | null; left?: string[] | null }) => `${item.error ?? "Refused"}${item.left?.length ? ` · left behind: ${item.left.join(", ")}` : ""}`;
 
 /** "Couldn’t start the session · Add a retry · Refused". */
-export const startFailed = (title: string, error: string) => `Couldn’t start the session · ${title ? `${title} · ` : ""}${error}`;
+export const startFailed = (title: string, error: string) => `Couldn’t start the chat · ${title ? `${title} · ` : ""}${error}`;
 
 /** Where a fork came from [D48]: "Forked from", the source by its title or, gone, "another session". */
 export const FORKED_FROM = "Forked from";
-export const forkedSource = (chat: boolean) => `another ${chat ? "chat" : "session"}`;
+export const forkedSource = (chat: boolean) => "another chat";
 export const forkedAfter = (where: "worktree" | null, summary: boolean) => `${where === "worktree" ? " · works in a new worktree" : ""}${summary ? " · started from a summary" : ""}`;
 /** Big files and nested repositories its snapshot doesn't hold [D1068] (proposed). */
 export const tooBigToCopy = (leftOut: readonly string[]) => `Too big to copy: ${leftOut.join(", ")}`;
@@ -459,14 +459,14 @@ export const IMAGE_WORDS = {
   limit: "Couldn't create the image: its usage limit was reached.",
   missing: "The image isn't available.",
 };
-/** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil. */
-export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;
-export const newSessionIn = (project: string) => `New session in ${project}`;
+/** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil; whether a project is one of its spaces (never "pin": pins are the tiles and pinned sessions). */
+export const SIDEBAR_WORDS = { untitled: "New chat", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A chat needs your attention", inSidebar: "In the sidebar", notInSidebar: "Everything else, newest first", addToSidebar: "Add to sidebar", removeFromSidebar: "Remove from sidebar" } as const;
+export const newSessionIn = (project: string) => `New chat in ${project}`;
 /** A chat's own tab, the title over its thread: untitled, and its "…" [D45]. */
 export const CHAT_TAB_WORDS = { untitled: "Chat", actions: "Chat actions" } as const;
 
 /** Home's hero over a new session's composer, and what it says while it can't start one [D161, D388]. */
-export const HOME_WORDS = { buildIn: "What should we build in", build: "What should we build?", pickBranch: "Pick a branch", noModel: "No model is available.", pickModel: "Pick a model first", couldntStart: "Couldn't start this conversation.", carry: "Include uncommitted changes" } as const;
+export const HOME_WORDS = { greeting: (hour: number) => `${hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening"}, what are we building?`, buildIn: "What should we build in", build: "What should we build?", pickBranch: "Pick a branch", noModel: "No model is available.", pickModel: "Pick a model first", couldntStart: "Couldn't start this conversation.", carry: "Include uncommitted changes" } as const;
 
 /** Settings › Connections and the phone's pairing: Add, the typed code, the end, and how a connection stands [D45]. */
 export const CONNECTION_WORDS = { add: "Add", enterCode: "Enter code manually", connected: "You’re connected", done: "Done", connecting: "Connecting…", ready: "Connected" } as const;

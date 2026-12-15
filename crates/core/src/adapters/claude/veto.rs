@@ -11,11 +11,12 @@ use std::path::Path;
 const PROVED: &str = "2.1.332";
 
 /// Whether this session's Claude Code is one the proof holds for: that version or later, never one
-/// whose version can't be read.
+/// whose version can't be read. Never under skeleton renewal, where no summary turn runs, so no
+/// launch claims or carries a hook nothing needs.
 pub fn vetoes(spec: &Spec) -> bool {
     let v = crate::cli_version(spec, &super::Claude);
     let newer = crate::adapters::setup::newer;
-    newer(&v, "0") && !newer(PROVED, &v)
+    !crate::handoff::skeleton::on() && newer(&v, "0") && !newer(PROVED, &v)
 }
 
 /// Adds the hook first among `settings`' PreToolUse hooks, on a version that vetoes. The tools
@@ -24,8 +25,12 @@ pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
     if !vetoes(spec) {
         return;
     }
-    let me = me.display().to_string().replace('\'', r"'\''");
-    let hook = json!({"matcher": "*", "hooks": [{"type": "command", "command": format!("'{me}' hook tool"), "timeout": 3, "onFailure": "block"}]});
+    let q = |p: &Path| p.display().to_string().replace('\'', r"'\''");
+    let (me, flag) = (q(me), q(&crate::summary::flag(&spec.dir)));
+    // Brigadier runs only while the summary's flag is there: any other call passes at once, so a
+    // slow start under load never times out into a block.
+    let command = format!("test ! -e '{flag}' || '{me}' hook tool");
+    let hook = json!({"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 3, "onFailure": "block"}]});
     if let Some(hooks) = settings["hooks"]["PreToolUse"].as_array_mut() {
         hooks.insert(0, hook);
     }

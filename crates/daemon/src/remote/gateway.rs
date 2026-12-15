@@ -199,16 +199,27 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
 /// One frame to the gateway; a gateway that's gone or stuck drops it and is cut off, and the
 /// pass starts another.
 pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) {
+    if let Some(out) = &s.out {
+        send_out(out, stream, kind, bytes);
+    }
+}
+
+pub(super) fn send_out(out: &Arc<Mutex<Stream>>, stream: u32, kind: u8, bytes: &[u8]) {
+    let Ok(len) = u16::try_from(bytes.len()) else {
+        eprintln!(
+            "brigadierd: gateway frame too large ({} bytes)",
+            bytes.len()
+        );
+        return;
+    };
     let mut frame = Vec::with_capacity(7 + bytes.len());
     frame.extend(stream.to_be_bytes());
     frame.push(kind);
-    frame.extend((bytes.len() as u16).to_be_bytes());
+    frame.extend(len.to_be_bytes());
     frame.extend(bytes);
-    if let Some(out) = &s.out {
-        let mut out = out.lock().unwrap();
-        if out.write_all(&frame).is_err() {
-            let _ = out.shutdown(Shutdown::Both);
-        }
+    let mut out = out.lock().unwrap();
+    if out.write_all(&frame).is_err() {
+        let _ = out.shutdown(Shutdown::Both);
     }
 }
 

@@ -5,11 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, type Session } from "electron";
 
-import { toAppPages } from "./appPage";
+import { toOneAppPage } from "./appPage";
 import { profileOfStorage } from "./profiles";
 
 /** This computer's dev hosts, as the UI's address.ts and links.ts read them, and *.test. Only these may be let through. */
-export const isLocalHost = (host: string): boolean => /^(localhost|.+\.localhost|.+\.test|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(host);
+export const isLocalHost = (host: string): boolean => /^(localhost|.+\.localhost|.+\.test|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i.test(host);
 
 const trusted = new Map<string, Set<string>>();
 
@@ -39,7 +39,7 @@ export function installLocalCerts(): void {
 export function trustLocalCert(profileId: string, host: string): void {
   if (!isLocalHost(host)) return;
   hostsOf(profileId).add(host);
-  toAppPages("brigadier:browser-local-cert", { profile: profileId, host });
+  toOneAppPage("brigadier:browser-local-cert", { profile: profileId, host });
 }
 
 /** Clear browsing data's part: the page has had Rust empty the list. */

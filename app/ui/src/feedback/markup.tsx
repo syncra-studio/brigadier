@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { arrowHead, boxOf, finishMark, markTools, redact, type Mark, type Point, type Tool } from "../../../shared/feedback";
 import { Button } from "../components/button";
-import { ArrowUpRight, Pencil, X } from "../icons";
+import { Segmented } from "../components/segmented";
+import { ArrowUpRight, Cursor, EyeOff, StickyNote, Undo, X } from "../icons";
 import { loadImage, type Snapshot } from "./snapshot";
 
 function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, marks: Mark[]) {
@@ -52,7 +53,17 @@ export async function pngOf(shot: Snapshot, marks: Mark[]) {
   paint(canvas, await loadImage(shot.image), marks);
   return canvas.toDataURL("image/png");
 }
-export function Markup({ shot, marks, add, undo }: { shot: Snapshot; marks: Mark[]; add: (m: Mark) => void; undo: () => void }) {
+const ICONS: Partial<Record<Tool, ReactNode>> = { Point: <Cursor />, Arrow: <ArrowUpRight />, Note: <StickyNote />, Hide: <EyeOff /> };
+const HINTS: Record<Tool, string> = {
+  Point: "Click a part of the window, or drag around it.",
+  Arrow: "Drag from the tail to the point of the arrow.",
+  Box: "Drag around the part you want to show.",
+  Note: "Click where your note belongs.",
+  Hide: "Drag over anything you want to hide.",
+};
+
+/** The screenshot opened from its chip, in the bar: the tools on top, the marks drawn over it. */
+export function Markup({ shot, marks, add, undo, done }: { shot: Snapshot; marks: Mark[]; add: (m: Mark) => void; undo: () => void; done: () => void }) {
   const [tool, choose] = useState<Tool>("Point"),
     [draft, setDraft] = useState<Mark | null>(null);
   const [pending, setPending] = useState<Point | null>(null),
@@ -90,75 +101,73 @@ export function Markup({ shot, marks, add, undo }: { shot: Snapshot; marks: Mark
     const mark = finishMark(draft, end, shot.targets);
     if (mark) add(mark);
   };
-  const hints = {
-    Point: "Click an element or drag to select an area.",
-    Arrow: "Drag from the tail to the point of the arrow.",
-    Box: "Drag around the part you want to highlight.",
-    Note: "Tap the screenshot where your note belongs.",
-    Hide: "Drag over anything you want to hide.",
-  };
   return (
-    <>
-      <div className="figure">
-        <div className="capture interactive">
-          <canvas
-            ref={canvas}
-            width={shot.width}
-            height={shot.height}
-            aria-label="Window screenshot"
-            onPointerDown={(e) => {
-              if (pending) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              const p = point(e);
-              setDraft({ tool, start: p, end: p });
-            }}
-            onPointerMove={(e) => {
-              if (draft) setDraft({ ...draft, end: point(e) });
-            }}
-            onPointerUp={finish}
-            onPointerCancel={() => setDraft(null)}
-          />
-          {pending && (
-            <form
-              className="note-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (note.trim()) {
-                  add({ tool: "Note", start: pending, end: pending, label: redact(note.trim()) });
-                  setPending(null);
-                }
-              }}
-            >
-              <input
-                autoFocus
-                maxLength={68}
-                aria-label="Screenshot note"
-                placeholder="Add a short note"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-              <Button size="sm" type="submit" disabled={!note.trim()}>
-                Add note
-              </Button>
-              <Button size="icon-sm" variant="ghost" aria-label="Cancel note" onClick={() => setPending(null)}>
-                <X />
-              </Button>
-            </form>
-          )}
-        </div>
-      </div>
-      <div className="tools" role="toolbar" aria-label="Screenshot markup">
-        {markTools.map((t) => (
-          <Button variant="ghost" size="sm" aria-pressed={tool === t} key={t} onClick={() => choose(t)}>
-            {t === "Arrow" ? <ArrowUpRight /> : t === "Note" ? <Pencil /> : t === "Point" ? <span aria-hidden>⌖</span> : null}
-            {t}
-          </Button>
-        ))}
-        <Button variant="ghost" size="sm" disabled={!marks.length} onClick={undo}>
+    <div className="flex flex-col">
+      <div className="flex h-12 items-center gap-2 px-3">
+        <Segmented
+          label="Screenshot markup"
+          value={tool}
+          onChange={choose}
+          options={markTools.map((t) => ({ value: t, label: <span className="flex items-center gap-1 svg:size-icon-sm">{ICONS[t]}{t}</span> }))}
+        />
+        <Button size="sm" variant="ghost" disabled={!marks.length} onClick={undo}>
+          <Undo />
           Undo
         </Button>
+        <span className="ms-2 truncate text-xs text-muted-foreground">{HINTS[tool]}</span>
+        <Button size="sm" variant="outline" className="ms-auto" onClick={done}>
+          Done
+        </Button>
       </div>
-      <p className="hint">{hints[tool]}</p>
-    </>
+      <div className="feedback-shot relative overflow-hidden rounded-surface">
+        <canvas
+          ref={canvas}
+          width={shot.width}
+          height={shot.height}
+          aria-label="Window screenshot"
+          className="block h-auto w-full cursor-crosshair"
+          onPointerDown={(e) => {
+            if (pending) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const p = point(e);
+            setDraft({ tool, start: p, end: p });
+          }}
+          onPointerMove={(e) => {
+            if (draft) setDraft({ ...draft, end: point(e) });
+          }}
+          onPointerUp={finish}
+          onPointerCancel={() => setDraft(null)}
+        />
+        <span aria-hidden className="pointer-events-none absolute inset-0 rounded-surface ring-1 ring-border ring-inset" />
+        {pending && (
+          <form
+            className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-surface bg-popover p-1.5 ps-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (note.trim()) {
+                add({ tool: "Note", start: pending, end: pending, label: redact(note.trim()) });
+                setPending(null);
+              }
+            }}
+          >
+            <input
+              autoFocus
+              maxLength={68}
+              aria-label="Screenshot note"
+              placeholder="Add a short note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            <Button size="sm" type="submit" disabled={!note.trim()}>
+              Add note
+            </Button>
+            <Button size="icon-sm" variant="ghost" aria-label="Cancel note" onClick={() => setPending(null)}>
+              <X />
+            </Button>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }

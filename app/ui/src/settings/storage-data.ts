@@ -3,12 +3,12 @@ import { useEffect } from "react";
 import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
-import { type Chat, type Group, type Holder, type Kind, type Own, type Whole, GROUPS, PER_CHAT, gb } from "../../../shared/storage";
+import { type Chat, type Group, type Holder, type Kind, type Own, type Whole, PER_CHAT, gb } from "../../../shared/storage";
 
-export { type Chat, type Group, type Holder, type Kind, GROUPS, PER_CHAT, gb };
+export { type Chat, type Holder, type Kind, gb };
 
 /** What is counted so far: the chats, and each kind as it lands. */
-export type Counted = {
+type Counted = {
   chats?: Chat[];
   /** The disk's free space. */
   free?: number | null;
@@ -133,7 +133,7 @@ async function free(groups: readonly Group[]): Promise<void> {
       patch({ sizes });
     } catch (cause) {
       const why = errorText(cause);
-      failed.push(`“${holder.title || "New session"}”: ${why === "disconnected" ? "Brigadier isn't running" : why}`);
+      failed.push(`“${holder.title || "New chat"}”: ${why === "disconnected" ? "Brigadier isn't running" : why}`);
       if (why === "disconnected") break;
     }
     done += size;

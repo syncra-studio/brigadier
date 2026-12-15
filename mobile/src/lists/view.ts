@@ -18,7 +18,13 @@ function read(): View {
 }
 
 export const view = store<View>(read());
-view.subscribe(() => void file.write(JSON.stringify(view.get())));
+view.subscribe(() => {
+  try {
+    file.write(JSON.stringify(view.get()));
+  } catch (e) {
+    console.warn("list view:", e);
+  }
+});
 
 /** Changes part of the view. */
 export const setView = (part: Partial<View>) => view.set({ ...view.get(), ...part });

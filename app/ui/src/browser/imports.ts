@@ -1,7 +1,8 @@
 import { run } from "../onboarding/api";
 import { ago } from "../panel/words";
+import { inSettingsWindow, toApp } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
-import { allProfiles, type BrowserProfile, createProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
+import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
 
 /*
  * Browser Data Import (Settings › Browser & Onboarding): cookies, site storage,
@@ -48,7 +49,7 @@ export type ListedSource = {
   firstImport: boolean;
 };
 
-export type ImportOptions = {
+type ImportOptions = {
   includeHistory?: boolean;
   includeBookmarks?: boolean;
   includePasswords?: boolean;
@@ -61,7 +62,7 @@ const shell = (op: string, args: Record<string, unknown> = {}) => window.brigadi
 export const appIcon = (path: string): Promise<string | null> => shell("icon", { path }) as Promise<string | null>;
 export const iconOf = (source: ListedSource): Promise<string | null> => appIcon(source.appPath);
 
-export type ListedSources = { sources: ListedSource[]; atMs: number };
+type ListedSources = { sources: ListedSource[]; atMs: number };
 let listed: ListedSources | null = null;
 
 export async function importSources(): Promise<ListedSource[]> {
@@ -82,6 +83,7 @@ export type ImportedOutcome =
       record: ImportedRecord;
       siteStorage?: "copied" | "nextStart" | null;
       cookieCount?: number;
+      skippedBound?: number;
       historyCount?: number;
       bookmarksCount?: number;
       passwordsCount?: number;
@@ -97,9 +99,15 @@ export type ProfileImportResult = {
   outcome: ImportedOutcome;
 };
 
-export function importedName(browser: string, name: string, taken: readonly string[]): string {
-  const plain = !/^(default|default-release|person \d+)$/i.test(name) && !taken.includes(name);
-  return plain ? name : `${browser}: ${name}`;
+function importedName(browser: string, name: string, taken: readonly string[]): string {
+  const has = (candidate: string) => taken.some((each) => each.toLowerCase() === candidate.toLowerCase());
+  const base = !/^(default|default-release|person \d+)$/i.test(name) && !has(name) ? name : `${browser}: ${name}`;
+  if (!has(base)) return base;
+  for (let n = 2; n < 100; n += 1) {
+    const candidate = `${base} ${n}`;
+    if (!has(candidate)) return candidate;
+  }
+  return `${base} ${Date.now()}`;
 }
 
 const COOKIES_AT_ONCE = 50;
@@ -129,7 +137,7 @@ export async function importProfile(
 
   onProgress({ type: "reading", profileName: choice.name, ...meta });
   const read = (await imports(["read", source.key, choice.id])) as
-    | { type: "ready"; cookies: unknown[]; record: ImportedRecord }
+    | { type: "ready"; cookies: unknown[]; skippedBound?: number; record: ImportedRecord }
     | Extract<ImportedOutcome, { type: "failed" }>;
   if (options.signal?.aborted) return cancelled();
   if (read.type === "failed") {
@@ -138,69 +146,94 @@ export async function importProfile(
   }
 
   const name = importedName(source.name, choice.name, profiles.map((profile) => profile.name));
+  const createdNew = !existing;
   const target = existing?.id ?? (await createProfile(name, nextHue(profiles)));
-  const opened = (await shell("opened", { profile: target })) === true;
-  const placeFlags = [
-    ...(opened ? ["--open"] : []),
-    ...(options.includeHistory === false ? ["--no-history"] : []),
-    ...(options.includeBookmarks === false ? ["--no-bookmarks"] : []),
-    ...(options.includePasswords === false ? ["--no-passwords"] : []),
-  ];
+  try {
+    const opened = (await shell("opened", { profile: target })) === true;
+    const placeFlags = [
+      ...(opened ? ["--open"] : []),
+      ...(options.includeHistory === false ? ["--no-history"] : []),
+      ...(options.includeBookmarks === false ? ["--no-bookmarks"] : []),
+      ...(options.includePasswords === false ? ["--no-passwords"] : []),
+    ];
 
-  onProgress({ type: "extras", profileName: choice.name, ...meta });
-  const placed = (await run([
-    "browser",
-    "-",
-    "imports",
-    "place",
-    source.key,
-    choice.id,
-    JSON.stringify(read.record),
-    ...placeFlags,
-    "--profile",
-    target,
-  ])) as Extract<ImportedOutcome, { type: "done" }>;
-  if (options.signal?.aborted) return cancelled();
+    onProgress({ type: "extras", profileName: choice.name, ...meta });
+    const placed = (await run([
+      "browser",
+      "-",
+      "imports",
+      "place",
+      source.key,
+      choice.id,
+      JSON.stringify(read.record),
+      ...placeFlags,
+      "--profile",
+      target,
+    ])) as Extract<ImportedOutcome, { type: "done" }>;
+    if (options.signal?.aborted) {
+      if (createdNew) void deleteProfile(target).catch(() => {});
+      return cancelled();
+    }
 
-  if (replaced) await shell("clear", { profile: target, storageCopied: placed.siteStorage === "copied" });
-  const total = read.cookies.length;
-  onProgress({ type: "cookies", done: 0, total, profileName: choice.name, ...meta });
-  for (let at = 0; at < total; at += COOKIES_AT_ONCE) {
-    if (options.signal?.aborted) return cancelled();
-    await shell("cookies", { profile: target, cookies: read.cookies.slice(at, at + COOKIES_AT_ONCE) });
-    onProgress({ type: "cookies", done: Math.min(at + COOKIES_AT_ONCE, total), total, profileName: choice.name, ...meta });
+    if (replaced) await shell("clear", { profile: target, storageCopied: placed.siteStorage === "copied" });
+    const total = read.cookies.length;
+    let setTotal = 0;
+    onProgress({ type: "cookies", done: 0, total, profileName: choice.name, ...meta });
+    for (let at = 0; at < total; at += COOKIES_AT_ONCE) {
+      if (options.signal?.aborted) return cancelled();
+      const batch = read.cookies.slice(at, at + COOKIES_AT_ONCE);
+      const reply = (await shell("cookies", { profile: target, cookies: batch })) as { set?: number } | undefined;
+      setTotal += typeof reply?.set === "number" ? reply.set : batch.length;
+      onProgress({ type: "cookies", done: Math.min(at + COOKIES_AT_ONCE, total), total, profileName: choice.name, ...meta });
+    }
+    await shell("settled", { profile: target, replaced });
+    const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name, hue: nextHue(profiles) };
+    return { choice, profile, replaced, outcome: { ...placed, cookieCount: setTotal, skippedBound: read.skippedBound ?? 0 } };
+  } catch (error) {
+    if (createdNew) void deleteProfile(target).catch(() => {});
+    throw error;
   }
-  await shell("settled", { profile: target, replaced });
-  const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name, hue: nextHue(profiles) };
-  return { choice, profile, replaced, outcome: { ...placed, cookieCount: total } };
 }
 
 /** Opens a native file picker for a Safari `Export Browsing Data to File…` ZIP archive. */
 export const pickSafariZip = (): Promise<string | null> => shell("pickZip") as Promise<string | null>;
 
 /** Imports history, bookmarks and saved passwords from a Safari export ZIP without Full Disk Access. */
-export async function importSafariZip(zipPath: string, includePasswords = true): Promise<ProfileImportResult> {
+export async function importSafariZip(
+  zipPath: string,
+  options: { includeHistory?: boolean; includeBookmarks?: boolean; includePasswords?: boolean; existingProfileId?: string } = {},
+): Promise<ProfileImportResult> {
   await loadProfiles();
   const profiles = allProfiles();
-  const existing = profiles.find((p) => p.name === "Safari" || p.name === "Safari Export");
+  const existing =
+    (options.existingProfileId ? profiles.find((p) => p.id === options.existingProfileId) : undefined) ??
+    profiles.find((p) => p.name === "Safari" || p.name === "Safari Export");
+  const createdNew = !existing;
   const target = existing?.id ?? (await createProfile(importedName("Safari", "Safari", profiles.map((p) => p.name)), nextHue(profiles)));
-  const reply = (await run([
-    "browser",
-    "-",
-    "imports",
-    "safari-zip",
-    zipPath,
-    ...(includePasswords ? [] : ["--no-passwords"]),
-    "--profile",
-    target,
-  ])) as Extract<ImportedOutcome, { type: "done" }>;
-  const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name: "Safari", hue: nextHue(profiles) };
-  return {
-    choice: { id: "safari/zip", name: "Safari Export", into: existing ? existing.id : "new" },
-    profile,
-    replaced: Boolean(existing),
-    outcome: reply,
-  };
+  try {
+    const reply = (await run([
+      "browser",
+      "-",
+      "imports",
+      "safari-zip",
+      zipPath,
+      ...(options.includeHistory === false ? ["--no-history"] : []),
+      ...(options.includeBookmarks === false ? ["--no-bookmarks"] : []),
+      ...(options.includePasswords === false ? ["--no-passwords"] : []),
+      "--profile",
+      target,
+    ])) as Extract<ImportedOutcome, { type: "done" }>;
+    const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name: "Safari", hue: nextHue(profiles) };
+    return {
+      choice: { id: "safari/zip", name: "Safari Export", into: existing ? existing.id : "new" },
+      profile,
+      replaced: Boolean(existing),
+      outcome: reply,
+    };
+  } catch (error) {
+    if (createdNew) void deleteProfile(target).catch(() => {});
+    throw error;
+  }
 }
 
 export const restartApp = (): void => void shell("restart");
@@ -209,6 +242,7 @@ export const latestSession = (rows: readonly { id: string; updated: number; arch
   (rows ?? []).filter((row) => !row.archived).toSorted((a, b) => b.updated - a.updated)[0]?.id ?? null;
 
 export function openProfile(session: string, profile: string): void {
+  if (inSettingsWindow) return toApp("open-profile", session, profile);
   openTab(session, "new");
   void switchProfile(session, profile);
   window.location.hash = `#thread/${encodeURIComponent(session)}`;
@@ -220,10 +254,10 @@ const number = new Intl.NumberFormat();
 export const counted = (n: number, one: string, many: string): string => `${number.format(n)} ${n === 1 ? one : many}`;
 
 export type RowTone = "ready" | "attention" | "idle";
-export type RowAction = "import" | "recheck" | "grant" | "none";
-export type RowView = { status: string; tone: RowTone; details: string[]; action: RowAction; label: string | null };
+type RowAction = "import" | "recheck" | "grant" | "none";
+type RowView = { status: string; tone: RowTone; details: string[]; action: RowAction; label: string | null };
 
-export function totalCookies(source: ListedSource): number | null {
+function totalCookies(source: ListedSource): number | null {
   let total = 0;
   for (const profile of source.profiles) {
     if (profile.cookies === null) return null;

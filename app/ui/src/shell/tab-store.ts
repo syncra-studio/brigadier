@@ -2,10 +2,11 @@ import { type ComponentType, useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Compare, Dock, Document, FileDocument, Globe, ImageSquare, PlayCircle, StickyNote } from "../icons";
+import { Compare, Dock, Document, FileDocument, Globe, Grid, ImageSquare, PlayCircle, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
 import { TERMINAL_WORDS } from "../../../shared/terminal";
+import { MOCKUPS_WORDS } from "../../../shared/mockup";
 import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
 
@@ -31,6 +32,7 @@ export const TAB_KINDS = {
   actions: { name: "Actions", icon: PlayCircle },
   browser: { name: "Browser", icon: Globe },
   mockup: { name: "Mockup", icon: ImageSquare },
+  mockups: { name: MOCKUPS_WORDS.name, icon: Grid },
   // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
   workers: { name: "Agents", icon: TeamGlyph },
   subagents: { name: "Agents", icon: TeamGlyph },
@@ -47,7 +49,7 @@ export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind 
 export const isRef = (target?: string) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.test(target ?? "");
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
 export type TabGroup = { color: string; folded?: boolean };
-export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
+type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
 /** Whether `tab` is in a group folded to its chip. */
 export const isFolded = (now: Tabs, tab: Tab | undefined): boolean => now.groups[groupOf(tab) ?? ""]?.folded === true;
 
@@ -187,6 +189,13 @@ export function useTabsFromRust(owner: string): void {
     read(key);
     for (const each of slots.keys()) pump(each);
   }, [key, daemon, touched]);
+  // Another window on the same Home may have changed them: Rust's again as this one comes to the front.
+  useEffect(() => {
+    if (!daemon) return;
+    const again = () => read(key);
+    addEventListener("focus", again);
+    return () => removeEventListener("focus", again);
+  }, [key, daemon]);
 }
 
 export const tabsOf = (owner: string): Tabs => slotOf(own(owner)).shown;
@@ -236,7 +245,7 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup"];
+const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup", "mockups"];
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];
@@ -463,13 +472,6 @@ export function stepTab(owner: string, step: 1 | -1): void {
   const now = tabsOf(owner);
   const order = tabOrder(now).filter((id) => id === now.active || !isFolded(now, now.tabs.find((tab) => tab.id === id)));
   selectTab(owner, order[(order.indexOf(now.active) + step + order.length) % order.length]!);
-}
-
-/** ⌘1 is Chat, ⌘2 to ⌘8 the tabs after it, ⌘9 the last, as browsers do. */
-export function selectNumber(owner: string, number: number): void {
-  const order = tabOrder(tabsOf(owner));
-  const id = number === 9 ? order.at(-1) : order[number - 1];
-  if (id) selectTab(owner, id);
 }
 
 /**

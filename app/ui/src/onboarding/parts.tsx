@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ArrowLeft, Spinner } from "../icons";
+import { ArrowLeft, ArrowRotateCw, Spinner } from "../icons";
 
 /*
  * What the setup's steps share, as the old app drew them [D48]: the strip of step marks along the
@@ -13,7 +13,7 @@ import { ArrowLeft, Spinner } from "../icons";
 
 export type Step = "intro" | "name" | "agents" | "browser" | "git" | "projects" | "capabilities";
 export const STEPS: readonly Step[] = ["name", "agents", "browser", "git", "projects", "capabilities"];
-const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Agents", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Capabilities" };
+const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Agents", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Extensions" };
 
 export const MAC = navigator.userAgent.includes("Mac");
 export const HERE = MAC ? "this Mac" : "this computer";
@@ -37,12 +37,12 @@ export function useFocusOnMount<T extends HTMLElement>(): RefObject<T | null> {
 const PRESS = "inline-flex transition-all motion-safe:active:scale-press-button";
 /** Each step's main button: 36 high, 16 before the words, 8 after its key, which sits in a chip. */
 const PRIMARY_BUTTON = cx(PRESS, "h-9 gap-2.5 rounded-full ps-4 pe-2 text-label font-medium");
-/** The intro's: the steps' own at the large control size, its key's chip grown with it. */
-const INTRO_BUTTON = cx(PRESS, "h-control-lg gap-3 rounded-full ps-5 pe-2.5 text-sm font-medium");
+/** The intro's: 44 high pill with 24 horizontal padding and subtle return glyph. */
+const INTRO_BUTTON = cx(PRESS, "h-11 gap-2 rounded-full px-6 text-base font-semibold");
 /** The key in a button: a capsule tinted with the button's own text colour, as the old app drew it. */
 const KEY = "pointer-events-none inline-flex items-center justify-center rounded-capsule border border-transparent bg-current-wash font-sans leading-none select-none";
 const PRIMARY_KEY = cx(KEY, "h-4.5 min-w-4.5 px-1.5 text-2xs");
-const INTRO_KEY = cx(KEY, "h-5.5 min-w-5.5 px-2 text-xs");
+const INTRO_KEY = "pointer-events-none font-sans font-medium leading-none opacity-50 select-none";
 /** The setup's pill: 30 high, round-ended, the label's type. */
 export const PILL = cx(PRESS, "h-7.5 rounded-full text-label font-medium");
 /** Its quieter ones (Sign in, Install, Add folder…): a raised fill in a hairline, 12 to a side. */
@@ -89,8 +89,8 @@ export function StepHeader({ title, description }: { title: string; description:
   );
 }
 
-/** Where Enter belongs to the focused interactive control, open menu or terminal, not to Continue. */
-const OWN_ENTER = "button, a[href], summary, [role=menu], [role=listbox], [role=combobox], [data-own-enter], .xterm";
+/** Where Enter belongs to the focused interactive control, open menu, dialog or terminal, not to Continue. */
+const OWN_ENTER = "button, a[href], summary, [role=menu], [role=listbox], [role=combobox], [role=dialog], [data-own-enter], .xterm";
 
 /** Continue: the steps' main button, larger on the intro. */
 export function ContinueButton({ ready, busy = false, intro = false, onClick, form, label = "Continue" }: {
@@ -118,22 +118,37 @@ export function ContinueButton({ ready, busy = false, intro = false, onClick, fo
   );
 }
 
+/** Replay, under the intro's Continue: quiet, in the room Continue leaves beneath it. */
+export function ReplayButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant={null} size={null} onClick={onClick} className={cx(BACK_BUTTON, "absolute inset-x-0 bottom-4.5 mx-auto w-fit")}>
+      <ArrowRotateCw className="size-3.25" />
+      Replay
+    </Button>
+  );
+}
+
 /**
  * The footer, under a rule: Back (⌘[) at the start; at the end how many are chosen, then the
  * step's action, which Enter presses wherever the focus is.
  */
-export function StepFooter({ onBack, count, primary }: {
+export function StepFooter({ onBack, count, primary, wide }: {
   onBack?: () => void;
   count?: ReactNode;
+  /** In a sheet: the row runs the sheet's width, not the step's column. */
+  wide?: boolean;
   primary: { label: string; onClick: () => void; disabled?: boolean; busy?: boolean };
 }) {
   const { onClick, busy = false } = primary;
   const blocked = primary.disabled === true || busy;
+  const footer = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.isComposing) return;
-      if (event.target instanceof Element && event.target.closest(OWN_ENTER)) return;
+      // A dialog's own Enter, unless it's the dialog this footer is in (the Add project sheet).
+      const own = event.target instanceof Element && event.target.closest(OWN_ENTER);
+      if (own && !own.contains(footer.current)) return;
       event.preventDefault();
       event.stopPropagation();
       const others = event.altKey || event.shiftKey || event.ctrlKey;
@@ -155,8 +170,8 @@ export function StepFooter({ onBack, count, primary }: {
   }, [onBack, busy]);
 
   return (
-    <footer className="shrink-0 border-t border-divider px-6 py-4">
-      <div className="mx-auto flex w-full max-w-onboarding items-center gap-2">
+    <footer ref={footer} className="shrink-0 border-t border-divider px-6 py-4">
+      <div className={`flex w-full items-center gap-2 ${wide ? "" : "mx-auto max-w-onboarding"}`}>
         {onBack && (
           <Button
             variant={null}

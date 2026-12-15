@@ -8,7 +8,9 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread, view } from "../daemon";
+import { ALL, spaceHere } from "../sidebar/here";
+import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -62,6 +64,8 @@ export type HomeDraft = {
   existing?: string;
   /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
   review?: string;
+  /** A draft of its own's place in its project, never saved as the project's (a schedule's). */
+  place?: { project: string; workIn: WorkIn; worktree?: string; carry?: boolean };
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
@@ -101,11 +105,13 @@ export function newChatIn(project: string, worktree: string, name: string): void
   selectTab(HOME, CHAT);
 }
 
-/** New chat, from anywhere: the draft last open, as it was left; with one open already, nothing changes. */
-export function newChat(): void {
-  if (window.location.hash === "") return;
-  newSession(draft.get().project);
+/** New chat's project: the draft last open's, in the Inbox or when that project is in the space showing; else none. */
+export function spaceProject(): string | null {
+  const [space, last] = [spaceHere(), draft.get().project];
+  const project = last ? view.projects?.find((each) => each.id === last) : undefined;
+  return space === null || space === ALL || (project && (project.space ?? view.spaces?.[0]?.id ?? space) === space) ? last : null;
 }
+export const newChat = () => newSession(spaceProject());
 
 const keyOf = (project: string | null) => draftKey({ project });
 /** Words, chips and files go from one draft to another, which has none. */
@@ -168,7 +174,7 @@ export async function splitNewChat(projects: Shown[], rows: Row[]): Promise<void
 }
 
 /** `outcome` is Rust's for the message; `asking` while a command is out; `error` why it didn't go. */
-export type Starting = {
+type Starting = {
   id: string;
   cid: string;
   project: string | null;
@@ -310,12 +316,24 @@ async function restore(key: string): Promise<void> {
 }
 
 export { sessionId };
-
 /** Where a project's session works: `base` for a new worktree, `worktree` for an existing one. */
 export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean };
 
 const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
   workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
+
+/** What a start from the draft says of its chat, without its session id, `--cid`, `--home` and `--carry-tabs`: a schedule's `start`. */
+export function startArgs(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): string[] {
+  const args = ["--backend", model.provider, ...(project ? ["--project", project, ...placeArgs(place)] : ["--scratch", ...(spaceHere() && spaceHere() !== ALL ? ["--space", spaceHere()!] : [])]), "--model", model.model, "--text", text];
+  if (model.effort) args.push("--effort", model.effort);
+  if (account !== undefined) args.push("--account", account);
+  if (model.fast) args.push("--fast");
+  if (level) args.push("--level", level);
+  if (overnight) args.push("--overnight");
+  // Its files move from Home's draft folder into the session [D2022 #18].
+  if (parts) args.push("--parts", parts);
+  return args;
+}
 
 /** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
 export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
@@ -324,14 +342,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   const cid = newId();
   const key = draftKey();
   const link = place.review && `\n\n${prUrl(place.review)}`;
-  const args = ["start", id, "--backend", model.provider, ...(project ? ["--project", project, ...placeArgs(place)] : ["--scratch"]), "--model", model.model, "--text", text + (link || ""), "--cid", cid, "--home", key, ...(place.review ? [] : ["--carry-tabs"])];
-  if (model.effort) args.push("--effort", model.effort);
-  if (account !== undefined) args.push("--account", account);
-  if (model.fast) args.push("--fast");
-  if (level) args.push("--level", level);
-  if (overnight) args.push("--overnight");
-  // Its files move from Home's draft folder into the session [D2022 #18].
-  if (parts) args.push("--parts", link ? withLink(parts, link) : parts);
+  const args = ["start", id, ...startArgs(project, place, model, text + (link || ""), level, link && parts ? withLink(parts, link) : parts, overnight, account), "--cid", cid, "--home", key, ...(place.review ? [] : ["--carry-tabs"])];
   const entry: Starting = { id, cid, project, model, text, parts, title: place.review ? reviewTitle(place.review) : "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }), ...(place.review && { then: reviewStarted(id, place.review) }) };
   add(entry);
   // Kept before the field empties, with the draft it came from and the revision then, so a reload loses nothing.
@@ -343,8 +354,9 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
+  const kept = keepSpace(); // A new space is kept by its first chat, before the chat opens and starts in it.
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
-  carryHome(id, () => runStart(entry));
+  carryHome(id, () => void kept.then(() => runStart(entry)));
   if (!place.review) {
     carryViews(key, id);
     carryPanel(key, id);
@@ -467,8 +479,8 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   if (mine.length === 0) return named;
   return [
     ...named,
-    ...mine.map(({ id, project, model, title, sent, error, outcome, fork }) => ({
-      id, title, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
+    ...mine.map(({ id, project, model, title, sent, error, outcome, fork, args }) => ({
+      id, title, space: flagOf(args, "--space") ?? undefined, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
       mark: error ? ("amber" as const) : ("working" as const), resets: null, sent: sent ?? loaded, finished: 0,
       project, backend: model?.provider ?? "", updated: sent ?? loaded, items: 0, error: error ?? null, forkOf: fork?.source ?? null,
     })),

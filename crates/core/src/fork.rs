@@ -39,6 +39,7 @@ pub struct Ask<'a> {
     pub place: Option<&'a str>,
     pub fingerprint: Option<&'a str>,
     pub to: Option<(&'a str, &'a str, Option<&'a str>, bool)>,
+    pub account: Option<&'a str>,
 }
 
 pub fn record(dir: &Path) -> Option<Value> {
@@ -141,7 +142,7 @@ fn refused(error: &str, message: &str) -> Value {
 /// [D3107].
 pub fn offer(data: &Path, spec: &Spec, s: &Source, at: &str) -> Value {
     if session::lifecycle(&spec.dir).0.is_some() {
-        return refused("archived", "Restore this session to fork from it.");
+        return refused("archived", "Restore this chat to fork from it.");
     }
     // The agent whose conversation the answer is in: picking it forks natively [D1081].
     let agent = if s.gone {
@@ -288,7 +289,7 @@ pub fn fork(data: &Path, spec: &Spec, s: &Source, ask: &Ask, call_in: CallIn) ->
         return Ok(refused("agent", "That agent isn't available."));
     }
     if session_dir(data, ask.fork).exists() {
-        return Ok(refused("taken", "There's already a session with that id."));
+        return Ok(refused("taken", "There's already a chat with that id."));
     }
     let place = ask.place.unwrap_or(offer["default"].as_str().unwrap_or(""));
     let offered = match place {
@@ -398,6 +399,10 @@ fn build(
             opts: src.opts.clone(),
             created: now_ms(),
             fork_of: Some(src.id.clone()),
+            starts_on: other
+                .and(ask.account)
+                .filter(|id| !id.is_empty())
+                .map(String::from),
             ..Spec::default()
         },
     )?;

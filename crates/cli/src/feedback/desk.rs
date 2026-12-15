@@ -99,35 +99,52 @@ pub(super) fn context(data: &Path, session: Option<&String>) -> io::Result<Value
     )
 }
 
+/// A note with no title is one issue: its title is the note's first line, and it is checked as a
+/// whole for an issue it repeats.
 #[derive(Deserialize)]
 struct Note {
     #[serde(default)]
     screenshot: bool,
+    #[serde(default)]
     title: String,
     body: String,
 }
 pub(super) fn prepare(data: &Path, raw: &str) -> io::Result<Value> {
     let note: Note = serde_json::from_str(raw)?;
-    let title = clean(note.title.trim());
+    let one = note.title.trim().is_empty();
     let body = clean(note.body.trim());
-    let reply = write(data, &format!("{title}\n\n{body}"))?;
+    let title = match one {
+        true => clean(&super::title(&body)),
+        false => clean(note.title.trim()),
+    };
+    let reply = write(
+        data,
+        &if one {
+            body.clone()
+        } else {
+            format!("{title}\n\n{body}")
+        },
+    )?;
     let reports: Vec<fb::Report> =
         serde_json::from_value(reply["reports"].clone()).unwrap_or_default();
-    let mut drafts = vec![];
-    for report in &reports {
-        let (subject, text) = if reports.len() == 1 {
-            (title.clone(), body.clone())
-        } else {
-            (
-                clean(&report.title),
-                clean(&fb::issue_body(report, "", &[])),
-            )
-        };
-        drafts.push(json!({"title":subject,"body":text,"duplicate":report.duplicate.as_ref().map(|d|d.number)}));
-    }
-    if drafts.is_empty() {
-        drafts.push(json!({"title":title,"body":body}));
-    }
+    // The bar's note goes as the user wrote it, with the duplicate the writer found when it saw one report.
+    let drafts: Vec<Value> = if one || reports.len() <= 1 {
+        let duplicate = (reports.len() == 1)
+            .then(|| reports[0].duplicate.as_ref())
+            .flatten();
+        vec![
+            json!({"title":title,"body":body,"duplicate":duplicate.map(|d|d.number),
+            "duplicate_title":duplicate.map(|d|clean(&d.title)),"duplicate_url":duplicate.map(|d|&d.url)}),
+        ]
+    } else {
+        reports
+            .iter()
+            .map(|report| {
+                json!({"title":clean(&report.title),"body":clean(&fb::issue_body(report, "", &[])),
+            "duplicate":report.duplicate.as_ref().map(|d|d.number)})
+            })
+            .collect()
+    };
     let access = note
         .screenshot
         .then(signed_in)
@@ -258,7 +275,13 @@ pub(super) fn post(raw: &str) -> io::Result<Value> {
             "The issue needs a title and a body of at most 64 KB.",
         ));
     }
-    let gh = signed_in().ok_or_else(|| io::Error::other("Sign in to GitHub and try again."))?;
+    let Some(gh) = signed_in() else {
+        // No GitHub CLI on this computer: GitHub opens with the report filled in instead.
+        if super::gh().is_none() {
+            return Ok(post.browser());
+        }
+        return Err(io::Error::other("Sign in to GitHub and try again."));
+    };
     let tmp = tempfile::tempdir()?;
     let body = tmp.path().join("report.md");
     fs::write(&body, &post.body)?;

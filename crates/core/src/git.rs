@@ -89,7 +89,7 @@ pub fn checkout(data: &Path, target: &Target) -> io::Result<Checkout> {
 /// inside it: a chat with no project may work in one [D388]. Nothing of git works on it.
 fn plain(data: &Path, target: &Target) -> io::Result<Checkout> {
     if !matches!(target, Target::Session(_)) {
-        return err("Only a session's folder opens without git.");
+        return err("Only a chat's folder opens without git.");
     }
     plain_in(&folder(data, target)?)
 }

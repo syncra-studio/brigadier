@@ -1,6 +1,8 @@
 // The app's settings as Rust keeps them (`settings`), and Settings › General's and Configuration's words both apps say:
 // the desktop's (settings/) and the phone's (mobile/src/settings) [D71, D2004, D103].
 
+import { hhmm } from "./words";
+
 /** The app's settings as Rust keeps them, each with Rust's default [D71, D2004]. */
 export type Settings = {
   default_level: "ask" | "auto" | "full";
@@ -30,7 +32,7 @@ export type Settings = {
   /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
   web_links_in: "brigadier" | "system";
   local_links_in: "brigadier" | "system";
-  /** Minutes before idle agent-opened tabs auto-close ("0" = never). */
+  /** Minutes before idle agent-opened tabs auto-close ("0" = never); 15 unless set. */
   agent_tab_cleanup_mins: "0" | "5" | "15" | "30" | "60";
   /** An agent cursor shows where computer use acts; on unless turned off [D956]. */
   computer_cursor: boolean;
@@ -69,10 +71,11 @@ export type GitStyle = "repository" | "conventional" | "custom";
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   a2ui: { label: "Interactive replies (A2UI)", description: "Let agents add interactive forms, charts, and other widgets to new replies. Existing widgets stay usable.", section: "Thread" },
-  notifyFinished: { label: "Notify when a session finishes", description: "A notification when a chat or session is done", section: "Notifications" },
+  notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
   lidClosed: { label: "Keep going with the lid closed", description: "Applied whenever the computer is kept awake", section: "Power" },
+  feedback: { label: "Send feedback", description: "Report a problem or suggest something to improve", section: "Help" },
 } as const;
 
 export const CHAT_LAYOUTS: readonly { value: Settings["message_layout"]; label: string }[] = [
@@ -86,6 +89,18 @@ export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hin
   { value: "always", label: "Always", hint: "The screen stays on and the computer doesn't sleep until you turn this off" },
 ];
 
+/** Tip for the top-row bulb while this computer is being kept awake; null when it may sleep. */
+export function keptAwakeTip(mode: Settings["awake"] | undefined, working: number, night: boolean, platform?: string): string | null {
+  const computer = platform === "darwin" ? "Mac" : "computer";
+  if (night) return `This ${computer} is kept awake for an overnight run. Click to change.`;
+  if (mode === "always") return `This ${computer} is kept awake. Click to change.`;
+  if (mode !== "off" && working > 0) return `This ${computer} is kept awake while agents work. Click to change.`;
+  return null;
+}
+
+/** The sleep a low battery brought with the lid closed, till seen: the old Keep awake menu's line. */
+export const sleptLine = ({ at, percent }: { at: number; percent: number }) => `Slept at ${hhmm(at)}, battery at ${percent}%, lid closed`;
+
 /** macOS's own alert sounds, in /System/Library/Sounds, Funk the default: a notice plays one by its name. */
 export const NOTICE_SOUNDS = ["Funk", "Basso", "Blow", "Bottle", "Frog", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;
 
@@ -97,7 +112,7 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
 
 /** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
-  permission: { label: "Default permission level", description: "Choose how much new sessions may do without asking" },
+  permission: { label: "Default permission level", description: "Choose how much new chats may do without asking" },
   // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
   global_rules: {
     label: "Your rules",
@@ -109,14 +124,9 @@ export const CONFIGURATION_WORDS = {
     description: "This project’s CLAUDE.md and AGENTS.md files, and the files they link.",
     section: "What agents start with",
   },
-  commit_rules: {
-    label: "Commit and pull request rules",
-    description: "Give agents the commit and pull request styles set under Git. Off, agents follow your rules files and the repository’s history.",
-    section: "Messages",
-  },
   memory: {
     label: "Agents’ own memory",
-    description: "Each agent keeps its own notes between sessions. Workers never do. OpenCode has none.",
+    description: "Each agent keeps its own notes between chats. Workers never do. OpenCode has none.",
     section: "What agents start with",
   },
   user_hooks: {
@@ -127,10 +137,10 @@ export const CONFIGURATION_WORDS = {
 } as const;
 
 /** Configuration's section on what agents start with: its line. */
-export const AGENTS_START_LINE = "What Brigadier gives every agent when it starts. A change reaches a running session the next time its agent starts.";
+export const AGENTS_START_LINE = "What Brigadier gives every agent when it starts. A change reaches a running chat the next time its agent starts.";
 
 /** Configuration's page line. */
-export const CONFIGURATION_LINE = "Default permission level for new sessions, and what rules, memory and hooks agents start with. Untrusted projects still start on Ask.";
+export const CONFIGURATION_LINE = "Default permission level for new chats, and what rules, memory and hooks agents start with. Untrusted projects still start on Ask.";
 
 /** How the lid stands, as Rust reads it: no rule yet, battery too low, sleep off now (Brigadier's or another app's), ready [D333], or no hold on this system. */
 export type LidState = "setup" | "low" | "on" | "ready" | "unsupported";
@@ -165,7 +175,7 @@ export const GIT_ROWS = {
 /** The styles Commit messages and Pull requests offer (the old app's words); `what` is "commits" or "pull requests". */
 export const GIT_STYLES = (what: string): readonly { value: GitStyle; label: string; hint: string }[] => [
   { value: "repository", label: "Follow this repository", hint: `Written like the repository’s recent ${what}.` },
-  { value: "conventional", label: "Conventional Commits", hint: "A type and a short summary, like “fix: keep the session after a restart”." },
+  { value: "conventional", label: "Conventional Commits", hint: "A type and a short summary, like “fix: keep the chat after a restart”." },
   { value: "custom", label: "Custom instructions", hint: "Your own guidance, written here." },
 ];
 
@@ -174,8 +184,8 @@ export const BROWSER_ROWS = {
   webLinks: { label: "Open web links in", description: "Where links in answers, search results and pull requests open", section: "General" },
   localLinks: { label: "Open local dev URLs in", description: "Where localhost and other local development sites open, such as a running preview", section: "General" },
   data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
-  agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay; dragging a tab out keeps it", section: "General" },
-  profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new sessions start on" },
+  agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay, sooner once a worker finishes; dragging a tab out keeps it", section: "General" },
+  profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new chats start on" },
 } as const;
 
 export const AGENT_TAB_CLEANUP = [
@@ -194,7 +204,7 @@ export const LINK_TARGETS = [
 
 /** The Computer use page's rows, for the page and for Settings search (the old app's words, macOS's) [D911, D912]. */
 export const COMPUTER_USE_ROWS = {
-  enable: { label: "Let sessions use apps on this Mac", description: "Sessions, Chats and their workers can see and control apps in the background.", section: "Setup" },
+  enable: { label: "Let chats use apps on this Mac", description: "Chats and their workers can see and control apps in the background.", section: "Setup" },
   accessibility: { label: "Accessibility", description: "Read what's in app windows and use their controls", section: "Setup" },
   screenRecording: { label: "Screen Recording", description: "See app windows, to check what happened", section: "Setup" },
   cursor: { label: "Show cursor", description: "A cursor shows where an agent clicks, types and scrolls. Your own pointer stays yours.", section: "Options" },
@@ -205,7 +215,7 @@ export const COMPUTER_USE_ROWS = {
 export const WINDOWS_COMPUTER_USE_ROWS = {
   enable: {
     ...COMPUTER_USE_ROWS.enable,
-    label: "Let sessions use apps on this computer",
+    label: "Let chats use apps on this computer",
     description: "Apps run as administrator can't be controlled.",
   },
   cursor: COMPUTER_USE_ROWS.cursor,
@@ -217,10 +227,10 @@ export const COMPUTER_USE_WORDS = {
   off: "Computer use is off.",
   downloading: "Downloading Brigadier Computer Use…",
   starting: "Starting Brigadier Computer Use…",
-  absent: "This build of Brigadier has no Brigadier Computer Use, so sessions can't use apps here.",
+  absent: "This build of Brigadier has no Brigadier Computer Use, so chats can't use apps here.",
   next: { accessibility: "Next: allow Accessibility below.", screenRecording: "Next: allow Screen Recording below.", capture: "Next: test screen access below." },
-  ready: "Ready. Sessions can see and control apps on this Mac.",
-  windowsReady: "Ready. Sessions can see and control apps on this computer.",
+  ready: "Ready. Chats can see and control apps on this Mac.",
+  windowsReady: "Ready. Chats can see and control apps on this computer.",
   retry: "Try again",
   allowed: "Allowed",
   allow: "Allow…",

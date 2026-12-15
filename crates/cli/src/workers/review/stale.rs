@@ -37,7 +37,10 @@ pub(super) fn save_review(
     }
     cur.review = review;
     if let Some(t) = drop_turn.filter(|t| !t.is_empty()) {
-        cur.report.retain(|r| r != t);
+        // A turn carried on (rebirth, limit switch) is the same turn under its new id.
+        let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
+        let t = carried(&f, t);
+        cur.report.retain(|r| carried(&f, r) != t);
     }
     if let Some(t) = add_turn.filter(|t| !t.is_empty())
         && !cur.report.iter().any(|r| r == t)
@@ -185,6 +188,7 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
     let by_row = rows.get(by);
     let by_active =
         by_row.is_some_and(|r| r["running"] == true || r["worker"]["kind"] == "working");
+    let mut kicked = false;
     match state {
         "running" => {
             if by_active {
@@ -206,15 +210,18 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
                 {
                     result::recheck(by);
                     result::written(data, by, br);
+                    kicked = true;
                 } else {
                     result::recheck(wid);
                     result::written(data, wid, row);
+                    kicked = true;
                 }
             }
         }
         "sending" => {
             result::recheck(wid);
             result::written(data, wid, row);
+            kicked = true;
         }
         "sent" => {
             let dir = core::session_dir(data, wid);
@@ -227,6 +234,9 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
             }
             let fix = l.review["fix"].as_str().unwrap_or("");
             let fix_turn = carried(f, fix);
+            if result::holds(f, &fix_turn) || result::wakes(f) {
+                return;
+            }
             if !fix.is_empty() && f.cids.contains_key(&fix_turn) {
                 // Fix turn already ended: ensure it is reported and re-drive result writing off-loop.
                 if !l.report.iter().any(|r| r == fix || r == &fix_turn) {
@@ -234,6 +244,7 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
                 }
                 result::recheck(wid);
                 result::written(data, wid, row);
+                kicked = true;
             } else if lost_fix(data, wid, fix, f) {
                 // Fix turn never started and isn't queued: release the held turn and deliver.
                 let released = (|| {
@@ -250,19 +261,25 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
                 if released {
                     result::recheck(wid);
                     result::written(data, wid, row);
+                    kicked = true;
                 }
             } else if !queue::pending(&dir, fix) {
                 peers::pass(data, rows);
+                kicked = true;
             }
         }
         "glancing" => {
             result::recheck(wid);
             result::written(data, wid, row);
+            kicked = true;
         }
         _ => {}
     }
-    // Re-check after recovery: if still in an active review state with nothing running for STUCK_MS,
-    // warn the lead once so it never waits in silence.
+    if kicked && result::writing(wid) {
+        return;
+    }
+    // Re-check after recovery: if still in an active review state with nothing running for STUCK_MS
+    // of real idle time (not counting an active turn's duration), warn the lead once.
     let Some(cur) = link(data, wid) else { return };
     let cur_state = cur.review["state"].as_str().unwrap_or("");
     if !matches!(cur_state, "running" | "glancing" | "sending" | "sent") {
@@ -272,16 +289,36 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
     if rows.get(cur_by).is_some_and(|r| r["running"] == true) {
         return;
     }
-    let since = cur.review["state_at"]
+    let base = cur.review["state_at"]
         .as_u64()
         .or_else(|| worker_mtime_ms(data, wid))
         .unwrap_or(0);
+    let since = match cur_state {
+        "sent" => idle_since(data, wid, base, cur.review["fix"].as_str()),
+        "running" if !cur_by.is_empty() => idle_since(data, cur_by, base, None),
+        _ => base,
+    };
     let stuck_ms = log::now_ms().saturating_sub(since);
     if since > 0 && stuck_ms >= STUCK_MS {
         let mins = (stuck_ms / 60_000).max(1);
         let key = format!("review_stuck_{cur_state}_{cur_by}");
         let _ = crate::workers::asks::told_review_stuck(data, wid, &key, cur_state, cur_by, mins);
     }
+}
+
+/// When `id` actually went idle, at or after `floor`, so a long active fix or review turn isn't
+/// counted as stuck time.
+fn idle_since(data: &Path, id: &str, floor: u64, turn: Option<&str>) -> u64 {
+    let Ok(folded) = core::fold(&core::session_dir(data, id), true) else {
+        return floor;
+    };
+    let f = &folded.fold;
+    let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
+    let end_ts = turn
+        .filter(|t| !t.is_empty())
+        .and_then(|t| f.end(&carried(f, t)))
+        .map_or(0, |e| e.at);
+    floor.max(f.last_out).max(last_ts).max(end_ts)
 }
 
 fn worker_mtime_ms(data: &Path, wid: &str) -> Option<u64> {

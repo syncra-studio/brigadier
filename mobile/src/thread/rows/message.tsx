@@ -222,22 +222,38 @@ function Bubble({ keep, text: words, chips, time, files, action, actions, under 
   );
 }
 
-/** Whether VoiceOver is on: its user reaches Copy and Edit in view, not by a tap on the bubble that it would read as one. */
+/** Shared VoiceOver state across all message bubbles (one native bridge query + listener for the app lifetime). */
+let screenReaderOn = false;
+let screenReaderWatching = false;
+const screenReaderListeners = new Set<() => void>();
+function subscribeScreenReader(cb: () => void) {
+  screenReaderListeners.add(cb);
+  if (!screenReaderWatching) {
+    screenReaderWatching = true;
+    void AccessibilityInfo.isScreenReaderEnabled().then((val) => {
+      if (val !== screenReaderOn) {
+        screenReaderOn = val;
+        screenReaderListeners.forEach((fn) => fn());
+      }
+    });
+    AccessibilityInfo.addEventListener("screenReaderChanged", (val) => {
+      if (val !== screenReaderOn) {
+        screenReaderOn = val;
+        screenReaderListeners.forEach((fn) => fn());
+      }
+    });
+  }
+  return () => void screenReaderListeners.delete(cb);
+}
 function useScreenReader() {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    void AccessibilityInfo.isScreenReaderEnabled().then(setOn);
-    const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setOn);
-    return () => sub.remove();
-  }, []);
-  return on;
+  return useSyncExternalStore(subscribeScreenReader, () => screenReaderOn);
 }
 
 /** Another session's message, in the user's bubble, captioned with who sent it; never the user [D2034]. */
 export function PeerBubble({ item }: { item: Message }) {
   const from = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === item.from));
   const worker = Boolean(from && from.worker?.parent === thread.get()?.id);
-  const title = from ? from.title || "New session" : UNKNOWN_SESSION;
+  const title = from ? from.title || "New chat" : UNKNOWN_SESSION;
   const caption = (
     <View style={st.caption}>
       <RowIcon icon={Chat} size={13} />

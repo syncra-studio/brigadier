@@ -170,13 +170,12 @@ function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents
 type Failed = Extract<Item, { kind: "notice"; reason: "failed" }>;
 type Rowish = { state?: string; reconnect?: { turn: string } | null; stalled?: string | null };
 
-/** The open session, connected: its id, its row as the desktop's actions read it, and its items. */
-function useAt() {
+/** The open session's connection state and row metadata without subscribing to streaming text deltas. */
+function useOnlineRow() {
   const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
-  const session = useSyncExternalStore(thread.subscribe, () => thread.get()?.session ?? null);
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as Rowish | undefined;
   const online = useSyncExternalStore(lists.subscribe, () => lists.get().ready && shownStream() >= 0);
-  return { id: online ? id : undefined, session: session?.id === id ? session : null, row };
+  return { id: online ? id : undefined, row };
 }
 
 /** A blue action after a line's words, the desktop's ErrorAction. */
@@ -189,7 +188,22 @@ const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolea
  * and sends it again in that attempt's place.
  */
 function Failed({ item }: { item: Failed }) {
-  const { id, session, row } = useAt();
+  const { id, row } = useOnlineRow();
+  // Narrow primitives so Failed never re-renders on unrelated streaming assistant text deltas.
+  const isLastFailed = useSyncExternalStore(thread.subscribe, () => {
+    const s = thread.get()?.id === id ? thread.get()?.session : null;
+    const last = s?.items.findLast((each) => each.kind === "notice" && "why" in each);
+    return last?.turnId === item.turnId;
+  });
+  const canRewind = useSyncExternalStore(thread.subscribe, () => {
+    const s = thread.get()?.id === id ? thread.get()?.session : null;
+    return Boolean(s?.rewind?.includes(item.turnId));
+  });
+  const retryMessage = useSyncExternalStore(thread.subscribe, () => {
+    const s = thread.get()?.id === id ? thread.get()?.session : null;
+    const msg = s?.items.findLast((each) => each.kind === "message" && each.role === "user");
+    return msg?.kind === "message" && msg.turnId === item.turnId ? msg : null;
+  });
   const retrying = useSyncExternalStore(retries.subscribe, () => (id ? retries.get().get(id) : undefined));
   const [asking, setAsking] = useState<{ words: string; error?: string } | null>(null);
   const summary = item.cause ? FAILED_CAUSE[item.cause] : TURN_FAILED[item.why];
@@ -203,21 +217,19 @@ function Failed({ item }: { item: Failed }) {
   if (!id || item.why === "ended-for-safety") return shown();
   if (asking && !asking.error) return <>{shown()}<Live>{asking.words}</Live></>;
   const { run, sends } = forMac();
-  const last = session?.items.findLast((each) => each.kind === "notice" && "why" in each);
-  if (item.cause && row?.state === "failed" && last?.turnId === item.turnId) {
+  if (item.cause && row?.state === "failed" && isLastFailed) {
     const go = () => {
       setAsking({ words: "Reconnecting…" });
       void run(["reconnect", id, "--now"]).then((back) => !back.ok && setAsking({ words: "", error: failure(back) }));
     };
     return shown(go, asking?.error);
   }
-  const message = session?.items.findLast((each) => each.kind === "message" && each.role === "user");
-  if (message?.kind !== "message" || message.turnId !== item.turnId) return shown();
+  if (!retryMessage) return shown();
   // An agent that never started left nothing to rewind: its message just goes again [D476].
-  if (item.why === "start-failed") return shown(() => void sends.sendMessage(run, id, message.text, item.turnId, message.draft, message.origin));
-  if (!session?.rewind?.includes(item.turnId) || (retrying && retrying.turn !== item.turnId)) return shown();
+  if (item.why === "start-failed") return shown(() => void sends.sendMessage(run, id, retryMessage.text, item.turnId, retryMessage.draft, retryMessage.origin));
+  if (!canRewind || (retrying && retrying.turn !== item.turnId)) return shown();
   if (retrying && !retrying.error) return <>{shown()}<Live>Retrying…</Live></>;
-  const entry = retrying ?? { turn: item.turnId, text: message.text, draft: message.draft, origin: message.origin, op: newId(), asking: false };
+  const entry = retrying ?? { turn: item.turnId, text: retryMessage.text, draft: retryMessage.draft, origin: retryMessage.origin, op: newId(), asking: false };
   return shown(retrying?.asking ? undefined : () => rewindRetry(id, entry), retrying?.error);
 }
 
@@ -246,7 +258,7 @@ function rewindRetry(id: string, entry: Retrying) {
 
 /** The rebirth loop guard's Continue [D144]: the task carries on in a fresh conversation; gone once the row no longer says stalled. */
 function GoOn({ turn }: { turn: string }) {
-  const { id, row } = useAt();
+  const { id, row } = useOnlineRow();
   const [state, setState] = useState<{ asking: boolean; error?: string }>({ asking: false });
   if (!id || row?.stalled !== turn) return null;
   if (state.asking) return <Live>Continuing…</Live>;

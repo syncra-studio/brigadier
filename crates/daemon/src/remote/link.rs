@@ -13,11 +13,13 @@ use super::pair;
 use super::{State, gateway};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use brigadier_frames::wire::Stream as WireStream;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use snow::TransportState;
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub(super) const PATTERN: &str = "Noise_IKpsk2_25519_ChaChaPoly_SHA256";
@@ -338,6 +340,21 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                             st.bridge = Some(bridge::open(id, &device)?);
                         }
                     }
+                    if fits {
+                        let stale: Vec<u32> = s
+                            .streams
+                            .iter()
+                            .filter(|(other, st)| {
+                                **other != id
+                                    && st.device == device
+                                    && matches!(st.step, Step::Device { .. })
+                            })
+                            .map(|(other, _)| *other)
+                            .collect();
+                        for other in stale {
+                            close(s, other);
+                        }
+                    }
                     json!({"ok": fits, "error": (!fits).then_some("proto"), "proto_min": PROTO.0,
                         "proto_max": PROTO.1, "build": brigadier_frames::wire::build(), "name": s.live.as_ref().map(|l| &l.1),
                         "relay": super::relay::hello(s), "route": route,
@@ -375,8 +392,11 @@ pub(super) fn signed_in(s: &mut State, id: u32, device: &str) {
     );
 }
 
-/// One JSON frame to the phone, split into transport messages.
-pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
+/// The gateway handle, and a frame's sealed chunks to write to it.
+type Sealed = (Option<Arc<Mutex<WireStream>>>, Vec<Vec<u8>>);
+
+/// Seals one JSON frame into Noise chunks and grabs the gateway handle so callers can write off-lock.
+pub(super) fn seal_frame(s: &mut State, id: u32, frame: &Value) -> Result<Sealed, Fail> {
     let body = frame.to_string();
     let mut plain = (body.len() as u32).to_be_bytes().to_vec();
     plain.extend_from_slice(body.as_bytes());
@@ -388,8 +408,16 @@ pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
         out.truncate(n);
         sealed.push(out);
     }
-    for out in sealed {
-        gateway::send(s, id, gateway::DATA, &out);
+    Ok((s.out.clone(), sealed))
+}
+
+/// One JSON frame to the phone, split into transport messages.
+pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
+    let (out, sealed) = seal_frame(s, id, frame)?;
+    if let Some(out) = out {
+        for chunk in sealed {
+            gateway::send_out(&out, id, gateway::DATA, &chunk);
+        }
     }
     Ok(())
 }

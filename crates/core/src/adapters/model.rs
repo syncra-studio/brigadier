@@ -165,6 +165,77 @@ impl ModelInfo {
     }
 }
 
+/// Shared effort scale from lowest to highest, for sorting provider variants and mapping semantic
+/// effort requests (`low` | `medium` | `high` | `max`) onto any model's supported list.
+const EFFORT_SCALE: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// Canonical index on `EFFORT_SCALE` (case-insensitive), or `None` for custom provider variants.
+pub fn canonical_effort_rank(effort: &str) -> Option<usize> {
+    EFFORT_SCALE
+        .iter()
+        .position(|e| e.eq_ignore_ascii_case(effort))
+}
+
+/// Sorts known efforts lowest-to-highest while keeping unknown custom variants in original order.
+pub fn sort_efforts(efforts: &mut Vec<String>) {
+    let mut ranked: Vec<(usize, usize, String)> = efforts
+        .drain(..)
+        .enumerate()
+        .map(|(i, e)| (canonical_effort_rank(&e).unwrap_or(usize::MAX), i, e))
+        .collect();
+    ranked.sort_by_key(|(r, i, _)| (*r, *i));
+    efforts.extend(ranked.into_iter().map(|(_, _, e)| e));
+    efforts.dedup();
+}
+
+/// Maps a requested effort (`low` | `medium` | `high` | `max`, or any provider level) onto a
+/// model's actual `supported` effort list without ever failing or skipping a model:
+/// - Empty `supported` → `None` (model has no effort control).
+/// - Exact match (case-insensitive) → that exact string.
+/// - Otherwise nearest supported effort on `EFFORT_SCALE` (`max` → highest, `low` → lowest
+///   non-`none`, `medium`/`high`/`xhigh` → closest by canonical rank).
+pub fn map_effort<'a>(supported: &'a [String], want: &str) -> Option<&'a str> {
+    if supported.is_empty() {
+        return None;
+    }
+    if let Some(exact) = supported.iter().find(|e| e.eq_ignore_ascii_case(want)) {
+        return Some(exact.as_str());
+    }
+    let w = want.to_ascii_lowercase();
+    match w.as_str() {
+        "max" => return supported.last().map(String::as_str),
+        "none" | "minimal" => return supported.first().map(String::as_str),
+        "low" => {
+            return supported
+                .iter()
+                .find(|e| !e.eq_ignore_ascii_case("none"))
+                .or_else(|| supported.first())
+                .map(String::as_str);
+        }
+        _ => {}
+    }
+    let target = canonical_effort_rank(&w)?;
+    supported
+        .iter()
+        .filter_map(|e| {
+            let r = canonical_effort_rank(e)?;
+            // Avoid snapping medium/high/xhigh down to "none" when a non-none option exists.
+            let penalty = usize::from(r == 0 && supported.len() > 1);
+            Some((
+                penalty,
+                r.abs_diff(target),
+                usize::from(r < target),
+                e.as_str(),
+            ))
+        })
+        .min_by_key(|(p, d, below, _)| (*p, *d, *below))
+        .map(|(_, _, _, e)| e)
+        .or_else(|| match w.as_str() {
+            "high" | "xhigh" => supported.last().map(String::as_str),
+            _ => supported.get(supported.len() / 2).map(String::as_str),
+        })
+}
+
 /// Marks legacy each model with a newer namesake of its own provider ("Opus 4.8" beside "Opus 5.5",
 /// "X-6 Sol" beside "X-6.1-Sol"); a name without a version is left alone. Then names apart models
 /// that share a name: the part of the id before its `/`, else the whole id, in brackets.

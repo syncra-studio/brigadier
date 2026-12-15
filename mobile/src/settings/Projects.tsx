@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
 import { AUTOMATIC_AGENT, githubWords, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
 import { INHERIT_ACCOUNT } from "../../../app/shared/accounts";
+import { hueOf } from "../../../app/shared/rows";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
@@ -19,9 +20,10 @@ import { change } from "./state";
 import type { Go } from "./Settings";
 
 const W = PROJECT_WORDS;
+// Its colour is its own, beside its icon: Rust saves `--icon tag:<n>` as the colour.
+const COLOURS = PROJECT_ICONS.colours.map((label, at) => ({ value: `tag:${at}`, label }));
 const ICONS = [
   { value: "", label: "Logo or initials" },
-  ...PROJECT_ICONS.colours.map((label, at) => ({ value: `tag:${at}`, label })),
   ...PROJECT_ICONS.emoji.map((emoji) => ({ value: `emoji:${emoji}`, label: emoji })),
 ];
 
@@ -76,7 +78,7 @@ export function Project({ id }: { id: string }) {
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
   if (!project) return <Page title="Project" line="It's no longer on your computer.">{null}</Page>;
-  const typed = (key: string, value: string) => (key === "trusted" ? value === "true" : value);
+  const typed = (key: string, value: string) => (key === "trusted" ? value === "true" : key === "colour" ? Number(value.slice(4)) : value);
   const show = (key: string, value: unknown) => () => {
     const pk = macNow();
     return shown(pk, `project:${id}:${key}`, () => computers.get()[pk]?.projects.find((each) => each.id === id)?.[key as keyof typeof project], (to) => showProject(pk, id, { [key]: to }), value);
@@ -156,12 +158,15 @@ export function Project({ id }: { id: string }) {
         <View style={st.rowBox}>
           <Input bare label={W.name.label} value={name ?? project.name} icon={<ProjectBadge project={project} />} error={failed.name} returnKeyType="done" onChange={setName} onBlur={saveName} onSubmitEditing={saveName} />
         </View>
+        <Row label="Colour" error={failed.colour}>
+          <Choice label="Colour" value={`tag:${project.colour ?? hueOf(project.name, PROJECT_ICONS.colours.length)}`} options={COLOURS} onChange={(v) => set("colour", "Colour", "--icon", v, COLOURS.find((each) => each.value === v)?.label ?? v)} />
+        </Row>
         <Row label="Icon" error={failed.icon}>
           <Choice label="Icon" value={icon} options={ICONS.some((each) => each.value === icon) ? ICONS : [...ICONS, { value: icon, label: icon.startsWith("image:") ? "Your image" : icon.replace(/^emoji:/, "") }]} onChange={(v) => set("icon", "Icon", "--icon", v, ICONS.find((each) => each.value === v)?.label ?? v)} />
         </Row>
         <Pick label="Use an image from your computer" onPress={() => setPickIcon(true)} />
       </Section>
-      <Section title="Sessions">
+      <Section title="Chats">
         <Row label={W.trust.label} line={W.trust.line} error={failed.trusted}>
           <Toggle label={W.trust.label} on={project.trusted === true} onChange={(on) => set("trusted", W.trust.label, "--trusted", String(on), on ? "On" : "Off")} />
         </Row>

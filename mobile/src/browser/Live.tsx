@@ -5,30 +5,70 @@
 import { askText } from "../ask";
 import { Asks } from "../Asks";
 import * as Haptics from "expo-haptics";
-import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentType, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, type IconProps, Reload, X } from "../../../app/ui/src/icons";
+import { Volume, VolumeOff } from "../../../app/ui/src/icons/browser";
 import type { Frame } from "../../../app/shared/client";
+import { store } from "../../../app/shared/store";
+import Link from "../../modules/link";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { Glass } from "../Glass";
 import { linkOf, macNow, onClosed } from "../link";
-import { lists, thread } from "../mac/mac";
+import { lists, screenAudioHandlers, thread } from "../mac/mac";
 import { refusal } from "../powers/powers";
+import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { Round } from "../thread/Image";
 import { type Mode, Pad, type PadHandle } from "./Trackpad";
 
 const EXTRA_KEYS = ["Esc", "Tab", "↑", "↓", "Enter"] as const;
 const KEY_NAME: Record<(typeof EXTRA_KEYS)[number], string> = { Esc: "Escape", Tab: "Tab", "↑": "ArrowUp", "↓": "ArrowDown", Enter: "Enter" };
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[^/:]+\.(local|localhost))(:\d+)?(\/|$)/i;
+
+/** Isolated JPEG frame viewer so 10-30 fps screen frames never re-render the Live HUD, URL pill, or dock. */
+const LiveFrame = memo(function LiveFrame({
+  frameStore,
+  closed,
+  error,
+  onLoadFrame,
+  onErrorFrame,
+}: {
+  frameStore: ReturnType<typeof store<Frame | null>>;
+  closed: boolean;
+  error: string | null;
+  onLoadFrame: (frame: Frame) => void;
+  onErrorFrame: (frame: Frame) => void;
+}) {
+  const frame = useSyncExternalStore(frameStore.subscribe, frameStore.get);
+  if (!frame) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.detail}>{closed ? "" : error ? "Live view paused" : "Opening the computer’s tab…"}</Text>
+      </View>
+    );
+  }
+  return (
+    <Image
+      style={[StyleSheet.absoluteFill, closed && styles.dim]}
+      resizeMode="contain"
+      source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
+      onLoad={() => onLoadFrame(frame)}
+      onError={() => onErrorFrame(frame)}
+    />
+  );
+});
 
 export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; onBack: () => void; onClose: () => void }) {
+  useSheetHold();
   const pk = useRef(macNow()).current;
   const link = linkOf(pk);
   const { run } = forMac(pk);
-  const [frame, setFrame] = useState<Frame | null>(null);
+  const frameStore = useMemo(() => store<Frame | null>(null), []);
+  const [frameMeta, setFrameMeta] = useState<{ w: number; h: number; generation: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
   const [driver, setDriver] = useState("");
@@ -40,12 +80,17 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const [mode, setMode] = useState<Mode>("cursor");
   const [hud, setHud] = useState(true);
   const [keys, setKeys] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
+  mutedRef.current = muted;
   const pad = useRef<PadHandle>(null);
   const active = useRef(false);
   const generation = useRef(0);
   const seq = useRef(-1);
   const loaded = useRef(-1);
   const drawn = useRef<string | null>(null);
+  const disconnected = useRef(false);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ held });
   latest.current = { held };
   const inputs = useRef(Promise.resolve());
@@ -54,23 +99,32 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const resetText = () => { editing.current = ""; setText(""); };
 
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const pushed = useSyncExternalStore(thread.subscribe, thread.get);
-  const tabs = pushed?.id === id ? pushed.session?.tabs : undefined;
-  const shown = tabs?.open.find((each) => each.id === tab);
+  // Narrow selector for this single tab so assistant text streaming deltas never re-render Live.
+  const tabTarget = useSyncExternalStore(thread.subscribe, () => {
+    const snap = thread.get();
+    if (snap?.id !== id) return undefined;
+    const found = snap.session?.tabs?.open.find((each) => each.id === tab);
+    return found ? (found.target ?? "") : null;
+  });
   const listed = useRef(false);
-  if (shown) listed.current = true;
-  const closed = listed.current && !shown;
+  if (typeof tabTarget === "string") listed.current = true;
+  const closed = listed.current && tabTarget === null;
   const shut = useRef(closed);
   shut.current = closed;
   const address = useRef("");
-  if (shown?.target) address.current = shown.target;
+  if (tabTarget) address.current = tabTarget;
   const bare = address.current.replace(/^https?:\/\//, "");
   const cut = bare.indexOf("/");
 
   const receive = (reply: Frame, gen: number) => {
     if (!active.current || gen !== generation.current) return;
     if (!reply.ok) return void (active.current = false, setError(refusal(reply)), setHeld(false));
+    const firstOfGen = seq.current === -1;
     seq.current = reply.seq;
+    if (firstOfGen && mutedRef.current) {
+      Link.tabAudioMute?.(true);
+      void run(["screen", id, tab, "mute"]).catch(() => {});
+    }
     setDriver(reply.driver || "");
     if (reply.dialog) {
       const dialog = reply.dialog;
@@ -81,13 +135,15 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       return;
     }
     if (reply.idle) return ack(reply.seq, gen);
-    setFrame({ ...reply, generation: gen });
+    const next = { ...reply, generation: gen };
+    frameStore.set(next);
+    setFrameMeta((was) => (was && was.w === reply.w && was.h === reply.h && was.generation === gen ? was : { w: reply.w, h: reply.h, generation: gen }));
     if (reply.d === drawn.current) { loaded.current = reply.seq; ack(reply.seq, gen); }
   };
   const ack = (n: number, gen: number) => {
     if (!active.current || generation.current !== gen) return;
     try { link.request({ op: "frame_ack", tab, seq: n }, (reply) => receive(reply, gen), 60_000); }
-    catch { setError("Not connected to your computer"); }
+    catch { active.current = false; disconnected.current = true; setError("Not connected to your computer"); }
   };
   const stop = () => {
     active.current = false;
@@ -95,6 +151,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     Keyboard.dismiss();
     resetText();
     setHeld(false);
+    Link.tabAudioStop?.();
     try { link.send({ op: "run", args: ["screen", id, tab, "stop"] }); } catch {}
   };
   const start = () => {
@@ -109,19 +166,31 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     setError(null);
     setHeld(false);
     try { link.request({ op: "run", args: ["screen", id, tab, "watch"] }, (reply) => receive(reply, gen), 60_000); }
-    catch { active.current = false; setError("Not connected to your computer"); }
+    catch { active.current = false; disconnected.current = true; setError("Not connected to your computer"); }
   };
   useEffect(() => {
     const release = link.holdStream();
+    Link.tabAudioMute?.(false);
+    const onAudio = (frame: Frame) => {
+      if (mutedRef.current || !active.current || frame.screenAudio !== tab || typeof frame.pcm !== "string") return;
+      Link.tabAudioFeed?.(frame.pcm, typeof frame.rate === "number" ? frame.rate : 24_000, typeof frame.ch === "number" ? frame.ch : 1);
+    };
+    screenAudioHandlers.add(onAudio);
     start();
-    const offClosed = onClosed(() => { active.current = false; setHeld(false); setError("Reconnecting…"); });
-    const app = AppState.addEventListener("change", (state) => state === "active" ? start() : stop());
-    return () => { stop(); offClosed(); release(); app.remove(); };
+    const offClosed = onClosed(() => { active.current = false; disconnected.current = true; setHeld(false); Link.tabAudioStop?.(); setError("Reconnecting…"); });
+    const app = AppState.addEventListener("change", (state) => {
+      if (state === "active") { if (!active.current) start(); }
+      else if (state === "background") stop();
+    });
+    return () => { clearTimeout(hintTimer.current); screenAudioHandlers.delete(onAudio); stop(); offClosed(); release(); app.remove(); };
   }, [id, tab]);
-  // Auto-reconnect as soon as the Mac link returns.
+  // Reconnect ONLY after a disconnect when the link recovers (never spin on permanent refusal errors).
   useEffect(() => {
-    if (ready && !active.current && !closed && error) start();
-  }, [ready, closed, error]);
+    if (ready && disconnected.current && !active.current && !closed) {
+      disconnected.current = false;
+      start();
+    }
+  }, [ready, closed]);
   useEffect(() => { if (closed) stop(); }, [closed]);
 
   const input = (kind: string, ...values: string[]): Promise<void> => {
@@ -133,7 +202,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       const reply = await run(["screen", id, tab, kind, ...values]);
       if (!reply.ok && active.current && generation.current === gen) setError(refusal(reply));
     };
-    if (kind === "dialog") return sendOp();
+    // Pointer move/scroll already self-coalesce 1-in-flight in Trackpad.tsx; don't let them head-of-line block clicks/keys.
+    if (kind === "dialog" || kind === "move" || kind === "scroll") return sendOp();
     return (inputs.current = inputs.current.then(sendOp, sendOp));
   };
   const take = async () => {
@@ -156,8 +226,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
       }
       let args = ["tabs", id, "user", tab];
       if (held) {
-        if (!shown?.target) return void setError("This tab closed.");
-        args = ["tabs", id, "drive", tab, shown.target, driver];
+        if (!address.current) return void setError("This tab closed.");
+        args = ["tabs", id, "drive", tab, address.current, driver];
       }
       if (!current()) return;
       const reply = await signed(args);
@@ -178,19 +248,21 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   };
   const flashHint = () => {
     setHint(true);
-    setTimeout(() => setHint(false), 1800);
+    clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setHint(false), 1800);
   };
   // A tab no agent drives is the user's: taken over at once, once per stream.
   const auto = useRef(-1);
   useEffect(() => {
-    if (!frame || held || driver || busy || closed || auto.current === frame.generation) return;
-    auto.current = frame.generation;
+    if (!frameMeta || held || driver || busy || closed || auto.current === frameMeta.generation) return;
+    auto.current = frameMeta.generation;
     void take();
-  }, [frame?.generation, held, driver, busy, closed]);
+  }, [frameMeta?.generation, held, driver, busy, closed]);
   const go = async () => {
     const typed = (await askText("Open address", address.current, { confirm: "Go" }))?.trim();
     if (!typed) return;
-    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (scheme) => scheme.toLowerCase()) : `https://${typed}`;
+    const scheme = LOCAL_HOST.test(typed) ? "http://" : "https://";
+    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (s) => s.toLowerCase()) : `${scheme}${typed}`;
     if (/\s/.test(url)) return void setError("That isn't a web address.");
     void input("navigate", url);
   };
@@ -198,6 +270,14 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     void Haptics.selectionAsync();
     if (!held) return flashHint();
     void input(kind);
+  };
+  const toggleMute = () => {
+    void Haptics.selectionAsync();
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setMuted(next);
+    Link.tabAudioMute?.(next);
+    if (active.current) void run(["screen", id, tab, next ? "mute" : "unmute"]).catch(() => {});
   };
   const showTake = !closed && (!!driver || !held);
 
@@ -218,7 +298,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
                     </Text>
                   </View>
                 </Pressable>
-                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setHud(false); }} />
+                <Round icon={muted ? VolumeOff : Volume} label={muted ? "Unmute tab sound" : "Mute tab sound"} onPress={toggleMute} />
+                <Round icon={EyeOff} label="Hide controls" onPress={() => { Keyboard.dismiss(); setKeys(false); setHud(false); }} />
                 <Round icon={X} label="Close live view" onPress={() => { Keyboard.dismiss(); leave(onClose); }} />
               </View>
             ) : null}
@@ -237,29 +318,30 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
             ) : null}
 
             <View style={styles.screen} onLayout={(e) => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }}>
-              <Pad ref={pad} size={frame && { w: frame.w, h: frame.h }} width={width} height={height} mode={mode} held={held && !busy} send={input} onBlocked={flashHint}>
-                {frame ? (
-                  <Image
-                    style={[StyleSheet.absoluteFill, closed && styles.dim]}
-                    resizeMode="contain"
-                    source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
-                    onLoad={() => {
-                      if (!active.current || generation.current !== frame.generation || loaded.current === frame.seq || seq.current !== frame.seq) return;
-                      loaded.current = frame.seq;
-                      drawn.current = frame.d;
-                      ack(frame.seq, frame.generation);
-                    }}
-                    onError={() => { if (active.current && generation.current === frame.generation && seq.current === frame.seq) { stop(); setError("Couldn't display this frame. Try again."); } }}
-                  />
-                ) : (
-                  <View style={styles.center}><Text style={styles.detail}>{closed ? "" : error ? "Live view paused" : "Opening the computer’s tab…"}</Text></View>
-                )}
+              <Pad ref={pad} size={frameMeta && { w: frameMeta.w, h: frameMeta.h }} width={width} height={height} mode={mode} held={held && !busy} send={input} onBlocked={flashHint}>
+                <LiveFrame
+                  frameStore={frameStore}
+                  closed={closed}
+                  error={error}
+                  onLoadFrame={(frame) => {
+                    if (!active.current || generation.current !== frame.generation || loaded.current === frame.seq || seq.current !== frame.seq) return;
+                    loaded.current = frame.seq;
+                    drawn.current = frame.d;
+                    ack(frame.seq, frame.generation);
+                  }}
+                  onErrorFrame={(frame) => {
+                    if (active.current && generation.current === frame.generation && seq.current === frame.seq) {
+                      stop();
+                      setError("Couldn't display this frame. Try again.");
+                    }
+                  }}
+                />
               </Pad>
 
               {closed && (
                 <View style={styles.ended}>
                   <Text style={styles.endTitle}>This tab closed</Text>
-                  <Text style={styles.endLine}>It closed on your computer.{frame ? " This is its last frame." : ""}</Text>
+                  <Text style={styles.endLine}>It closed on your computer.{frameMeta ? " This is its last frame." : ""}</Text>
                   <Pressable accessibilityRole="button" onPress={() => leave(onBack)} style={styles.endButton}>
                     <Glass interactive style={styles.pill}><Text style={styles.label}>Back to Tabs</Text></Glass>
                   </Pressable>

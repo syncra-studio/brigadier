@@ -220,29 +220,11 @@ pub(super) fn run(
 
     if arg == Some("list") {
         let all = record::all(&owner_dir);
-        let text = if all.is_empty() {
-            "No mockups in this session.".to_string()
-        } else {
-            all.iter()
-                .map(|m| {
-                    let opts: Vec<String> = m
-                        .items
-                        .iter()
-                        .map(|o| {
-                            format!(
-                                "  {} · {} ({})",
-                                o.key,
-                                o.name,
-                                o.path.as_deref().unwrap_or(&o.url)
-                            )
-                        })
-                        .collect();
-                    format!("{} · {}\n{}", m.id, m.title, opts.join("\n"))
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        };
-        return json!({"ok": true, "mockups": all, "text": text});
+        // What was picked comes from the thread's marks, as the app's Mockups tab has it.
+        let thread = crate::a2ui::read(&owner_dir).unwrap_or_default();
+        let text = record::listing(&all, thread.mockup_marks());
+        let mockups = record::marked(all, thread.mockup_marks());
+        return json!({"ok": true, "mockups": mockups, "text": text});
     }
 
     let Ok(spec) = core::load(data, me) else {
@@ -441,6 +423,7 @@ pub(super) fn run(
 /// App & mobile RPC:
 /// - `brigadier mockup <session>` -> list session's mockups
 /// - `brigadier mockup <session> page <mid> <key>` -> return raw HTML of an HTML option (mobile)
+/// - `brigadier mockup <session> send <text> --cid <cid>` -> Build's message, as `send`
 pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let session = args.get(1).map(String::as_str).unwrap_or("");
     core::check_id(session)?;
@@ -463,6 +446,11 @@ pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
             let file = record::files_dir(&dir, mid).join(format!("{key}.html"));
             let html = fs::read_to_string(&file)?;
             Ok(json!({"ok": true, "html": html}))
+        }
+        // Build's message: never the answer to a question waiting on its own card, which stays open.
+        Some("send") => {
+            let send = [&["send".into(), session.into()], &args[3..]].concat();
+            crate::send::message(data, &send, false)
         }
         Some(other) => Err(io::Error::other(format!(
             "Unknown mockup subcommand: {other}"

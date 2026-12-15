@@ -381,7 +381,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       physical={physical}
       scale={shape?.scale}
       flags={{ ...flags, recording: device.recording ?? null }}
-      point={point.available ? point : undefined}
+      point={place === "panel" && point.chat ? point : undefined}
       screen={
         <div className="device-screen relative h-full w-full" data-native={native || undefined}>
           <video ref={videoRef} muted playsInline disablePictureInPicture aria-hidden className="device-video" />

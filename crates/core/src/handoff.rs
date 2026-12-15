@@ -213,6 +213,28 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             }
             _ => {}
         }
+        let id = item["id"].as_str().filter(|i| !i.is_empty());
+        let merge = id
+            .filter(|_| matches!(item["kind"].as_str(), Some("tool" | "tool_done")))
+            .and_then(|id| steps.get(id).copied());
+        if let (Some(idx), Some(e)) = (merge, entry.as_ref().filter(|e| e.from == "tool")) {
+            let prev = &mut p.entries[idx];
+            if item["kind"] == "tool" {
+                prev.at = e.at.clone();
+                if !e.who.is_empty() {
+                    prev.who = e.who.clone();
+                }
+                if !e.text.is_empty() {
+                    prev.text = e.text.clone();
+                }
+            }
+            for f in &e.files {
+                if !prev.files.contains(f) {
+                    prev.files.push(f.clone());
+                }
+            }
+            return;
+        }
         p.entries.extend(entry.map(|mut e| {
             if e.from == "error" && item["kind"] == "tool_done" {
                 e.from = match cutting.as_str() {
@@ -224,7 +246,6 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             }
             e
         }));
-        let id = item["id"].as_str().filter(|i| !i.is_empty());
         if let Some(id) = id.filter(|_| item["kind"] == "tool" && p.entries.len() > before) {
             steps.insert(id.to_string(), before);
         }
@@ -406,7 +427,7 @@ pub fn build(
         format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
     });
     // The work's state: branch, uncommitted files, last commits, files this conversation touched.
-    let (work, others, branch) = state::work(spec, &p, was.as_deref());
+    let (work, others, branch) = state::work(spec, &p, was.as_deref(), true);
     if !work.is_empty() || !others.is_empty() {
         out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
     }

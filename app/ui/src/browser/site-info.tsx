@@ -22,7 +22,7 @@ const SECURITY = {
   local: {
     label: "View site information",
     Icon: Info,
-    title: "Connection is not secure",
+    title: "Local development server",
     detail: "This page comes from your own computer, so what you send it doesn't travel over the network.",
   },
 } as const;
@@ -54,7 +54,7 @@ export function SiteInfo({ url }: { url: string }) {
               "shrink-0 rounded-capsule",
               security === "insecure"
                 ? "w-auto gap-1 px-2 text-xs text-destructive"
-                : "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
+                : "opacity-0 transition-opacity group-hover/address:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
             )}
           />
         }

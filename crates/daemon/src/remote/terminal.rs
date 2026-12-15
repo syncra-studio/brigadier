@@ -220,7 +220,7 @@ pub(super) fn ended(stream: &mut Stream) -> Option<Checked> {
 /// grant and its current watch, its marks the phone's id again; any other as it is.
 pub(super) fn pass(stream: &Stream, frame: &mut Value, signed: Option<Instant>) -> bool {
     let at = match (frame["watch"].as_str(), frame["re"].as_str()) {
-        (Some(_), _) => "watch",
+        (Some(w), _) if w.starts_with("terminal ") || frame["term"].is_string() => "watch",
         (None, Some(re)) if re.starts_with("terminal ") => "re",
         _ => return true,
     };

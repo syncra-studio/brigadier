@@ -3,7 +3,7 @@
 import { askText } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
-import { activeLimits, activePlan, type Agent as AgentRow, type AtLimit, atLimit, atLimitArgs, inUseOf, OVERVIEW_ROWS, planName, primaryLimit, type SwitchAgent, standing, stateOf, SWITCH_ASKS, versionText } from "../../../app/shared/accounts";
+import { activeLimits, activePlan, type Agent as AgentRow, AT_LIMIT, type AtLimit, atLimit, atLimitArgs, inUseOf, OVERVIEW_ROWS, planName, primaryLimit, type SwitchAgent, standing, stateOf, SWITCH_ASKS, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
 import { DialogButton } from "../Button";
@@ -108,11 +108,6 @@ const isMissing = (agent: AgentRow) => {
   return stNow === "install" || (stNow === "running" && !agent.path);
 };
 
-const CONTINUE_SCOPE = [
-  { value: "accounts" as const, label: "Same agent", hint: "Use another signed-in account for the same agent." },
-  { value: "switch" as const, label: "Any agent", hint: "Try other accounts first, then move to the next agent in Routing." },
-];
-
 export function Providers({ go }: { go: Go }) {
   const { agents, accounts, atLimit: value, error, reload: again } = useAgents();
   const now = useSyncExternalStore(settings.subscribe, settings.get);
@@ -127,45 +122,27 @@ export function Providers({ go }: { go: Go }) {
     return each.signed_in === true || (each.logins?.length ?? 0) > 0;
   };
   const others = (name?: string) => setUp.filter((each) => each.name !== name && each.enabled && signedInAgent(each)).map((each) => each.label);
-  const autoContinue = value !== "wait";
   const nowMs = Date.now();
   return (
     <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." hero={list.length ? { art: <View style={look.marks}>{list.map((each) => <View key={each.name} style={isMissing(each) && { opacity: 0.35 }}><ProviderMark mark={each.mark} size={40} /></View>)}</View> } : {}} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
       {error ? <Row label={error}><DialogButton title="Try again" variant="soft" size="sm" onPress={again} /></Row> : null}
       <Section title="Fallback">
         {!now ? <Checking /> : (
-          <>
-            <Row
-              label="Auto-continue at limit"
-              line={autoContinue ? "Keep working automatically when an account runs out." : "Pause and wait for the limit to reset."}
-              error={failed.agents}
-            >
-              <Toggle
-                label="Auto-continue at limit"
-                on={autoContinue}
-                onChange={(on) => {
-                  const next: AtLimit = on ? "accounts" : "wait";
-                  ask("agents", change("Auto-continue at limit", onOff(on), atLimitArgs(next)), again, showAtLimit(next));
-                }}
-              />
-            </Row>
-            {autoContinue ? (
-              <Row
-                label="Continue using"
-                line={value === "switch" ? "Try other accounts first, then move to the next agent in Routing." : "Use another signed-in account for the same agent."}
-              >
-                <Choice
-                  label="Continue using"
-                  value={value === "switch" ? "switch" : "accounts"}
-                  options={CONTINUE_SCOPE}
-                  onChange={(next) => {
-                    if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: "Continue using: Any agent", args: atLimitArgs("switch"), confirm: "Turn on" }, again);
-                    ask("agents", change("Continue using", "Same agent", atLimitArgs("accounts")), again, showAtLimit("accounts"));
-                  }}
-                />
-              </Row>
-            ) : null}
-          </>
+          <Row
+            label={AT_LIMIT.label}
+            line={AT_LIMIT.options[value].hint}
+            error={failed.agents}
+          >
+            <Choice
+              label={AT_LIMIT.label}
+              value={value}
+              options={(["wait", "accounts", "switch"] as const).map((k) => ({ value: k, ...AT_LIMIT.options[k] }))}
+              onChange={(next) => {
+                if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: atLimitArgs("switch"), confirm: "Turn on" }, again);
+                ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, atLimitArgs(next)), again, showAtLimit(next));
+              }}
+            />
+          </Row>
         )}
       </Section>
       <Section title="Agents">
@@ -195,6 +172,7 @@ export function Providers({ go }: { go: Go }) {
                   </>
                 }
               >
+                <Toggle label={`Use ${agent.label}`} on={agent.enabled} onChange={(on) => ask(agent.name, change(`Use ${agent.label}`, onOff(on), ["settings", "agent", agent.name, on ? "on" : "off"]), again, showAgent(agent.name, "enabled", on))} />
                 <Chevron />
               </Row>
             </Pressable>
@@ -236,7 +214,7 @@ export function Agent({ name }: { name: string }) {
   const changePath = () =>
     askText(`Run ${agent.label} from another program`, agent.path ?? "", { message: "Its full path on your computer." }).then((path) => {
       if (path === null) return;
-      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your computer runs it with --version to check it is ${agent.label}, then for every ${agent.label} session.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
+      if (path?.trim()) ask("path", { title: `Run ${agent.label} from this program?`, body: `Your computer runs it with --version to check it is ${agent.label}, then for every ${agent.label} chat.`, shown: path.trim(), args: ["settings", "agent-path", name, path.trim()] }, again);
     });
   const allModels = agent.models ?? [];
   const models = [...allModels.filter((each) => !each.legacy)].sort((a, b) => Number(Boolean(b.default)) - Number(Boolean(a.default)));

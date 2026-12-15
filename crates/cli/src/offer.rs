@@ -87,6 +87,9 @@ pub fn heard(data: &Path, me: &str, asked: &Value, answers: Option<&[Value]>, ou
             (Some("Try it"), _) if tool == "computer" => {
                 crate::browser::settings("computerUse");
             }
+            (Some("Try it"), _) => {
+                crate::browser::settings("simulators");
+            }
             _ => {}
         }
     }

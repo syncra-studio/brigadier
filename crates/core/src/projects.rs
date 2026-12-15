@@ -68,8 +68,13 @@ pub struct Project {
     pub kind: String,
     /// When it was pinned (ms), shown in the sidebar's Pinned by projects [D808]; None: not pinned.
     pub pinned: Option<u64>,
-    /// Its own icon, picked in its settings (icon.rs); None: the folder's logo, else its initials.
+    /// Taken out of the sidebar: no space of its own, its sessions still in the Library and All
+    /// sessions; false (every project till taken out): one of the sidebar's spaces (proposed).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_sidebar: bool,
+    /// Its own icon and colour, each picked in its settings on its own; None: as icon.rs says.
     pub icon: Option<String>,
+    pub colour: Option<u8>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -107,6 +112,7 @@ fn read(data: &Path) -> io::Result<Option<Vec<Project>>> {
             for p in &mut list {
                 p.folder = brigadier_frames::plain(&p.folder);
                 p.trusted.get_or_insert(true);
+                icon::untag(p);
             }
             Ok(Some(list))
         }
@@ -172,7 +178,7 @@ fn save_picks(data: &Path, ids: &[&str], field: &str, to: &str) -> io::Result<()
 
 /// Changes the records under `projects.lock`, so the CLI and the daemon never lose each other's
 /// writes, and writes them; returns the list and what `f` gave.
-fn change<T>(
+pub fn change<T>(
     data: &Path,
     f: impl FnOnce(&mut Vec<Project>) -> io::Result<T>,
 ) -> io::Result<(Vec<Project>, T)> {
@@ -414,7 +420,7 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
             .filter(|spec| of(spec, list, &mut roots).as_deref() == Some(id))
             .count();
         if left > 0 {
-            return err(format!("\"{name}\" still has {left} session(s)."));
+            return err(format!("\"{name}\" still has {left} chat(s)."));
         }
         list.retain(|p| p.id != id);
         Ok(())

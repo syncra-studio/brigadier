@@ -64,7 +64,7 @@ fn line(calls: &Path, words: &str) {
             .create(true)
             .append(true)
             .open(calls.join("calls"))?;
-        writeln!(f, "{} {words}", brigadier_frames::log::now_ms())
+        f.write_all(format!("{} {words}\n", brigadier_frames::log::now_ms()).as_bytes())
     });
 }
 

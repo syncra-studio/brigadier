@@ -1,18 +1,20 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
+import { Kbd } from "../components/kbd";
+import { MAC } from "../device/menus";
+import { pressOf } from "../shortcuts";
 import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Reload, Search, Sparkle, Spinner, X } from "../icons";
 import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, useBrowserFind } from "./find";
-import { selectTab, type Tab, useTabs } from "../shell/tab-store";
-import { giveTabToChat, ungroup } from "./give";
-import { handBack, type SignInStop, useAgentPause } from "./pause";
-import { stopDriving, takeOver, useAgentDoing, useAgentHoldsAny, useAgentLit, useAgentPillSlot } from "./overlay";
-import { useDriverDone, useDriverName } from "./tab-icon";
+import { selectTab, type Tab } from "../shell/tab-store";
+import { giveTabToChat } from "./give";
+import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
+import { stopDriving, takeOver, useAgentDoing, useAgentLit, useAgentPillSlot } from "./overlay";
 
 /** Back, Forward and Reload: round, and faint while they can't act (the button's own disabled look). */
 const NAV_BUTTON = "rounded-capsule";
@@ -70,7 +72,7 @@ export function FindBar({ id, input, onClose }: { id: string; input: RefObject<H
         role="search"
         aria-label="Find in page"
         data-slot="browser-find"
-        className="flex h-find-row w-browser-find max-w-full min-w-0 items-center gap-2 rounded-overlay bg-popover ps-4 pe-2 text-foreground shadow-find"
+        className="glass flex h-find-row w-browser-find max-w-full min-w-0 items-center gap-2 rounded-overlay ps-4 pe-2 text-foreground shadow-find"
       >
         <Search aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
         <input
@@ -100,10 +102,10 @@ export function FindBar({ id, input, onClose }: { id: string; input: RefObject<H
         <span data-slot="browser-find-count" aria-live="polite" className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums select-none">
           {label}
         </span>
-        <TooltipIconButton tooltip="Previous match" shortcut="⇧↵" size="icon-xs" disabled={!find.found} onClick={() => step(true)}>
+        <TooltipIconButton tooltip="Previous match" shortcut={MAC ? "⇧↵" : pressOf("Shift+Enter")} size="icon-xs" disabled={!find.found} onClick={() => step(true)}>
           <ChevronUp />
         </TooltipIconButton>
-        <TooltipIconButton tooltip="Next match" shortcut="↵" size="icon-xs" disabled={!find.found} onClick={() => step(false)}>
+        <TooltipIconButton tooltip="Next match" shortcut={MAC ? "↵" : pressOf("Enter")} size="icon-xs" disabled={!find.found} onClick={() => step(false)}>
           <ChevronDown />
         </TooltipIconButton>
         <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
@@ -133,64 +135,33 @@ export function Banner({ text, children, onDismiss, slot }: { text: ReactNode; c
   );
 }
 
-/** Each session's bar the user closed with ×, by the first tab of its agents' groups then: a new drive shows it again. */
-const closedBars = new Map<string, string>();
-const barListeners = new Set<() => void>();
-function closeBar(owner: string, first: string): void {
-  closedBars.set(owner, first);
-  for (const listener of barListeners) listener();
-}
-const subscribeBars = (listener: () => void) => (barListeners.add(listener), () => void barListeners.delete(listener));
-
 /**
- * The bar under the toolbar of each Browser tab agent `driver` drives in session `owner`, as Chrome's '"Claude" started
- * debugging this browser': from its drive until its turn ends, it lets go or its group is gone; none on the user's own
- * tabs [D312]. Cancel takes its tabs back, as Ungroup; × closes the bar for the session [D894 D909].
+ * The floating glass pill at the page's top while an agent holds tab `id`: who works here and what it does now,
+ * Take over, and Stop. The user's click on the shielded page focuses and gently nudges Take over [D779 D902].
+ * Drawn in the app's agent layer (overlay.ts) over any site (theme.css's .brigadier-agent-pill).
  */
-export function AgentSessionBar({ owner, driver }: { owner: string; driver: string | undefined }) {
-  const tabs = useTabs(owner).tabs;
-  const first = tabs.find((tab) => tab.kind === "browser" && tab.driver)?.id;
-  const name = useDriverName(driver);
-  const closed = useSyncExternalStore(subscribeBars, () => closedBars.get(owner) === first);
-  const done = useDriverDone(driver);
-  // Only while it holds one of its tabs: a turn that never drives brings none back.
-  const using = useAgentHoldsAny(tabs.filter((tab) => tab.kind === "browser" && tab.driver === driver).map((tab) => tab.id));
-  if (!driver || !first || closed || done || !using) return null;
-  return (
-    <Banner slot="browser-agent-bar" text={`"${name}" started using this browser`} onDismiss={() => closeBar(owner, first)}>
-      <Button size="sm" onClick={() => ungroup(owner, driver)}>
-        Cancel
-      </Button>
-    </Banner>
-  );
-}
-
-/**
- * The pill hanging from the page's top while an agent holds tab `id`, as Claude in Chrome's: who works here and what
- * it does now, Take over, Chat back to the session, and Stop. The user's click on the page focuses Take over
- * [D779 D902]. Drawn in the app's agent layer (overlay.ts), over any site, so its colours are fixed (theme.css's
- * .brigadier-agent-pill).
- */
-export function AgentPill({ owner, id, driver }: { owner: string; id: string; driver: string }) {
+export function AgentPill({ id, driver }: { id: string; driver: string }) {
   const slot = useAgentPillSlot(id);
   const lit = useAgentLit(id);
   const doing = useAgentDoing(id);
   const take = useRef<HTMLButtonElement>(null);
+  const [nudged, setNudged] = useState(false);
   useEffect(() => {
-    if (lit) take.current?.focus({ focusVisible: true } as FocusOptions);
+    if (!lit) return;
+    take.current?.focus({ focusVisible: true } as FocusOptions);
+    setNudged(true);
+    const timer = setTimeout(() => setNudged(false), 240);
+    return () => clearTimeout(timer);
   }, [lit]);
   if (!slot) return null;
   return createPortal(
-    <div role="status" data-slot="browser-agent-pill">
-      <span aria-hidden>✳</span>
+    <div role="status" data-slot="browser-agent-pill" data-nudged={nudged || undefined}>
+      <span aria-hidden data-agent-dot />
       <span className="min-w-0 truncate">{doing ? `${driver} · ${doing}…` : `${driver} is working here`}</span>
       <button ref={take} type="button" onClick={() => takeOver(id)}>
         Take over
       </button>
       {/* data-stop: the pill's quiet button look (theme.css), which Take over alone doesn't have. */}
-      <button type="button" data-stop onClick={() => selectTab(owner, "chat")}>
-        Chat
-      </button>
       <button type="button" data-stop onClick={() => stopDriving(id)}>
         <span aria-hidden data-square />
         Stop
@@ -233,7 +204,12 @@ export function PausedBanner({ owner, id, driver }: { owner: string; id: string;
   const pause = useAgentPause();
   const devtoolsOpen = id in pause.devtools;
   const stop = pause.asked[id];
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => pauseNoteOf(id));
+  useEffect(() => setNote(pauseNoteOf(id)), [id]);
+  const updateNote = (next: string) => {
+    setNote(next);
+    setPauseNote(id, next);
+  };
   const back = () => handBack(id, true, undefined, note);
   return (
     <Banner
@@ -251,7 +227,7 @@ export function PausedBanner({ owner, id, driver }: { owner: string; id: string;
             placeholder={`Add a note for ${driver}…`}
             aria-label={`Note for ${driver}`}
             className="h-control-sm text-xs"
-            onChange={(event) => setNote(event.target.value)}
+            onChange={(event) => updateNote(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
               event.preventDefault();
@@ -262,6 +238,7 @@ export function PausedBanner({ owner, id, driver }: { owner: string; id: string;
       )}
       <Button size="sm" disabled={devtoolsOpen} onClick={back}>
         {stop && !devtoolsOpen ? "Done, hand it back" : "Continue"}
+        {!devtoolsOpen && <Kbd variant="chip" aria-hidden>↵</Kbd>}
       </Button>
       <Button size="sm" variant="ghost" onClick={() => selectTab(owner, "chat")}>
         Back to chat

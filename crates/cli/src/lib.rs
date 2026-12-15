@@ -36,13 +36,15 @@ pub mod overnight;
 pub mod owner;
 mod panel;
 pub mod peers;
+mod pins;
 mod plugins;
 pub mod preview;
 pub mod queue;
 pub mod relay;
 mod rename;
 pub mod rewind;
-mod routing;
+pub mod routing;
+pub mod schedules;
 mod send;
 use send::send;
 mod sessions;
@@ -52,6 +54,7 @@ mod setup;
 mod side;
 pub mod signin;
 pub mod sim;
+mod spaces;
 mod start;
 mod storage;
 mod switching;
@@ -217,7 +220,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
-        | "storage" | "voice" | "sim" => &[][..],
+        | "storage" | "voice" | "sim" | "pins" | "schedule" | "space" | "folder" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -266,6 +269,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .map_err(|_| io::Error::other(format!("bad time {at:?}")))?;
             core::load(data, id)?;
             let dir = core::session_dir(data, id);
+            // Mark unread: seen up to the end before its last, so that last one is news again.
+            if has(args, "--unread") {
+                core::write_atomic(&dir.join("seen"), at.to_string().as_bytes())?;
+                return Ok(json!({"ok": true, "at": index::touched(&dir)}));
+            }
             core::host::opened(&dir)?;
             let old: u64 = fs::read_to_string(dir.join("seen"))
                 .ok()
@@ -278,14 +286,56 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         // The user's own marks, one small file each in the session's folder [D185, D186]. Each
         // answers the folder's time after the write: the row that shows it has `touched` as late.
-        "rename" | "pin" => {
+        // `pin --at` and `place` are a drag's: the place it was let go in its list, a sort key as
+        // the list's own (pin time, last send). A place holds until the next send moves it up.
+        "rename" | "pin" | "place" | "join" | "snooze" => {
             let id = arg(args, 1)?;
-            core::load(data, id)?;
+            let mut spec = core::load(data, id)?;
             let dir = core::session_dir(data, id);
+            let key = |at: &str| {
+                at.parse::<u64>()
+                    .map_err(|_| io::Error::other(format!("bad place {at:?}")))
+            };
             match args[0].as_str() {
                 "rename" => return rename::run(data, args),
-                _ if has(args, "--off") => remove(&dir.join("pinned"))?,
-                _ => core::write_atomic(&dir.join("pinned"), log::now_ms().to_string().as_bytes())?,
+                "pin" if has(args, "--off") => remove(&dir.join("pinned"))?,
+                "pin" => {
+                    let at = flag(args, "--at")
+                        .map(key)
+                        .transpose()?
+                        .unwrap_or_else(log::now_ms);
+                    core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
+                }
+                "place" if has(args, "--off") => remove(&dir.join("placed"))?,
+                // Out of the Inbox's way till `until` (ms), or back now [snooze].
+                "snooze" if has(args, "--off") => remove(&dir.join("snoozed"))?,
+                "snooze" => core::write_atomic(
+                    &dir.join("snoozed"),
+                    key(arg(args, 2)?)?.to_string().as_bytes(),
+                )?,
+                "place" => {
+                    let at = key(arg(args, 2)?)?;
+                    core::write_atomic(
+                        &dir.join("placed"),
+                        format!("{at} {}", log::now_ms()).as_bytes(),
+                    )?
+                }
+                // A chat, with no checkout of its own, joins a project; a session in a repo stays in its own.
+                _ => {
+                    let project = core::projects::get(data, arg(args, 2)?)?;
+                    if Path::new(&spec.cwd) != dir.join("scratch") {
+                        return Err(io::Error::other(
+                            "It works in its own repository, so it stays in its project.",
+                        ));
+                    }
+                    spec.project = Some(project.id);
+                    core::write_atomic(
+                        &dir.join("session.json"),
+                        serde_json::to_string_pretty(&spec)?.as_bytes(),
+                    )?;
+                    // Out of a folder that no longer takes it.
+                    let _ = core::spaces::settle(data);
+                }
             }
             Ok(json!({"ok": true, "at": index::touched(&dir)}))
         }
@@ -393,6 +443,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "settings" => settings::run(data, args),
         "routing" => routing::run(data, args),
         "plugins" => plugins::run(data, args),
+        "pins" => pins::run(data, args),
+        "space" | "folder" => spaces::run(data, args),
+        "schedule" => schedules::run(data, args),
         "models" | "set" => models::run(data, args),
         "accounts" | "switching" | "switch" | "rebirth" | "reconnect" => accounts::run(data, args),
         "reset" => accounts::run(data, args),
@@ -427,7 +480,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .collect();
             Ok(json!({"ok": true, "ours": {"texts": texts, "tools": tools}, "theirs": theirs}))
         }
-        _ => Err(io::Error::other(USAGE)),
+        "help" | "--help" | "-h" => Ok(json!({"ok": true, "text": USAGE})),
+        "" => Err(io::Error::other(USAGE)),
+        _ => Err(io::Error::other(format!(
+            "`brigadier {cmd}` isn't a command. `brigadier help` lists them."
+        ))),
     }
 }
 

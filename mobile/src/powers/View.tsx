@@ -3,7 +3,7 @@
 // Mac's copy then comes through `attachment`: a reply's own image (`![…](path)`) drawn in place, as the desktop's
 // ReplyImage; a tapped path opened whole, as the desktop's viewer [D140]. What each came to is kept apart from the reply,
 // so a reply folded away or scrolled off mid-signature loses neither.
-import { createContext, type ReactNode, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
@@ -38,42 +38,54 @@ export function ReplyImages({ keep, streaming = false, children }: { keep: strin
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const at = `${macNow()}\n${owner}\n${keep}`;
   const shown = useSyncExternalStore(viewed.subscribe, () => viewed.get().get(at) ?? NONE);
-  const setShown = (change: (now: readonly Viewed[]) => readonly Viewed[]) => viewed.set(new Map(viewed.get()).set(at, change(viewed.get().get(at) ?? NONE)));
-  // An older ask's answer is dropped: only a path's newest counts.
-  const set = (n: number, next: Omit<Viewed, "path" | "n">) => setShown((now) => now.map((each) => (each.n === n ? { ...each, ...next } : each)));
-  /** The Mac's answer to `attach … view`: a path to sign comes back once; never one it turned down by its words. */
-  const answered = (n: number, sent: string, again: boolean) => (reply: Record<string, any>) => {
-    const was = (viewed.get().get(at) ?? NONE).find((each) => each.n === n);
-    if (!was) return;
-    if (reply.ok) {
-      forgetImage(owner!, reply.id);
-      // A tap's is kept until its viewer shows it, so a row scrolled off meanwhile still opens it when it's back.
-      return set(n, { id: reply.id, mime: reply.mime });
-    }
-    // To sign: the path the Mac resolved it to, or an absolute path already in that form.
-    const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !again && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
-    if (sign === null) return set(n, { error: refusal(reply), failed: Date.now() });
-    set(n, { sign });
-    void signed(["attach", owner!, "view", sign]).then(answered(n, sign, true));
-  };
-  const ask = (path: string, inline: boolean) => {
-    const n = ++asks;
-    setShown((now) => [...now.filter((each) => each.path !== path || each.inline !== inline), { path, n, inline, early: inline && streaming }]);
-    void run(["attach", owner!, "view", path]).then(answered(n, path, false));
-  };
-  const view = (path: string) => owner && ask(path, false);
-  // Read once; one refused while its reply was still written is read again when it ends, and any refused one when drawn
-  // again a while later (the Mac may be back), as the desktop's.
-  const show = (path: string) => {
-    const had = (viewed.get().get(at) ?? NONE).find((each) => each.path === path && each.inline);
-    if (owner && (!had || (had.error && ((had.early && !streaming) || Date.now() - had.failed! > AGAIN_MS)))) ask(path, true);
-  };
+  const runRef = useRef(run);
+  runRef.current = run;
+  const ctxRef = useRef({ owner, at, streaming });
+  ctxRef.current = { owner, at, streaming };
+  const setShown = useCallback(
+    (key: string, change: (now: readonly Viewed[]) => readonly Viewed[]) =>
+      viewed.set(new Map(viewed.get()).set(key, change(viewed.get().get(key) ?? NONE))),
+    [],
+  );
+  const ask = useCallback(
+    (path: string, inline: boolean) => {
+      const { owner: who, at: key, streaming: live } = ctxRef.current;
+      if (!who) return;
+      const set = (n: number, next: Omit<Viewed, "path" | "n">) => setShown(key, (now) => now.map((each) => (each.n === n ? { ...each, ...next } : each)));
+      const answered = (n: number, sent: string, again: boolean) => (reply: Record<string, any>) => {
+        const was = (viewed.get().get(key) ?? NONE).find((each) => each.n === n);
+        if (!was) return;
+        if (reply.ok) {
+          forgetImage(who, reply.id);
+          return set(n, { id: reply.id, mime: reply.mime });
+        }
+        const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !again && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
+        if (sign === null) return set(n, { error: refusal(reply), failed: Date.now() });
+        set(n, { sign });
+        void signed(["attach", who, "view", sign]).then(answered(n, sign, true));
+      };
+      const n = ++asks;
+      setShown(key, (now) => [...now.filter((each) => each.path !== path || each.inline !== inline), { path, n, inline, early: inline && live }]);
+      void runRef.current(["attach", who, "view", path]).then(answered(n, path, false));
+    },
+    [setShown],
+  );
+  const view = useCallback((path: string) => ask(path, false), [ask]);
+  const show = useCallback(
+    (path: string) => {
+      const { owner: who, at: key, streaming: live } = ctxRef.current;
+      const had = (viewed.get().get(key) ?? NONE).find((each) => each.path === path && each.inline);
+      if (who && (!had || (had.error && ((had.early && !live) || Date.now() - had.failed! > AGAIN_MS)))) ask(path, true);
+    },
+    [ask],
+  );
+  const inlineValue = useMemo(() => (owner ? { at, streaming, show } : null), [owner, at, streaming, show]);
   // A tap opens it whole as it comes, as the desktop's viewer opens on the click; nothing stays under the reply.
   const whole = shown.find((each) => !each.inline && each.id);
-  const close = (each: Viewed) => () => setShown((now) => now.filter((one) => one.n !== each.n));
+  const close = (each: Viewed) => () => setShown(at, (now) => now.filter((one) => one.n !== each.n));
   return (
     <ViewImage.Provider value={owner ? view : null}>
-      <Inline.Provider value={owner ? { at, streaming, show } : null}>{children}</Inline.Provider>
+      <Inline.Provider value={inlineValue}>{children}</Inline.Provider>
       {whole && owner ? (
         // Any other file read only in its sheet, a PDF in QuickLook, as the desktop's tab shows it [D146].
         (whole.mime ? whole.mime.startsWith("image/") : IMAGE_FILE.test(whole.path)) ? (

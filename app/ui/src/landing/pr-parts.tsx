@@ -1,8 +1,7 @@
-import { useState } from "react";
-
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Reload } from "../icons";
+import { store } from "../onboarding/api";
 import { PullRequestClosed, PullRequestDraft, PullRequestMerged, PullRequestOpen } from "./icons";
 import { STATE_WORDS } from "./pr-words";
 import type { PrState } from "./pull-requests";
@@ -32,18 +31,35 @@ export const StateIcon = ({ state, className }: { state: PrState; className?: st
 
 // The logins whose picture Rust has kept: shown at once from then on.
 const pictured = new Set<string>();
+// Counts them, so every avatar shown takes a picture as it's learnt.
+const learnt = store(0);
+const learn = (login: string) => (pictured.add(login), learnt.set(pictured.size));
+// Held loaded, so a picture's first show paints at once.
+const held = new Map<string, HTMLImageElement>();
+
+/** Loads these people's pictures ahead of their first show; one Rust is still fetching is asked for again. */
+export function warmAvatars(logins: Iterable<string>, tries = 3): void {
+  for (const login of logins) {
+    if (held.has(login)) continue;
+    const image = new Image();
+    image.onload = () => learn(login);
+    image.onerror = () => (held.delete(login), tries > 0 && setTimeout(() => warmAvatars([login], tries - 1), 2000));
+    held.set(login, image);
+    image.src = `/avatar/${encodeURIComponent(login)}`;
+  }
+}
 
 /**
  * Who, as their picture once Rust keeps it, else their initial in the same circle [D614, D615]. `at`: the read that
  * named them; a new one looks again for a picture not kept yet, which takes the initial's place with no loader.
  */
-export function Avatar({ login: who, at = 0, size = "size-5" }: { login: string | null; at?: number | null; size?: string }) {
-  const [, shown] = useState(false);
+export function Avatar({ login: who, at = 0, size = "size-5", untitled }: { login: string | null; at?: number | null; size?: string; untitled?: boolean }) {
+  learnt.use();
   // A deleted account has none: GitHub's ghost.
   const login = who || "ghost";
   const src = `/avatar/${encodeURIComponent(login)}`;
   return (
-    <span title={login} className={cx("flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-2xs font-medium text-foreground uppercase", size)}>
+    <span title={untitled ? undefined : login} className={cx("flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-2xs font-medium text-foreground uppercase", size)}>
       {pictured.has(login) ? (
         <img alt="" src={src} className="size-full object-cover" />
       ) : (
@@ -54,10 +70,7 @@ export function Avatar({ login: who, at = 0, size = "size-5" }: { login: string 
             hidden
             alt=""
             src={`${src}?at=${at}`}
-            onLoad={() => {
-              pictured.add(login);
-              shown(true);
-            }}
+            onLoad={() => learn(login)}
           />
         </>
       )}

@@ -18,7 +18,7 @@ import { HERE, MAC } from "../onboarding/parts";
 import { SettingsPage, SettingsSection } from "./parts";
 
 /** The Connections page's rows, for the page and for Settings search [D45]. */
-export const CONNECTIONS_ROWS = {
+const CONNECTIONS_ROWS = {
   allow: { label: REACH_WORDS.allow, description: REACH_WORDS.lead },
   devices: { label: REACH_WORDS.phones, description: REACH_WORDS.add, section: REACH_WORDS.phones },
   away: AWAY_ROW,

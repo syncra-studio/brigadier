@@ -218,6 +218,15 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
             p.log.display()
         )));
     }
+    if let Ok(mut hist) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(at.join("history.jsonl"))
+    {
+        use std::io::Write;
+        let line = json!({"name": name, "port": p.port, "url": url(&p), "at": brigadier_frames::log::now_ms()});
+        let _ = hist.write_all(format!("{line}\n").as_bytes());
+    }
     Ok(reply(
         &p,
         if live.is_some() {

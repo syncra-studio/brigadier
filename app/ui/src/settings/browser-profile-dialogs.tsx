@@ -10,6 +10,7 @@ import { useDaemon } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { plural } from "../panel/words";
 import { openBrowserSettings } from "./browser-parts";
+import { inSettingsWindow } from "./shell";
 
 /** New profile, or (with `editing`) Rename: a name and a colour. */
 export function ProfileDialog({
@@ -40,8 +41,12 @@ function Form({ editing, onClose, onCreated }: { editing: BrowserProfile | undef
     event.preventDefault();
     if (!ready) return;
     if (editing) {
-      if (name.trim() !== editing.name) void renameProfile(editing.id, name);
-      if (hue !== editing.hue) void recolourProfile(editing.id, hue);
+      const rename = name.trim() !== editing.name;
+      const recolour = hue !== editing.hue;
+      void (async () => {
+        if (rename) await renameProfile(editing.id, name);
+        if (recolour) await recolourProfile(editing.id, hue);
+      })();
     } else {
       createProfile(name, hue).then(onCreated, (error: unknown) => showToast(errorText(error), { tone: "error" }));
     }
@@ -68,7 +73,7 @@ function Form({ editing, onClose, onCreated }: { editing: BrowserProfile | undef
           </div>
         </div>
       </div>
-      <DialogFooter className={editing ? undefined : "sm:justify-between"}>
+      <DialogFooter className={editing ? undefined : "flex-wrap items-center gap-2 sm:justify-between"}>
         {!editing && (
           <Button
             variant="link-blue"
@@ -111,7 +116,8 @@ function DeleteForm({ profile, onClose, onDeleted }: { profile: BrowserProfile; 
   const [typed, setTyped] = useState("");
   const field = useId();
   const sessions = sessionsOn(profile.id, useSessionPicks(), useSessionIds());
-  const tabs = tabsOn(profile.id);
+  // The Settings window has no tabs of its own to count: the app's are "any".
+  const tabs = inSettingsWindow ? null : tabsOn(profile.id);
   const remove = () => {
     if (!canDelete(profile.id)) return;
     deleteProfile(profile.id).catch((error: unknown) => showToast(`Its data couldn't be removed: ${errorText(error)}`, { tone: "error" }));
@@ -125,9 +131,11 @@ function DeleteForm({ profile, onClose, onDeleted }: { profile: BrowserProfile; 
         <DialogDescription>Its sign-ins are removed from Brigadier. This can't be undone.</DialogDescription>
       </DialogHeader>
       <p className="text-xs text-muted-foreground">
-        {sessions + tabs === 0
-          ? `Nothing is open on ${profile.name}.`
-          : `${plural(sessions, "session")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
+        {tabs === null
+          ? `${sessions > 0 ? `${plural(sessions, "chat")} and any` : "Any"} tabs open on ${profile.name} move to ${target}. Those pages reload, signed in as ${target}.`
+          : sessions + tabs === 0
+            ? `Nothing is open on ${profile.name}.`
+            : `${plural(sessions, "chat")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={field} className="text-label">

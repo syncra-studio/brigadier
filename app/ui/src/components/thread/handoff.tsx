@@ -2,7 +2,7 @@ import { useContext } from "react";
 
 import { SessionOfThread } from "../../accounts/limit";
 import { Globe } from "../../icons";
-import { selectTab } from "../../shell/tab-store";
+import { selectTab, useTabs } from "../../shell/tab-store";
 import type { Item } from "../../thread/item";
 import { cx } from "../cx";
 import { StateDot } from "../state-dot";
@@ -24,6 +24,8 @@ const STATUS: Record<Handoff["status"], { tone: string; words: string }> = {
  */
 export function HandoffRow({ item }: { item: Handoff }) {
   const session = useContext(SessionOfThread)?.id;
+  const { tabs } = useTabs(session ?? "");
+  const tabOpen = Boolean(session && tabs.some((tab) => tab.id === item.tab));
   const status = STATUS[item.status] ?? STATUS.ended;
   return (
     <div className="flex min-w-0 flex-col">
@@ -42,7 +44,7 @@ export function HandoffRow({ item }: { item: Handoff }) {
           <StateDot tone={item.status === "waiting" ? "needs" : item.status === "handed_back" ? "ready" : "off"} />
           {status.words}
         </span>
-        {item.status === "waiting" && session && (
+        {item.status === "waiting" && session && tabOpen && (
           <button type="button" className="ms-auto shrink-0 cursor-pointer rounded-control text-link hover:text-link-hover focus-visible:focus-ring" onClick={() => selectTab(session, item.tab)}>
             Open tab →
           </button>

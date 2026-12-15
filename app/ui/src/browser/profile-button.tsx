@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { useDaemon } from "../daemon";
 import { Check } from "../icons";
 import { ProfileDialog } from "../settings/browser-profile-dialogs";
 import { openBrowserSettings } from "../settings/browser-parts";
@@ -10,11 +9,11 @@ import { openSettings } from "../settings/shell";
 import { type Tab } from "../shell/tab-store";
 import { keysOf } from "../shortcuts";
 import { ProfileDisc } from "./profile-mark";
-
 import { known, switchProfile, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
+import { useDriverName } from "./tab-icon";
 
 /** A profile's key in the menu: ⌥⌘1 to ⌥⌘9. */
-export const profileKeyLabel = (index: number) => keysOf("switch-profile")[0]!.replace("1–9", String(index + 1));
+const profileKeyLabel = (index: number) => keysOf("switch-profile")[0]!.replace("1–9", String(index + 1));
 
 /** The toolbar's profile button and its menu: which profile the tab is on, and the others to switch it to. */
 export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
@@ -22,7 +21,7 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
   const fallback = useDefaultProfile();
   const session = useSessionProfile(owner);
   const current = profiles.find((each) => each.id === (known(tab.profile) ?? session)) ?? fallback;
-  const driver = useDaemon().rows?.find((row) => row.id === tab.driver)?.title ?? (tab.driver ? "The agent" : null);
+  const driver = useDriverName(tab.driver);
   const [creating, setCreating] = useState(false);
   return (
     <>
@@ -33,7 +32,7 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
               tooltip={`Profile: ${current.name}`}
               size="icon-md"
               data-slot="browser-profile-button"
-              className="shrink-0 rounded-full! bg-control ring-1 ring-glass-stroke ring-inset data-popup-open:bg-fill"
+              className="shrink-0 rounded-capsule bg-control ring-1 ring-glass-stroke ring-inset data-popup-open:bg-fill"
             />
           }
         >
@@ -51,11 +50,11 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
             ) : (
               <>
                 <span className="text-label font-medium">Profile for this tab</span>
-                <span className="text-xs text-muted-foreground">The tab reopens in the profile you pick. New tabs in this session follow it. Other tabs stay as they are.</span>
+                <span className="text-xs text-muted-foreground">The tab reopens in the profile you pick. New tabs in this chat follow it. Other tabs stay as they are.</span>
               </>
             )}
           </div>
-          <DropdownMenuSeparator className="mx-2" />
+          <DropdownMenuSeparator />
           {profiles.map((profile, index) => (
             <DropdownMenuItem key={profile.id} className="h-browser-menu-item" onClick={() => void switchProfile(owner, profile.id)}>
               <ProfileDisc profile={profile} />
@@ -64,7 +63,7 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
               {profile.id === current.id ? <Check className="size-icon-md" /> : index < 9 && <DropdownMenuShortcut>{profileKeyLabel(index)}</DropdownMenuShortcut>}
             </DropdownMenuItem>
           ))}
-          <DropdownMenuSeparator className="mx-2" />
+          <DropdownMenuSeparator />
           <DropdownMenuItem className="h-browser-menu-item" onClick={() => setCreating(true)}>
             New profile…
           </DropdownMenuItem>

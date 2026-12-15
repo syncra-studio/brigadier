@@ -1,4 +1,4 @@
-//! Settings › Simulators (`brigadier sim status | download | install android|ios | licence |
+//! Extensions › Simulators (`brigadier sim status | download | install android|ios | licence |
 //! remove`), polled for progress as computer use's status is. Nothing installs without its click.
 //! Android installs as sdk.rs says, with Google's `android` CLI, which carries its own Java: it lives,
 //! unpacked, under `<data>/android/` and goes with Remove; the SDK goes in the standard folder,
@@ -399,7 +399,7 @@ fn install_ios(progress: &dyn Fn(u64, u64)) -> Result<(), String> {
 }
 
 /// Every device the feature booted stops, then Brigadier's own files go: the helper's download,
-/// the `android` CLI, the JDK, and the phones Add emulator made. The SDK, its images, Install's and the user's AVDs and
+/// the `android` CLI, the JDK, the device-frame cache and the phones Add emulator made. The SDK, its images, Install's and the user's AVDs and
 /// Xcode's runtimes stay.
 fn remove(data: &Path) -> Result<(), String> {
     if going("android") || going("jdk") || going("ios") || going("openh264") {
@@ -411,9 +411,24 @@ fn remove(data: &Path) -> Result<(), String> {
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.
     remove_added(data).map_err(|e| format!("Nothing more was deleted: {e}"))?;
     helper::stop();
+    // Boot logs and gRPC tokens of the emulators it ran, Install's AVD's too.
+    let records = data.join("sim-records");
+    let _ = fs::remove_dir_all(records.join("grpc"));
+    for log in (fs::read_dir(&records).into_iter().flatten().flatten())
+        .filter(|f| f.file_name().to_string_lossy().starts_with("emulator-"))
+    {
+        let _ = fs::remove_file(log.path());
+    }
     // The JDK first: a Gradle daemon still running on it holds its files on Windows, and then
     // nothing else is gone yet.
-    for dir in ["jdk", "jdk.part", "simulator", "android", "openh264"] {
+    for dir in [
+        "jdk",
+        "jdk.part",
+        "simulator",
+        "android",
+        "openh264",
+        "sim-masks",
+    ] {
         match fs::remove_dir_all(data.join(dir)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound && dir.starts_with("jdk") => {
                 return Err(format!(
@@ -453,6 +468,7 @@ pub(super) fn remove_avd(data: &Path, name: &str) -> Result<(), String> {
             .and(gone(fs::remove_file(home.join(format!("{name}.ini")))))
             .map_err(|e| format!("Couldn't delete the emulator {name}: {e}"))?;
     }
+    let _ = fs::remove_file(data.join(format!("sim-records/emulator-{name}.log")));
     records::avd_removed(data, name);
     Ok(())
 }

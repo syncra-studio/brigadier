@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useDaemon } from "../daemon";
+import { useDaemon, useRow, useRowState } from "../daemon";
 import { Globe, Spinner } from "../icons";
 import { useAgentHoldsAny } from "./overlay";
 import { useBrowserPage } from "./pages";
@@ -15,9 +15,11 @@ export function useDriverNames(drivers: readonly string[]): string[] {
   });
 }
 
-/** Who works a tab: as useDriverNames; null for the user's own. */
+/** Who works a tab: a worker by its name, the session's own agent as Brigadier; null for the user's own. */
 export function useDriverName(driver: string | undefined): string | null {
-  return useDriverNames(driver ? [driver] : [])[0] ?? null;
+  const row = useRow(driver);
+  if (!driver) return null;
+  return row?.worker ? row.title || "A worker" : "Brigadier";
 }
 
 /** A session's states between turns, as Rust's result TAKES: its agent holds no tab there. */
@@ -25,20 +27,21 @@ const BETWEEN = new Set(["idle", "idle_jobs", "stopped", "failed", "interrupted"
 
 /** Whether `driver`'s turn is over: its tabs' bar and pill go, though their group stays [D894 D901]. */
 export function useDriverDone(driver: string | undefined): boolean {
-  const state = useDaemon().rows?.find((each) => each.id === driver)?.state;
+  const state = useRowState(driver);
   return state !== undefined && BETWEEN.has(state);
 }
 
 /** What a tab group's agents need: the user, after one failed or while one waits on them; else none, or working. */
-export type GroupState = "failed" | "waiting" | "working" | undefined;
+type GroupState = "failed" | "waiting" | "working" | undefined;
 
 /** A tab group's name and its agents' state, for its tab in the strip [D793 D894]: who drives (Brigadier or the worker). */
 export function useTabGroup(tabs: readonly { id: string; driver?: string }[]): { name: string; state: GroupState } {
-  const name = useDriverName(tabs[0]?.driver);
+  const driver = tabs[0]?.driver;
+  const name = useDriverName(driver);
   const holds = useAgentHoldsAny(tabs.map((tab) => tab.id));
   const { paused } = useAgentPause();
-  const { rows } = useDaemon();
-  const failed = tabs.some((tab) => rows?.find((row) => row.id === tab.driver)?.state === "failed");
+  const driverState = useRowState(driver);
+  const failed = driverState === "failed";
   const state = failed ? "failed" : tabs.some((tab) => tab.id in paused) ? "waiting" : holds ? "working" : undefined;
   return { name: name ?? "", state };
 }

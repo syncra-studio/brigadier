@@ -12,9 +12,16 @@ type ToastAction = { label: string; run: () => void };
 /** The app's toasts, shown by the Toaster; `showToast` adds one from anywhere. */
 export const toastManager = Toast.createToastManager();
 
-/** Shows a short message ("Changes reverted", "Archived chat"), with buttons for what can follow it; `stays` until dismissed. One `id` shows once: a new one replaces it in place. */
-export function showToast(text: string, { tone = "neutral", actions = [], stays = false, id }: { tone?: Tone; actions?: ToastAction[]; stays?: boolean; id?: string } = {}) {
-  return toastManager.add({ id, title: text, type: tone, data: { actions }, ...(stays && { timeout: 0 }) });
+/** An error's Report: Send feedback, the error attached. Loaded when asked, as feedback's own toasts come from here. */
+const report = (text: string): ToastAction => ({ label: "Report", run: () => void import("../feedback/state").then((feedback) => feedback.openFeedback(text)) });
+
+/**
+ * Shows a short message ("Changes reverted", "Archived chat"), with buttons for what can follow it; `stays` until dismissed. One `id` shows once: a new one replaces it in place.
+ * An error ends with Report, unless `report` is false.
+ */
+export function showToast(text: string, { tone = "neutral", actions = [], stays = false, id, report: reports = true }: { tone?: Tone; actions?: ToastAction[]; stays?: boolean; id?: string; report?: boolean } = {}) {
+  const all = tone === "error" && reports ? [...actions, report(text)] : actions;
+  return toastManager.add({ id, title: text, type: tone, data: { actions: all }, ...(stays && { timeout: 0 }) });
 }
 
 const ICONS = { success: CheckCircle, error: Warning, neutral: InfoCircle };

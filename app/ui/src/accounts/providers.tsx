@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
-import { ConfirmDialog } from "../components/confirm-dialog";
+import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { RowText, SettingsCard } from "../components/settings-card";
@@ -30,7 +30,7 @@ export const PROVIDERS_ROWS = {
 } as const;
 
 /** What turning a switch on, or removing an account, asks first [D51]. */
-export type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
+type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
 
 /** An agent's page's route, under Providers. */
 export const agentHref = (name: string) => `#settings/providers/${encodeURIComponent(name)}`;
@@ -126,6 +126,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
         onOpenChange={(next) => !next && setAsk(null)}
         busy={busy}
         disabled={ask?.kind === "remove" && ask.chats === undefined}
+        frame={LONG_CONFIRM}
         destructive={ask?.kind === "remove"}
         title={
           ask?.kind === "agents" ? SWITCH_ASKS.agentsTitle : ask?.kind === "remove" ? SWITCH_ASKS.removeTitle(accountName(ask.account)) : null

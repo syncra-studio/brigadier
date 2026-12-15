@@ -82,7 +82,7 @@ pub fn applies(spec: &crate::Spec, f: &crate::fold::Fold) -> bool {
 /// Marks a launch's setup as carrying the veto, launch-only: a child without it is started again
 /// for a turn that has it, so the setup it's known by never claims a hook it lacks.
 pub fn stamp(run: &crate::Spec, backend: &str, setup: &mut serde_json::Value) {
-    if vetoes(run, backend) {
+    if !crate::handoff::skeleton::on() && vetoes(run, backend) {
         setup["veto"] = true.into();
     }
 }
@@ -283,6 +283,9 @@ fn told(
     call: crate::send::Call,
     len: Option<u64>,
 ) -> io::Result<Option<u64>> {
+    if crate::handoff::skeleton::on() {
+        return Ok(None);
+    }
     let b = crate::rebirth::backend(spec, f);
     if vetoes(spec, b) {
         return Ok(None);

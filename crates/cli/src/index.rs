@@ -315,6 +315,13 @@ impl Index {
                              "worker": worker,
                              "stalled": f.fold.last.as_ref().filter(|_| core::rebirth::stalled(&f.fold)).map(|l| &l["id"])}); // the turn the loop guard stopped: its line offers Continue [D144]
             row["account_label"] = login.into();
+            // A drag's place, till a later send moves it up.
+            row["placed"] = json!(
+                e.marks
+                    .placed
+                    .filter(|&(_, at)| at > sent)
+                    .map(|(key, _)| key)
+            );
             // A worker's images, which its parent's thread shows too [D289].
             row["images"] = json!(f.fold.images);
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.

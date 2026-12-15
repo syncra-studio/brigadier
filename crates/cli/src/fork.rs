@@ -63,6 +63,28 @@ pub(crate) fn run_named(data: &Path, args: &[String], name: Option<&str>) -> io:
         owner::ensure(data, &core::load(data, id)?)?;
         owner::call(data, id, req)
     };
+    let offer_agent = fork::offer(data, &spec, &s, at)["agent"]
+        .as_str()
+        .map(String::from);
+    let to_account = flag(args, "--to")
+        .filter(|b| offer_agent.as_deref() != Some(*b))
+        .filter(|b| core::adapters::get(b).is_some_and(|a| a.accounts().is_some()))
+        .map(|b| -> io::Result<String> {
+            if let Some(id) = flag(args, "--account") {
+                return Ok(id.to_string());
+            }
+            let probe = core::Spec {
+                backend: b.into(),
+                cwd: s.src.cwd.clone(),
+                model: flag(args, "--model").map(String::from),
+                effort: flag(args, "--effort").map(String::from),
+                ..Default::default()
+            };
+            crate::accounts::placed(data, probe, "chat")
+                .map(|(placed, _)| placed.starts_on.unwrap_or_default())
+                .map_err(io::Error::other)
+        })
+        .transpose()?;
     let ask = Ask {
         fork: new,
         title: &name.map_or_else(|| format!("Fork of {named}"), String::from),
@@ -74,6 +96,7 @@ pub(crate) fn run_named(data: &Path, args: &[String], name: Option<&str>) -> io:
             (None, None) => None,
             _ => return Err(io::Error::other(USAGE)),
         },
+        account: to_account.as_deref(),
     };
     fork::fork(data, &spec, &s, &ask, &call_in)
 }

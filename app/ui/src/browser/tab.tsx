@@ -23,7 +23,7 @@ import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
 import { ProfileButton } from "./profile-button";
-import { AgentPill, AgentSessionBar, Banner, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PausedBanner } from "./toolbar-parts";
+import { AgentPill, Banner, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PausedBanner } from "./toolbar-parts";
 import { BrowserDevButton, BrowserDevFrame } from "./devtools";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
@@ -74,9 +74,11 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   const signInRejected = useSignInRejected(id);
   const driver = useDriverName(tab.driver);
   const driverDone = useDriverDone(tab.driver);
+  const doneRef = useRef(driverDone);
+  doneRef.current = driverDone;
   // Its turn ended, so the hold goes, as its "end" call does (agent.ts): this keeps the pill from outliving a lost one.
   useEffect(() => {
-    if (driverDone && agentShields(id)) agentDrive(id, false).catch(() => {});
+    if (driverDone && agentShields(id)) agentDrive(id, false, false, () => !doneRef.current).catch(() => {});
   }, [id, driverDone]);
 
   useEffect(() => {
@@ -333,6 +335,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
               }}
               onBlur={() => {
                 setFocused(false);
+                setTyped(null);
                 setHighlight(-1);
               }}
               onKeyDown={(event) => {
@@ -365,7 +368,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
                 focused ? "text-start" : "text-center",
               )}
             />
-            {made && <BrowserAutofillButton id={id} url={url} />}
+            {made && <BrowserAutofillButton id={id} url={url} active={active} />}
             {outside && (url || typed !== null) && (
               <TooltipIconButton
                 tooltip="Open in external browser"
@@ -397,12 +400,24 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
         <BrowserShotButton id={id} ready={ready} />
         <BrowserPickButton id={id} ready={ready} />
         <BrowserDevButton id={id} ready={ready} />
-        <BrowserOptions ready={ready} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
+        <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
       </div>
       {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
-      <AgentSessionBar owner={owner} driver={tab.driver} />
-      {!paused && driver !== null && <AgentPill owner={owner} id={id} driver={driver} />}
+      {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
       {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
+      {page?.crashed && (
+        <Banner slot="browser-crashed" text="This page stopped responding and had to close.">
+          <Button
+            size="sm"
+            onClick={() => {
+              if (ready) act("reload");
+              else if (area.current) openPage(owner, id, page.url || tab.target || "about:blank", boundsOf(area.current)).catch(failed);
+            }}
+          >
+            Reload page
+          </Button>
+        </Banner>
+      )}
       {signInRejected && (
         <Banner
           slot="browser-signin-rejected"

@@ -57,7 +57,7 @@ pub(super) fn start(
         backend.ok_or(REFUSED)?;
         super::settings::account(id)?;
     }
-    f.get("--model").map(reference).transpose()?;
+    f.get("--model").map(super::rows::model_id).transpose()?;
     f.get("--effort").map(plain).transpose()?;
     // A plain ref (never an option, whatever git lets a branch be called) that the
     // project's own branch list holds, or an upstream it went apart from, as the desktop's pick offers.
@@ -229,7 +229,8 @@ pub(super) fn valid_default_agent(value: &str) -> bool {
 pub(super) fn valid_default_model(value: &str) -> bool {
     serde_json::from_str::<Option<(String, Option<String>)>>(value).is_ok_and(|pick| {
         pick.is_none_or(|(model, effort)| {
-            reference(&model).is_ok() && effort.as_deref().is_none_or(|e| plain(e).is_ok())
+            super::rows::model_id(&model).is_ok()
+                && effort.as_deref().is_none_or(|e| plain(e).is_ok())
         })
     })
 }

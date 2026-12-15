@@ -38,7 +38,7 @@ const rowsOf = (job: BackgroundProcess): BackgroundProcess[] =>
 export const ranFor = (job: Job, now: number) => (job.pid || job.started ? duration(now - startedAt(job)) : "");
 
 /** Stops a background process or `!` command via the daemon. */
-export const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
+const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
   run(
     job.command
       ? ["shell", job.session, "stop", job.command]
@@ -113,8 +113,8 @@ export function BackgroundCard({ owner }: { owner: string }) {
           <Line
             key={processKey(job)}
             icon={job.owner ? <WorkerGlyph id={job.owner.id} /> : <Terminal />}
-            title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This session"].join(", ")}`}
-            end={<span className="max-w-20 truncate">{job.owner?.name ?? "This session"}</span>}
+            title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This chat"].join(", ")}`}
+            end={<span className="max-w-20 truncate">{job.owner?.name ?? "This chat"}</span>}
             action={
               <span className="flex items-center gap-1.5 text-label text-muted-foreground tabular-nums">
                 {ranFor(job, now)}

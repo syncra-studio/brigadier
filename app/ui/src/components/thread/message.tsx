@@ -1,7 +1,5 @@
 import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Item } from "../../thread/item";
-
 import { ArrowDown, ChevronRightAlt, Cursor, EditPencil, Trash } from "../../icons";
 import { BrigadierMark } from "../../onboarding/mark";
 import type { RewindOffer } from "./rewind";
@@ -147,14 +145,14 @@ export function UserBubble({
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
         {action ? (
-          <div className={cx("max-w-full min-w-0 rounded-thread bg-bubble px-4 py-2.5", stacked && "self-stretch")}>
+          <div className={cx("max-w-full min-w-0 rounded-bubble bg-bubble px-4 py-2.5", stacked && "self-stretch")}>
             <OpeningRow key={owner} keep={`${owner ?? ""}:${keep}:widget-response`} alwaysChevron detail={<ToolBox title="Submitted JSON">{JSON.stringify(action, null, 2)}</ToolBox>}>
               <StepIcon icon={Cursor} />
               <Words verb={text} />
             </OpeningRow>
           </div>
         ) : (text.trim() !== "" || chips || !files) && (
-        <div className={cx("relative flex max-w-full min-w-0 flex-col rounded-thread bg-bubble px-4 py-2.5 text-chat text-chat-foreground", collapsed && "pb-0", stacked && "self-stretch", dimmed && "opacity-row-disabled")}>
+        <div className={cx("relative flex max-w-full min-w-0 flex-col rounded-bubble bg-bubble px-4 py-2.5 text-chat text-chat-foreground", collapsed && "pb-0", stacked && "self-stretch", dimmed && "opacity-row-disabled")}>
           <div ref={box} data-bubble className={cx(!more && "user-message-cut")}>
             {chips ? (
               <AttachmentsContext value={chips.files}>

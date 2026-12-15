@@ -73,7 +73,7 @@ export function accountSource(account: Account, home?: string | null): string {
 export const usesQuota = (account: Account): boolean => account.check.how !== "API key";
 
 /** The row in `agent`'s list representing `id` (mapping "" to its merged `own_login` row, if any). */
-export const accountRow = (agent: SwitchAgent | undefined, id: string): Account | undefined =>
+const accountRow = (agent: SwitchAgent | undefined, id: string): Account | undefined =>
   agent?.accounts?.list.find((each) => each.id === id || (!id && each.own_login === true));
 
 /** The choice id representing `id` in `accountChoices(agent)`: maps "" to its merged `own_login` row, if any. */
@@ -126,9 +126,6 @@ export type Account = {
 /** `at`: when it was read; `scoped`: meters a subset of models rather than the whole account. */
 export type Limit = { name: string; used: number; resets: number | null; at?: number; scoped?: boolean };
 
-/** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
-export const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
-
 /** Compact age ("14m ago") for a reading older than 10 minutes; null while fresh. */
 export const shortAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `${countdown(now + (now - limit.at), now)} ago` : null);
 
@@ -163,16 +160,60 @@ export const IN_USE = {
   line: (scoped: boolean) => (scoped ? "In use by default" : "In use"),
 };
 
+/** Limits reported for an account, preferring live usage readings over the last probe check. */
+export const limitsOf = (account: Account | undefined): Limit[] =>
+  (account?.usage ?? account?.check.usage ?? []).filter((limit): limit is Limit => limit.used !== null);
+
+/** Whether an account's active quota is completely exhausted (100% on a general window, or under an active limit mark). */
+export const isBurned = (account: Account | undefined, now = Date.now()): boolean => {
+  if (!account) return false;
+  if (account.limited_until !== null && now < account.limited_until) return true;
+  const general = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped);
+  return general.some((limit) => limit.used >= 100);
+};
+
 /**
  * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, usable, no limit
- * lately, and general (non-scoped) active windows under 90% (shortest) / 98% (longer) [D343].
+ * lately, and general (non-scoped) active windows under 90% (shortest < 24h) / 98% (longer) [D343].
  */
-export const hasRoom = (account: Account | undefined, now: number) => {
+export const hasRoom = (account: Account | undefined, now = Date.now()): boolean => {
   if (!account || account.check.signed_in !== true || account.check.kept_apart === false || account.check.profile_unavailable) return false;
   if (account.limited_until !== null && now < account.limited_until) return false;
-  const general = activeLimits(account.check.usage, now).filter((limit) => !limit.scoped);
-  return general.every((limit, index) => limit.used < (index === 0 ? 90 : 98));
+  const general = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped);
+  return general.every((limit) => {
+    const short = /hour|min/i.test(limit.name);
+    return limit.used < (short ? 90 : 98);
+  });
 };
+
+/**
+ * The healthy account to use for `agent` (with `model` where known): starts from `nowOn`, and when `allowSwitch` is on
+ * and that account has no room left (e.g. 100% burned), picks the signed-in account with the most headroom instead.
+ */
+export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, now = Date.now(), allowSwitch = true): string | undefined {
+  const base = nowOn(agent, model);
+  if (!agent?.accounts || !allowSwitch) return base;
+  const list = agent.accounts.list;
+  const picked = list.find((each) => each.id === base);
+  if (picked && hasRoom(picked, now)) return base;
+  const healthy = list
+    .filter((each) => hasRoom(each, now))
+    .sort((a, b) => (tightest(limitsOf(a), now)?.used ?? 0) - (tightest(limitsOf(b), now)?.used ?? 0));
+  return healthy[0]?.id ?? base;
+}
+
+/** Whether a provider has at least one usable account (or single-login quota) with room left. */
+export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now()): boolean {
+  if (!agent) return true;
+  if (agent.accounts) {
+    const signed = agent.accounts.list.filter((each) => each.check.signed_in === true && each.check.kept_apart !== false && !each.check.profile_unavailable);
+    if (signed.length === 0) return true;
+    return signed.some((each) => hasRoom(each, now));
+  }
+  const general = activeLimits(agent.usage, now).filter((limit) => !limit.scoped);
+  if (general.length === 0) return true;
+  return general.every((limit) => limit.used < (/hour|min/i.test(limit.name) ? 90 : 98));
+}
 
 /** `accounts` with `id` picked with Use, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
 export function picking<T extends NonNullable<SwitchAgent["accounts"]>>(accounts: T, id: string, now: number): T {
@@ -217,11 +258,6 @@ export function secondaryLabel(limit: Limit, primary?: Limit | null): string {
   }
   const tail = parts.length > 1 ? parts.at(-1)! : limit.name;
   return `${tail} ${limit.used}%`;
-}
-export function tightestScoped(limits: readonly Limit[] | null | undefined, now = Date.now()): Limit | null {
-  const live = activeLimits(limits, now);
-  if (!live.some((limit) => !limit.scoped)) return null;
-  return tightest(live.filter((limit) => limit.scoped), now);
 }
 
 /** The active plan: the in-use account's plan when available, falling back to the agent card's plan. */
@@ -330,6 +366,18 @@ export const AT_LIMIT = {
   },
 } as const;
 
+/** Settings › Usage and the composer ring's popover words. */
+export const USAGE_WORDS = {
+  title: "Usage",
+  description: "Usage limits across your agents and what Brigadier does when an account runs out.",
+  allAccounts: "All accounts, in Settings",
+  ringTip: (used: number, name: string) => `${used}% of ${name} limit used`,
+  ringAccounts: "Accounts and usage limits",
+  accounts: "Accounts",
+  automatic: "Automatic",
+  automaticLine: (name: string) => `Starts on the account in use, ${name} now`,
+} as const;
+
 /** The fallback a reply's two switches make. */
 export const atLimit = (agents?: boolean, accounts?: boolean) => (agents ? "switch" : accounts ? "accounts" : "wait");
 export type AtLimit = ReturnType<typeof atLimit>;
@@ -376,6 +424,8 @@ export function standing(agent: Agent, accounts: SwitchAgent | undefined, page =
   if (agent.enabled === false) return { tone: "off", line: page ? OFF_NOTE : ["Off", count, versionText(agent)].filter(Boolean).join(" · ") };
   if (state === "checking") return { tone: "off", line: "Checking…" };
   if (state === "running") return { tone: "off", line: { install: "Installing…", update: "Updating…", "sign-in": "Signing in…" }[agent.setup!.action] };
+  // Its page and the menu offer Try again; it stays until tried again or closed, as runFailure's.
+  if (agent.setup?.action === "update" && agent.setup.code !== 0) return { tone: "needs", line: "Update failed" };
   if (state === "error") return { tone: "needs", line: agent.error ?? "Couldn't be checked" };
   if (state === "install") return { tone: "needs", line: "Not installed" };
   if (state === "signIn" && usableAccounts.length === 0) return { tone: "needs", line: "Not signed in" };
@@ -433,13 +483,6 @@ export function resetsWords(resets: number, now: number): string {
   if (resets <= now) return "Resetting…";
   if (resets - now < DAY_MS) return `Resets in ${countdown(resets, now)}`;
   return `Resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
-}
-
-/** Compact reset text for tight rows ("resets in 2h 14m" or "resets Tue 9:00 AM"). */
-export function resetsCompact(resets: number, now: number): string {
-  if (resets <= now) return "resetting…";
-  if (resets - now < DAY_MS) return `resets in ${countdown(resets, now)}`;
-  return `resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
 }
 
 /** "now", "42m", "2h 5m", "3d 4h": the time left until `ms`. */

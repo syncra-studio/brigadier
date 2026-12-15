@@ -4,19 +4,22 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
-import { buildOptionMessage, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
+import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
+import { RECEIPT_WORDS } from "../../../../app/shared/overnight";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
+import { ReplyImages } from "../../powers/View";
+import { ReceiptPanel, VerdictPill } from "../../sheets/Morning";
 import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
 import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
-import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
+import { BranchAlt, Chat, Check, Clock, Grid, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { Chevron, Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, useKept } from "./parts";
 
 const rowsNow = () => lists.get().rows;
@@ -93,7 +96,14 @@ function attachmentId(url: string | null | undefined): string | null {
   return parts[0] === "attachment" && parts[2] ? parts[2] : null;
 }
 
+/** Build's message, sent plainly: never the answer to a question waiting on its card, which stays open. Its refusal, or null. */
+export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): Promise<string | null> {
+  const args = ["mockup", owner, "send", buildOptionMessage(mockup, option), "--cid", crypto.randomUUID()];
+  return forMac().run(args).then((reply) => (reply.ok ? null : String(reply.message ?? reply.error)));
+}
+
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
+  const [error, setError] = useState<string | null>(null);
   const mockup = item.mockup;
   if (!mockup) {
     if (!item.text) return null;
@@ -108,13 +118,13 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
   const build = (key: string) => {
     const opt = mockup.items.find((each) => each.key === key);
     if (!owner || !opt) return;
-    const { run, sends } = forMac();
-    void sends.sendMessage(run, owner, buildOptionMessage(mockup, opt));
+    setError(null);
+    void sendBuild(owner, mockup, opt).then(setError);
   };
   return (
     <View style={st.mockupCard}>
       <View style={st.mockupHead}>
-        <RowIcon icon={ImageSquare} />
+        <RowIcon icon={Grid} />
         <Text style={[text.sm, { fontWeight: fontWeight.semibold, color: color.foreground, flex: 1 }]} numberOfLines={1}>
           {mockup.title} · {optionCount(mockup.items.length)}
         </Text>
@@ -139,13 +149,14 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
               <View style={st.mockupActs}>
                 <DialogButton title="Open" variant="secondary" size="sm" onPress={() => openMockup(mockupTarget(mockup.id, opt.key))} />
                 {!item.inherited && (
-                  <DialogButton title={mockup.items.length === 1 ? "Build" : `Build ${opt.key}`} variant="default" size="sm" onPress={() => build(opt.key)} />
+                  <DialogButton title={mockup.items.length === 1 ? "Build this" : `Build ${opt.key}`} variant="default" size="sm" onPress={() => build(opt.key)} />
                 )}
               </View>
             </View>
           );
         })}
       </View>
+      <ErrorLine error={error} />
     </View>
   );
 }
@@ -213,7 +224,7 @@ const Then = ({ label, words, action, on, onPress }: { label: string; words: str
 
 /** What the open session's composer holds, for what the card has put there; and putting words in or taking them out. */
 function useComposerWords() {
-  const id = useSyncExternalStore(thread.subscribe, thread.get)?.id;
+  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const { drafts } = forMac();
   const draft = useSyncExternalStore(drafts.onDraft, () => (id ? drafts.draftOf(id) : undefined));
   const typed = draft ? plainText(draft.parts) : "";
@@ -234,6 +245,7 @@ const reviewNight = (item: Report) => {
 function Morning({ item }: { item: Report }) {
   // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
   const { holds, flip } = useComposerWords();
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const changed = item.decided.filter((each) => holds(changeWords(each))).length;
   return (
     <View>
@@ -241,16 +253,21 @@ function Morning({ item }: { item: Report }) {
       <View style={st.card}>
         <View style={st.head}>
           <View style={{ gap: space(1) }}>
-            <Text style={[text["2xl"], { color: color.foreground }]} accessibilityRole="header">Good morning</Text>
+            <View style={st.facts}>
+              <Text style={[text["2xl"], { color: color.foreground }]} accessibilityRole="header">Good morning</Text>
+              {item.receipt ? <VerdictPill receipt={item.receipt} /> : null}
+            </View>
             <Text style={[text.sm, { color: color.timelineTitle }]}>{morningOutcome(item.summary)}</Text>
           </View>
           <View style={st.facts}>
             {/* The night's changes in Changes, as the desktop's Review tab on its night. */}
             <DialogButton title="Review changes" size="sm" onPress={() => reviewNight(item)} />
             {item.url ? <DialogButton title="Try it" variant="soft" size="sm" onPress={() => openLink(item.url!)} /> : null}
+            {owner ? <DialogButton title={RECEIPT_WORDS.compare} variant="soft" size="sm" onPress={() => sheet.set({ id: owner, kind: "morning" })} /> : null}
           </View>
           {item.facts.length > 0 ? <Text style={[text.xs, { color: color.mutedForeground }]}>{item.facts.join(" · ")}</Text> : null}
         </View>
+        {owner && item.receipt ? <ReceiptPanel owner={owner} receipt={item.receipt} /> : null}
         {item.left.length > 0 && (
           <View>
             <Heading title={MORNING_WORDS.left} count={item.left.length} />
@@ -285,7 +302,11 @@ function Morning({ item }: { item: Report }) {
             {item.done.map((each, at) => (
               <Row key={at} keep={`${item.id}:done:${at}`} mark={<RowIcon icon={Check} size={17} tint={color.success} />} title={each.title}>
                 <Quiet>{each.proof}</Quiet>
-                {each.more ? <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} style={{ ...text.label, color: color.mutedForeground }} /> : null}
+                {each.more ? (
+                  <ReplyImages keep={`${item.id}:done:${at}:more`}>
+                    <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} style={{ ...text.label, color: color.mutedForeground }} />
+                  </ReplyImages>
+                ) : null}
               </Row>
             ))}
           </View>

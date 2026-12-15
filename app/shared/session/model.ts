@@ -23,6 +23,8 @@ export type Model = {
   fast?: string | null;
   /** An older model its CLI still offers beside a newer one: it waits under Older models. */
   legacy?: boolean;
+  /** The CLI's default model when unpicked. */
+  default?: boolean;
 };
 
 /**
@@ -83,13 +85,24 @@ export type ModelRow = Row & {
   setup_op?: string | null;
 };
 
-export type Rust = {
+type Rust = {
   provider: string;
   label: string;
   short: string | null;
   mark: string | null;
   unavailable: "install" | "sign-in" | null;
-  models: { id: string; name: string; efforts: string[]; default_effort: string | null; fast: string | null; legacy: boolean }[];
+  models: {
+    id: string;
+    name: string;
+    efforts: string[];
+    default_effort: string | null;
+    fast: string | null;
+    legacy: boolean;
+    draws?: boolean | null;
+    images?: boolean | null;
+    local?: boolean;
+    default?: boolean;
+  }[];
   usage?: Quota[] | null;
 };
 
@@ -101,7 +114,7 @@ export const asGroups = (groups: Rust[]): ModelGroup[] =>
 /** A chat's own list: its agent's models on its login, which another login's may not match. */
 /** A login picked for the next turn has its own list [D226]. */
 export const modelScope = (id: string, row?: { backend?: string; account?: string | null; picked?: { backend: string; account?: string | null } | null }) =>
-  JSON.stringify([id, row?.backend, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : row?.account]);
+  JSON.stringify([id, row?.backend, row?.account, row?.picked?.backend, row?.picked?.account]);
 
 export function modelState() {
   let lastGroups: ModelGroup[] | null = null;
@@ -187,17 +200,38 @@ export const latestOf = <T extends Pick<Row, "project" | "sent">>(rows: readonly
 };
 
 /**
+ * `choice` by the id its agent lists it under now: as it is, else the model listed by the name it had (`names`, by
+ * "agent/id"), as two logins of one agent can list one model under two ids. The same object where nothing changes.
+ */
+export function listedAs<T extends ModelChoice | null | undefined>(choice: T, groups: readonly ModelGroup[] | null | undefined, names?: ReadonlyMap<string, string>): T {
+  const models = choice ? groups?.find((group) => group.provider === choice.provider)?.models : undefined;
+  if (!choice || !models || models.some((each) => each.id === choice.model)) return choice;
+  const name = names?.get(`${choice.provider}/${choice.model}`);
+  const same = name ? models.find((each) => each.name === name) : undefined;
+  return same ? { ...choice, model: same.id } : choice;
+}
+
+/**
  * A new chat's model: the one picked, else `last`'s (never its Fast), else the first an agent offers, one on this
  * computer first. Only a fresh list can disprove a pick; cache may offer the first one, never replace it [D129].
+ * `names` finds a pick or `last`'s model under the id another login lists it by.
  */
-export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean): ModelChoice | null {
+export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>, available?: (provider: string) => boolean): ModelChoice | null {
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
     Boolean(choice && groups?.some((group) => !group.unavailable && group.provider === choice.provider && group.models.some((each) => each.id === choice.model)));
   const lastUsed = last ? choiceOf(last as ModelRow) : null;
-  const lastChoice = lastUsed ? { provider: lastUsed.provider, model: lastUsed.model, effort: lastUsed.effort } : null;
+  const lastChoice = listedAs(lastUsed ? { provider: lastUsed.provider, model: lastUsed.model, effort: lastUsed.effort } : null, groups, names);
+  picked = listedAs(picked, groups, names);
   // Older models last, so none is a new chat's first while a newer one is listed.
   const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each }))).sort((a, b) => Number(a.each.legacy ?? false) - Number(b.each.legacy ?? false));
-  const first = offered?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? offered?.[0];
-  const firstChoice = first && { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null };
-  return fresh ? ([picked, lastChoice, firstChoice].find(has) ?? null) : (picked ?? lastChoice ?? firstChoice ?? null);
+  const pickFirst = (list: typeof offered) => {
+    const first = list?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? list?.[0];
+    return first ? { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null } : null;
+  };
+  const healthy = available ? offered?.filter(({ group }) => available(group.provider)) : offered;
+  const firstChoice = pickFirst(healthy?.length ? healthy : offered);
+  // When provider auto-switching is allowed and the default/last provider has all quota burned, skip to a provider with room.
+  const keep = (choice: ModelChoice | null | undefined) => (choice && (!available || available(choice.provider) || !healthy?.length) ? choice : null);
+  const candidates = [keep(picked), keep(lastChoice), firstChoice, picked, lastChoice];
+  return fresh ? (candidates.find(has) ?? null) : (candidates.find(Boolean) ?? null);
 }

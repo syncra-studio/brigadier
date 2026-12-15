@@ -60,6 +60,9 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
     // The mark holds the GitHub login its agent was launched with; renaming it claims the warm
     // session atomically while keeping its stale warm spec hidden until `core::create` replaces it.
     let gh = fs::read_to_string(dir.join(core::WARM)).unwrap_or_default();
+    let warm_account = core::load(data, arg(args, 1).unwrap_or(""))
+        .ok()
+        .and_then(|s| s.starts_on);
     let warmed = fs::rename(dir.join(core::WARM), dir.join(core::CLAIMED)).is_ok();
     if !warmed && dir.join(core::SWEPT).exists() {
         return Err(unsent(io::Error::other(
@@ -85,9 +88,9 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
             // A command picked, or typed out in full (D219).
             let command = parts_of.clone().any(|p| p["kind"] == "command")
                 || core::message::typed_in(&spec, text, &parts)?;
-            // Nor does its child have the token of a GitHub login picked since.
+            // Nor does its child have the token of a GitHub login or agent account picked since.
             let login = project.as_ref().and_then(|p| p.github_account.clone());
-            let moved = login.unwrap_or_default() != gh;
+            let moved = login.unwrap_or_default() != gh || warm_account != spec.starts_on;
             if warmed && (command || moved || project.as_ref().is_some_and(scripts)) {
                 let unknown = json!({"event": "retuned", "setup": {"unknown": true}});
                 owner::call(data, &spec.id, json!({"op": "note", "data": unknown}))?;
@@ -211,12 +214,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     let fresh = !dir.join("session.json").exists() || warmed;
     let mut told = None;
     let spec = if fresh {
-        let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref())
-            == Some(spec.backend.as_str());
-        let spec = if account.is_some() || fixed {
+        let spec = if let Some(id) = account {
             Spec {
-                starts_on: account.filter(|id| !id.is_empty()).map(String::from),
-                start_account: Some(account.unwrap_or("").to_string()),
+                starts_on: (!id.is_empty()).then(|| id.to_string()),
+                start_account: Some(id.to_string()),
                 ..spec
             }
         } else {
@@ -255,6 +256,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // Its record is written, so Remove project counts it from here: the lock goes before its
     // worktree's git and copy, which would hold up every other add, pin and start.
     drop(projects_lock);
+    // A loose chat's space: `--space`'s, else the first (spaces.ts). Never holds up its start.
+    if spec.project.is_none() {
+        let _ = core::spaces::begin(data, id, flag(args, "--space"));
+    }
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {
         overnight::on(data, &spec, None)?;
@@ -265,7 +270,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         // only into a session that's still there, never a folder made again around them.
         let _one = core::worktrees::lock(&spec.dir)?;
         if !spec.dir.join("session.json").exists() {
-            return Err(io::Error::other("This session was deleted."));
+            return Err(io::Error::other("This chat was deleted."));
         }
         core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
     }

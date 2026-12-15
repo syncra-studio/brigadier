@@ -48,8 +48,11 @@ export function Lock() {
   const ask = async () => {
     if (asking.current) return;
     asking.current = true;
-    if (await Link.unlock("Unlock Brigadier")) setLocked(false);
-    asking.current = false;
+    try {
+      if (await Link.unlock("Unlock Brigadier")) setLocked(false);
+    } finally {
+      asking.current = false;
+    }
   };
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {

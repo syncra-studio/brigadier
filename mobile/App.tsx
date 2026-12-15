@@ -2,7 +2,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { haptic } from "./src/haptics";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Keyboard, Linking, Modal, StyleSheet, View } from "react-native";
+import { AppState, Keyboard, Linking, Modal, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
@@ -18,7 +18,8 @@ import { Confirm } from "./src/act/Confirm";
 import { Asks } from "./src/Asks";
 import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
-import { covering, Loader } from "./src/Loader";
+import { covering, CoverLoader } from "./src/Loader";
+import { Intro, introOpen } from "./src/Intro";
 import { color } from "./src/theme";
 import { Lock, locked } from "./src/Lock";
 import { Sheeted } from "./src/pair/art";
@@ -27,8 +28,8 @@ import { reconcileShowing, showing } from "./src/lists/Sessions";
 import { keepLogos } from "./src/lists/logos";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { type PairStep, PairSteps } from "./src/pair/Steps";
-import { forgetLiveActivity, initLiveActivity } from "./src/liveActivity";
-import { openSessionLink } from "./src/push";
+import { forgetLiveActivity, initLiveActivity, syncLiveActivityTokens } from "./src/liveActivity";
+import { openSessionLink, register, unregisterPush } from "./src/push";
 import { DrawBoundary } from "./src/thread/Row";
 
 /** Tailscale's 100.64/10, as "ip:port". */
@@ -41,17 +42,7 @@ const AWAY_MS = 15 * 60_000;
 // How long, once back, the quiet sign-in has before the screens say it is reconnecting.
 const QUIET_MS = 5_000;
 
-/**
- * How a sign-in came about: the user's Open or Try again (shows the computer once in), the one on opening (the first
- * in shows its computer, while the list still shows), coming back from the background (its failure shows the list
- * while no other computer is connected), or a network change (changes nothing shown).
- */
 type How = "open" | "launch" | "again" | "quiet";
-/**
- * Each paired computer's sign-ins: whether one runs, whether the network changed while it ran or nothing was shown
- * (what a network change reaches again, once it can), whether the app came back and it hasn't yet signed in again for
- * that, the latest one's number (only its result counts), and when to retry a transient failure with backoff.
- */
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
 
 const sameStatus = (a: Status | undefined, b: Status) => a === b || (typeof a === "object" && typeof b === "object" && a !== null && b !== null && (("seen" in a && "seen" in b && a.seen === b.seen) || ("paused" in a && "paused" in b && a.paused === b.paused)));
@@ -133,10 +124,12 @@ export default function App() {
     const r = await signIn(mac, () => mine === p.reaching);
     if (mine !== p.reaching) return;
     p.busy = false;
-    if (p.again && now.current.shown) return void reach(mac, how);
+    if (r !== "ok" && p.again && now.current.shown) return void reach(mac, how);
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     if (r !== "ok") reveal(mac.pk);
     const next: Status = r === "ok" ? "connected" : r === "limited" ? "unreachable" : r;
+    const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
+    statusNow.current = sameStatus(statusNow.current[mac.pk], next) ? statusNow.current : { ...statusNow.current, [mac.pk]: next };
     setStatus((s) => (sameStatus(s[mac.pk], next) ? s : { ...s, [mac.pk]: next }));
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
     if (r === "lost") retry(mac.pk, 1000, BETTER_MS);
@@ -144,22 +137,18 @@ export default function App() {
     else if (r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk, 30_000, 120_000);
     else if (typeof r === "object" && "paused" in r) retry(mac.pk, 60_000, 300_000);
     if (r !== "ok") return;
+    p.woke = false;
     p.delay = (how === "open" && haptic.success(), 1000);
     start(mac.pk, mac.name);
     warmModels(mac.pk);
     if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(true), 2000);
-    const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
-    if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && (showing.get() === "all" ? first : mac.pk === showing.get()) && !thread.get()))) {
+    if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && !chosen.current && (showing.get() === "all" ? first : mac.pk === showing.get()) && !thread.get()))) {
+      chosen.current = mac.pk;
       focus(mac.pk);
       setAt({ at: "mac", mac });
     }
   }
 
-  /**
-   * Back from the background, the stream iOS cut is signed in to again, as the device sign-in always is: resume while
-   * the computer's sign-in lives, else a fresh signature. A failure retries with backoff; while another
-   * sign-in to it runs, that one's end decides (in `reach`).
-   */
   function again(mac: Mac, how: How = "again") {
     const p = of(mac.pk);
     if (!now.current.shown || p.busy) return;
@@ -167,11 +156,6 @@ export default function App() {
     void reach(mac, how);
   }
 
-  /**
-   * Each stream on the relay tries Wi-Fi and Tailscale beside it, one on Tailscale Wi-Fi: found on Bonjour (one look
-   * for all of them) or at the addresses kept, local before tailnet. A way that signs in takes the stream's place, and
-   * its computer is said hello and subscribed to again on it; one that doesn't changes nothing [D11].
-   */
   async function better(force = false) {
     if (bettering.current || atNow.current.at === "finishing") return;
     if (!force && Date.now() < betterGate.current.at) return;
@@ -192,14 +176,16 @@ export default function App() {
         const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
         const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
         const link = linkOf(mac.pk);
-        const verify = (askOn: (req: object) => Promise<Record<string, any>>) => hello(mac.pk, askOn).then((res) => res === "ok");
+        const verify = (askOn: (req: object) => Promise<Record<string, any>>) => hello(mac.pk, askOn, false).then((res) => res === "ok");
         const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local, verify)) ??
           (via === "relay" ? await link.upgrade(await link.directTargets(), verify) : null);
         if (!moved) return;
         improved = true;
         stop(mac.pk);
         start(mac.pk, mac.name);
-        setStatus((s) => ({ ...s, [mac.pk]: "connected" }));
+        void register(mac.pk);
+        void syncLiveActivityTokens(mac.pk);
+        setStatus((s) => (s[mac.pk] === "connected" ? s : { ...s, [mac.pk]: "connected" }));
       }));
       betterGate.current = improved ? { at: 0, delay: BETTER_MS } : { at: Date.now() + betterGate.current.delay, delay: Math.min(betterGate.current.delay * 2, 300_000) };
     } catch (e) {
@@ -290,14 +276,23 @@ export default function App() {
       }
     };
     void load();
-    // Joining Wi-Fi or leaving it: every computer signs in again, the direct path first, so the relay is used only
-    // while it must be.
+    // Network route change: upgrade connected streams without tearing down healthy Wi-Fi; reconnect disconnected ones.
     const path = Link.addListener("path", () => {
       betterGate.current = { at: 0, delay: BETTER_MS };
+      let anyConnected = false;
       for (const mac of kept.current) {
-        Object.assign(of(mac.pk), { delay: 1000, retryAt: 0 });
-        if (now.current.shown && !of(mac.pk).busy) void reach(mac, "quiet");
-        else of(mac.pk).again = true;
+        const p = of(mac.pk);
+        Object.assign(p, { delay: 1000, retryAt: 0 });
+        if (statusNow.current[mac.pk] === "connected" && linkOf(mac.pk).streamNow() >= 0) {
+          anyConnected = true;
+          continue;
+        }
+        if (now.current.shown && !p.busy) void reach(mac, "quiet");
+        else p.again = true;
+      }
+      if (anyConnected && now.current.shown) {
+        ping(true);
+        void better(true);
       }
     });
     const ping = (quiet = false) => {
@@ -305,7 +300,7 @@ export default function App() {
         if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
         const link = linkOf(mac.pk), n = link.streamNow();
         try {
-          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n), quiet ? 4_000 : 10_000, true);
+          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => (r.ok ? (of(mac.pk).woke = false) : link.close(n)), quiet ? 4_000 : 10_000, true);
         } catch {
           if (!quiet) link.close(n);
         }
@@ -352,8 +347,12 @@ export default function App() {
       // The relay's pause is no cut to hush.
       if (paused !== undefined) linkOf(pk).reveal();
       stop(pk);
-      // Cut while hushed (away, or just back): signed in again quietly, shown only if that fails.
-      if (mac && held(pk)) return void (AppState.currentState === "active" && again(mac, "quiet"));
+      // Cut while hushed (away, or just back): sign in quietly when active, or schedule retry if inactive (Face ID/CC).
+      if (mac && held(pk)) {
+        if (AppState.currentState === "active") again(mac, "quiet");
+        else ((of(pk).woke = true), retry(pk));
+        return;
+      }
       if (mac) retry(pk);
       const ended: Status = paused === undefined ? "lost" : { paused };
       setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: ended } : s));
@@ -375,9 +374,6 @@ export default function App() {
     };
   }, []);
 
-  // Before the sign-in on opening, which the link's pairing takes the place of. A link during a pairing is dropped, so
-  // the pairing on screen (its 6 digits, its Cancel) is never replaced or run over; one not to brigadier.sh/p (the
-  // app's own scheme, which any app may open) is no QR and changes nothing.
   useEffect(() => {
     if (!link || !macs) return;
     setLink(null);
@@ -385,18 +381,15 @@ export default function App() {
     if (openSessionLink(link)) return void (at.at !== "mac" && home(macs).at === "mac" && setAt(home(macs)));
     if (!link.startsWith("https://brigadier.sh/p")) return;
     opened.current = true;
-    // Its card is over the first step, not over a scanner or code left from an earlier pairing.
     behind.current = "connect";
     if (!scanned(link)) setAt({ at: "notice", problem: "badQr" });
   }, [link, macs]);
 
-  // A network change kept while pairing or signing in: acted on once a computer or the list shows.
   useEffect(() => {
     if (!now.current.shown) return;
     for (const mac of kept.current) if (of(mac.pk).again && !of(mac.pk).busy) void reach(mac, "quiet");
   }, [at.at]);
 
-  // Once the paired computers are read, sign in to every one of them at once [phone-polish D25].
   useEffect(() => {
     if (sample || !macs || link === undefined || opened.current) return;
     opened.current = true;
@@ -411,10 +404,10 @@ export default function App() {
   }, []);
 
   const forget = useCallback(async (mac: Mac) => {
-    Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
+    Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false, retryAt: 0 });
+    await unregisterPush(mac.pk);
     linkOf(mac.pk).close();
     dropLink(mac.pk);
-    of(mac.pk).retryAt = 0;
     let list: Mac[];
     try {
       await Link.forget(mac.pk);
@@ -422,6 +415,8 @@ export default function App() {
     } catch {
       return setAt({ at: "notice", problem: "keychain" });
     }
+    per.current.delete(mac.pk);
+    try { localStorage.removeItem(`removed:${mac.pk}`); } catch {}
     drop(mac.pk);
     forgetCache(mac.pk);
     forgetMac(mac.pk);
@@ -444,24 +439,18 @@ export default function App() {
   const paired = useMemo(() => ({ macs: macs ?? (shownMac ? [shownMac] : []), status }), [macs, shownMac, status]);
   const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
   const cover = useSyncExternalStore(covering.subscribe, covering.get);
-  const steps = (
-    <PairSteps
-      at={at}
-      base={base}
-      card={card}
-      scans={scans.current}
-      found={found}
-      sample={!!sample}
-      sheeted={!!under.current}
-      step={step}
-      backFromHelp={() => at.at === "help" && setAt(at.back)}
-      backFromNotice={() => setAt(home())}
-      onClose={close}
-      onHelp={help}
-      // Asks for the local network now, while the camera is being aimed, not when the code is read.
-      onScanBrowse={() => !sample && void Link.browse(1000)}
-      onScanned={scanned}
-      onCode={(code) => void run({ code })}
+  const introShowing = useSyncExternalStore(introOpen.subscribe, introOpen.get);
+  const splashed = useRef(false);
+  const hideSplash = useCallback(() => {
+    if (splashed.current) return;
+    splashed.current = true;
+    void SplashScreen.hideAsync().catch(() => {});
+  }, []);
+  const showSteps = at.at !== "mac" && at.at !== "loading";
+  const steps = showSteps ? (
+    <PairSteps at={at} base={base} card={card} scans={scans.current} found={found} sample={!!sample} sheeted={!!under.current} step={step}
+      backFromHelp={() => at.at === "help" && setAt(at.back)} backFromNotice={() => setAt(home())} onClose={close} onHelp={help}
+      onScanBrowse={() => !sample && void Link.browse(1000)} onScanned={scanned} onCode={(code) => void run({ code })}
       onConnected={(mac) => (showing.set(mac.pk), setAt({ at: "mac", mac }))}
       onFix={(fix) => {
         const retry = at.at === "notice" ? at.retry : undefined;
@@ -471,19 +460,18 @@ export default function App() {
         setAt(home());
       }}
     />
-  );
+  ) : null;
 
   if (!ready) return null;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <KeyboardProvider>
-      <View style={{ flex: 1, backgroundColor: color.background }} onLayout={() => void SplashScreen.hideAsync().catch(() => {})}>
+      <View style={{ flex: 1, backgroundColor: color.ground }} onLayout={hideSplash}>
       <StatusBar style="light" />
-      {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
-      {at.at === "loading" && <Loader />}
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
       {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={paired} onConnect={connect} onForget={forget} onAdd={onAdd} open={sample?.startsWith("thread") || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
-      {cover && at.at === "mac" && <View style={StyleSheet.absoluteFill}><Loader words={CONNECTION_WORDS.connecting} /></View>}
+      {/* Smooth launch & connecting cover matching native splash pixel-for-pixel; skipped while Intro owns launch. */}
+      <CoverLoader visible={!introShowing && (at.at === "loading" || (cover && at.at === "mac"))} words={at.at === "loading" ? undefined : CONNECTION_WORDS.connecting} />
       {under.current && at.at !== "loading" ? (
         <Modal visible={at.at !== "mac" && !isLocked} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
           <Sheeted.Provider value>{steps}</Sheeted.Provider>
@@ -491,6 +479,7 @@ export default function App() {
       ) : steps}
       {sample && POWER_SHEETS[sample] && <Confirm {...POWER_SHEETS[sample]} onDone={() => {}} />}
       <Asks />
+      <Intro disabled={!!sample} />
       <Lock />
       </View>
     </KeyboardProvider>

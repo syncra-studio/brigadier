@@ -6,7 +6,7 @@ import { type LidState, type Settings, lidHint } from "../../../shared/settings"
 
 export { lidHint };
 
-export type { LidState, Settings } from "../../../shared/settings";
+export type { Settings } from "../../../shared/settings";
 
 const settings = store<{ value?: Settings; error?: string }>({});
 export const useSettings = settings.use;
@@ -43,12 +43,7 @@ export const setSetting = <K extends keyof Settings>(key: K, value: Settings[K])
 export const setChatLayout = (mode: Settings["message_layout"]) =>
   saveShown({ thread_width: mode === "bubbles" ? "centered" : "full", message_layout: mode }, ["settings", "chat-layout", mode]);
 
-/** Stars a model in the model picker, or takes its star off: shown at once, saved as `setSetting`. */
-export function setStar(provider: string, id: string, on: boolean): Promise<void> {
-  const model = `${provider}/${id}`;
-  const others = (getSettings()?.models_starred ?? []).filter((each) => each !== model);
-  return saveShown({ models_starred: on ? [...others, model] : others }, ["settings", "star", provider, id, on ? "on" : "off"]);
-}
+addEventListener("storage", (event) => event.key === "settingsSaved" && void loadSettings());
 
 async function saveShown(change: Partial<Settings>, args: string[]): Promise<void> {
   reading++;
@@ -58,6 +53,8 @@ async function saveShown(change: Partial<Settings>, args: string[]): Promise<voi
   saving = save.catch(() => undefined);
   try {
     confirmed = (await save) as Settings;
+    // The other window (Settings or the app) reads them again, as its storage event says.
+    localStorage.setItem("settingsSaved", `${Object.keys(change)} ${Date.now()}`);
   } finally {
     pending.splice(pending.indexOf(change), 1);
     show();
@@ -77,7 +74,7 @@ export function useLid() {
 }
 
 /** Asked as the Power row or the Keep awake menu shows; a failure keeps what was shown. */
-export function loadLid(): void {
+function loadLid(): void {
   run(["awake", "lid"]).then(
     (reply) => lid.set({ ...lid.get(), state: reply.lid as LidState }),
     (cause: unknown) => console.error(cause),

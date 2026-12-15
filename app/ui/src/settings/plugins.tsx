@@ -6,6 +6,7 @@ import { ErrorLine } from "../components/error-line";
 import { useDaemon } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { Plus } from "../icons";
+import { dropExtensionPin } from "../sidebar/pin-store";
 import { SearchField } from "./archived-toolbar";
 import { SettingsPage } from "./parts";
 import { type AddFirst, AddDialog, type Draft, InstallDialog, RemoveDialog, StartDialog } from "./plugins-dialogs";
@@ -20,7 +21,7 @@ import type { App } from "./plugins-app";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { type Item, type Kind, PLUGINS_LINE, type Scope } from "../../../shared/plugins";
 
-export type { Item, Kind, Scope, Status } from "../../../shared/plugins";
+export type { Item, Kind, Scope } from "../../../shared/plugins";
 /** One of Browse's catalog, shipped with Brigadier [D566, D569]: a service (its server, and the skills that come with it) or a skill from a GitHub repo; `installed` the library's key for it. */
 export type Entry = {
   kind: Kind;
@@ -61,7 +62,7 @@ export type PluginActions = {
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
 
-export { PLUGINS_ROWS, STATUS, chipOf } from "../../../shared/plugins";
+export { PLUGINS_ROWS, STATUS } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
@@ -76,7 +77,8 @@ type Open =
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
 export const inCategory = (entry: Entry, category: string) => (category === "Popular" ? Boolean(entry.popular) : entry.category === category);
 
-function CapabilitiesPage({
+/** Extensions in the main window's sheet: Browse is its page, and `title` names the list. */
+export function ExtensionsPage({
   value,
   mods,
   onMods,
@@ -88,6 +90,8 @@ function CapabilitiesPage({
   detail,
   onDetail,
   remote,
+  title = "Extensions",
+  onShown,
 }: {
   value: Plugins | null;
   mods: ModsPageData | null;
@@ -100,6 +104,8 @@ function CapabilitiesPage({
   detail: string | null;
   onDetail: (key: string | null) => void;
   remote: boolean;
+  title?: string;
+  onShown?: (shown: Plugins | null) => void;
 }) {
   const { show, add } = useCapsView();
   const [query, setQuery] = useState("");
@@ -109,6 +115,7 @@ function CapabilitiesPage({
   const ops = useRef(0);
   const confirmed = useRef<{ base: Plugins; shown: Plugins } | null>(null);
   const shown = mine && mine.base === value ? mine.shown : value;
+  useEffect(() => onShown?.(shown), [shown]);
 
   const change = (next: Plugins, send: () => Promise<Plugins>): Promise<boolean> => {
     if (!value || !shown) return Promise.resolve(false);
@@ -185,7 +192,20 @@ function CapabilitiesPage({
       </Button>
     </>
   );
-  const onEntry = { onOpen: (entry: Entry) => (unadd(), onDetail(`catalog:${entry.id}`)), onInstall: (entry: Entry) => (unadd(), setOpen({ type: "catalog", entry })) };
+  const onEntry = { onOpen: (entry: Entry) => onDetail(`catalog:${entry.id}`), onInstall: (entry: Entry) => setOpen({ type: "catalog", entry }) };
+  const catalog = shown && (
+    <AddCatalog
+      value={shown}
+      mods={mods}
+      browse={actions.browse}
+      onEntry={onEntry}
+      onOpen={onDetail}
+      onAdd={(first, added) => setOpen({ type: "add", remote, first, added })}
+      onOpenMod={(id) => onDetail(`mod:${id}`)}
+      onInstallMod={onInstallMod}
+      onWay={(way) => setOpen({ type: "add", remote, first: { form: { kind: way === "folder" ? "skill" : "server", remote } } })}
+    />
+  );
   if (modDetail) {
     page = <IntegrationDetailsPage mod={modDetail} projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
   } else if (shown && (item || asked)) {
@@ -203,9 +223,11 @@ function CapabilitiesPage({
         onView={(key, kind, at) => setOpen({ type: "view", key, kind, at, title: entry?.name ?? item?.name ?? key })}
       />
     );
+  } else if (add === "catalog" && shown) {
+    page = catalog;
   } else {
     page = (
-      <SettingsPage title="Capabilities" description={PLUGINS_LINE} actions={controls}>
+      <SettingsPage title={title} description={PLUGINS_LINE} actions={controls}>
         {!shown ? (
           error ? (
             <ErrorLine error={error} className="py-6 text-center" />
@@ -243,20 +265,6 @@ function CapabilitiesPage({
         {page}
       </div>
       <ErrorLine error={failed} className="absolute inset-x-5 bottom-4 bg-background" />
-      {add === "catalog" && shown && (
-        <AddCatalog
-          value={shown}
-          mods={mods}
-          browse={actions.browse}
-          onEntry={onEntry}
-          onOpen={(key) => (unadd(), onDetail(key))}
-          onAdd={(first, added) => (unadd(), setOpen({ type: "add", remote, first, added }))}
-          onOpenMod={(id) => (unadd(), onDetail(`mod:${id}`))}
-          onInstallMod={(mod) => (unadd(), onInstallMod(mod))}
-          onWay={(way) => setCapsView({ add: way })}
-          onClose={unadd}
-        />
-      )}
       {add === "extension" && <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setCapsView({ show: "extension" }))} onClose={unadd} />}
       {signing && shown && (
         <InstallDialog
@@ -290,7 +298,7 @@ function CapabilitiesPage({
             )
           }
           actions={actions}
-          onClose={() => (close(), unadd())}
+          onClose={() => (close(), add !== "catalog" && unadd())}
         />
       )}
       {open?.type === "catalog" && shown && (
@@ -331,7 +339,8 @@ const send = (...args: string[]) => {
   return sent;
 };
 const asked = () => run(["plugins", "ask"]).then((page) => (last = page as Plugins));
-const notifyVoice = () => window.dispatchEvent(new Event("brigadier:voice-changed"));
+// This window at once, the other (Settings or the app) through its storage event.
+const notifyVoice = () => (window.dispatchEvent(new Event("brigadier:voice-changed")), localStorage.setItem("voiceChanged", String(Date.now())));
 const sendMods = (...args: string[]) =>
   run(["mods", ...args]).then((page) => {
     lastMods = page as ModsPageData;
@@ -339,8 +348,8 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** Settings › Capabilities: services, skills, MCP servers and Brigadier extensions, with its own sidebar (plugins-nav). */
-export function PluginsSettings({ detail }: { detail?: string }) {
+/** What Extensions' page reads and does, for the Settings window and the main window's sheet. */
+export function usePlugins() {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;
   const [value, setValue] = useState<Plugins | null>(last);
@@ -369,7 +378,7 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     add: (draft) => send("add", JSON.stringify(draft)),
     install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
     set: (key, change) => send("set", key, JSON.stringify(change)),
-    remove: (key) => send("remove", key),
+    remove: (key) => send("remove", key).then((page) => (dropExtensionPin(key), page)),
     refresh: () => {
       void run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
       return send("sync").then((page) => (void asked().then(setValue, () => {}), page));
@@ -394,26 +403,13 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     install: (id, scope) => (scope ? sendMods("install", id, JSON.stringify(scope)) : sendMods("install", id)),
     add: (draft) => sendMods("add", JSON.stringify(draft)),
     set: (id, change) => sendMods("set", id, JSON.stringify(change)),
-    remove: (id) => sendMods("remove", id),
+    remove: (id) => sendMods("remove", id).then((page) => (dropExtensionPin(`mod:${id}`), page)),
     reveal: (id) => run(["mods", "reveal", id]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
   };
-  return (
-    <CapabilitiesPage
-      value={value}
-      mods={mods}
-      onMods={(next) => {
-        lastMods = next;
-        setMods(next);
-      }}
-      error={error}
-      offline={!online}
-      marks={marks}
-      actions={actions}
-      modActions={modActions}
-      detail={detail ?? null}
-      onDetail={(key) => (location.hash = key ? `#settings/plugins/${encodeURIComponent(key)}` : "#settings/plugins")}
-      remote
-    />
-  );
+  const onMods = (next: ModsPageData) => {
+    lastMods = next;
+    setMods(next);
+  };
+  return { value, mods, onMods, error, offline: !online, marks, actions, modActions, remote: true };
 }
