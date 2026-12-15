@@ -2,8 +2,6 @@ import { type ReactNode, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { Kbd } from "../components/kbd";
-import { NavRow } from "../components/nav";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +15,6 @@ import {
 } from "../components/menu";
 import { newChat } from "../home/start";
 import { ArrowDown, ChatCompose, Check, ChevronUpDown, MagnifyingGlassSearch, Plus } from "../icons";
-import { Tray } from "../icons/sidebar";
 import { openSearch } from "../palette/palette";
 import { archiveRows } from "../sessions/archive";
 import { keysOf } from "../shortcuts";
@@ -39,9 +36,9 @@ export { ALL } from "./here";
 /** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
-/** A space's row in the switcher, and its foot icon: the Inbox, or one of the user's with its projects; the Library's are a project's. */
-export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
-export const nameOf = (each: Space) => each.space?.name ?? each.project?.name ?? INBOX;
+/** A space's row in the switcher, and its foot icon: the Inbox, or one of the user's with its projects; the Library's are a project's. `inbox` is the Inbox's look, as `space` a space's. */
+export type Space = { id: string; space?: UserSpace; inbox?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
+export const nameOf = (each: Space) => (each.space ?? each.inbox ?? each.project)?.name ?? "";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 /** What a switcher row says it holds: a space its projects and loose chats, the Inbox what needs you. */
@@ -57,9 +54,10 @@ const holds = (each: Space) => {
 export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewSpace: () => void }) {
   const pill = useRef<HTMLDivElement>(null);
   const only = spaces.length === 2;
+  const look = current.space ?? current.inbox;
   const ctrl = keysOf("show-space")[0]!;
   return (
-    <SpaceContextMenu space={current.space} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
+    <SpaceContextMenu space={look} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
       <DropdownMenuFilter autoHighlight>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring">
@@ -89,10 +87,10 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
                 <Plus />
                 New space
               </DropdownMenuItem>
-              {current.space && (
+              {look && (
                 <>
                   <DropdownMenuSeparator />
-                  <SpaceMenuItems space={current.space} only={only} />
+                  <SpaceMenuItems space={look} only={only} />
                 </>
               )}
             </DropdownMenuList>
@@ -110,15 +108,12 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
   );
 }
 
-/** What the space of every project's sessions is called. */
-export const INBOX = "Inbox";
-
-/** A space's 16 badge: its own or its project's, or the Inbox's bare tray. */
-export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
-  if (space.space) return <SpaceMark space={space.space} size={size} />;
+/** A space's 16 badge: its own, the Inbox's (`filled`, its tray as the one showing), or its project's. */
+export function SpaceBadge({ space, size = "size-4 text-badge", filled }: { space: Space; size?: string; filled?: boolean }) {
+  const look = space.space ?? space.inbox;
+  if (look) return <SpaceMark space={look} size={size} filled={filled} />;
   const own = space.project;
-  if (own) return <ProjectBadge id={own.id} name={own.name} icon={own.icon} colour={own.colour} size={size} />;
-  return <Tray className={cx("shrink-0", size)} />;
+  return own && <ProjectBadge id={own.id} name={own.name} icon={own.icon} colour={own.colour} size={size} />;
 }
 
 /** The line under the pinned: Clear archives the space's finished sessions, saying how many on hover and asking in its place first (iKtFT). */
@@ -165,20 +160,6 @@ export function ClearLine({ rows }: { rows: SessionRow[] }) {
         <span>Clear</span>
         {done.length > 0 && <span className="sidebar-clear-more">{done.length} finished</span>}
       </button>
-    </div>
-  );
-}
-
-/** The Inbox with nothing in it (iKtFT): the New chat row a full list ends with, and a line that leaves with the first chat. */
-export function EmptySpace() {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <NavRow className="group/new text-faint-foreground hover:text-foreground" onClick={newChat}>
-        <Plus />
-        <span className="flex-1">New chat</span>
-        <Kbd className="opacity-0 group-hover/new:opacity-100">{keysOf("new-session")[0]}</Kbd>
-      </NavRow>
-      <p role="status" className="px-2 text-2xs text-faint-foreground">Every chat from all your spaces shows up here. The ones that need you come first.</p>
     </div>
   );
 }

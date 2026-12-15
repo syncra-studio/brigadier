@@ -13,7 +13,6 @@ import { useWaitingRuns } from "../scheduled/store";
 import { openAddProject } from "../projects/store";
 import { newId } from "../session/store";
 import { HOME, openTab } from "../shell/tab-store";
-import { Tray, TrayFilled } from "../icons/sidebar";
 import { Stack } from "../icons/tab";
 import { keysOf } from "../shortcuts";
 import { FootButton, openLibrary } from "./library";
@@ -55,7 +54,7 @@ const SPACE_DRAG = "application/x-brigadier-space";
 type Drop = { id: string; as: "join" | "before" | "after" | "refused" };
 
 /**
- * The Inbox, a tray counting what waits, then each space's icon, the one showing lit and the rest dimmed; a blue dot
+ * The Inbox, its tray or the icon picked counting what waits, then each space's icon, the one showing lit and the rest dimmed; a blue dot
  * where something waits on you (erUtr). A space drags to its place among them; a loose chat or a project let go on one
  * moves there, and a chat in a project is refused with its tip saying why. A new space's icon shows lit at the end.
  */
@@ -116,13 +115,14 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, 
         const lit = drop?.id === each.id && drop.as !== "refused" ? drop.as : undefined;
         const waiting = pressed ? 0 : each.rows.filter((row) => attentionOf([row], active)).length;
         // The space's own drags: kept spaces only, a new one's icon waits to be kept.
+        const look = each.space ?? each.inbox;
         const own = each.space && each.id !== draft && {
           draggable: true,
           onDragStart: (event: DragEvent) => event.dataTransfer.setData(SPACE_DRAG, each.id),
         };
         return (
-          // A kept space's icon right-clicked: its own menu, as the pill's. The Inbox and a new space have none.
-          <ContextMenu key={each.id} disabled={!own} onOpenChange={(open) => open && setTip(null)}>
+          // A kept space's icon right-clicked: its own menu, as the pill's; the Inbox's too. A new space has none.
+          <ContextMenu key={each.id} disabled={!own && !each.inbox} onOpenChange={(open) => open && setTip(null)}>
             {/* The one left closes after the next opens: it clears only its own tip. */}
             <Tooltip open={!drop && tip === each.id} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
               <TooltipTrigger
@@ -144,14 +144,14 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, 
                   />
                 }
               >
-                {each.space ? <SpaceBadge space={each} size="size-4.25 text-badge" /> : pressed ? <TrayFilled className="size-4.25" /> : <Tray className="size-4.25" />}
+                <SpaceBadge space={each} size="size-4.25 text-badge" filled={pressed} />
                 {waiting > 0 && (each.space ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
               </TooltipTrigger>
               <TooltipContent side="top">{nameOf(each)}</TooltipContent>
             </Tooltip>
-            {each.space && (
+            {look && (
               <ContextMenuContent side="top">
-                <SpaceMenuItems space={each.space} only={spaces.length === 2} />
+                <SpaceMenuItems space={look} only={spaces.length === 2} />
               </ContextMenuContent>
             )}
           </ContextMenu>

@@ -9,8 +9,8 @@ import { Segmented } from "../components/segmented";
 import { Slider } from "../components/slider";
 import { ImageSquare } from "../icons/tab";
 import { Undo } from "../icons/thread";
-import { TAGS, tintOf } from "./row";
-import { GLYPHS, picked, SpaceMark } from "./space-mark";
+import { TAGS } from "./row";
+import { GLYPHS, picked, SpaceMark, spaceTint } from "./space-mark";
 import { PROJECT_ICONS } from "../../../shared/projects";
 import type { Space } from "../../../shared/spaces";
 
@@ -37,7 +37,7 @@ export function LookBody({ space, onLook, onHold }: { space: Space; onLook: (par
   const [tab, setTab] = useState<Tab>(kind === "image" ? "image" : kind === "glyph" ? "icons" : "emoji");
   const [held, setHeld] = useState<number | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  const colour = tintOf(space);
+  const colour = spaceTint(space);
   const choice = "flex items-center justify-center rounded-control hover:bg-fill focus-visible:focus-ring aria-selected:bg-fill-hover";
   return (
     <div className="flex w-72 flex-col gap-2.5 p-2">
@@ -145,6 +145,7 @@ export function LookBody({ space, onLook, onHold }: { space: Space; onLook: (par
         <Slider
           label="Intensity"
           unit="%"
+          disabled={colour === undefined}
           range={{ min: 0, max: 100, step: 5, value: held ?? space.intensity ?? 100 }}
           onChange={(value) => {
             setHeld(value);

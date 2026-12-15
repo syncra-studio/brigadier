@@ -328,7 +328,7 @@ function onFrame(frame: Record<string, any>): void {
 
 function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
-  if (frame.spaces || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [] }));
+  if (frame.spaces || frame.inbox || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [] }));
   const all = [...rows.values()];
   if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   if (prune) {

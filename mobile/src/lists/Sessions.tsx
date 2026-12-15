@@ -17,7 +17,7 @@ import { barIcon } from "../desk";
 import { haptic } from "../haptics";
 import { focus, linkOf, macNow } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
-import { computers, type Listed, type ListedProject, type ListedSpace, openThread, shown, useSessions } from "../mac/mac";
+import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
 import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
@@ -33,13 +33,6 @@ import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 import { view } from "./view";
 
-const SHOWING_KEY = "picked-computer";
-const readShowing = () => {
-  if (Link.screen) return "all";
-  try { return localStorage.getItem(SHOWING_KEY) || "all"; } catch { return "all"; }
-};
-export const showing = store(readShowing());
-showing.subscribe(() => { if (!Link.screen) try { localStorage.setItem(SHOWING_KEY, showing.get()); } catch {} });
 export function reconcileShowing(macs: readonly { pk: string }[]) {
   const pick = showing.get();
   if (pick !== "all" && !macs.some((mac) => mac.pk === pick)) showing.set("all");

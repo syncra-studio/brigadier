@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../compo
 import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { newSession } from "../home/start";
+import { newChat as chatHere, newSession } from "../home/start";
 import { Chat, ChevronDown, DotsHorizontal, FolderPlus, Plus } from "../icons";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
@@ -48,11 +48,11 @@ export function Chevron({ open }: { open: boolean }) {
   return <ChevronDown className={cx("size-icon-xs! text-faint-foreground opacity-0 transition-all group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 motion-reduce:transition-none", !open && "-rotate-90")} />;
 }
 
-/** A space's New chat, Add project a quiet folder-plus at its end. */
-export function NewChatRow({ space }: { space: string }) {
+/** A space's New chat, Add project a quiet folder-plus at its end; with no `space`, the Inbox's, adding where `spaceToAdd` says. */
+export function NewChatRow({ space }: { space?: string }) {
   return (
     <div className="group/row relative shrink-0">
-      <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={() => newSession(null)}>
+      <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={space ? () => newSession(null) : chatHere}>
         <Plus />
         New chat
       </NavRow>
@@ -65,16 +65,6 @@ export function NewChatRow({ space }: { space: string }) {
         </Tooltip>
       </span>
     </div>
-  );
-}
-
-/** A quiet row a list ends with: the Inbox's New chat. */
-export function QuietRow({ children, onClick }: { children: string; onClick: () => void }) {
-  return (
-    <NavRow className="shrink-0 text-faint-foreground hover:text-foreground" onClick={onClick}>
-      <Plus />
-      {children}
-    </NavRow>
   );
 }
 
