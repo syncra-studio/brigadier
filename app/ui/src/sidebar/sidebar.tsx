@@ -6,6 +6,7 @@ import { type Project, useLeaving } from "../projects/projects";
 import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
 import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
+import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
@@ -335,6 +336,7 @@ export function AppSidebar({
         clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         "focus-sidebar": () => focusRows(),
+        "copy-current": copyCurrent,
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
         "mark-unread": triage && targets.length > 0 && markUnread,
         "archive-next": triage && targets.length > 0 && archiveNext,

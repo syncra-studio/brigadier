@@ -11,6 +11,7 @@
   { "id": "walk-sidebar", "keys": ["Up", "Down"], "name": "Move in the sidebar", "line": "Go to the row above or below; Enter opens it", "where": "In the sidebar" },
   { "id": "fold", "keys": ["Left", "Right"], "name": "Fold or open", "line": "Fold or open a folder or project, or go out to it and into it", "where": "In the sidebar" },
   { "id": "open-menu", "keys": ["CmdOrCtrl+Shift+."], "other": ["CmdOrCtrl+Shift+.", "Shift+F10"], "name": "Open menu", "line": "Open the menu of the row, pin, tab or file the keyboard is on, as a right-click does" },
+  { "id": "copy-current", "keys": ["CmdOrCtrl+Shift+C"], "other": ["Alt+Shift+C"], "name": "Copy what is in front", "line": "Copy the page's link, the file's path or the pull request's link; on the chat, its branch" },
   { "id": "back", "keys": ["CmdOrCtrl+["], "name": "Back", "line": "Go back to the place shown before" },
   { "id": "forward", "keys": ["CmdOrCtrl+]"], "name": "Forward", "line": "Go forward again" },
 

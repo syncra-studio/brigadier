@@ -48,6 +48,8 @@ export function guestKey(press: Press, mac = process.platform === "darwin"): str
     if (press.code === "Backquote" && !shift) return "terminal-alternate";
     if (mac) return null;
   }
+  // Off macOS without Ctrl, whose Ctrl+Shift+C copies a terminal's selection.
+  if (press.code === "KeyC" && shift && !control && (mac ? meta && !alt : alt && !meta)) return "copy-current";
   const primary = mac ? meta && !control : control && !meta;
   if (!primary) return null;
   const table = alt ? (shift ? null : COMMAND_ALT) : shift ? COMMAND_SHIFT : COMMAND;

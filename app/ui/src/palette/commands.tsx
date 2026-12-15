@@ -65,6 +65,7 @@ export function commandsNow(rows: SessionRow[], project: Project | undefined, sp
           press("right-panel", "Toggle side panel", "show hide right"),
         ]
       : []),
+    press("copy-current", "Copy link, path or branch", "url address file pr"),
     press("sidebar", "Toggle sidebar", "show hide left"),
     press("focus-sidebar", "Go to the sidebar", "focus keyboard"),
     press("library", "Library", "projects archive"),
