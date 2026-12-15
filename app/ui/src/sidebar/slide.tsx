@@ -11,6 +11,7 @@ import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
 import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
 import { Groups, type Laid, LaidGroup, layGroup, NewChatRow, QuietRow } from "./groups";
+import { SessionPullsFolder } from "./live";
 import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
 import { iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint, SpaceWelcome } from "./space-menu";
 import { draftSpace, editSpace, keepDraft, namingSpace, newSpace, type Spaces } from "./spaces";
@@ -133,6 +134,7 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
                   {pinned.map((item) => "row" in item && row(item.row, true))}
                 </ul>
               )}
+              <SessionPullsFolder space={each.id} rows={each.rows} />
               {sections.map(([title, items]) => items.length > 0 && (
                 <section key={title}>
                   <SectionLabel>{title}</SectionLabel>
@@ -179,6 +181,7 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
                   )}
                 </ul>
                 <ClearLine rows={each.rows} />
+                <SessionPullsFolder space={each.id} rows={each.rows} />
                 <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
                 {/* Room below to right-click for the space's menu. */}
                 <div aria-hidden className="min-h-8 flex-1" />
