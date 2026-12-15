@@ -316,6 +316,15 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
     if (!closedHere.current) thaw();
     closedHere.current = false;
   }, [still, shownKey]);
+  // The group chips' room, which comes out of the strip's tabs' shares: the front one's width counts it (session-tab).
+  useLayoutEffect(() => {
+    const chips = [...(strip.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]') ?? [])];
+    const measure = () => list.current?.style.setProperty("--chips", `${chips.reduce((sum, chip) => sum + chip.offsetWidth, 0)}px`);
+    const observer = new ResizeObserver(measure);
+    chips.forEach((chip) => observer.observe(chip));
+    measure();
+    return () => observer.disconnect();
+  }, [items]);
   // Alt+←/→: a step along the tabs, over a whole group for a tab in none, as nothing lands inside one (tabs/group.rs).
   const step = (tab: Tab, forward: boolean) => {
     const by = forward ? 1 : -1;
