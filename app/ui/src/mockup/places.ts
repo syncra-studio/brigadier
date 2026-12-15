@@ -33,20 +33,23 @@ export function usePinPlaces(live: LiveFrame | null, own: readonly MockupPin[], 
     const ask = window.brigadierShell?.mockupPins;
     if (!name || !pins || !ask) return;
     let on = true;
+    const pause = () => new Promise((later) => setTimeout(later, 250));
+    // A pin dropped on a picture gets its element from the page it opens on, while the others are followed.
     void (async () => {
+      for (let loose; on && (loose = latest.current.own.find((pin) => !pin.anchor)); await pause()) {
+        const found = await anchorAt({ name, width }, loose, true);
+        if (on && found) return latest.current.onAnchor(loose.id, found.anchor!);
+      }
+    })();
+    void (async () => {
+      const held = latest.current.own.flatMap(({ id, anchor }) => (anchor ? [{ id, anchor }] : []));
       let last: Place[] = [];
-      while (on) {
-        // A pin dropped on a picture gets its element from the page it opens on.
-        const loose = latest.current.own.find((pin) => !pin.anchor);
-        const found = loose && (await anchorAt({ name, width }, loose, true));
-        if (!on) return;
-        if (found?.anchor) return latest.current.onAnchor(loose!.id, found.anchor);
-        const held = latest.current.own.flatMap(({ id, anchor }) => (anchor ? [{ id, anchor }] : []));
-        const now = loose ? null : await ask(name, { anchors: held.map((pin) => pin.anchor), last }).catch(() => null);
+      while (on && held.length) {
+        const now = await ask(name, { anchors: held.map((pin) => pin.anchor), last }).catch(() => null);
         if (!on) return;
         setPlaces(Object.fromEntries(held.map(({ id }, index) => [id, now?.[index] ? { x: now[index][0] / width, y: now[index][1] / width } : null])));
         last = now ?? [];
-        if (!now) await new Promise((later) => setTimeout(later, 250));
+        if (!now) await pause();
       }
     })();
     return () => void (on = false);
