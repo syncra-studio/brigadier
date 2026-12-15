@@ -9,7 +9,8 @@ import { answerFromOs, cardAllows, type CardAnswer, checkAllows, decideRequest, 
 import { openerTab } from "./guestPopups";
 import { profileOfStorage, type SiteAsk, type SiteChoice } from "./profiles";
 
-const ALLOWED = new Set<string>(["fullscreen", "clipboard-sanitized-write", "pointerLock"]);
+// Storage access: third-party cookies aren't blocked here, so a frame asking for its own already has them.
+const ALLOWED = new Set<string>(["fullscreen", "clipboard-sanitized-write", "pointerLock", "storage-access", "top-level-storage-access"]);
 
 type Question = { profileId: string; guest: WebContents; origin: string; asked: SiteAsk; answer: (allowed: boolean) => void };
 
