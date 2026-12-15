@@ -14,14 +14,14 @@ import { ScheduledFolder } from "./live";
 import { Groups, type Laid, LaidGroup, layGroup, NewChatRow, QuietRow } from "./groups";
 import { ClearLine, EmptySpace, SectionLabel, type Space } from "./space";
 import { ALL } from "./here";
-import { SpaceContextMenu, SpacesHint, SpaceWelcome } from "./space-menu";
+import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import { newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
  * One slide of the sidebar's track: the Inbox, every chat by what needs you, each badged with its space; or one of the
- * user's spaces, the Groups layout (New chat with Add project at its end, the pinned over the Clear line: chats, whole projects and folders; Chats while
- * it has any, each project a group), or while it holds nothing, its welcome: New chat and Add project.
+ * user's spaces, the Groups layout (the pinned over the Clear line: chats, whole projects and folders; New chat with Add project at its end; Chats while
+ * it has any, each project a group), or while it holds nothing, New chat alone.
  */
 
 /** One of a space's pinned, by its pin's order (`key`, high first). */
@@ -143,14 +143,9 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
         ) : (
           <>
             <SpacesHint only={only} name={space.name} />
-            {each.rows.length === 0 && groups.length === 0 && pinned.length === 0 ? (
+            {/* A space holding nothing has no line to clear: New chat alone. */}
+            {(each.rows.length > 0 || groups.length > 0 || pinned.length > 0) && (
               <>
-                <SpaceWelcome space={space} />
-                <ScheduledFolder space={space.id} />
-              </>
-            ) : (
-              <>
-                <NewChatRow space={space.id} shown={!each.projects?.length} />
                 <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "min-h-2")}>
                   {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
                   {pinned.map((item, at) =>
@@ -164,12 +159,13 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
                   )}
                 </ul>
                 <ClearLine rows={each.rows} />
-                <ScheduledFolder space={space.id} />
-                <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
-                {/* Room below to right-click for the space's menu. */}
-                <div aria-hidden className="min-h-8 flex-1" />
               </>
             )}
+            <NewChatRow space={space.id} />
+            <ScheduledFolder space={space.id} />
+            <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
+            {/* Room below to right-click for the space's menu. */}
+            <div aria-hidden className="min-h-8 flex-1" />
           </>
         )}
       </div>

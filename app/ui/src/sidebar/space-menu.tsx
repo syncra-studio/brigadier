@@ -1,6 +1,5 @@
 import { type ReactElement, type ReactNode, useState } from "react";
 
-import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
@@ -12,21 +11,21 @@ import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
-import { setSpaceHere } from "./here";
+import { setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
 import { deleteSpace, editedSpace, newFolder, newSpace, putProject, useSpaces } from "./spaces";
 import type { Space } from "../../../shared/spaces";
 
 /*
- * A space's menu (add a project, its settings, delete with its one-line ask), a project's Move to space, a new space's empty
- * list, and the one line after the update saying + makes a space.
+ * A space's menu (add a project, its settings, delete with its one-line ask), a project's Move to space,
+ * and the one line after the update saying + makes a space.
  */
 
 /** The space whose Delete asks. */
 const deleting = store<string | null>(null);
 
-/** A space's own actions, in the pill's menu and its right-click: add a project, its settings, then Delete unless it's the only one. */
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, then Delete unless it's the only one. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
   return (
     <>
@@ -34,7 +33,7 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => editedSpace.set(space)}>
+      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
         <SettingsSlider />
         Space settings…
       </DropdownMenuItem>
@@ -107,7 +106,7 @@ export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects:
       onConfirm={() => {
         deleting.set(null);
         if (!space) return;
-        if (to) setSpaceHere(to.id);
+        if (to && spaceHere() === space.id) setSpaceHere(to.id);
         deleteSpace(space.id, list);
       }}
     />
@@ -146,26 +145,6 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-/** A space with nothing in it yet: its badge, one line, New chat and Add project side by side. */
-export function SpaceWelcome({ space }: { space: Space }) {
-  return (
-    <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-10 pb-6 text-center">
-      <SpaceMark space={space} size="size-9 text-sm" glyph="size-1/2" />
-      <p className="text-xs text-quiet-foreground">Start a chat or bring in a project.</p>
-      <div className="flex gap-1.5">
-        <Button size="sm" onClick={() => newSession(null)}>
-          <ChatCompose />
-          New chat
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => openAddProject("", space.id)}>
-          <FolderPlus />
-          Add project
-        </Button>
-      </div>
-    </div>
   );
 }
 

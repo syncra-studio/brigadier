@@ -1,5 +1,6 @@
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
@@ -24,6 +25,7 @@ import { useUpdatesWaiting } from "./updates";
 import { NewFolderItem } from "./folders";
 import { spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
+import { SpaceMenuItems } from "./space-menu";
 import { newFolder } from "./spaces";
 import type { Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
@@ -119,28 +121,40 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onOrder, onChat, 
           onDragStart: (event: DragEvent) => event.dataTransfer.setData(SPACE_DRAG, each.id),
         };
         return (
-          // The one left closes after the next opens: it clears only its own tip.
-          <Tooltip key={each.id} open={!drop && tip === each.id} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={nameOf(each)}
-                  aria-pressed={pressed}
-                  data-drop={lit}
-                  data-space-icon={each.id}
-                  className="sidebar-space-icon"
-                  onClick={() => onSpace(each.id)}
-                  {...(each.space && { onDragOver: over(each), onDragLeave: leave, onDrop: dropped(each) })}
-                  {...own}
-                />
-              }
-            >
-              {each.space ? <SpaceBadge space={each} size="size-4.25 text-badge" /> : pressed ? <TrayFilled className="size-4.25" /> : <Tray className="size-4.25" />}
-              {waiting > 0 && (each.space ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
-            </TooltipTrigger>
-            <TooltipContent side="top">{nameOf(each)}</TooltipContent>
-          </Tooltip>
+          // A kept space's icon right-clicked: its own menu, as the pill's. The Inbox and a new space have none.
+          <ContextMenu key={each.id} disabled={!own} onOpenChange={(open) => open && setTip(null)}>
+            {/* The one left closes after the next opens: it clears only its own tip. */}
+            <Tooltip open={!drop && tip === each.id} onOpenChange={(open) => setTip((was) => (open ? each.id : was === each.id ? null : was))}>
+              <TooltipTrigger
+                render={
+                  <ContextMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={nameOf(each)}
+                        aria-pressed={pressed}
+                        data-drop={lit}
+                        data-space-icon={each.id}
+                        className="sidebar-space-icon"
+                        onClick={() => onSpace(each.id)}
+                        {...(each.space && { onDragOver: over(each), onDragLeave: leave, onDrop: dropped(each) })}
+                        {...own}
+                      />
+                    }
+                  />
+                }
+              >
+                {each.space ? <SpaceBadge space={each} size="size-4.25 text-badge" /> : pressed ? <TrayFilled className="size-4.25" /> : <Tray className="size-4.25" />}
+                {waiting > 0 && (each.space ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
+              </TooltipTrigger>
+              <TooltipContent side="top">{nameOf(each)}</TooltipContent>
+            </Tooltip>
+            {each.space && (
+              <ContextMenuContent side="top">
+                <SpaceMenuItems space={each.space} only={spaces.length === 2} />
+              </ContextMenuContent>
+            )}
+          </ContextMenu>
         );
       })}
     </div>

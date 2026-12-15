@@ -20,7 +20,7 @@ import { editSpace, foldProject } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
- * Inside a space (the Groups layout): New chat, the pinned over the Clear line, then Chats (the loose chats and
+ * Inside a space (the Groups layout): the pinned over the Clear line, New chat under it, then Chats (the loose chats and
  * their folders) and each project as a group (badge, name, count, + and a project's menu; N more where some are left
  * out; closed, only the open chat and what's hidden rolled into one mark), every group's rows a step in, then Add project.
  */
@@ -48,16 +48,15 @@ export function Chevron({ open }: { open: boolean }) {
   return <ChevronDown className={cx("size-icon-xs! text-faint-foreground opacity-0 transition-all group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 motion-reduce:transition-none", !open && "-rotate-90")} />;
 }
 
-/** A space's New chat, Add project a quiet folder-plus at its end: always there while the space has no project
- *  (`shown`), else while the row is pointed at or focused. */
-export function NewChatRow({ space, shown }: { space: string; shown: boolean }) {
+/** A space's New chat, Add project a quiet folder-plus at its end. */
+export function NewChatRow({ space }: { space: string }) {
   return (
     <div className="group/row relative shrink-0">
       <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={() => newSession(null)}>
         <Plus />
         New chat
       </NavRow>
-      <span className={cx("absolute end-1 top-1/2 flex -translate-y-1/2", !shown && "pointer-events-none opacity-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100")}>
+      <span className="absolute end-1 top-1/2 flex -translate-y-1/2">
         <Tooltip>
           <TooltipTrigger render={<RowAction thread aria-label="Add project" onClick={() => openAddProject("", space)} />}>
             <FolderPlus />
