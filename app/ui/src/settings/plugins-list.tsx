@@ -275,8 +275,8 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
 }
 
 /**
- * Browse, the sheet's page: the catalog by category, or a search over it, the MCP Registry and skills.sh; below it, a skill
- * from a folder or an MCP server of your own.
+ * Browse, the sheet's page: the catalog by category, or a search over it, the MCP Registry and skills.sh; beside the search,
+ * a skill from a folder or an MCP server of your own.
  */
 export function AddCatalog({
   value,
@@ -306,8 +306,16 @@ export function AddCatalog({
   const line = "Every agent gets what you add, in all your projects or only some.";
   const body = (
     <>
-      <div className="flex w-80 max-w-full shrink-0">
-        <SearchField label="Search services and skills" value={query} onChange={setQuery} />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="me-auto flex w-80 max-w-full shrink-0">
+          <SearchField label="Search services and skills" value={query} onChange={setQuery} />
+        </div>
+        <Button variant="soft" size="sm" onClick={() => onWay("folder")}>
+          Skill from a folder
+        </Button>
+        <Button variant="soft" size="sm" onClick={() => onWay("server")}>
+          Your own MCP server
+        </Button>
       </div>
       {query.trim() ? (
         <div className="flex min-h-72 flex-col">
@@ -341,15 +349,6 @@ export function AddCatalog({
           </div>
         </>
       )}
-      <div className="flex items-center gap-4 border-t border-divider pt-4 text-label text-quiet-foreground">
-        <span className="flex-1">Not in the catalog?</span>
-        <Button variant="link-blue" size="inline" onClick={() => onWay("folder")}>
-          Skill from a folder
-        </Button>
-        <Button variant="link-blue" size="inline" onClick={() => onWay("server")}>
-          Paste an MCP server
-        </Button>
-      </div>
     </>
   );
   return (
