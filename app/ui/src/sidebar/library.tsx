@@ -54,7 +54,8 @@ export function useLibrary() {
   return shown.use();
 }
 
-function show(pane: Pane) {
+/** Turns the Library to `pane`, whether it's open or not. */
+export function showPane(pane: Pane) {
   localStorage.setItem(KEY, JSON.stringify({ pane }));
   shown.set({ pane });
 }
@@ -81,7 +82,8 @@ export function FootButton({ tip, shortcut, side = "top", className, ...props }:
   );
 }
 
-const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
+/** Its rail, which ⌘K lists too. */
+export const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
   { pane: "projects", label: "Projects", icon: <Stack /> },
   { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
   { pane: "scheduled", label: "Scheduled", icon: <Clock /> },
@@ -128,7 +130,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
             type="button"
             aria-current={each.pane === pane ? "page" : undefined}
             className="app-no-drag relative library-tile"
-            onClick={() => show(each.pane)}
+            onClick={() => showPane(each.pane)}
           >
             {each.icon}
             {each.label}

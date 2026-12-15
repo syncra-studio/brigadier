@@ -1,4 +1,4 @@
-// ⌘K: search over projects and sessions, the old app's palette with message text from Rust [D196, D197]; Tab makes it a new session.
+// ⌘K: search over projects, sessions, commands and every place of the app, the old app's palette with message text from Rust [D196, D197]; Tab makes it a new session.
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -8,23 +8,24 @@ import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
 import { ask, useDaemon } from "../daemon";
-import { Folder, MagnifyingGlassSmSearch, PlayTriangle, Terminal } from "../icons";
+import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
 import { newSession, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
+import type { Project } from "../projects/projects";
 import { showProject } from "../projects/store";
 import { matches } from "../shortcuts";
 import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
-import { useSpaces } from "../sidebar/spaces";
-import { RowMark } from "../sidebar/row";
-import { type Project, type SessionRow, statusWords } from "../sidebar/words";
+import { ProjectBadge, RowMark } from "../sidebar/row";
+import { type SessionRow, statusWords } from "../sidebar/words";
 import { ADD_WORDS } from "../../../shared/projects";
 import type { Hit } from "../../../shared/rows";
-import { type Command, commandsNow } from "./commands";
+import { type Command, useCommands } from "./commands";
+import { usePlaces } from "./places";
 
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
 type TextSearch = (q: string) => Promise<Hit[]>;
@@ -72,47 +73,58 @@ function Marked({ text, at }: { text: string; at: [number, number][] }) {
   return parts;
 }
 
+/** `rank`: how well its name matches, 0 the best (rankOf). */
 type Result =
-  | { kind: "project"; id: string; project: Project; at: [number, number][]; count: number }
-  | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit }
-  | { kind: "command"; id: string; command: Command; at: [number, number][] }
+  | { kind: "project"; id: string; project: Project; at: [number, number][]; count: number; rank: number }
+  | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit; rank?: number }
+  | { kind: "command"; id: string; command: Command; at: [number, number][]; rank: number }
   | { kind: "add"; id: string; candidate: Candidate };
-type Group = { value: "Projects" | "Chats" | "Commands" | typeof ADD_WORDS.notAdded; items: Result[] };
+type Group = { value: "Projects" | "Chats" | "Commands" | "Places" | "In messages" | typeof ADD_WORDS.notAdded; items: Result[] };
+
+/** A name typed in full, then one it starts, then one that holds its words, as Arc's bar and Raycast rank theirs. */
+const rankOf = (name: string, query: string) => {
+  const [whole, typed] = [fold(name), fold(query.trim())];
+  return whole === typed ? 0 : whole.startsWith(typed) ? 1 : 2;
+};
+const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
+/** Its group's best; stable, so the groups keep their own order where they tie. */
+const bestOf = (group: Group) => Math.min(...group.items.map((each) => ("rank" in each && each.rank) || 0));
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
 const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
 
 /**
- * Empty: recent sessions, those needing you first. Typed: projects and sessions by title from memory at once, then
- * sessions by message text as Rust answers, each once; archived ones last [D196, D197]. Commands come last, all of
- * them when empty, else those whose title matches [D3109].
+ * Empty: recent sessions, those needing you first, then the commands and main places [D3109]. Typed: projects,
+ * commands, places and sessions by name from memory at once, the group with the best match first; sessions by message
+ * text come last as Rust answers, so nothing above moves; archived ones last [D196, D197].
  */
 function results(rows: PaletteRow[], projects: Project[], all: Command[], query: string, hits: Hit[] | undefined): Group[] {
-  const commands: Group = {
-    value: "Commands",
-    items: all.flatMap((command) => {
-      // Its other words find it too; only the title's are marked.
-      const at = query.trim() ? wordStarts(`${command.title} ${command.also ?? ""}`, query)?.filter(([start]) => start < command.title.length) : [];
-      return at ? [{ kind: "command" as const, id: command.id, command, at }] : [];
-    }),
-  };
+  const found = all.flatMap((command) => {
+    if (!query.trim()) return command.typed ? [] : [{ kind: "command" as const, id: command.id, command, at: [], rank: 0 }];
+    // Its other words find it too, after those found by name; only the title's are marked.
+    const words = wordStarts(`${command.title} ${command.also ?? ""}`, query);
+    const at = words?.filter(([start]) => start < command.title.length);
+    return at ? [{ kind: "command" as const, id: command.id, command, at, rank: at.length < words!.length ? 3 : rankOf(command.title, query) }] : [];
+  }).toSorted(byRank);
+  const commands: Group = { value: "Commands", items: found.filter(({ command }) => !command.place) };
+  const places: Group = { value: "Places", items: found.filter(({ command }) => command.place).slice(0, MAX) };
   if (!query.trim()) {
     const needs = (each: { row: PaletteRow }) => Number(each.row.mark === "needs");
     const recent = rows.map((row) => ({ kind: "session" as const, id: row.id, row }));
     const sessions: Group = { value: "Chats", items: recent.toSorted((a, b) => archivedLast(a, b) || needs(b) - needs(a) || byLastSend(a, b)).slice(0, MAX) };
-    return [sessions, commands].filter((group) => group.items.length > 0);
+    return [sessions, commands, places].filter((group) => group.items.length > 0);
   }
   const named = projects
     .flatMap((project) => {
       const at = wordStarts(project.name, query);
       const count = rows.filter((row) => row.project === project.id && !row.archived).length;
-      return at ? [{ kind: "project" as const, id: project.id, project, at, count }] : [];
+      return at ? [{ kind: "project" as const, id: project.id, project, at, count, rank: rankOf(project.name, query) }] : [];
     })
-    .toSorted((a, b) => a.project.name.localeCompare(b.project.name));
+    .toSorted((a, b) => byRank(a, b) || a.project.name.localeCompare(b.project.name));
   const titled = rows
     .flatMap((row) => {
       const at = wordStarts(row.title, query);
-      return at ? [{ kind: "session" as const, id: row.id, row, at }] : [];
+      return at ? [{ kind: "session" as const, id: row.id, row, at, rank: rankOf(row.title, query) }] : [];
     })
     .toSorted(byLastSend);
   const shown = new Set(titled.map((each) => each.id));
@@ -123,10 +135,12 @@ function results(rows: PaletteRow[], projects: Project[], all: Command[], query:
   });
   const groups: Group[] = [
     { value: "Projects", items: named.slice(0, MAX) },
-    { value: "Chats", items: [...titled, ...texted].toSorted(archivedLast).slice(0, MAX) },
     commands,
+    places,
+    { value: "Chats", items: titled.toSorted(archivedLast).slice(0, MAX) },
   ];
-  return groups.filter((group) => group.items.length > 0);
+  const texts: Group = { value: "In messages", items: texted.toSorted(archivedLast).slice(0, MAX) };
+  return [...groups.filter((group) => group.items.length > 0).toSorted((a, b) => bestOf(a) - bestOf(b)), ...(texts.items.length > 0 ? [texts] : [])];
 }
 
 type Answer = { q: string; hits?: Hit[]; error?: string };
@@ -179,19 +193,20 @@ function ResultRow({ result, projects }: { result: Result; projects: Map<string,
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") {
     const { command, at } = result;
-    return <MenuRow icon={command.icon ?? <PlayTriangle />} title={<Marked text={command.title} at={at} />} hint={end(command.keys && <Kbd>{command.keys}</Kbd>, "Run")} />;
+    return <MenuRow icon={command.icon} title={<Marked text={command.title} at={at} />} hint={end(<>{command.place}{command.keys && <Kbd>{command.keys}</Kbd>}</>, command.place ? "Open" : "Run")} />;
   }
   if (result.kind === "project") {
     const { project, at, count } = result;
-    return <MenuRow icon={<Folder />} title={<Marked text={project.name} at={at} />} hint={end(`${count} ${count === 1 ? "chat" : "chats"}`)} />;
+    return <MenuRow icon={<ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />} title={<Marked text={project.name} at={at} />} hint={end(`${count} ${count === 1 ? "chat" : "chats"}`)} />;
   }
   const { row, at, hit } = result;
   const words = statusWords(row);
+  const project = row.project === null ? undefined : projects.get(row.project);
   const detail = (
     <>
       {!!row.archived && <Badge variant="secondary">Archived</Badge>}
       {row.mark && <RowMark mark={row.mark} label={words ?? ""} />}
-      {row.project !== null && projects.get(row.project)?.name}
+      {project?.name}
     </>
   );
   const title = at ? <Marked text={row.title} at={at} /> : row.title;
@@ -204,7 +219,8 @@ function ResultRow({ result, projects }: { result: Result; projects: Map<string,
       </span>
     </span>
   );
-  return <MenuRow icon={<Terminal />} title={lines ?? title} hint={end(detail)} />;
+  const icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat />;
+  return <MenuRow icon={icon} title={lines ?? title} hint={end(detail)} />;
 }
 
 type PaletteProps = {
@@ -215,9 +231,10 @@ type PaletteProps = {
   search: TextSearch;
   onOpenSession: (id: string) => void;
   onOpenProject: (id: string) => void;
-  commands: Command[];
+  /** The project in front, the chat's or Home's. */
+  front: Project | undefined;
   onCommand: (command: Command) => void;
-  /** Lists the commands alone: ⇧⌘P. */
+  /** Lists the commands and places alone: ⇧⌘P. */
   only: boolean;
   /** Adds a project not added yet and lands in it; none listed without it. */
   onAdd?: (candidate: Candidate) => void;
@@ -226,14 +243,17 @@ type PaletteProps = {
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenProject, commands, onCommand, only, onAdd, hint }: PaletteProps) {
+function PaletteBody({ rows: every, projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
+  // An archived worker is its parent's, no chat of its own [D3012].
+  const rows = every?.filter((row) => !(row.archived && row.worker));
+  const commands = [...useCommands(every ?? [], front), ...usePlaces(every ?? [], projects, front)];
   const text = useTextSearch(only ? "" : query, search, offline);
   // Typed, the projects not added yet by that name come last.
   const more = useCandidates(onAdd && !only ? query : "", false).order.slice(0, 5);
   const adds: Group[] = onAdd && !only && query && more.length > 0 ? [{ value: ADD_WORDS.notAdded, items: more.map((candidate) => ({ kind: "add", id: candidate.key, candidate })) }] : [];
-  const groups = rows ? [...results(rows, projects, commands, q, text.hits).filter((group) => !only || group.value === "Commands"), ...adds] : [];
+  const groups = rows ? [...results(rows, projects, commands, q, text.hits).filter((group) => !only || group.value === "Commands" || group.value === "Places"), ...adds] : [];
   const projectOf = new Map(projects.map((project) => [project.id, project]));
   const choose = (result: Result) =>
     result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand(result.command) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
@@ -254,7 +274,7 @@ function PaletteBody({ rows, projects, offline, search, onOpenSession, onOpenPro
         <MagnifyingGlassSmSearch className="size-icon-lg shrink-0 text-muted-foreground" />
         <Autocomplete.Input
           aria-label="Search"
-          placeholder={only ? "Search commands" : "Search projects, chats and commands"}
+          placeholder={only ? "Search commands" : "Search chats, pages, settings and commands"}
           className="min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
         />
         {hint}
@@ -379,7 +399,7 @@ function SearchPalette({ open, onOpenChange, mode, onMode, ...props }: Omit<Pale
       {/* New session's field first, not the + before it. */}
       <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab} initialFocus={() => document.querySelector<HTMLElement>(".commander-composer [contenteditable]") ?? true}>
         <DialogTitle className="sr-only">{mode === "new" ? "New chat" : "Search"}</DialogTitle>
-        <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a chat in the project." : "Find projects and chats by title or by what was said in them."}</DialogDescription>
+        <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a chat in the project." : "Find projects, chats, pages, settings and commands by name, or chats by what was said in them."}</DialogDescription>
         {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={close((command) => (chosen.current = command))} onAdd={props.onAdd && close(props.onAdd)} />)}
       </DialogContent>
     </Dialog>
@@ -399,14 +419,11 @@ export const closeSearch = () => opened.set(false);
  */
 export function GlobalSearch() {
   const { daemon, rows, projects } = useDaemon();
-  // An archived worker is its parent's, no chat of its own [D3012].
-  const every = useShown(rows);
-  const shown = every?.filter((row) => !(row.archived && row.worker));
+  const shown = useShown(rows);
   const open = opened.use();
   const only = open === "commands";
   const [kept, keep] = useStored<Mode>("commander.mode", "search");
   const mode = only ? "search" : kept;
-  const spaces = useSpaces();
   const home = useHomeDraft().project;
   const onboarded = useProfile().value?.onboarded;
   useEffect(() => {
@@ -451,7 +468,7 @@ export function GlobalSearch() {
         newSession(id);
         showProject(id, false);
       }}
-      commands={open ? commandsNow(every ?? [], projects?.find((each) => each.id === inFront), spaces.list) : []}
+      front={projects?.find((each) => each.id === inFront)}
       only={only}
       onAdd={(candidate) => void addAndLand(candidate)}
     />
