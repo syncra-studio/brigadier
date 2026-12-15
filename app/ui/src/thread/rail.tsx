@@ -96,6 +96,9 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
     resized.observe(el);
     if (box.current) resized.observe(box.current);
     if (el.firstElementChild) resized.observe(el.firstElementChild);
+    // Chat layout changes the column's width alone.
+    const column = el.querySelector("[data-footer] > div");
+    if (column) resized.observe(column);
     return () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", soon);
@@ -285,7 +288,7 @@ function RailPreview({ text, reply, marker, side, room }: { text: string; reply:
   return (
     <Tooltip open>
       <TooltipContent role="tooltip" side={side} anchor={marker} collisionAvoidance={{ side: "none" }}>
-        <div data-slot="rail-preview" data-room={room} className="flex flex-col gap-1 text-start text-sm rail-preview">
+        <div data-slot="rail-preview" data-room={room} className="flex min-w-0 flex-col gap-1 text-start text-sm rail-preview">
           {text || reply ? (
             <>
               {text && <p className="truncate font-medium">{text}</p>}
