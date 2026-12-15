@@ -3237,6 +3237,13 @@
   --edge-size-top: var(--spacing-group-fade);
   --edge-size-bottom: var(--spacing-group-fade);
 }
+/* Chat layout's Stacked: the reading column, and the composer with it, fills the pane, its width then counting its padding. */
+@utility reading-full {
+  --container-reading: 100%;
+  & .max-w-reading {
+    box-sizing: border-box;
+  }
+}
 /* The thread's top edge fades [D462], 1rem; its bottom is a ScrollFade over the composer [D216]. */
 /* The thread's top edge fades only while the sidebar is folded: expanded, the titlebar row's rule edges it already. */
 @utility thread-edge-mask {
