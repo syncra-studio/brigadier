@@ -120,8 +120,6 @@ pub fn setup(spec: &Spec) -> Value {
 
 /// An inbox agent's answer to a change of a row it took in first: that row is sent [D65 Q19].
 pub const ALREADY_SENT: &str = "Already sent.";
-/// Where a chat renews unless its adapter says otherwise, in tokens: at a clean lull, and at the line.
-pub const RENEW_AT: (u64, u64) = (85_000, 115_000);
 
 pub trait Adapter: Sync {
     fn name(&self) -> &'static str;
@@ -255,10 +253,6 @@ pub trait Adapter: Sync {
     /// a safety net, renewing only past the line again: `rebirth::step`), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
         if crate::handoff::skeleton::on() { 0 } else { 2 }
-    }
-    /// Where its chats renew under skeleton renewal, in tokens: at a clean lull, and at the line.
-    fn renew_at(&self) -> (u64, u64) {
-        RENEW_AT
     }
     /// How long its reply to an input may take (proposed).
     fn confirm_ms(&self) -> u64 {

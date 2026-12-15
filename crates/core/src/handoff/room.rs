@@ -6,7 +6,7 @@ use crate::{Spec, fold::Fold};
 
 /// The room, in estimated tokens.
 pub(super) fn room(spec: &Spec, f: &Fold, to: &str, model: Option<&str>, pending: &str) -> usize {
-    let line = crate::rebirth::line_to(spec, f, to, model);
+    let line = crate::rebirth::room_line(spec, f, to, model);
     // What this conversation's CLI added, when it's the same agent's; else the floor and a tenth
     // of the line for the project's files and tools.
     let measured = (f.context.as_ref())

@@ -347,7 +347,12 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
 /// The work's state: branch, uncommitted files, last commits, files this conversation touched,
 /// under `was` too, a fork's source folder; and the branch, empty outside a git checkout.
 /// The other repos come apart, bounded by their own count, so they never push this one's out.
-pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String, String) {
+pub(super) fn work(
+    spec: &Spec,
+    p: &Past,
+    was: Option<&str>,
+    commits: bool,
+) -> (String, String, String) {
     let cwd = spec.cwd.as_str();
     let mut work = String::new();
     let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -364,7 +369,9 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String,
                 )
             );
         }
-        work += &format!("Last commits:\n{}\n", git(cwd, &["log", "--oneline", "-5"]));
+        if commits {
+            work += &format!("Last commits:\n{}\n", git(cwd, &["log", "--oneline", "-5"]));
+        }
     }
     let since = p.starts.last().map(|(at, _)| at.as_str());
     let from_here = since

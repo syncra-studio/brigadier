@@ -45,7 +45,7 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
             .as_deref()
             .and_then(|m| crate::rebirth::window(spec, "opencode", m));
         let buffer = window.map_or(json!("10%"), |w| {
-            json!(w - crate::rebirth::ceiling("opencode", Some(w)))
+            json!(w - crate::rebirth::ceiling(Some(w)))
         });
         config["compaction"] = json!({"auto": true, "background": false});
         // A summary turn has none: OpenCode's own buffer.

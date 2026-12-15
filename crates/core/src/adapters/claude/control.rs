@@ -122,10 +122,6 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     env
 }
 
-/// Where its chats renew: later than the others, at one line. Each renewal pays to write its cache
-/// again, so at 85k an Opus drill renewed three times as often and cost a quarter more for the same recall.
-pub const RENEW_AT: (u64, u64) = (150_000, 150_000);
-
 /// Every launch's own env: its compaction past the ceiling only, as Brigadier's cycle comes first
 /// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output
 /// reserve (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own
@@ -137,7 +133,7 @@ pub const RENEW_AT: (u64, u64) = (150_000, 150_000);
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
     // A summary turn has no net: its CLI compacts only at its own window [D31].
     if !spec.opts.contains_key("summary") {
-        let window = (crate::rebirth::ceiling("claude", None) + 33_000).max(100_000);
+        let window = (crate::rebirth::ceiling(None) + 33_000).max(100_000);
         env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), window.to_string()));
     }
     let memory = if super::super::memory(spec) { "0" } else { "1" };
