@@ -70,7 +70,8 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
   </View>
 );
 
-const EDGELESS = { top: "hidden", bottom: "hidden" } as const;
+// The sides too, which have no effect to hide: the same edges as the screen's own options would be no change, and not looked for again.
+const EDGELESS = { top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" } as const;
 
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
 export function Settings({ computers, at = { page: "home" }, mac, inner, go }: { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {

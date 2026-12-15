@@ -1,13 +1,16 @@
 // Settings › Brigadier Unlimited: what Apple sells, at Apple's own price, and once bought how each computer stands.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Linking, Pressable, Text } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import { REACH_WORDS } from "../../../app/shared/away";
+import { Link } from "../../../app/ui/src/icons";
 import Purchase, { type Product } from "../../modules/purchase";
 import { DialogButton } from "../Button";
 import { haptic } from "../haptics";
 import { Live } from "../kit";
 import { Legal } from "../pair/Connect";
 import { claim, paidLine, type Place, plan, refresh } from "../plan";
+import { color } from "../theme";
+import { ErrorLine } from "../thread/rows/parts";
 import { Chevron, Page, Row, Section, st } from "./parts";
 
 const standing = (place: Place | undefined) =>
@@ -46,16 +49,33 @@ export function Unlimited({ computers }: { computers: Record<string, string> }) 
   return (
     <Page
       title={REACH_WORDS.unlimited}
-      hero={{ title: REACH_WORDS.unlimited, live: receipt ? <Live center tone="ready" words={paidLine(receipt)} /> : undefined }}
+      hero={{ art: <Link width={44} height={44} color={color.foreground} />, live: receipt ? <Live center tone="ready" words={paidLine(receipt)} /> : undefined }}
       line="Your computers stay within reach away from home, with no monthly limit on Brigadier's relay."
-      actions={receipt ? undefined : receipt === null && product === null ? (
-        <DialogButton title="The App Store didn't answer. Try again" variant="soft" size="lg" onPress={ask} />
-      ) : (
+      foot={
         <>
-          <DialogButton title={product ? `Subscribe for ${product.price} a ${product.period}` : "Subscribe"} size="lg" busy={busy === "buy" || !product || receipt === undefined} disabled={busy !== null} onPress={buy} />
-          <Text style={[st.footer, { textAlign: "center" }]}>Renews every month until you cancel in your Apple account.</Text>
+          {receipt ? (
+            <Section>
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL("https://apps.apple.com/account/subscriptions")} style={({ pressed }) => pressed && st.pressed}>
+                <Row label="Manage or cancel" line="In your Apple account."><Chevron /></Row>
+              </Pressable>
+            </Section>
+          ) : (
+            <>
+              {receipt === null && product === null ? (
+                <DialogButton title="The App Store didn't answer. Try again" variant="soft" size="lg" onPress={ask} />
+              ) : (
+                <>
+                  <DialogButton title={product ? `Subscribe for ${product.price} a ${product.period}` : "Subscribe"} size="lg" busy={busy === "buy" || !product || receipt === undefined} disabled={busy !== null} onPress={buy} />
+                  <Text style={[st.footer, { textAlign: "center" }]}>Renews every month until you cancel in your Apple account.</Text>
+                </>
+              )}
+              <View style={{ alignItems: "center" }}><ErrorLine error={said} xs /></View>
+              <DialogButton title="Restore purchases" variant="ghost" busy={busy === "restore"} disabled={busy !== null} onPress={restore} />
+            </>
+          )}
+          <Legal />
         </>
-      )}
+      }
     >
       {receipt ? (
         <Section title="Your computers">
@@ -72,18 +92,6 @@ export function Unlimited({ computers }: { computers: Record<string, string> }) 
           <Row label="Wi-Fi and Tailscale stay free" line="They never had a limit." />
         </Section>
       )}
-      <Section>
-        {receipt ? (
-          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL("https://apps.apple.com/account/subscriptions")} style={({ pressed }) => pressed && st.pressed}>
-            <Row label="Manage or cancel" line="In your Apple account."><Chevron /></Row>
-          </Pressable>
-        ) : (
-          <Row label="Already subscribed?" error={said}>
-            <DialogButton title="Restore purchases" variant="soft" size="sm" busy={busy === "restore"} disabled={busy !== null} onPress={restore} />
-          </Row>
-        )}
-      </Section>
-      <Legal />
     </Page>
   );
 }

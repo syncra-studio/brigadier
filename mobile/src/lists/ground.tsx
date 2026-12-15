@@ -1,7 +1,7 @@
 // Space tint & frame-ground gradients matching desktop app/ui/src/theme.css (lines 1919-1961, 3009-3016).
 // Zero raw hex literals: every colour is derived from theme.css tokens (color.ground, color.background, color.tag1..10).
 import { useId, useSyncExternalStore } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { store } from "../../../app/shared/store";
@@ -172,7 +172,23 @@ export function useActiveSpace(): Pick<Space, "name" | "colour" | "intensity"> |
   return found ?? (key.slice(at + 1) === "main" ? { name: "Default", colour: 4, intensity: 100 } : null);
 }
 
-/** Full-bleed Space ground automatically matching the currently selected Space / Inbox (used by Drawer & Settings). */
+/**
+ * `SpaceGround`'s gradient for the selected Space / Inbox as a ScrollView's own background (Settings' pages): a view laid
+ * behind it would be the screen's first, and react-native-screens looks for the ScrollView only there. `top`: its colour
+ * under the bar, for the rows' fade there.
+ */
+export function useActiveGround() {
+  const stops = groundStops(useActiveSpace());
+  const { width, height } = useWindowDimensions();
+  // The Svg's line, from 15% of the top edge to 85% of the bottom one, as a CSS angle and the places its stops fall on it.
+  const run = 0.7 * width;
+  const whole = run * width + height * height;
+  const at = (stop: number) => `${(100 * (0.15 * width * run + stop * (run * run + height * height))) / whole}%`;
+  const image = `linear-gradient(${180 - (Math.atan2(run, height) * 180) / Math.PI}deg, ${stops.top} ${at(0)}, ${stops.mid} ${at(0.34)}, ${stops.low} ${at(0.68)}, ${stops.foot} ${at(1)})`;
+  return { top: stops.top, style: { backgroundColor: stops.foot, experimental_backgroundImage: image } };
+}
+
+/** Full-bleed Space ground automatically matching the currently selected Space / Inbox (used by Drawer). */
 export function ActiveSpaceGround() {
   const space = useActiveSpace();
   return <SpaceGround space={space} />;
