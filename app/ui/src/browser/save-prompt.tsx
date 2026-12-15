@@ -8,6 +8,7 @@ import { errorText } from "../onboarding/api";
 import { followLayout } from "./follow";
 import { answerOffer, type OfferAnswer, type SaveOffer, useSaveOffer } from "./login-offers";
 import { useAgentHoldsAny } from "./overlay";
+import { usePasskeyAsk } from "./passkeys";
 
 /** A click meant for the page must not land on a card that just came up under it. */
 const ARM_MS = 500;
@@ -81,7 +82,9 @@ export function SavePrompt({ tab, anchor }: { tab: string; anchor: RefObject<HTM
   const offer = useSaveOffer(tab);
   const held = useAgentHoldsAny([tab]);
   const [visible, setVisible] = useState(false);
-  const shown = offer !== undefined && !held;
+  // A passkey's card has the same corner and can't wait, so it goes first.
+  const passkey = usePasskeyAsk(tab);
+  const shown = offer !== undefined && !held && !passkey;
   useEffect(() => {
     if (!shown) return;
     return followLayout(

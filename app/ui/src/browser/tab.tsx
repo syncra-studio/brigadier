@@ -30,6 +30,7 @@ import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
 import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
 import { BrowserAutofillButton } from "./autofill";
+import { PasskeyPrompt } from "./passkey-prompt";
 import { SavePrompt } from "./save-prompt";
 
 /**
@@ -445,6 +446,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className="browser-device flex min-h-0 w-full flex-1">
           {active && made && <SavePrompt tab={id} anchor={area} />}
+          {active && made && <PasskeyPrompt tab={id} anchor={area} />}
           {!made &&
             (children ?? (
               <div className="m-auto p-6 text-center text-sm text-muted-foreground">

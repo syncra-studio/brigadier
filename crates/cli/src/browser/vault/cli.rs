@@ -4,14 +4,14 @@
 
 use super::{
     CredentialGrant, CredentialItem, GRANT_TTL_MS, VAULT_LOCK, all_items, edit_item, for_origin,
-    get_item, list_summaries, load_unlocked, mutate, now_ms, offer_check, save_item, site_of,
-    summary, totp,
+    get_item, list_summaries, load_unlocked, mutate, now_ms, offer_check, passkeys, save_item,
+    site_of, summary, totp,
 };
 use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::path::Path;
 
-const USAGE: &str = "usage: credentials list [ORIGIN] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID | for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all | offer-check JSON | never-save ORIGIN";
+const USAGE: &str = "usage: credentials list [ORIGIN] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID | for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all | offer-check JSON | never-save ORIGIN | passkey-list | passkey-look JSON | passkey-create JSON | passkey-get JSON | passkey-delete ID";
 
 fn unix_secs() -> u64 {
     u64::try_from(now_ms() / 1_000).unwrap_or(0)
@@ -80,7 +80,7 @@ fn export(data: &Path, format: &str, path: &str) -> io::Result<Value> {
 
 /// `credentials list [origin] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID |
 /// for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all |
-/// offer-check JSON | never-save ORIGIN`
+/// offer-check JSON | never-save ORIGIN`, and the passkeys' own (passkeys.rs).
 pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io::Result<Value> {
     if session != "-" {
         return Err(io::Error::other(
@@ -101,7 +101,10 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
             let grants: Vec<&CredentialGrant> = (vault.grants.iter())
                 .filter(|g| now - g.last_used_ms < GRANT_TTL_MS)
                 .collect();
-            Ok(json!({"ok": true, "items": items, "grants": grants, "activity": vault.activity}))
+            let keys: Vec<Value> = vault.passkeys.iter().map(|p| p.summary()).collect();
+            Ok(
+                json!({"ok": true, "items": items, "passkeys": keys, "grants": grants, "activity": vault.activity}),
+            )
         }
         "save" => {
             let body: Value = serde_json::from_str(crate::arg(args, 1)?)?;
@@ -168,6 +171,7 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
             mutate(data, |vault| vault.grants.clear())?;
             Ok(json!({"ok": true}))
         }
+        verb if verb.starts_with("passkey-") => passkeys::run(data, verb, args),
         _ => Err(io::Error::other(USAGE)),
     }
 }

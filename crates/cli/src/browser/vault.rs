@@ -22,6 +22,7 @@ const MAX_ACTIVITY: usize = 200;
 
 mod cli;
 mod grants;
+mod passkeys;
 mod totp;
 
 pub(super) use cli::run;
@@ -83,6 +84,7 @@ struct VaultData {
     activity: Vec<CredentialActivity>,
     /// Sites whose sign-ins are never offered a save, as `site_of` writes them.
     never_save: Vec<String>,
+    passkeys: Vec<passkeys::PasskeyItem>,
 }
 
 fn vault_file(data: &Path) -> PathBuf {

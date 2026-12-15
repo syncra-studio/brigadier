@@ -12,6 +12,7 @@ import { installMockupCheck } from "./mockupCheck";
 import { watchDownloads } from "./browserDownloads";
 import { installBrowserImport } from "./browserImport";
 import { installBrowserLogins, installGuestLogins } from "./browserLogins";
+import { installBrowserPasskeys } from "./browserPasskeys";
 import { installBrowserDevtools, watchDevToolsLinks } from "./browserDevtools";
 import { installDurableStorage, keepStorageOf } from "./durableStorage";
 import { installGuestFavicon } from "./guestFavicon";
@@ -44,6 +45,7 @@ export function installBrowserHost(origin: string): void {
   installMockupCheck();
   installBrowserImport();
   installBrowserLogins();
+  installBrowserPasskeys();
   installLocalCerts();
 
   const ephemeralSessions = new WeakSet<Electron.Session>();
@@ -70,7 +72,7 @@ export function installBrowserHost(origin: string): void {
       keepSessionCookies(created);
       watchProfileCookies(created);
     }
-    if (process.platform === "darwin") created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
+    created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
     created.registerPreloadScript({ type: "frame", filePath: guestPasswordsPath });
     watchNetwork(created);
     watchDownloads(created);
