@@ -13,6 +13,7 @@ import { errorText, run, store } from "../onboarding/api";
 import { keepInSidebar } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { Clock } from "../icons/source";
+import { useWaitingRuns } from "../scheduled/store";
 import { SearchField } from "../settings/archived-toolbar";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
@@ -114,6 +115,7 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
   }, [library, setLibrary, sidebar]);
   const label = PARTS.find((each) => each.pane === pane)!.label;
   const close = () => setLibrary(false);
+  const waiting = useWaitingRuns().length;
   return (
     <div
       className="flex h-full pe-2.5"
@@ -125,11 +127,12 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
             key={each.pane}
             type="button"
             aria-current={each.pane === pane ? "page" : undefined}
-            className="app-no-drag library-tile"
+            className="app-no-drag relative library-tile"
             onClick={() => show(each.pane)}
           >
             {each.icon}
             {each.label}
+            {each.pane === "scheduled" && waiting > 0 && <span className="sidebar-tile-count">{waiting}</span>}
           </button>
         ))}
         <span className="flex-1" />

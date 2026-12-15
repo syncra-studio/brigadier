@@ -8,6 +8,7 @@ import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
 import { HomeDraft } from "../home/home";
+import { HandRaised } from "../icons";
 import { type HomeDraft as DraftState, useHomeDraft } from "../home/start";
 import { dropTiles } from "../session/files";
 import { HOME_DRAFT } from "../../../shared/session/draft";
@@ -53,14 +54,7 @@ function stateOf(start: string[] | undefined, project: string | null): DraftStat
     level: arg("--level") as PermissionLevel | undefined,
     overnight: has("--overnight") || undefined,
     spot: at ? { project: at, base: arg("--base") } : undefined,
-    place: at
-      ? {
-          project: at,
-          workIn: has("--cwd") ? "existing" : has("--local") ? "local" : "worktree",
-          worktree: arg("--cwd"),
-          carry: has("--carry-changes"),
-        }
-      : undefined,
+    scratch: at && has("--scratch") ? at : undefined,
   };
 }
 
@@ -81,6 +75,7 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
   const words = useRef<Draft | undefined>(editing ? wordsOf(editing.start) : seed.prompt ? { parts: [seed.prompt], attachmentIds: [] } : undefined);
   const [picked, setPicked] = usePicking(editing?.when ?? seed.when);
   const [error, setError] = useState<string | null>(null);
+  const [level, setLevel] = useState<PermissionLevel>();
   const submit = useRef<(() => void) | null>(null);
   // Its files go with it, so a cancelled form's don't turn up in the next.
   useEffect(() => () => dropTiles(KEY), []);
@@ -124,10 +119,17 @@ export function ScheduleForm({ seed, onClose }: { seed: Seed; onClose: () => voi
               onWords: (next) => ((words.current = next), setError(carriesFiles(next) ? W.files : null)),
               onStart,
               held: words.current && carriesFiles(words.current) ? W.files : undefined,
+              onLevel: setLevel,
               submit,
             }}
           />
         </div>
+        {level === "ask" && (
+          <p className="flex items-center gap-1.5 text-sm text-quiet-foreground">
+            <HandRaised aria-hidden className="size-icon-md shrink-0 text-group-yellow" />
+            {W.asks}
+          </p>
+        )}
         <WhenPicker value={picked} onChange={setPicked} />
         <ErrorLine size="sm" error={error} />
         <DialogFooter>

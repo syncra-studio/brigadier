@@ -64,8 +64,8 @@ export type HomeDraft = {
   existing?: string;
   /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
   review?: string;
-  /** A draft of its own's place in its project, never saved as the project's (a schedule's). */
-  place?: { project: string; workIn: WorkIn; worktree?: string; carry?: boolean };
+  /** No checkout picked here, for that project: a draft of its own's (a schedule's) only. */
+  scratch?: string;
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
@@ -316,11 +316,11 @@ async function restore(key: string): Promise<void> {
 }
 
 export { sessionId };
-/** Where a project's session works: `base` for a new worktree, `worktree` for an existing one. */
-export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean };
+/** Where a project's session works: `base` for a new worktree, `worktree` for an existing one; `scratch`, in no checkout. */
+export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean; scratch?: boolean };
 
-const placeArgs = ({ workIn, base, worktree, carry }: Place): string[] =>
-  workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
+const placeArgs = ({ workIn, base, worktree, carry, scratch }: Place): string[] =>
+  scratch ? ["--scratch"] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
 
 /** What a start from the draft says of its chat, without its session id, `--cid`, `--home` and `--carry-tabs`: a schedule's `start`. */
 export function startArgs(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): string[] {

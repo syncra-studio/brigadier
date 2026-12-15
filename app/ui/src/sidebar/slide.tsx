@@ -10,8 +10,10 @@ import type { Project } from "../projects/projects";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
 import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
+import { ScheduledFolder } from "./live";
 import { Groups, type Laid, LaidGroup, layGroup, NewChatRow, QuietRow } from "./groups";
 import { ClearLine, EmptySpace, SectionLabel, type Space, SpaceHeader } from "./space";
+import { ALL } from "./here";
 import { iconing, SpaceContextMenu, SpaceIconAsk, SpaceMenuItems, SpacesHint, SpaceWelcome } from "./space-menu";
 import { draftSpace, editSpace, keepDraft, namingSpace, newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
@@ -29,8 +31,11 @@ export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; groups
 /** The Inbox's Snoozed open, in this window; folded till opened. */
 export const snoozedOpen = store(false);
 
-/** A slide's sorted parts and its keyboard order, top to bottom as drawn; the Inbox's Snoozed in it while `open`. */
-export function lay(each: Space, active: string | null, more: string[], seen: Spaces, open = false): Lay {
+/**
+ * A slide's sorted parts and its keyboard order, top to bottom as drawn; the Inbox's Snoozed in it while `open`. In
+ * a space a schedule's run (`isRun`) is its schedule's, not a chat here, unless pinned or put in a folder.
+ */
+export function lay(each: Space, active: string | null, more: string[], seen: Spaces, isRun: (row: SessionRow) => boolean, open = false): Lay {
   const sorted = each.rows.toSorted(byLastSend);
   const chats = sorted.filter((row) => row.pinned).toSorted(byPin);
   if (!each.space) {
@@ -47,7 +52,7 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
     ];
     return { sections, snoozed, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), groups: [], order: [...chats, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
   }
-  const rest = sorted.filter((row) => !row.pinned);
+  const rest = sorted.filter((row) => !row.pinned && (!isRun(row) || seen.within(row)));
   // A pinned folder leaves its list, however deep, its chats with it.
   const folders: FolderEntry[] = [];
   const nested = (project: string | null) => pluck(nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project), folders);
@@ -124,7 +129,10 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
           <Loading />
         ) : !space ? (
           each.rows.length === 0 ? (
-            <EmptySpace />
+            <>
+              <EmptySpace />
+              <ScheduledFolder space={ALL} />
+            </>
           ) : (
             <>
               {/* Pinned chats sit under the header here too, each with its space's badge. */}
@@ -133,6 +141,7 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
                   {pinned.map((item) => "row" in item && row(item.row, true))}
                 </ul>
               )}
+              <ScheduledFolder space={ALL} />
               {sections.map(([title, items]) => items.length > 0 && (
                 <section key={title}>
                   <SectionLabel>{title}</SectionLabel>
@@ -162,7 +171,10 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
           <>
             <SpacesHint only={only} name={space.name} />
             {each.rows.length === 0 && groups.length === 0 && pinned.length === 0 ? (
-              <SpaceWelcome space={space} />
+              <>
+                <SpaceWelcome space={space} />
+                <ScheduledFolder space={space.id} />
+              </>
             ) : (
               <>
                 <NewChatRow space={space.id} shown={!each.projects?.length} />
@@ -179,6 +191,7 @@ export function Slide({ each, laid, here, slides, active, loading, naming, onSpa
                   )}
                 </ul>
                 <ClearLine rows={each.rows} />
+                <ScheduledFolder space={space.id} />
                 <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
                 {/* Room below to right-click for the space's menu. */}
                 <div aria-hidden className="min-h-8 flex-1" />

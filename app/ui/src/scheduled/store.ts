@@ -1,7 +1,7 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import type { Schedule, Schedules, When } from "../../../shared/schedules";
-import { ask, useDaemon } from "../daemon";
+import { ask, type Row, useDaemon } from "../daemon";
 import { failure } from "../session/composer";
 
 /*
@@ -91,6 +91,21 @@ export function useScheduledFromRust(): void {
 
 /** A schedule's run started this session. */
 export const useScheduledRun = (session: string): boolean => useSyncExternalStore(subscribe, () => runs.has(session));
+
+/** The schedules' runs waiting for you. */
+export function useWaitingRuns(): Row[] {
+  const { schedules } = useScheduled();
+  return useDaemon().rows?.filter((row) => row.mark === "needs" && !row.archived && schedules?.some((each) => each.id === row.schedule)) ?? [];
+}
+
+/**
+ * Whether a chat is a schedule's run, left out of the sidebar's lists: it shows on the Scheduled page. A deleted
+ * schedule's are chats again; until the schedules are read, none shows, so none comes and goes.
+ */
+export function useIsRun(): (row: Pick<Row, "schedule">) => boolean {
+  const { schedules, error } = useScheduled();
+  return useCallback((row) => Boolean(row.schedule) && (schedules ? schedules.some((each) => each.id === row.schedule) : !error), [schedules, error]);
+}
 
 const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedule[]) => now.map((each) => (each.id === id ? change(each) : each));
 
