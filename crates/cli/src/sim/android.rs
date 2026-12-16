@@ -103,6 +103,11 @@ fn running_checked() -> Option<Vec<(String, String)>> {
     )
 }
 
+/// Whether Android on `serial` has finished starting: adb lists an emulator long before.
+pub(super) fn boot_done(serial: &str) -> bool {
+    shell(serial, &["getprop", "sys.boot_completed"], 10).is_ok_and(|b| b.trim() == "1")
+}
+
 /// The console requires a credential from the emulator's launch HOME. The guest knows its AVD too.
 pub(super) fn avd_name(serial: &str) -> Option<String> {
     let name = |output: String| {
@@ -193,12 +198,13 @@ pub(super) fn devices_checked() -> (Vec<Device>, bool) {
                         .map(String::from)
                 });
             let serial = up.iter().find(|(_, n)| *n == name).map(|(s, _)| s.clone());
+            let booted = serial.as_deref().is_some_and(boot_done);
             Some(Device {
                 name: ini(&config, "avd.ini.displayname").unwrap_or(name.replace('_', " ")),
                 udid: name,
                 os: format!("Android {}", level.unwrap_or("?".into())),
-                booted: serial.is_some(),
-                booting: serial.is_none() && lock_pid(&at).is_some(),
+                booted,
+                booting: !booted && (serial.is_some() || lock_pid(&at).is_some()),
                 serial,
             })
         })

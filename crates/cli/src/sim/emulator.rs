@@ -2,7 +2,7 @@
 //! Device tab's frames (S.4).
 
 use super::BootError;
-use super::android::{adb, avd_folder, exe, lock_pid, running, sdk, shell};
+use super::android::{adb, avd_folder, boot_done, exe, lock_pid, running, sdk};
 use brigadier_frames::procs;
 use std::fs;
 use std::net::TcpListener;
@@ -48,7 +48,7 @@ fn starting(avd: &str, pid: i32) -> Result<Option<String>, BootError> {
     let until = Instant::now() + limit;
     loop {
         if let Some((serial, _)) = running().into_iter().find(|(_, n)| n == avd)
-            && shell(&serial, &["getprop", "sys.boot_completed"], 10).is_ok_and(|b| b.trim() == "1")
+            && boot_done(&serial)
         {
             let _ = super::droid::grpc(&serial);
             return Ok(Some(serial));
@@ -189,8 +189,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
             };
             return Err(format!("The emulator stopped while starting: {}{fix}", why.trim()).into());
         }
-        let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
-        if booted.is_ok_and(|b| b.trim() == "1") {
+        if boot_done(&serial) {
             break;
         }
         // Without a renderer it runs on and never boots.
