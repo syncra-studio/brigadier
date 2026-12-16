@@ -484,7 +484,6 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if (!turn.tools.is_empty() && live.running_below > 0)
         || !fold.agents.is_empty()
         || fold.pending.wakes()
-        || live.jobs > 0
     {
         return (
             "working",

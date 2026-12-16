@@ -173,8 +173,8 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
-    settings["hooks"]["PostToolUse"] =
-        json!([{"hooks": [{"type": "command", "command": hook("step claude")}]}]);
+    let step = super::hooks::step(&spec.dir, &hook("step claude"));
+    settings["hooks"]["PostToolUse"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
     // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].
     settings["hooks"]["SessionStart"] =
         json!([{"matcher": "compact", "hooks": [{"type": "command", "command": hook("recall")}]}]);
