@@ -14,7 +14,7 @@ cbc = { version = "=0.2.1", features = ["alloc"] }
 miniz_oxide = "=0.9.1"
 pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }
 plist = "=1.10.5"
-rusqlite = { version = "=0.43.0", features = ["bundled", "backup"] }
+rusqlite = { version = "=0.44.0", features = ["bundled", "backup"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json.workspace = true
 sha1 = "=0.11.0"
