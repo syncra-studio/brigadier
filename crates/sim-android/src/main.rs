@@ -376,7 +376,10 @@ async fn handle(req: &Value) -> Result<Value, String> {
             };
             rest.await.map_err(partly)?;
         }
-        "keys" if req["text"].is_string() => text(&e, req["text"].as_str().unwrap_or("")).await?,
+        // The owner's text goes on their live stream, in order with their keys and touches.
+        "keys" if req["text"].is_string() => {
+            text(&e, req["text"].as_str().unwrap_or(""), req["owner"] == true).await?
+        }
         "keys" => {
             let combo_ = req["combo"].as_str().unwrap_or("");
             let keys: Option<Vec<String>> = combo_.split('+').map(keys::w3c).collect();
@@ -403,13 +406,13 @@ async fn handle(req: &Value) -> Result<Value, String> {
         "button" => match req["name"].as_str().unwrap_or("") {
             "home" => key(&e, "GoHome", KeyEventType::Keypress, false).await?,
             "back" => key(&e, "GoBack", KeyEventType::Keypress, false).await?,
-            "rotate" => {
+            name @ ("rotate" | "rotate-left") => {
                 let turns = {
                     let mut t = lock(&e.turns);
-                    *t = (*t + 1) % 4;
+                    *t = (*t + if name == "rotate" { 3 } else { 1 }) % 4;
                     *t
                 };
-                // The device turned a quarter to the left each time, as the emulator's own Rotate.
+                // Counted in quarter turns left: Rotate is a quarter right, as the emulator's ⌘→; rotate-left its ⌘←.
                 let value = pb::ParameterValue {
                     data: vec![0.0, 0.0, 90.0 * turns as f32],
                 };

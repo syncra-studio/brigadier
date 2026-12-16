@@ -170,6 +170,10 @@ export function DeviceTab({
     if (!can) return false;
     if (name === "home") return on.button?.("home");
     if (name === "rotate") return on.button?.("rotate");
+    if (name === "rotateLeft") return on.button?.("rotate-left");
+    if (name === "lock" || name === "switcher" || name === "shake") return on.button?.(name);
+    if (name === "volumeUp") return on.button?.("volume-up");
+    if (name === "volumeDown") return on.button?.("volume-down");
     if (name === "screenshot") return on.control?.({ control: "screenshot" });
     if (name === "record") return on.control?.({ control: "record", value: !flags.recording });
     if (name === "point") return point ? point.toggle() : false;

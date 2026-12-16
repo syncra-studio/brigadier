@@ -4,19 +4,25 @@
 use super::{state, tell};
 use crate::sim::{holder, lock};
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Devices the owner took over, by UDID, and the agents' calls waiting on them.
-static PAUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Devices the owner took over, by UDID, with their last input, and the agents' calls waiting on them.
+static PAUSED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 static RESUMED: Condvar = Condvar::new();
-/// How long an agent's action waits for Continue before it answers that the owner has the device.
+/// How long one agent call waits for Continue before it hears the owner still has the device: under the
+/// agents' shell time limits. The take-over itself lasts across its calls.
 const PAUSE_WAIT: Duration = Duration::from_secs(50);
+/// The owner's take-over ends by itself once they've left the device this long, as a remote desktop's
+/// idle hand-back does: no input, no Continue.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 
 /// `udid`'s holder changed: its views show who drives it now. A pause ends with the turn that held it.
 pub(in crate::sim) fn held(udid: &str) {
-    if holder::holder(udid).is_none() && lock(&PAUSED).get_or_insert_default().remove(udid) {
+    if holder::holder(udid).is_none()
+        && lock(&PAUSED).get_or_insert_default().remove(udid).is_some()
+    {
         RESUMED.notify_all();
     }
     tell(
@@ -26,8 +32,19 @@ pub(in crate::sim) fn held(udid: &str) {
 }
 
 pub(super) fn pause(udid: &str) {
-    if lock(&PAUSED).get_or_insert_default().insert(udid.into()) {
+    if (lock(&PAUSED)
+        .get_or_insert_default()
+        .insert(udid.into(), Instant::now()))
+    .is_none()
+    {
         tell(udid, json!({"ev": "state", "state": state(udid)}));
+    }
+}
+
+/// The owner's input on a device they have: its idle time starts again.
+pub(super) fn still_using(udid: &str) {
+    if let Some(at) = lock(&PAUSED).get_or_insert_default().get_mut(udid) {
+        *at = Instant::now();
     }
 }
 
@@ -48,7 +65,7 @@ pub(super) fn set_paused(udid: &str, paused: bool) {
 }
 
 fn resume(udid: &str) {
-    if lock(&PAUSED).get_or_insert_default().remove(udid) {
+    if lock(&PAUSED).get_or_insert_default().remove(udid).is_some() {
         RESUMED.notify_all();
         tell(udid, json!({"ev": "state", "state": state(udid)}));
     }
@@ -56,21 +73,32 @@ fn resume(udid: &str) {
 
 /// The owner has `udid` now: an agent's input already on its way isn't sent (act.rs).
 pub(in crate::sim) fn taken(udid: &str) -> bool {
-    lock(&PAUSED).as_ref().is_some_and(|p| p.contains(udid))
+    lock(&PAUSED).as_ref().is_some_and(|p| p.contains_key(udid))
 }
 
-/// Before an agent acts on `udid`: waits while the owner has it. Its refs aren't reset; the
-/// action reads the screen afresh after Continue, so a ref that went is refused (act.rs).
+/// Before an agent acts on `udid`: waits while the owner has it, a call's wait at most; past their idle
+/// time it's handed back. Its refs aren't reset; the action reads the screen afresh after Continue, so a
+/// ref that went is refused (act.rs).
 pub(in crate::sim) fn wait_for_owner(udid: &str) -> Result<(), String> {
-    let paused = lock(&PAUSED);
-    let (paused, wait) = RESUMED
-        .wait_timeout_while(paused, PAUSE_WAIT, |p| {
-            p.as_ref().is_some_and(|p| p.contains(udid))
-        })
-        .unwrap_or_else(|e| e.into_inner());
-    drop(paused);
-    match wait.timed_out() {
-        true => Err("Not sent: the owner is using this device. Wait for them to press Continue, then snapshot again.".into()),
-        false => Ok(()),
+    let until = Instant::now() + PAUSE_WAIT;
+    let mut paused = lock(&PAUSED);
+    loop {
+        let Some(&last) = paused.as_ref().and_then(|p| p.get(udid)) else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        if now >= last + IDLE {
+            drop(paused);
+            resume(udid);
+            return Ok(());
+        }
+        if now >= until {
+            return Err("Not sent: the owner took this device over and is using it. Run the same command again to keep waiting: it goes on once they press Continue.".into());
+        }
+        let wait = (last + IDLE).min(until) - now;
+        paused = RESUMED
+            .wait_timeout(paused, wait)
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
     }
 }

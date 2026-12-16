@@ -180,6 +180,22 @@ final class HID {
     if wait { flush() }
   }
 
+  /// `text` typed: what the Mac's US layout types as its presses, ⌥ and dead keys included; the rest (emoji, other
+  /// scripts) put on the device's pasteboard and pasted with ⌘V, a run at a time. iOS takes that ⌘V only in apps
+  /// allowed to paste from others; elsewhere the run waits on the pasteboard for the edit menu's Paste.
+  func type(_ text: String, udid: String) throws {
+    var rest = Substring(text)
+    while let first = rest.first {
+      let typed = Keyboard.strokes(first) != nil
+      let run = rest.prefix { (Keyboard.strokes($0) != nil) == typed }
+      rest = rest.dropFirst(run.count)
+      if typed { try keys(run.flatMap { Keyboard.strokes($0)! }, wait: false); continue }
+      try Keyboard.pasteboard(udid, String(run))
+      // Waited on: the next run's pasteboard mustn't land before the guest reads this one.
+      try keys([try Keyboard.combo("cmd+v")])
+    }
+  }
+
   /// Each named button's HID usage page, usage and hold (ms). Action toggles Silent only held 1.2 s, Siri
   /// listens at 0.8 s (SimDeck's DFPrivateSimulatorDisplayBridge.m; Xcode's chrome.json for Action's page).
   static let buttons: [String: (page: UInt64, usage: UInt64, hold: Double)] = [
@@ -335,12 +351,43 @@ enum Keyboard {
     return nil
   }
 
-  /// All of `text`'s presses, or a refusal before any is sent.
-  static func strokes(_ text: String) throws -> [(usage: UInt64, mods: [UInt64])] {
-    try text.map { c in
-      guard let s = stroke(c) else { throw Failure(words: "Can't type \"\(c)\": only US-keyboard characters, so nothing was typed.") }
-      return s
-    }
+  /// A character as the Mac's US layout types it with ⌥: an accent's dead key then the letter (é is ⌥E E), or one
+  /// ⌥ key (ç, ß, €). iOS's hardware keyboard has the same ⌥ layer, and takes these where it refuses a pasted ⌘V.
+  static func strokes(_ c: Character) -> [(usage: UInt64, mods: [UInt64])]? {
+    if let one = stroke(c) { return [one] }
+    let alt: UInt64 = 226
+    if let (key, shifted) = option[c], let one = stroke(key) { return [(one.usage, [alt] + (shifted ? [shift] : []))] }
+    let parts = String(c).decomposedStringWithCanonicalMapping.unicodeScalars
+    guard parts.count == 2, let mark = parts.last, let dead = accents[mark.value], let dead = stroke(dead),
+      let letter = stroke(Character(parts.first!))
+    else { return nil }
+    return [(dead.usage, [alt]), letter]
+  }
+
+  /// Combining accents by their dead key: grave, acute, circumflex, tilde, diaeresis.
+  static let accents: [UInt32: Character] = [0x300: "`", 0x301: "e", 0x302: "i", 0x303: "n", 0x308: "u"]
+  /// ⌥ characters by key, and whether ⇧ is held too.
+  static let option: [Character: (Character, Bool)] = [
+    "ç": ("c", false), "Ç": ("c", true), "ß": ("s", false), "ø": ("o", false), "Ø": ("o", true), "å": ("a", false),
+    "Å": ("a", true), "æ": ("'", false), "Æ": ("'", true), "œ": ("q", false), "Œ": ("q", true), "€": ("2", true),
+    "£": ("3", false), "¡": ("1", false), "¿": ("/", true), "–": ("-", false), "—": ("-", true), "“": ("[", false),
+    "”": ("[", true), "‘": ("]", false), "’": ("]", true), "…": (";", false), "•": ("8", false), "°": ("8", true),
+  ]
+
+  /// Puts `text` on the device's pasteboard, by simctl as Simulator's own pasteboard sync does.
+  static func pasteboard(_ udid: String, _ text: String) throws {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    p.arguments = ["simctl", "pbcopy", udid]
+    let pipe = Pipe()
+    p.standardInput = pipe
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    try p.run()
+    pipe.fileHandleForWriting.write(Data(text.utf8))
+    try pipe.fileHandleForWriting.close()
+    p.waitUntilExit()
+    guard p.terminationStatus == 0 else { throw Failure(words: "Not typed: simctl couldn't set the device's pasteboard for \"\(text)\".") }
   }
 
   /// A key by name or character, with modifiers: `return`, `cmd+a`, `shift+tab`.
