@@ -104,7 +104,8 @@ pub(super) fn cancel(st: &mut State) {
     }
 }
 
-/// Whether this asks to read a file bigger than agy's inline media budget (25165824 bytes).
+/// Whether this asks to read a media file bigger than agy's inline media budget (25165824
+/// bytes); text is read in slices, never inlined.
 fn too_big(tc: &Value) -> bool {
     let read = tc["kind"] == "read" || matches!(s(tc, &["name"]), "read_file" | "view_file");
     let raw = &tc["rawInput"];
@@ -112,7 +113,20 @@ fn too_big(tc: &Value) -> bool {
         .iter()
         .find_map(|k| raw[k].as_str())
         .or_else(|| tc["locations"][0]["path"].as_str());
-    read && path.is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 25_165_824))
+    let media = |p: &str| {
+        let ext = std::path::Path::new(p)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("");
+        [
+            "mov", "mp4", "m4v", "webm", "avi", "mkv", "png", "jpg", "jpeg", "gif", "webp", "heic",
+            "tiff", "bmp", "mp3", "wav", "m4a", "aac", "flac", "ogg", "pdf",
+        ]
+        .iter()
+        .any(|m| ext.eq_ignore_ascii_case(m))
+    };
+    read && path
+        .is_some_and(|p| media(p) && std::fs::metadata(p).is_ok_and(|m| m.len() > 25_165_824))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {
