@@ -44,7 +44,7 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
   }, []);
   const shown = shut ? rest?.list : last.current;
   return (
-    <div ref={box} data-drawer inert={!open && !shut} className="shrink-0">
+    <div ref={box} data-drawer data-shut={shut || undefined} inert={!open && !shut} className="shrink-0">
       <div className={cx(under && Boolean(shown) && "pt-px")}>{shown}</div>
     </div>
   );
