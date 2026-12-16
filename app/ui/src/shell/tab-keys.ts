@@ -4,10 +4,14 @@ import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { newId } from "../session/store";
 import { tabsBlocked } from "./titlebar";
-import { dockOf, onStrip, setDock } from "../terminal/dock";
+import { closeTerminal, dockOf, onStrip, panelHasKeys, setDock, stepTerminal, termsOf } from "../terminal/dock";
 import { closeOthers, openTab, reopenTab, stepTab, tabsOf } from "./tab-store";
 
-/** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
+/**
+ * The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here,
+ * but in the terminal panel, where it and the tab-stepping keys are its terminals', as VS Code's: taken here, the menu
+ * never hears it.
+ */
 export function useTabKeys(owner: string, archived: boolean): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -23,7 +27,9 @@ export function useTabKeys(owner: string, archived: boolean): void {
           if (some) setDock(owner, { ...dock, open: !dock.open, keys: !dock.open });
           else if (!archived) openTab(owner, "terminal");
         };
-      else if (is("previous-tab") || is("next-tab")) run = () => stepTab(owner, is("previous-tab") ? -1 : 1);
+      else if (is("new-terminal")) run = () => !archived && openTab(owner, "terminal");
+      else if (is("close") && panelHasKeys()) run = () => closeTerminal(owner, termsOf(owner).front!);
+      else if (is("previous-tab") || is("next-tab")) run = () => (panelHasKeys() ? stepTerminal : stepTab)(owner, is("previous-tab") ? -1 : 1);
       else if (is("close-others")) run = () => closeOthers(owner, tabsOf(owner).active);
       else if (is("reopen")) run = () => reopenTab(owner);
       else if (is("new-tab")) run = () => openTab(owner, "new");

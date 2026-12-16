@@ -45,7 +45,7 @@ export function guestKey(press: Press, mac = process.platform === "darwin"): str
   if (digit && !shift && !meta && (mac ? control && !alt : alt && !control)) return `space-${digit}`;
   if (control && !meta && !alt) {
     if (press.code === "Tab") return shift ? "cycle-previous" : "cycle-next";
-    if (press.code === "Backquote" && !shift) return "terminal-alternate";
+    if (press.code === "Backquote") return shift ? "new-terminal" : "terminal-alternate";
     if (mac) return null;
   }
   const arrow = /^Arrow(Left|Right)$/.exec(press.code)?.[1];

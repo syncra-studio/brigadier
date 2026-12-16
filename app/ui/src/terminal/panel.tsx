@@ -6,8 +6,9 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ResizeHandle } from "../components/resize-handle";
 import { Plus, X } from "../icons";
 import { setPanelHeight, usePanelMemory } from "../panel/memory";
-import { closeTab, openTab, useTabs } from "../shell/tab-store";
-import { dockOf, setDock, useDock } from "./dock";
+import { keysOf } from "../shortcuts";
+import { openTab, useTabs } from "../shell/tab-store";
+import { closeTerminal, dockOf, setDock, showTerminal, useDock } from "./dock";
 
 const LazyTerminalTab = lazy(() => import("./terminal").then((m) => ({ default: m.TerminalTab })));
 
@@ -32,18 +33,10 @@ export function TerminalPanel({ owner, archived }: { owner: string; archived: bo
   );
   if (terms.length === 0) return null;
   const front = (terms.find((tab) => tab.id === dock.front) ?? terms.at(-1)!).id;
-  const show = (id: string) => setDock(owner, { open: true, front: id, keys: true });
-  // The next one comes to the front, as a tab's neighbour does; the last one closing hides the panel.
-  const close = (id: string) => {
-    const at = terms.findIndex((tab) => tab.id === id);
-    const next = terms[at + 1] ?? terms[at - 1];
-    if (!next) setDock(owner, { open: false });
-    else if (id === front) show(next.id);
-    closeTab(owner, id);
-  };
   return (
     <section
       aria-label={TERMINAL_WORDS.name}
+      data-terminal-panel
       data-height={height ?? undefined}
       inert={!dock.open}
       className={cx("bottom-panel-height flex shrink-0 flex-col", dock.open ? "relative" : "undrawn absolute inset-x-0 bottom-0")}
@@ -53,17 +46,17 @@ export function TerminalPanel({ owner, archived }: { owner: string; archived: bo
           <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {terms.map((tab, at) => (
               <div key={tab.id} className={cx("flex h-control-sm min-w-0 shrink-0 items-center gap-0.5 rounded-capsule ps-2.5 pe-1 text-sm", tab.id === front ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill")}>
-                <button type="button" role="tab" aria-selected={tab.id === front} onClick={() => show(tab.id)} className="cursor-pointer truncate rounded-control focus-visible:focus-ring">
+                <button type="button" role="tab" aria-selected={tab.id === front} onClick={() => showTerminal(owner, tab.id)} className="cursor-pointer truncate rounded-control focus-visible:focus-ring">
                   {terms.length > 1 ? `${TERMINAL_WORDS.name} ${at + 1}` : TERMINAL_WORDS.name}
                 </button>
-                <TooltipIconButton tooltip={TERMINAL_WORDS.close} size="icon-xs" variant="ghost" onClick={() => close(tab.id)}>
+                <TooltipIconButton tooltip={TERMINAL_WORDS.close} shortcut={keysOf("close")[0]} size="icon-xs" variant="ghost" onClick={() => closeTerminal(owner, tab.id)}>
                   <X />
                 </TooltipIconButton>
               </div>
             ))}
           </div>
           {!archived && (
-            <TooltipIconButton tooltip={TERMINAL_WORDS.new} size="icon-sm" variant="ghost" onClick={() => openTab(owner, "terminal")}>
+            <TooltipIconButton tooltip={TERMINAL_WORDS.new} shortcut={keysOf("new-terminal")[0]} size="icon-sm" variant="ghost" onClick={() => openTab(owner, "terminal")}>
               <Plus />
             </TooltipIconButton>
           )}
