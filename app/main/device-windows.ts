@@ -70,9 +70,9 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
           // Transparent from birth on macOS so native device screens clear between frames (screens.ts).
           ...(process.platform === "darwin" ? { transparent: true } : {}),
           titleBarStyle: "hidden" as const,
-          // The lights sit in the page's own title row, beside the bar (device/tab.tsx), on its middle line.
-          ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 18 }, acceptFirstMouse: true } : {}),
-          ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 42, color: kit.clear, symbolColor: kit.foreground } } : {}),
+          // The lights sit in the page's own title row, above the bar (device/tab.tsx), on its middle line.
+          ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 }, acceptFirstMouse: true } : {}),
+          ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 40, color: kit.clear, symbolColor: kit.foreground } } : {}),
         }),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${kit.platform}`],
@@ -133,13 +133,19 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
   if (aspect && !pips.has(window) && aspect.ratio > 0 && Number.isFinite(aspect.ratio)) {
     const { ratio, extraW, extraH } = aspect;
     window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
-    // No taller than the screen it's on.
-    const minH = Math.round(Math.min(extraH + (aspect.minW - extraW) / ratio, screen.getDisplayMatching(window.getBounds()).workArea.height));
+    // No taller than the screen it's on, nor wider.
+    const area = screen.getDisplayMatching(window.getBounds()).workArea;
+    const minH = Math.round(Math.min(extraH + (aspect.minW - extraW) / ratio, area.height));
     const minW = extraW + ratio * (minH - extraH);
     window.setMinimumSize(Math.round(minW), minH);
     const [w, h] = window.getContentSize();
     const wanted = Math.round(extraW + ratio * (h - extraH));
-    if (Math.abs(wanted - w) > 2) window.setContentSize(Math.max(Math.round(minW), wanted), wanted < minW ? minH : h);
+    const size = wanted > area.width ? [area.width, Math.round(extraH + (area.width - extraW) / ratio)] : Math.abs(wanted - w) > 2 ? [Math.max(Math.round(minW), wanted), wanted < minW ? minH : h] : undefined;
+    if (size) {
+      // Kept on the screen as it grows.
+      const b = window.getBounds();
+      window.setBounds({ x: Math.max(area.x, Math.min(b.x, area.x + area.width - size[0])), y: Math.max(area.y, Math.min(b.y, area.y + area.height - size[1])), width: size[0], height: size[1] });
+    }
   }
 }
 

@@ -16,7 +16,7 @@ import { useDeviceDrop } from "./drop";
 import { DeviceLogs } from "./logs";
 import { MenuDevice } from "./permissions";
 import { type BodyButton, DeviceFrame, PLAIN, type Shape } from "./frame";
-import { KEYS, type KeyName, MAC, SHOWN, SURFACE } from "./menus";
+import { KEYS, type KeyName, SHOWN, SURFACE } from "./menus";
 import { useDensity } from "./picture";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
@@ -80,7 +80,7 @@ const EDIT: Record<"undo" | "redo" | "cut" | "copy" | "selectAll", [string, Mod[
 /**
  * A device card: one iOS Simulator or Android emulator, its screen in a device frame (simulator.md "The tab", D65),
  * as "Bare phone, v3": one bar over the phone (bar.tsx), one pill under it saying who drives (driver.tsx). A window has
- * the bar in its title row; a PiP is the bare phone, its bar and pill on hover. live.tsx puts the helper's frames on a
+ * the bar under its title row; a PiP is the bare phone, its bar and pill on hover. live.tsx puts the helper's frames on a
  * canvas where `screen` is.
  */
 export function DeviceTab({
@@ -258,15 +258,11 @@ export function DeviceTab({
   return (
     <MenuDevice value={device.id}>
       <div ref={own} data-pane="device" data-place={place} onKeyDown={keys} {...drop.handlers} className="@container flex min-h-0 flex-1 flex-col">
-        {place === "window" && (
-          // Its title row: the bar beside the window's own buttons, dragging the window from the rest (D67).
-          <div className={cx("app-drag flex shrink-0 items-center justify-center pt-1.5", MAC ? "ps-20 pe-3" : "ps-3 pe-36")}>
-            <div className="app-no-drag flex min-w-0">{bar("bottom")}</div>
-          </div>
-        )}
+        {/* Its title row: the window's own buttons alone, and where it's dragged by (D67); the bar sits under it, as in the panel. */}
+        {place === "window" && <div className="app-drag h-control-lg shrink-0" />}
         <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
-          <div data-slot="device-screen" className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col items-center gap-2 p-3 pb-3.5", place === "window" && "pt-2")}>
-            {place === "panel" && bar("bottom")}
+          <div data-slot="device-screen" className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col items-center gap-2 p-3 pb-3.5", place === "window" && "pt-0")}>
+            {bar("bottom")}
             {/* Only the device scrolls when zoomed past the view; the bar, the pill and the captures stay put. */}
             <div data-slot="device-stage" className="relative flex min-h-0 w-full flex-1 flex-col">
               <div className={cx("flex min-h-0 w-full flex-1 flex-col items-center", width ? "overflow-auto" : "justify-center")}>
@@ -284,6 +280,9 @@ export function DeviceTab({
   );
 }
 
+/** The most of a device's name a window at its smallest shows, in CSS pixels. */
+const NAME = 160;
+
 /**
  * Its own window kept to the phone (app/main/device-windows.ts): a window's resize keeps the phone's shape, the bar's
  * width the least it goes to, and Stay on top (on at first); a PiP's window is just the size of what it shows.
@@ -300,13 +299,21 @@ function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>) {
         return window.brigadier?.deviceWindowSet?.({ size: { w: Math.ceil(box.width), h: Math.ceil(box.height) } });
       }
       const stage = root.querySelector("[data-slot=device-stage]")?.getBoundingClientRect();
-      const phone = root.querySelector(".device-box")?.getBoundingClientRect();
+      // The phone's own shape: its box takes the stage's, the drawn phone centred in it.
+      const box = root.querySelector<HTMLElement>(".device-box");
+      const phone = box?.getBoundingClientRect();
       const bar = root.querySelector("[data-slot=device-bar]")?.getBoundingClientRect();
       if (!stage?.height || !phone?.height || !bar) return;
       const extraH = innerHeight - stage.height;
-      // The least is the bar with its device name cut short, so it doesn't grow as a wider window shows more of the name.
-      const name = root.querySelector("[data-slot=device-name]")?.getBoundingClientRect().width ?? 0;
-      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - name + 48 + (MAC ? 92 : 156)) } });
+      // The least is the bar with its device name shown up to NAME, whatever of it shows now, so it doesn't grow as a
+      // wider window shows more of the name; plus the screen's padding either side.
+      const name = root.querySelector("[data-slot=device-name]");
+      const shown = name?.getBoundingClientRect().width ?? 0;
+      // The text's own width: scrollWidth rounds, cutting a name a fraction too long.
+      const text = document.createRange();
+      if (name) text.selectNodeContents(name);
+      const full = Math.min(name ? text.getBoundingClientRect().width : 0, NAME);
+      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - shown + full + 24) } });
     };
     const sizes = new ResizeObserver(tell);
     sizes.observe(root);
