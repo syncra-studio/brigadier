@@ -19,8 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { errorText, run } from "../onboarding/api";
 import { leaveIfOpen } from "../sessions/archive";
 import { deleteRows } from "../sessions/archived";
-import { archive, keptUnread, restore } from "./actions";
-import { RowMenuItems } from "./menu";
+import { archive, keptUnread, restore, unread } from "./actions";
 import { Clock } from "../icons/source";
 import { editInPage, newSchedule, openScheduled, openWaiting, useWaiting, waitingOf } from "../scheduled/route";
 import { deleteSchedule, editSchedule, hideSchedule, runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
@@ -135,8 +134,8 @@ const goingWords = (since: number, now: number) => tookWords(Math.max(now - sinc
 
 /**
  * One schedule, as a chat row: a click opens its run that waits or works, else its newest, else the wait before its
- * first. With more runs than one it is a folder: a click unfolds them all under it, newest first. Its menu is a chat's,
- * on its newest run, with the schedule's own first; Archive and Delete take the schedule with every chat it started.
+ * first. With more runs than one it is a folder: a click unfolds them all under it, newest first. Its menu is the
+ * schedule's own, each run keeping a chat's; Archive and Delete take the schedule with every chat it started.
  */
 function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: boolean; active: string | null; row: RowOf }) {
   const { schedule, stand, run } = listed;
@@ -183,18 +182,7 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
     ) : (
       <span className={cx(SLOT, "pe-0.5 text-xs text-faint-foreground tabular-nums")}>{schedule.on && schedule.next ? soonWords(schedule.next, now) : SCHEDULE_WORDS.paused}</span>
     );
-  const archiveItem = (
-    <DropdownMenuItem onClick={() => archiveSchedule(schedule, live)}>
-      <Archive />
-      Archive
-    </DropdownMenuItem>
-  );
-  const deleteItem = (
-    <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
-      <Trash />
-      {SCHEDULE_WORDS.delete}
-    </DropdownMenuItem>
-  );
+  const newest = chats[0]?.row;
   const items = (
     <>
       <ScheduleItems schedule={schedule} />
@@ -205,18 +193,29 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
-      {chats[0] ? (
-        <RowMenuItems row={chats[0].row} project={project} onRename={() => setRenaming(true)} end={<>{archiveItem}{deleteItem}</>} />
-      ) : (
-        <>
-          <DropdownMenuItem onClick={() => setRenaming(true)}>
-            <Pencil />
-            Rename
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {deleteItem}
-        </>
+      {newest && newest.finished > 0 && (
+        <DropdownMenuItem onClick={() => unread(newest, newest.mark !== "unread")}>
+          <span aria-hidden className="flex size-icon-md items-center justify-center">
+            <span className="size-1.5 rounded-capsule bg-link" />
+          </span>
+          {newest.mark === "unread" ? "Mark read" : "Mark unread"}
+        </DropdownMenuItem>
       )}
+      <DropdownMenuItem onClick={() => setRenaming(true)}>
+        <Pencil />
+        Rename
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      {live.length > 0 && (
+        <DropdownMenuItem onClick={() => archiveSchedule(schedule, live)}>
+          <Archive />
+          Archive
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+        <Trash />
+        {SCHEDULE_WORDS.delete}
+      </DropdownMenuItem>
     </>
   );
   const title = schedule.name;
