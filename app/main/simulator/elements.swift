@@ -247,7 +247,9 @@ final class Elements: NSObject {
           item["depth"] = 1
           item["alert"] = false
           item["enabled"] = (a["AXEnabled"] as? NSNumber)?.boolValue ?? true
-          if (a["AXFocused"] as? NSNumber)?.boolValue == true { item["focused"] = true }
+          // A page names every element focused while it has the focus: only a field's is told.
+          let field = ["AXTextField", "AXTextArea", "AXSecureTextField", "AXSearchField"].contains(a["AXRole"] as? String ?? "")
+          if field, (a["AXFocused"] as? NSNumber)?.boolValue == true { item["focused"] = true }
           if (a["AXSelected"] as? NSNumber)?.boolValue == true { item["selected"] = true }
           list.append(item)
         }
