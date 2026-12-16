@@ -10,7 +10,7 @@ import { EmptyState } from "../components/empty-state";
 import { Dock } from "../icons";
 import { own } from "../shell/tab-store";
 import { matches } from "../shortcuts";
-import { ask, termHandlers, useDaemon } from "../daemon";
+import { ask, termHandlers, useDaemonStatus } from "../daemon";
 
 /** The pane's states: the stream loading, the run not started yet, live, ended, failed. */
 type State = { is: "loading" | "closed" | "live" | "exited" } | { is: "error"; message: string };
@@ -37,7 +37,7 @@ function theme(): ITheme {
  * one once it ends; `onGone`: its folder went (a sweep took it); `active`: it may take the keyboard.
  */
 export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { id: string; ended?: boolean; onRestart?: () => void; onGone?: () => void; active?: boolean }) {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<{ xterm: Terminal; fit: FitAddon; spawn?: number }>(null);
   const [state, setState] = useState<State>({ is: "loading" });
@@ -202,7 +202,7 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
 export const typeIn = new Map<string, string>();
 
 export function TerminalTab({ owner, tab, active }: { owner: string; tab: string; active: boolean }) {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const [run, setRun] = useState<{ live: boolean; n: number } | { error: string }>();
   const key = own(owner);
   const start = useCallback(

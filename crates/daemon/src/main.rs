@@ -52,8 +52,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -111,6 +112,20 @@ struct State {
 }
 
 type Shared = Arc<Mutex<State>>;
+
+/// One thread's panic never takes the others down with it.
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Asked to end: the main loop does, after its pass.
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+/// Only a store: nothing else is safe in a signal handler.
+#[cfg(unix)]
+extern "C" fn shut_down(_: libc::c_int) {
+    SHUTDOWN.store(true, Ordering::Relaxed);
+}
 
 fn main() -> io::Result<()> {
     // Started from an agent's shell, it and all it starts are still nobody's: no session's mark or
@@ -230,8 +245,8 @@ fn main() -> io::Result<()> {
             serve: Box::new(move |stream, conn, device| {
                 let _ = ops::serve(stream, conn, &state, &data, &store, Some(device));
             }),
-            row: Box::new(move |id| rows.lock().unwrap().rows.get(id).cloned()),
-            project: Box::new(move |p| projects.lock().unwrap().projects.contains_key(p)),
+            row: Box::new(move |id| crate::lock(&rows).rows.get(id).cloned()),
+            project: Box::new(move |p| crate::lock(&projects).projects.contains_key(p)),
         });
     }
     // Saves each session's thread as its turns end, and at start every one not saved yet, the
@@ -269,7 +284,11 @@ fn main() -> io::Result<()> {
     let mut changed = 0;
     let mut full: Option<Instant> = None;
     let mut remote = remote::Remote::default();
-    loop {
+    #[cfg(unix)]
+    for sig in [libc::SIGTERM, libc::SIGINT] {
+        unsafe { libc::signal(sig, shut_down as *const () as libc::sighandler_t) };
+    }
+    while !SHUTDOWN.load(Ordering::Relaxed) {
         if let Err(e) = logging::trim(&mut stderr) {
             eprintln!("brigadierd: stderr log: {e}");
         }
@@ -281,7 +300,7 @@ fn main() -> io::Result<()> {
         #[cfg(unix)]
         if all && !lock_still_ours(&lock, lock_id) {
             eprintln!("brigadierd: daemon.lock removed or replaced; exiting");
-            return Ok(());
+            break;
         }
         let looked = brigadier_frames::log::now_ms();
         match index.sync(all) {
@@ -386,6 +405,9 @@ fn main() -> io::Result<()> {
         lid.set(&data, on && brigadier_core::lid::wanted(&data));
         changed = brigadier::queue::wake::changed(changed, TICK);
     }
+    lid.shutdown(&data);
+    awake.set(false);
+    Ok(())
 }
 
 /// An app update starts its daemon while the old one still runs. Stops the running one if its build

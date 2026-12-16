@@ -14,7 +14,7 @@ mod relay;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
@@ -28,6 +28,11 @@ const FIRST: Duration = Duration::from_secs(10);
 
 type Peers = Arc<Mutex<HashMap<u32, TcpStream>>>;
 type Daemon = Arc<Mutex<Box<dyn Write + Send>>>;
+
+/// A lock a panicked thread held is taken all the same: one panic never ends every phone's stream.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Serves until the daemon goes: `to` and `from` are its channel's two directions; `udp` carries Direct.
 pub fn serve(
@@ -44,7 +49,7 @@ pub fn serve(
     }
     let daemon: Daemon = Arc::new(Mutex::new(to));
     let tcp = peers.clone();
-    let direct = direct::start(udp, daemon.clone(), move || tcp.lock().unwrap().len());
+    let direct = direct::start(udp, daemon.clone(), move || lock(&tcp).len());
     {
         let (daemon, peers, live) = (daemon.clone(), peers.clone(), direct.live.clone());
         thread::spawn(move || accept(listener, &daemon, &peers, &live));
@@ -78,7 +83,7 @@ fn send(daemon: &Daemon, stream: u32, kind: u8, bytes: &[u8]) -> io::Result<()> 
     frame.push(kind);
     frame.extend((bytes.len() as u16).to_be_bytes());
     frame.extend(bytes);
-    daemon.lock().unwrap().write_all(&frame)
+    lock(daemon).write_all(&frame)
 }
 
 fn accept(
@@ -91,7 +96,7 @@ fn accept(
         let Ok(conn) = conn else { continue };
         let Ok(addr) = conn.peer_addr() else { continue };
         let direct = direct.load(std::sync::atomic::Ordering::SeqCst);
-        if !near(addr.ip()) || peers.lock().unwrap().len() + direct >= MAX_STREAMS {
+        if !near(addr.ip()) || lock(peers).len() + direct >= MAX_STREAMS {
             continue;
         }
         // A peer that stops reading holds up no one else for long.
@@ -100,12 +105,12 @@ fn accept(
         let Ok(writer) = conn.try_clone() else {
             continue;
         };
-        peers.lock().unwrap().insert(id, writer);
+        lock(peers).insert(id, writer);
         let (daemon, peers) = (daemon.clone(), peers.clone());
         thread::spawn(move || {
             let _ = send(&daemon, id, OPEN, addr.to_string().as_bytes());
             let _ = from_peer(conn, id, &daemon);
-            if peers.lock().unwrap().remove(&id).is_some() {
+            if lock(&peers).remove(&id).is_some() {
                 let _ = send(&daemon, id, CLOSE, &[]);
             }
         });
@@ -147,7 +152,7 @@ fn from_daemon(
             relay::from_daemon(&relay, id, head[4], bytes, daemon);
             continue;
         }
-        let mut peers = peers.lock().unwrap();
+        let mut peers = lock(peers);
         match head[4] {
             DATA => {
                 let sent = peers.get_mut(&id).map(|conn| {

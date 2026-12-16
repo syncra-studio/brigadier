@@ -11,17 +11,20 @@ use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{io, process, thread};
 
 mod given;
+mod going;
 mod level;
 mod origin;
 mod steer;
 pub use given::beside;
 use given::with;
+pub(crate) use going::enter;
+pub use going::{hush, repeats};
 pub use level::level;
 pub(crate) use level::{held_level, live, relevel};
 pub use steer::{steer_as, steer_turn, tell};
@@ -154,16 +157,6 @@ pub fn answer_as(
     answered(data, id, request, control, &Answers::default()).map(Some)
 }
 
-/// Brigadier's own answer to an exact repeat of a command allowed for the session, which its
-/// agent's CLI asks again [D389].
-pub fn repeats(data: &Path, rows: &BTreeMap<String, Value>) {
-    for (id, row) in rows {
-        if let Some(request) = row["reason"]["repeat"].as_str() {
-            let _ = answer_as(data, id, request, "allow", None, "brigadier");
-        }
-    }
-}
-
 /// A turn whose agent's own safety check gave no verdict asks the user instead: its child runs at
 /// Ask for the rest of that turn, told to retry what was denied [D460], then at the session's level
 /// again however it ends [D453, D455]. Each once a turn; a new child starts at the session's level.
@@ -174,7 +167,11 @@ pub fn unchecked(data: &Path, rows: &BTreeMap<String, Value>) {
         else {
             continue;
         };
-        if !DONE.lock().unwrap().insert(format!("{id} {turn} {to}")) {
+        if !DONE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(format!("{id} {turn} {to}"))
+        {
             continue;
         }
         let (data, id, ask) = (data.to_path_buf(), id.clone(), to == "ask");
@@ -205,31 +202,6 @@ pub fn unchecked(data: &Path, rows: &BTreeMap<String, Value>) {
                     eprintln!("brigadierd: unchecked {id}: {e}");
                 }
             }
-        });
-    }
-}
-
-/// A session the user stopped or paused that its CLI woke on its own (a background task ended):
-/// stopped again at once, as the user left it, by the same hand [D90, D95].
-pub fn hush(data: &Path, rows: &BTreeMap<String, Value>) {
-    static HUSHING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-    for (id, row) in rows {
-        let Some(by) = row["woke"].as_str() else {
-            continue;
-        };
-        if !HUSHING.lock().unwrap().insert(id.clone()) {
-            continue;
-        }
-        let (data, id, by) = (data.to_path_buf(), id.clone(), by.to_string());
-        let from = row["woke_from"]
-            .as_str()
-            .filter(|_| by == "lead")
-            .map(String::from);
-        thread::spawn(move || {
-            if let Err(e) = crate::queue::stop(&data, &id, &by, from.as_deref()) {
-                eprintln!("brigadierd: hush {id}: {e}");
-            }
-            HUSHING.lock().unwrap().remove(&id);
         });
     }
 }

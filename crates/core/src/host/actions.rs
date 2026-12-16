@@ -3,6 +3,7 @@
 //! kept with, so a check that finds nothing new is a 304, free of the rate limit [D207]. All kept
 //! in `actions/` in the session's folder, so the tab paints the last read at once.
 
+use super::gh_api::rest_all;
 use super::view::{keep, read_kept};
 use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh, graphql, setup};
 use crate::adapters::iso_ms;
@@ -15,8 +16,6 @@ use std::path::{Path, PathBuf};
 const PAGE: u32 = 25;
 /// Proposed: the last reads of this many queries are kept, the side list's among them.
 const KEPT: usize = 40;
-/// Proposed: this many reads go out at once.
-const AT_ONCE: usize = 8;
 /// Proposed: a job's log keeps its last lines, and gets this long to come.
 // shortcut: a longer log shows only its tail; page it when someone needs the start of a huge one.
 const LOG_LINES: usize = 5000;
@@ -44,74 +43,6 @@ fn kept_query(was: &Value, query: &str) -> Value {
 /// Run `id`'s page as last read, or null before any.
 pub fn kept_run(dir: &Path, id: u64) -> Value {
     read_kept(kept_at(dir, &format!("{id}.json")))
-}
-
-/// What one REST read found: its body and ETag, None when nothing changed since the ETag sent, or
-/// why it couldn't be read.
-type Read = Result<Option<(Value, Option<String>)>, String>;
-
-/// `path` read through gh, sent with the ETag it was last kept with.
-fn rest(gh: &Gh, repo: &Repo, path: &str, etag: Option<&str>) -> Read {
-    let mut command = gh.command();
-    command.args(["api", "-i", "--hostname", &repo.host, path]);
-    if let Some(etag) = etag {
-        command.args(["-H", &format!("If-None-Match: {etag}")]);
-    }
-    let out = setup::run(&mut command, GH_SECS).inspect_err(|_| {
-        super::invalidate_cli_if_missing("gh", &gh.path);
-    })?;
-    // gh prints the status line and headers, a blank line, then the body; a 304 exits non-zero.
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (mut status, mut tag, mut at) = (0, None, 0);
-    for line in text.split_inclusive('\n') {
-        at += line.len();
-        let line = line.trim_end();
-        if line.is_empty() {
-            break;
-        }
-        if status == 0 {
-            status = line
-                .split(' ')
-                .nth(1)
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
-        } else if let Some((key, value)) = line.split_once(':')
-            && key.eq_ignore_ascii_case("etag")
-        {
-            tag = Some(value.trim().to_string());
-        }
-    }
-    let body: Value = serde_json::from_str(text.get(at..).unwrap_or("")).unwrap_or_default();
-    match status {
-        304 => Ok(None),
-        200..=299 => Ok(Some((body, tag))),
-        _ => {
-            let msg = body["message"]
-                .as_str()
-                .map_or_else(|| failed(&out), String::from);
-            let combined = format!("{msg}\n{}", String::from_utf8_lossy(&out.stderr));
-            super::cache::handle_error(repo, gh, &combined, status);
-            Err(msg)
-        }
-    }
-}
-
-/// Each of `paths` read with its ETag, a few at once.
-fn rest_all(gh: &Gh, repo: &Repo, paths: &[(String, Option<String>)]) -> Vec<Read> {
-    paths
-        .chunks(AT_ONCE)
-        .flat_map(|chunk| {
-            std::thread::scope(|s| {
-                let reads: Vec<_> = (chunk.iter())
-                    .map(|(path, etag)| s.spawn(|| rest(gh, repo, path, etag.as_deref())))
-                    .collect();
-                let joined = reads.into_iter().map(|r| r.join());
-                joined
-                    .map(|r| r.unwrap_or_else(|_| Err("The read stopped.".into())))
-                    .collect::<Vec<_>>()
-            })
-        })
-        .collect()
 }
 
 /// GitHub's search words, a quoted one ("Nightly build") kept whole.

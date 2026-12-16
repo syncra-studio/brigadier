@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { openLink } from "../browser/links";
-import { ask, useDaemon, useRow } from "../daemon";
+import { ask, useOnline, useRow } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { ASK } from "../pull-requests/review";
 import { liveReviewChat } from "../pull-requests/route";
@@ -21,7 +21,7 @@ const MemoPrTab = memo(PrTab);
  * re-render the PR tree.
  */
 export function LivePrTab({ owner, target }: { owner: string; target: string }) {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   return <LivePrTabInner owner={owner} target={target} online={online} />;
 }
 

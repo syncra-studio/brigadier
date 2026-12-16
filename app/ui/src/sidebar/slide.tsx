@@ -16,9 +16,11 @@ import { ALL } from "./here";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import { newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
+import type { Folder } from "../../../shared/spaces";
 
 /*
- * One slide of the sidebar's track: the Inbox, the pinned and New chat, then every chat by what needs you, each badged with
+ * One slide of the sidebar's track: the Inbox, the pinned (its spaces' pinned live folders too) and New chat, every space's
+ * Scheduled and Pull requests, then every chat by what needs you, each badged with
  * its space; or one of the
  * user's spaces, the Groups layout (the pinned over the Clear line: chats, whole projects and folders; New chat with Add project at its end; its
  * folders; Chats while it has any outside them, each project a group), or while it holds nothing, New chat alone.
@@ -31,16 +33,28 @@ export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; folder
 /** The Inbox's Snoozed open, in this window; folded till opened. */
 export const snoozedOpen = store(false);
 
+/** A folder of a space's slide: one tied to a project out of the sidebar stays out with it. */
+const ownedBy = (slide: Space, folder: Folder) => Boolean(slide.space) && folder.space === slide.id && (!folder.project || Boolean(slide.projects?.some((project) => project.id === folder.project)));
+
 /**
- * A slide's sorted parts and its keyboard order, top to bottom as drawn; the Inbox's Snoozed in it while `open`. In
+ * A slide's sorted parts and its keyboard order, top to bottom as drawn; the Inbox's Snoozed in it while `open`, and
+ * the pinned live folders of the other `slides`, whose chats it doesn't list again. In
  * a space a waiting run is marked by the Scheduled folder, not listed, unless pinned or put in a folder.
  */
-export function lay(each: Space, active: string | null, more: string[], seen: Spaces, open = false): Lay {
+export function lay(each: Space, active: string | null, more: string[], seen: Spaces, slides: Space[], open = false): Lay {
   const sorted = each.rows.toSorted(byLastSend);
   const chats = sorted.filter((row) => row.pinned).toSorted(byPin);
   if (!each.space) {
+    const live = slides.flatMap((slide) =>
+      seen.folders.filter((folder) => folder.live && folder.pinned && ownedBy(slide, folder)).map((folder): FolderEntry => {
+        const rows = slide.rows.filter((row) => !row.pinned && seen.within(row) === folder.id).toSorted(byLastSend);
+        return { folder, entries: rows.map((row) => ({ row })), rows };
+      }),
+    );
+    const pinned: Pinned[] = [...chats.map((row) => ({ id: row.id, key: row.pinned!, row })), ...live.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder }))].sort((a, b) => b.key - a.key);
+    const first = pinned.flatMap((item) => ("row" in item ? [item.row] : "folder" in item ? visible([item.folder], active) : []));
     // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
-    const rest = sorted.filter((row) => !row.pinned && !row.snoozed);
+    const rest = sorted.filter((row) => !row.snoozed && !first.some((each) => each.id === row.id));
     const snoozed = sorted.filter((row) => !row.pinned && row.snoozed).toSorted((a, b) => a.snoozed! - b.snoozed!);
     const needs = rest.filter(needsYou);
     const working = rest.filter((row) => row.mark === "working");
@@ -50,12 +64,12 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
       ["Working", working],
       ["Quiet", quiet],
     ];
-    return { sections, snoozed, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), folders: [], groups: [], order: [...chats, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
+    return { sections, snoozed, pinned, folders: [], groups: [], order: [...first, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
   }
   const rest = sorted.filter((row) => !row.pinned && (!row.schedule || seen.within(row)));
   // Every folder stands at the space's top, a pinned one, however deep, among the pinned; the groups have the chats in
-  // none. One tied to a project out of the sidebar stays out with it.
-  const own = seen.folders.filter((folder) => folder.space === each.id && (!folder.project || each.projects?.some((project) => project.id === folder.project)));
+  // none.
+  const own = seen.folders.filter((folder) => ownedBy(each, folder));
   const pinnedFolders: FolderEntry[] = [];
   const top = pluck(nest(rest, own, seen.within), pinnedFolders);
   const folders = top.flatMap((entry) => (entry.row ? [] : [entry]));
@@ -102,16 +116,22 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
           <Loading />
         ) : !space ? (
           <>
-            {/* Pinned chats sit under the header here too, each with its space's badge. */}
+            {/* Pinned chats and live folders sit under the header here too, each with its space's badge. */}
             {pinned.length > 0 && (
               <ul {...drop("pin", [], true, undefined, undefined, pinned)} className="sidebar-drop flex flex-col gap-px">
-                {pinned.map((item) => "row" in item && row(item.row, true))}
+                {pinned.map((item) =>
+                  "row" in item ? (
+                    row(item.row, true)
+                  ) : (
+                    "folder" in item && <FolderItem key={item.id} entry={item.folder} depth={0} space={item.folder.folder.space} from={slides.find((slide) => slide.id === item.folder.folder.space)?.space} active={active} row={row} drop={drop} />
+                  ),
+                )}
               </ul>
             )}
             <NewChatRow />
             {each.rows.length === 0 && <p role="status" className="px-2 pt-1.5 text-2xs text-faint-foreground">Every chat from all your spaces shows up here. The ones that need you come first.</p>}
             <ScheduledFolder space={ALL} />
-            <SessionPullsFolder space={ALL} rows={each.rows} />
+            <SessionPullsFolder space={ALL} here={here} />
             {sections.map(([title, items]) => items.length > 0 && (
               <section key={title}>
                 <SectionLabel>{title}</SectionLabel>
@@ -158,7 +178,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
             )}
             <NewChatRow space={space.id} />
             <ScheduledFolder space={space.id} />
-            <SessionPullsFolder space={space.id} rows={each.rows} />
+            <SessionPullsFolder space={space.id} here={here} />
             {folders.length > 0 && (
               <ul {...drop("folders", [], false, () => true, { parent: null, entries: folders, space: space.id })} className="sidebar-drop flex shrink-0 flex-col gap-px pb-2">
                 {folders.map((entry) => (

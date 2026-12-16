@@ -28,7 +28,7 @@ use quinn::udp::{RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{CLOSE, DATA, Daemon, FIRST, OPEN, send};
+use super::{CLOSE, DATA, Daemon, FIRST, OPEN, lock, send};
 
 pub const DIRECT: u8 = 7;
 /// A direct stream's id has this bit set (the relay's has the top one).
@@ -88,7 +88,7 @@ impl Direct {
             let _ = self.asks.send(bytes);
             return;
         }
-        let mut sh = self.shared.lock().unwrap();
+        let mut sh = lock(&self.shared);
         let Some((to, stop)) = sh.peers.get(&id) else {
             return;
         };
@@ -180,7 +180,7 @@ async fn introduce(
         return;
     };
     {
-        let mut sh = shared.lock().unwrap();
+        let mut sh = lock(shared);
         sh.tickets.retain(|_, at| at.elapsed() < TICKET);
         sh.tickets.insert(ticket.clone(), Instant::now());
     }
@@ -265,7 +265,7 @@ async fn stun(raw: &UdpSocket, shared: &Mutex<Shared>, v6: bool) -> Option<Socke
     .ok()??;
     let txn: [u8; 12] = rand();
     let (tx, mut rx) = oneshot::channel();
-    shared.lock().unwrap().stun.insert(txn, tx);
+    lock(shared).stun.insert(txn, tx);
     let mut req = vec![0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42];
     req.extend(txn);
     let mut found = None;
@@ -276,7 +276,7 @@ async fn stun(raw: &UdpSocket, shared: &Mutex<Shared>, v6: bool) -> Option<Socke
             break;
         }
     }
-    shared.lock().unwrap().stun.remove(&txn);
+    lock(shared).stun.remove(&txn);
     found.filter(|a| public(a.ip()))
 }
 
@@ -358,10 +358,9 @@ impl AsyncUdpSocket for Tap {
             // A binding success answer: type 0x0101 and the magic cookie.
             if b.len() >= 20 && b[..2] == [1, 1] && b[4..8] == [0x21, 0x12, 0xa4, 0x42] {
                 let txn: [u8; 12] = b[8..20].try_into().unwrap();
-                if let (Some(tx), Some(a)) = (
-                    self.shared.lock().unwrap().stun.remove(&txn),
-                    mapped_address(b),
-                ) {
+                if let (Some(tx), Some(a)) =
+                    (lock(&self.shared).stun.remove(&txn), mapped_address(b))
+                {
                     let _ = tx.send(a);
                 }
                 // Zero bytes: quinn reads nothing of it.
@@ -397,7 +396,7 @@ async fn peer(conn: quinn::Connection, id: u32, shared: &Mutex<Shared>, daemon: 
     };
     let (to, mut from_daemon) = mpsc::channel::<Vec<u8>>(QUEUE);
     let stop = Arc::new(tokio::sync::Notify::new());
-    shared.lock().unwrap().peers.insert(id, (to, stop.clone()));
+    lock(shared).peers.insert(id, (to, stop.clone()));
     let source = format!(
         "direct:{} {ticket}",
         conn.remote_address().ip().to_canonical()
@@ -438,7 +437,7 @@ async fn peer(conn: quinn::Connection, id: u32, shared: &Mutex<Shared>, daemon: 
     };
     tokio::select! { _ = up => {}, _ = down => {}, _ = stop.notified() => {} }
     conn.close(0u32.into(), b"");
-    if shared.lock().unwrap().peers.remove(&id).is_some() {
+    if lock(shared).peers.remove(&id).is_some() {
         let _ = send(daemon, id, CLOSE, &[]);
     }
 }

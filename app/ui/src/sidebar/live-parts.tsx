@@ -1,0 +1,192 @@
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
+import { cx } from "../components/cx";
+import { NavRow } from "../components/nav";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { spacingPx } from "../components/tooltip";
+import { Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
+import { Clock } from "../icons/source";
+import { store } from "../onboarding/api";
+import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
+import { stepIn } from "./row";
+import { SpaceMark } from "./space-mark";
+import { SCHEDULE_WORDS } from "../../../shared/scheduled";
+import type { Live, Space } from "../../../shared/spaces";
+
+/* What every live folder is drawn with: its drawer, count and icon, its quiet lines, and the folder that shows by itself. */
+
+/**
+ * What's in a folder, folding out from under it and back, or a whole folder coming and going: closed, only `rest` shows
+ * (the open chat, `id`). `under`: a hair below the folder's row, as a list's rows are.
+ */
+export function Drawer({ open, rest, under = false, children }: { open: boolean; rest?: { id: string; list: ReactNode }; under?: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const was = useRef(open);
+  const tall = useRef<number | null>(null);
+  // What was in it stays drawn while it closes.
+  const last = useRef(children);
+  if (open) last.current = children;
+  const [shut, setShut] = useState(!open);
+  if (open && shut) setShut(false);
+  useLayoutEffect(() => {
+    if (was.current !== open) fold(box.current!, (was.current = open), rest?.id ?? null, () => setShut(true));
+    else if (shut) settle(box.current!);
+    else if (open && tall.current !== null) fit(box.current!, tall.current);
+    // One with folders in it leaves their rows to them.
+    tall.current = open && !box.current!.querySelector("[data-drawer]") ? (box.current!.firstElementChild as HTMLElement).offsetHeight : null;
+    if (tall.current !== null) place(box.current!);
+    glideSoon();
+  });
+  useLayoutEffect(() => {
+    const el = box.current!;
+    return () => settle(el);
+  }, []);
+  const shown = shut ? rest?.list : last.current;
+  return (
+    <div ref={box} data-drawer inert={!open && !shut} className="shrink-0">
+      <div className={cx(under && Boolean(shown) && "pt-px")}>{shown}</div>
+    </div>
+  );
+}
+
+/** A folder's count, dropping into place as it changes. */
+export function Count({ children }: { children: number }) {
+  const at = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => countIn(at.current!), [children]);
+  return (
+    <span ref={at} className="shrink-0 text-2xs text-faint-foreground tabular-nums">
+      {children}
+    </span>
+  );
+}
+
+/** A folder's icon, its closed and open shapes one over the other: opening, its flap tips open and pops; closing, it tucks back. */
+export const FolderShape = ({ open, className }: { open: boolean; className?: string }) => (
+  <span data-open={open || undefined} className={cx("folder-flap shrink-0 text-muted-foreground", className)}>
+    <FolderIcon />
+    <FolderOpen />
+  </span>
+);
+
+/** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
+export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boolean }) {
+  const Mark = live.kind === "runs" ? Clock : PullRequestOpen;
+  return (
+    <span className="relative flex shrink-0 text-muted-foreground">
+      <FolderShape open={open} className="live-cut" />
+      <span className="absolute -end-0.5 -bottom-0.5 flex">
+        <Mark className="size-2.5" />
+      </span>
+    </span>
+  );
+}
+
+/** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, or a read that failed (`onClick`: try again). */
+export function QuietLine({ id, depth, title, onClick, children }: { id: string; depth: number; title?: string; onClick?: () => void; children: string }) {
+  return (
+    <li data-flip={`q:${id}`} title={title}>
+      {onClick ? (
+        <NavRow {...stepIn(depth)} onClick={onClick}>
+          <span className="truncate text-xs text-faint-foreground">{children}</span>
+        </NavRow>
+      ) : (
+        <p {...stepIn(depth)} className="flex min-h-nav-row items-center pe-2 text-xs text-faint-foreground">
+          <span className="truncate">{children}</span>
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** On a schedule, a run of it waits for you: the sidebar's raised hand. */
+export const WaitsMark = () => (
+  <span role="img" aria-label={SCHEDULE_WORDS.waits} title={SCHEDULE_WORDS.waits} className="flex shrink-0">
+    <HandRaised className="size-icon-md text-group-yellow" />
+  </span>
+);
+
+/** In the Inbox, the space something is from. */
+export const FromSpace = ({ space }: { space: Pick<Space, "id" | "name" | "icon" | "colour"> }) => (
+  <span role="img" aria-label={`In ${space.name}`} title={space.name} className="flex shrink-0">
+    <SpaceMark space={space} size="size-3.5 text-badge" />
+  </span>
+);
+
+export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
+
+/** The slides whose folder of one kind is closed, by id, kept in `key`; open till then. An earlier build kept one as JSON. */
+export function closedIn(key: string) {
+  const closed = store<string[]>((localStorage.getItem(key) ?? "").match(/[^\s",[\]]+/g) ?? []);
+  return {
+    use: closed.use,
+    toggle(space: string) {
+      const now = closed.get();
+      closed.set(now.includes(space) ? now.filter((each) => each !== space) : [...now, space]);
+      localStorage.setItem(key, closed.get().join(" "));
+    },
+  };
+}
+
+/** A closed live folder's rows beside it, on resting on it; a click on one closes it. */
+export function LivePeek({ title, anchor, onOpen, children }: { title: string; anchor: RefObject<HTMLDivElement | null>; onOpen: () => void; children: ReactNode }) {
+  return (
+    <PopoverContent anchor={anchor} side="right" align="center" sideOffset={() => spacingPx() * 4} padded={false} aria-label={title} className="flex max-h-96 w-72 flex-col p-1.5">
+      <ul className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto" onClickCapture={onOpen}>
+        {children}
+      </ul>
+    </PopoverContent>
+  );
+}
+
+/** Whether a closed folder peeks: on resting, not after a click closed it till the pointer leaves and comes back. */
+export function usePeek(open: boolean, onToggle: () => void) {
+  const [peek, setPeek] = useState(false);
+  const quiet = useRef(false);
+  return {
+    peek: peek && !open,
+    onOpenChange: (next: boolean, details: { reason: string; cancel: () => void }) => (next && (details.reason !== "trigger-hover" || open || quiet.current) ? details.cancel() : setPeek(next)),
+    onPointerLeave: () => (quiet.current = false),
+    close: () => setPeek(false),
+    toggle: (event: { stopPropagation: () => void }) => {
+      // Not to the popover: a click there would count as opening it and keep hover from ever doing so.
+      event.stopPropagation();
+      quiet.current = open;
+      setPeek(false);
+      onToggle();
+    },
+  };
+}
+
+/** A folder no one made, there by itself while `shown`: it can't be moved or renamed. Closed, `mark` rolls up what's in it, and resting on it peeks. */
+export function AutoFolder({ kind, title, shown, open, onToggle, count, mark, menu, children }: { kind: Live["kind"]; title: string; shown: boolean; open: boolean; onToggle: () => void; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
+  const head = useRef<HTMLDivElement>(null);
+  const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(open, onToggle);
+  return (
+    <Drawer open={shown}>
+      <section aria-label={title} className="flex flex-col pb-2">
+        <Popover open={peek} onOpenChange={onOpenChange}>
+          <ContextMenu>
+            <ContextMenuTrigger render={<PopoverTrigger openOnHover delay={350} nativeButton={false} render={<div ref={head} data-flip={`auto:${kind}`} onPointerLeave={onPointerLeave} className="group/row" />} />}>
+              <NavRow aria-expanded={open} onClick={toggle}>
+                <LiveIcon live={{ kind }} open={open} />
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+                <span className="me-0.5 flex shrink-0 items-center gap-1">
+                  <Count>{count}</Count>
+                  {!open && mark}
+                </span>
+              </NavRow>
+            </ContextMenuTrigger>
+            <ContextMenuContent>{menu}</ContextMenuContent>
+          </ContextMenu>
+          <LivePeek title={title} anchor={head} onOpen={close}>
+            {peek && children}
+          </LivePeek>
+        </Popover>
+        <Drawer open={open} under>
+          <ul className="flex flex-col gap-px">{children}</ul>
+        </Drawer>
+      </section>
+    </Drawer>
+  );
+}

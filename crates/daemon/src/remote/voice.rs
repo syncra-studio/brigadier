@@ -4,6 +4,7 @@
 
 use super::allow::{Ctx, Fail, REFUSED};
 use super::fresh::Need;
+use super::lock;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -30,7 +31,7 @@ fn clip(s: &str) -> bool {
 }
 
 fn turn(device: &str, now: Instant) -> Result<(), Fail> {
-    let mut turned = TURNED.lock().unwrap();
+    let mut turned = lock(&TURNED);
     let times = turned.entry(device.into()).or_default();
     times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
     if times.len() >= PER_MINUTE {

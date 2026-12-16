@@ -140,6 +140,27 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             }
             Ok(fresh::signed(args))
         }
+        // Whether the session is woken by its PRs: its own setting, nothing on the host.
+        ("host", "watch", _) if !page => {
+            match args.get(3).map(String::as_str) {
+                None | Some("status") if n <= 4 => {}
+                Some("on" | "off") => {
+                    let f = Flags::parse(&args[4..], &[("--on", true), ("--pr", true)])?;
+                    f.get("--pr").map(named).transpose()?;
+                    let known = |e: &str| {
+                        matches!(
+                            e,
+                            "conflicts" | "checks_failed" | "behind" | "review_requested"
+                        )
+                    };
+                    (f.get("--on").is_none_or(|on| on.split(',').all(known)))
+                        .then_some(())
+                        .ok_or(REFUSED)?;
+                }
+                _ => return Err(REFUSED),
+            }
+            Ok(None)
+        }
         ("host", _, _) if n >= 4 => {
             named(a(3)?)?;
             write(args)?;
@@ -185,6 +206,13 @@ fn write(args: &[String]) -> Result<(), Fail> {
         ("merge", 7) if matches!(a(4)?, "squash" | "merge" | "rebase") && a(5)? == "--head" => {
             let sha = a(6)?;
             ((7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then_some(())
+                .ok_or(REFUSED)
+        }
+        ("update-branch", 4) => Ok(()),
+        ("update-branch", 6) if a(4)? == "--head" => {
+            let sha = a(5)?;
+            ((40..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
                 .then_some(())
                 .ok_or(REFUSED)
         }

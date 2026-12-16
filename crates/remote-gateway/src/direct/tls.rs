@@ -2,7 +2,7 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{ALPN, Shared, TICKET};
+use super::{ALPN, Shared, TICKET, lock};
 
 /// TLS 1.3 with the one certificate, given only to a handshake naming an open ticket, which it uses up.
 pub(super) fn server(
@@ -59,10 +59,7 @@ impl rustls::server::ResolvesServerCert for Tickets {
         &self,
         hello: rustls::server::ClientHello<'_>,
     ) -> Option<Arc<rustls::sign::CertifiedKey>> {
-        let at = self
-            .shared
-            .lock()
-            .unwrap()
+        let at = lock(&self.shared)
             .tickets
             .remove(ticket_of(hello.server_name()?)?)?;
         (at.elapsed() < TICKET).then(|| self.ck.clone())

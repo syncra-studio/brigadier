@@ -340,6 +340,7 @@ impl Index {
             let waits = |m: &&Value| crate::peers::held::kept(&self.data, m);
             row["arriving"] = json!(e.held.1.iter().filter(waits).collect::<Vec<_>>());
             row["labels"] = e.marks.labels.clone(); // its labels [D3101, D3103]
+            row["prWatch"] = e.marks.pr_watch.clone(); // what its PRs wake it for [D1027]
             row["archiveFailed"] = e.marks.archive_failed.clone(); // its archive's failure, for a toast [D32]
             row["plan"] = f.fold.plan.shown(); // its agent's to-do list and what it finished, the summary card's Plan [D144]
             row["woke"] = json!(fold::woke(&f.fold)); // woke itself after a Stop or Pause: stopped again [D95]

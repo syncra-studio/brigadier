@@ -2,6 +2,7 @@
 //! `DnsServiceRegister`, Windows 10 1809 on), under its name, while the gateway runs. A changed TXT
 //! is registered again. `announced` says whether Windows confirmed the last registration.
 
+use super::super::lock;
 use std::ffi::c_void;
 use std::io;
 use std::ptr::{null, null_mut};
@@ -166,13 +167,13 @@ fn stop(live: Live) {
     while due > 0 && live.answers.recv_timeout(WAIT).is_ok() {
         due -= 1;
     }
-    LATE.lock().unwrap().push((live, due));
+    lock(&LATE).push((live, due));
     reap();
 }
 
 /// Frees each withdrawal whose answers have all come now; the daemon's pass calls it too.
 pub(in super::super) fn reap() {
-    let mut late = LATE.lock().unwrap();
+    let mut late = lock(&LATE);
     for (live, due) in late.iter_mut() {
         while *due > 0 && live.answers.try_recv().is_ok() {
             *due -= 1;

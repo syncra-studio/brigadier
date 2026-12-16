@@ -190,7 +190,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   if (userComposing()) return { error: COMPOSING };
   const release = guardFocus(element, () => focusPage(null));
   try {
-    const typed = await script(guest, { kind: "insert", target: op.target, text: op.text, page: wait.page });
+    const typed = await script(guest, { kind: "insert", target: op.target, text: op.text, page: wait.page, allowPassword: op.allowPassword });
     return typed && "error" in typed || op.submit !== true ? typed : await agent({ call: "enter", guest });
   } finally {
     release();
@@ -229,7 +229,7 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
   }
 }
 
-/** A key, once the page's script has looked at where it goes: never a password field, and a sensitive Enter asks first. */
+/** A key, once the page's script has looked at where it goes: a password field only at Auto and Full, and a sensitive Enter asks first. */
 async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
   const { guest, element } = agentPage(id);
   const looked = await ready(id, op, wait);
@@ -240,7 +240,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
   show(id, op, looked);
   const release = guardFocus(element, () => focusPage(null));
   try {
-    return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers });
+    return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers, allowPassword: op.allowPassword === true });
   } finally {
     release();
   }

@@ -26,6 +26,10 @@ export const SPRINGS = {
   count: [0.4, 0.6],
   /** A row's Pin or Archive pressed (Arc's close button). */
   action: [0.3, 0.6],
+  /** A folder's drawer pulled open: a touch of give as it lands. */
+  drawer: [0.34, 0.86],
+  /** A folder's drawer tucked shut. */
+  tuck: [0.28, 0.94],
 } as const satisfies Record<string, Spring>;
 
 /**
@@ -76,10 +80,10 @@ export function press(el: HTMLElement, how: Spring) {
 
 /** A timed curve for an element's `animate`; none with reduced motion. */
 const curve = (duration: number, easing: string) => ({ easing, duration: still.matches ? 0 : duration });
-/** A folder opening, closing, or closing on the open chat, as a drawer (Arc's, from the owner's recording). */
+/** A folder opening or closing as a spring drawer, or closing on the open chat (Arc's, from the owner's recording). */
 export const FOLDER = {
-  open: () => curve(200, "cubic-bezier(0, 0, 0.58, 1)"),
-  close: () => curve(242, "cubic-bezier(0.25, 0.1, 0.25, 1)"),
+  open: () => spring(SPRINGS.drawer),
+  close: () => spring(SPRINGS.tuck),
   closeOnOpenChat: () => curve(108, "cubic-bezier(0.27, 0.31, 0.31, 0.95)"),
 };
 /** A row moving to its place, coming in or going (Arc's, from the owner's recording). */
@@ -87,8 +91,13 @@ export const rowMove = () => curve(120, "cubic-bezier(0, 0, 0.58, 1)");
 
 /** How far a folder's rows slide out from under it, and a row coming into one. */
 const SLIDE = 8;
-/** The folders folding now, or fitting what came or went (`fit`), by their box (live.tsx's Drawer): its height's animation, then its list's. */
-const folding = new Map<HTMLElement, { to: "open" | "shut" | "fit"; moves: [Animation, Animation?] }>();
+/** A folder's rows out from under it one after another, `STEP` ms apart, the first `MOST` of them; the rest with the last. */
+const STEP = 20;
+const MOST = 8;
+const TUCKED = { translate: `0px ${-SLIDE}px`, opacity: "0", scale: "0.96" };
+const OUT = { translate: "0px 0px", opacity: "1", scale: "1" };
+/** The folders folding now, or fitting what came or went (`fit`), by their box (live.tsx's Drawer): its height's animation first, then its list's or its rows'. */
+const folding = new Map<HTMLElement, { to: "open" | "shut" | "fit"; moves: Animation[] }>();
 /** How far each fold since the last `glide` takes what's below it; the fold itself moves that. */
 const shifts = new Map<HTMLElement, number>();
 
@@ -109,24 +118,52 @@ export function fold(box: HTMLElement, open: boolean, rest: string | null, shut:
   const full = list.offsetHeight;
   // With the hair over it.
   const small = row ? row.offsetHeight + 1 : 0;
+  // Its rows cascade out from under it and tuck back, but not round the chat that stays.
+  const rows = row ? [] : [...list.querySelectorAll<HTMLElement>(":scope > ul > li")];
   const under = { translate: `0px ${row ? list.getBoundingClientRect().top + 1 - row.getBoundingClientRect().top : -SLIDE}px`, opacity: row ? "1" : "0" };
   const out = { translate: "0px 0px", opacity: "1" };
   const look = getComputedStyle(list);
-  const was = folding.has(box) ? { height: box.getBoundingClientRect().height, translate: look.translate, opacity: look.opacity } : open ? { height: small, ...under } : { height: full, ...out };
+  const turning = folding.has(box);
+  const was = turning ? { height: box.getBoundingClientRect().height, translate: look.translate, opacity: look.opacity } : open ? { height: small, ...under } : { height: full, ...out };
+  // Turned mid-way, each row goes on from where it is.
+  const at = rows.map((each) => (turning ? (({ translate, opacity, scale }) => ({ translate, opacity, scale }))(getComputedStyle(each)) : open ? TUCKED : OUT));
   settle(box);
   shifts.set(box, (shifts.get(box) ?? 0) + (open ? full - small : small - full));
   if (!motion.duration) return open ? undefined : shut();
   const how = { ...motion, fill: open ? "none" : "forwards" } as const;
   const { height, ...from } = was;
   const grow = box.animate([{ height: `${height}px`, overflow: "clip" }, { height: `${open ? full : small}px`, overflow: "clip" }], how);
-  folding.set(box, { to: open ? "open" : "shut", moves: [grow, list.animate([from, open ? out : under], how)] });
+  const lead = Math.min(rows.length, MOST) - 1;
+  // Out top first, back bottom first; each lands as the drawer does, so its end never cuts one short.
+  const cascade = rows.map((each, i) => {
+    const delay = turning ? 0 : Math.max(0, open ? Math.min(i, lead) : lead - i) * STEP;
+    return each.animate([at[i]!, open ? OUT : TUCKED], { easing: motion.easing, delay, duration: Math.max(motion.duration - delay, 1), fill: open ? "backwards" : "forwards" });
+  });
+  // Its list moves as one where its rows don't, or turned mid-way, back from where it was.
+  const whole = !rows.length || turning ? [list.animate([from, open || rows.length ? out : under], how)] : [];
+  folding.set(box, { to: open ? "open" : "shut", moves: [grow, ...cascade, ...whole] });
   grow.onfinish = () => (open ? settle(box) : shut());
+}
+
+/** Each open folder's rows and where they sit in its box, so one that goes fades where it was. */
+const placed = new WeakMap<HTMLElement, [HTMLElement, DOMRect][]>();
+
+/** Notes where `box`'s rows sit now, for `fit`. */
+export function place(box: HTMLElement) {
+  const at = box.getBoundingClientRect();
+  const rows = [...box.querySelectorAll<HTMLElement>(":scope > * > ul > li")];
+  placed.set(box, rows.map((row) => [row, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
 }
 
 /** An open folder's rows came or went: `box` eases from `was` tall to its height now, what's below moving with it. */
 export function fit(box: HTMLElement, was: number) {
   const full = (box.firstElementChild as HTMLElement).offsetHeight;
   const motion = rowMove();
+  const at = box.getBoundingClientRect();
+  // Only rows you can see fade: not in another space's slide or a hidden column, nor scrolled out of its list.
+  const view = !box.closest("[inert]") && box.closest("[data-space-list]")?.getBoundingClientRect();
+  for (const [row, where] of placed.get(box) ?? [])
+    if (!row.isConnected && view && at.y + where.bottom > view.top && at.y + where.top < view.bottom) float(row, new DOMRect(at.x + where.x, at.y + where.y, where.width, where.height), [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }], spring(SPRINGS.tuck));
   if (full === was || !motion.duration) return;
   const from = folding.has(box) ? box.getBoundingClientRect().height : was;
   settle(box);

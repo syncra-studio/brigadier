@@ -25,7 +25,7 @@ function standing(pr: PullRequest): { words: string; tint: string } {
     merged: "Merged", closed: "Closed", draft: "Draft", ready: "Ready to merge", review_needed: "Waiting for review",
     checks_failed: failed === 1 ? "1 check failing" : `${failed} checks failing`, checks_running: "Checks running",
     changes_requested: `Changes requested${pr.blockers?.changesBy.length ? ` by ${pr.blockers.changesBy.join(", ")}` : ""}`,
-    conflicts: "Has conflicts",
+    conflicts: "Has conflicts", behind: "Behind its base",
   };
   const tint = pr.status === "merged" ? colorOf("pr-purple") : pr.status === "ready" ? color.success : ["checks_failed", "conflicts", "changes_requested", "closed"].includes(pr.status) ? color.destructive : color.mutedForeground;
   return { words: words[pr.status] ?? pr.status, tint };

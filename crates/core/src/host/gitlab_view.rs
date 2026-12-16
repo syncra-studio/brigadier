@@ -1,6 +1,9 @@
 //! GitLab (`glab`) MR detail view [D1030].
 
-use super::gitlab::{fetch_checks, gl_state, gl_view_state, glab_json, row_from_gl, viewer};
+use super::gitlab::{
+    fetch_checks, gl_merge_state, gl_state, gl_view_state, glab_json, row_from_gl, viewer,
+};
+use super::row::{Facts, status};
 use super::view::{keep, kept_path, now_ms};
 use super::{GH_SECS, Pr, Repo};
 use crate::adapters::{encode, iso_ms};
@@ -298,13 +301,16 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     let failed = checks.iter().filter(|c| c["state"] == "failed").count();
     let running = checks.iter().filter(|c| c["state"] == "running").count();
     let conflicts = mr["has_conflicts"] == true;
-    let status = match state {
-        "merged" | "closed" | "draft" => state,
-        _ if failed > 0 => "checks_failed",
-        _ if running > 0 => "checks_running",
-        _ if conflicts => "conflicts",
-        _ => "ready",
+    let merge_state = gl_merge_state(&mr);
+    let facts = Facts {
+        failed: Some(failed),
+        running: Some(running),
+        cancelled: None,
+        conflicts,
+        changes: false,
+        behind: merge_state == Some("behind"),
     };
+    let status = status(state, &facts, false);
     let blocked = failed > 0 || conflicts;
     let mine = other.is_none() && !pr.branch.is_empty() && branch == pr.branch;
     if mine && matches!(state, "open" | "draft") {
@@ -355,15 +361,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         "status": status,
         "labels": mr["labels"].as_array().cloned().unwrap_or_default(),
         "blockers": blocked.then(|| json!({"failedChecks": failed, "changesBy": [], "conflicts": conflicts})),
-        "mergeState": match mr["detailed_merge_status"].as_str().map(str::to_ascii_lowercase).as_deref() {
-            Some("mergeable") => Some("clean"),
-            Some("conflict") => Some("dirty"),
-            Some("checking" | "unchecked" | "preparing") => Some("unknown"),
-            Some(_) => Some("blocked"),
-            None if conflicts => Some("dirty"),
-            None if matches!(state, "open" | "draft") => Some("clean"),
-            None => None,
-        },
+        "mergeState": merge_state,
         "head": head_sha,
         "baseSha": base_sha,
         "branch": branch,

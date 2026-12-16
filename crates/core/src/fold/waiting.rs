@@ -38,11 +38,21 @@ impl Fold {
     pub(super) fn turn_ended(&mut self, item: &Value, ts: u64) {
         // An end before its CLI confirmed the open turn's own input is a turn of the CLI's own that
         // took none of ours, as Claude's for a notice at resume: ours waits on [D66; session-design-research D98].
+        // One that failed or said something is ours, its receipt lost or late.
         let acking = |c: &String| self.acking.contains_key(c);
-        if (self.turn.as_ref()).is_some_and(|t| !t.stopping && t.cid.as_ref().is_some_and(acking)) {
+        let ok = item["ok"].as_bool().unwrap_or(true);
+        let notice = |t: &Turn| ok && !t.stopping && !t.said && t.delivered.is_none();
+        if (self.turn.as_ref()).is_some_and(|t| notice(t) && t.cid.as_ref().is_some_and(acking)) {
             return;
         }
-        let ok = item["ok"].as_bool().unwrap_or(true);
+        // Answered, so taken in: nothing is left to recover. Counted from when it was sent.
+        if let Some(t) = self.turn.as_mut().filter(|t| t.said)
+            && t.cid
+                .as_ref()
+                .is_some_and(|c| self.acking.remove(c).is_some())
+        {
+            t.delivered.get_or_insert(t.ts);
+        }
         let stopped = self.turn.as_ref().filter(|t| t.stopping);
         let outcome = match () {
             _ if stopped.is_some() => "stopped",

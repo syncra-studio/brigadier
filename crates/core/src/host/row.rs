@@ -41,6 +41,68 @@ fn bucket(state: &Value) -> &'static str {
     }
 }
 
+/// What a PR's health is told from, whichever host it is on.
+pub(super) struct Facts {
+    /// Its checks in each bucket, None when they weren't read.
+    pub(super) failed: Option<usize>,
+    pub(super) running: Option<usize>,
+    pub(super) cancelled: Option<usize>,
+    pub(super) conflicts: bool,
+    pub(super) changes: bool,
+    pub(super) behind: bool,
+}
+
+/// The one thing to say of a PR: what its author must fix comes before what only takes waiting.
+pub(super) fn health(pr: &Facts) -> &'static str {
+    let some = |n: Option<usize>| n.is_some_and(|n| n > 0);
+    match () {
+        _ if some(pr.failed) => "failed",
+        _ if pr.conflicts => "conflicts",
+        _ if pr.changes => "changes",
+        _ if some(pr.running) => "running",
+        _ if pr.behind => "behind",
+        _ if some(pr.cancelled) => "cancelled",
+        _ if pr.failed.is_none() => "unknown",
+        _ => "ready",
+    }
+}
+
+/// An open PR's status on its own page, in `health`'s order; any other state is its own.
+pub(super) fn status<'a>(state: &'a str, pr: &Facts, review_needed: bool) -> &'a str {
+    if matches!(state, "merged" | "closed" | "draft") {
+        return state;
+    }
+    match health(pr) {
+        "failed" => "checks_failed",
+        "conflicts" => "conflicts",
+        "changes" => "changes_requested",
+        "running" => "checks_running",
+        "behind" => "behind",
+        _ if review_needed => "review_needed",
+        _ => "ready",
+    }
+}
+
+/// GitHub says a conflict in either of two fields, and one can lag behind the other.
+pub(super) fn conflicting(pr: &Value) -> bool {
+    pr["mergeable"] == "CONFLICTING" || pr["mergeStateStatus"] == "DIRTY"
+}
+
+/// A PR's review threads still to answer, or None where the read didn't ask.
+pub(super) fn open_threads(pr: &Value) -> Option<usize> {
+    let threads = pr["openThreads"]["nodes"].as_array()?;
+    let open = |t: &&Value| t["isResolved"] == false && t["isOutdated"] != true;
+    Some(threads.iter().filter(open).count())
+}
+
+/// Each failed check's name and its page on the host.
+pub(super) fn failed_items(checks: &[Value]) -> Vec<Value> {
+    (checks.iter())
+        .filter(|c| c["bucket"] == "fail")
+        .map(|c| json!({"name": c["name"], "url": c["link"].as_str().or(c["url"].as_str())}))
+        .collect()
+}
+
 /// A PR's row as `prs.json` keeps it; an open one's checks counted, a closed one's not asked.
 pub(super) fn row(pr: &Value) -> Value {
     let checks = (pr["state"] == "OPEN").then(|| checks_of(pr));
@@ -48,25 +110,23 @@ pub(super) fn row(pr: &Value) -> Value {
     let count =
         |bucket: &str| checks.map(|checks| checks.iter().filter(|c| c["bucket"] == bucket).count());
     let (failed, running) = (count("fail"), count("pending"));
-    let health = if failed.is_some_and(|n| n > 0) {
-        "failed"
-    } else if pr["mergeable"] == "CONFLICTING" {
-        "conflicts"
-    } else if pr["reviewDecision"] == "CHANGES_REQUESTED" {
-        "changes"
-    } else if running.is_some_and(|n| n > 0) {
-        "running"
-    } else if count("cancel").is_some_and(|n| n > 0) {
-        "cancelled"
-    } else if checks.is_none() {
-        "unknown"
-    } else {
-        "ready"
-    };
+    let open = pr["state"] == "OPEN";
+    let state = (pr["mergeStateStatus"].as_str().filter(|_| open)).map(str::to_lowercase);
+    let health = health(&Facts {
+        failed,
+        running,
+        cancelled: count("cancel"),
+        conflicts: conflicting(pr),
+        changes: pr["reviewDecision"] == "CHANGES_REQUESTED",
+        behind: state.as_deref() == Some("behind"),
+    });
     json!({"number": pr["number"], "title": pr["title"], "url": pr["url"],
         "state": pr["state"].as_str().map(str::to_lowercase), "health": health,
         "head": pr["headRefOid"], "branch": pr["headRefName"], "mergeCommit": pr["mergeCommit"]["oid"], "base": pr["baseRefName"],
-        "failed": failed, "running": running, "mergedAt": pr["mergedAt"], "draft": pr["isDraft"],
+        "failed": failed, "running": running, "mergedAt": pr["mergedAt"],
+        "mergedAtMs": pr["mergedAt"].as_str().and_then(iso_ms), "mergeState": state,
+        "unresolved": open_threads(pr), "failedCheckItems": checks.map(failed_items),
+        "reviewRequested": open && pr["asked"]["totalCount"].as_u64().is_some_and(|n| n > 0), "draft": pr["isDraft"],
         "updatedAtMs": pr["updatedAt"].as_str().and_then(iso_ms),
         "failedChecks": checks.map(|c| c.iter().filter(|c| c["bucket"] == "fail").map(|c| c["name"].clone()).collect::<Vec<_>>()), "passed": count("pass"),
         "cancelled": count("cancel"), "skipped": count("skipping"),

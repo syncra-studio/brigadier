@@ -12,7 +12,7 @@ use hpke::kdf::HkdfSha256;
 use hpke::kem::X25519HkdfSha256;
 use hpke::{Deserializable, Kem, OpModeS, Serializable};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -29,8 +29,10 @@ pub(super) struct Push {
     seen: Option<HashMap<String, String>>,
     /// The push sender's last answer, for `remote status`.
     last: Option<Value>,
-    /// FIFO metadata for in-flight pushes `(token, is_activity)` so 410/400/200 answers prune/settle cleanly.
-    in_flight: VecDeque<(String, bool)>,
+    /// Pushes not answered yet, `(token, is_activity)` by number, so an answer settles only its own
+    /// token. Numbers only grow, across gateways too: a late answer finds nothing.
+    pub(super) in_flight: BTreeMap<u64, (String, bool)>,
+    next_seq: u64,
 }
 
 pub(super) fn on(data: &Path) -> bool {
@@ -269,11 +271,15 @@ pub(super) fn send_to_relay(
     let text = payload.to_string();
     match relay::push_url(data, &sender, text.as_bytes()) {
         Ok(url) => {
-            if s.push.in_flight.len() >= 128 {
-                s.push.in_flight.pop_front();
+            let seq = s.push.next_seq;
+            s.push.next_seq += 1;
+            let frame = format!("{seq}\n{url}\n{text}");
+            if gateway::send(s, 0, gateway::PUSH, frame.as_bytes()) {
+                if s.push.in_flight.len() >= 128 {
+                    s.push.in_flight.pop_first();
+                }
+                s.push.in_flight.insert(seq, (token, is_activity));
             }
-            s.push.in_flight.push_back((token, is_activity));
-            gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes());
         }
         Err(e) => eprintln!("brigadierd: push: the relay key: {e}"),
     }
@@ -309,21 +315,32 @@ fn away() -> bool {
     said || super::power::idle().is_none_or(|s| s >= AWAY_S)
 }
 
-/// The gateway's answer for one push: the sender's `{"t":"pushed","status"}`, or `code` when its
-/// socket closed first (0: unreachable).
+/// Whether the answer says the token itself is dead: a bare 400 is about the push, not the token.
+pub(super) fn gone(answer: &Value) -> bool {
+    let reason = answer["reason"].as_str();
+    answer["status"] == 410
+        || (answer["status"] == 400
+            && matches!(reason, Some("BadDeviceToken" | "DeviceTokenNotForTopic")))
+}
+
+/// The gateway's answer for one push, after its number and a newline: the sender's
+/// `{"t":"pushed","status"}`, or `code` when its socket closed first (0: unreachable).
 pub(super) fn answer(s: &mut State, bytes: &[u8]) {
-    let meta = s.push.in_flight.pop_front();
-    let Ok(answer) = serde_json::from_slice::<Value>(bytes) else {
+    let text = String::from_utf8_lossy(bytes);
+    let Some((seq, answer)) = text.split_once('\n') else {
         return;
     };
-    let status = answer["status"].as_u64().unwrap_or(0);
-    if status != 200 {
+    let meta = (seq.parse().ok()).and_then(|seq: u64| s.push.in_flight.remove(&seq));
+    let Ok(answer) = serde_json::from_str::<Value>(answer) else {
+        return;
+    };
+    if answer["status"] != 200 {
         eprintln!("brigadierd: push: {answer}");
     }
     if let Some((token, is_activity)) = meta {
         if is_activity {
-            super::activity::on_answer(s, &token, status);
-        } else if (status == 410 || status == 400)
+            super::activity::on_answer(s, &token, &answer);
+        } else if gone(&answer)
             && !s.data.as_os_str().is_empty()
             && let Ok(mut all) = devices::list(&s.data)
         {

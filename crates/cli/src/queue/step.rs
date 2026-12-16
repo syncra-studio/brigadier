@@ -30,34 +30,20 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     ) else {
         return Ok(());
     };
+    if read(dir)?.ready(priority).is_empty() {
+        return Ok(());
+    }
     let spec = core::load(data, id)?;
     if picks_next(&spec) {
         return Ok(());
     }
     let now = log::now_ms();
     // Claimed under the queue's lock and kept on disk: an Edit or Delete after this is refused.
-    // A `/` command waits for the turn's end [D60].
     let rows: Vec<Item> = change(dir, |q| {
-        if q.paused || q.stopping {
-            return Ok(vec![]);
-        }
-        // A `!` command, running or waiting, holds what's after it, as does a `/` command. So does
-        // a widget action for an agent's own inbox, which would take it in unchecked: it goes once
-        // the turn ends, checked against the widget then.
-        if !q.running.is_empty() {
-            return Ok(vec![]);
-        }
-        let widget = |i: &Item| priority == "queue" && i.parts["a2ui"].is_object();
-        let holds = |i: &Item| {
-            i.shell.is_some() || i.command.is_some() || i.text.starts_with('/') || widget(i)
-        };
-        let waits = |i: &Item| i.own() && i.error.is_none() && i.handed.is_none();
-        Ok((q.items.iter_mut())
-            .take_while(|i| !holds(i))
-            .filter(|i| waits(i))
-            .map(|i| {
-                i.handed = Some(now);
-                i.clone()
+        Ok((q.ready(priority).into_iter())
+            .map(|at| {
+                q.items[at].handed = Some(now);
+                q.items[at].clone()
             })
             .collect())
     })?;
@@ -111,6 +97,29 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
         held(&path, from, &sent);
     }
     Ok(())
+}
+
+impl Queue {
+    /// The places of the rows that may be handed over now with `priority` (`hand`). A `/` command
+    /// waits for the turn's end [D60].
+    pub(super) fn ready(&self, priority: &str) -> Vec<usize> {
+        // A `!` command, running or waiting, holds what's after it, as does a `/` command. So does
+        // a widget action for an agent's own inbox, which would take it in unchecked: it goes once
+        // the turn ends, checked against the widget then.
+        if self.paused || self.stopping || !self.running.is_empty() {
+            return vec![];
+        }
+        let widget = |i: &Item| priority == "queue" && i.parts["a2ui"].is_object();
+        let holds = |i: &Item| {
+            i.shell.is_some() || i.command.is_some() || i.text.starts_with('/') || widget(i)
+        };
+        let waits = |i: &Item| i.own() && i.error.is_none() && i.handed.is_none();
+        (self.items.iter().enumerate())
+            .take_while(|(_, i)| !holds(i))
+            .filter(|(_, i)| waits(i))
+            .map(|(at, _)| at)
+            .collect()
+    }
 }
 
 /// Another agent or login picked, or a model the child wasn't given, while the turn runs: what

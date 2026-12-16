@@ -7,7 +7,7 @@
 
 use super::allow::{self, Checked};
 use super::fresh;
-use super::{HOST, STATE, link};
+use super::{HOST, STATE, link, lock};
 use brigadier_frames::wire;
 use serde_json::Value;
 use std::io::{self, Write};
@@ -88,7 +88,7 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
         let Ok(mut frame) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         let data = s.data.clone();
         let signed = super::terminal::signed_in(&s, s.streams.get(&id));
         let Some(stream) = s.streams.get_mut(&id).filter(|st| st.bridge_n() == Some(n)) else {
@@ -117,14 +117,14 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
         };
         if let Some(out) = out {
             // Reserve the writer in Noise nonce order before another reply can be sealed.
-            let mut out = out.lock().unwrap();
+            let mut out = lock(&out);
             drop(s);
             for chunk in sealed {
                 super::gateway::send_out(&mut out, id, super::gateway::DATA, &chunk);
             }
         }
     }
-    let mut s = STATE.lock().unwrap();
+    let mut s = lock(&STATE);
     if s.streams
         .get(&id)
         .is_some_and(|st| st.bridge_n() == Some(n))
@@ -217,7 +217,7 @@ pub(super) fn request(
                 super::powers::log(&data, &device, "attachment", &names.map(String::from));
             }
             answer["re"] = req["id"].as_u64().into();
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             if s.streams
                 .get(&id)
                 .is_some_and(|st| st.bridge_n() == bridge_n)
@@ -313,7 +313,7 @@ pub(super) fn request(
             };
             let mut answer = super::paths::browse(&cx, &req);
             answer["re"] = req["id"].as_u64().into();
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             if s.streams
                 .get(&id)
                 .is_some_and(|st| st.bridge_n() == bridge_n)
@@ -339,7 +339,7 @@ pub(super) fn request(
             };
             let checked = allow::check(&cx, &req);
             let resolved = cx.resolved.take();
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             if s.streams
                 .get(&id)
                 .is_some_and(|st| st.bridge_n() == bridge_n)

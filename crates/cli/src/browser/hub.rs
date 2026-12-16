@@ -261,6 +261,8 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
         Ok(op) => op,
         Err(e) => return e,
     };
+    // The app's renderer gates sign-ins and secrets by the driver's level.
+    op["level"] = level.into();
     if w.action == "open"
         && let Some(sp) = w.values.get("--subprofile").copied()
     {

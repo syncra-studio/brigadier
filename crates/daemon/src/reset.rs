@@ -1,5 +1,6 @@
 //! The daemon's pass for a chat's carry-on at its usage limit's reset [C34, C54].
 
+use super::lock;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -19,7 +20,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
     static ASKED: Mutex<BTreeMap<String, (Value, u64)>> = Mutex::new(BTreeMap::new());
     let again = brigadier_core::reset::waits().1;
     let now = brigadier_frames::log::now_ms();
-    let mut asked = ASKED.lock().unwrap();
+    let mut asked = lock(&ASKED);
     asked.retain(|id, _| rows.contains_key(id));
     let mut due = |id: &String, r: &Value| {
         let limited = r["state"] == "limited";
@@ -40,7 +41,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
         .collect();
     drop(asked);
     for id in due {
-        if !GOING.lock().unwrap().insert(id.clone()) {
+        if !lock(&GOING).insert(id.clone()) {
             continue;
         }
         let (data, id) = (data.to_path_buf(), id.clone());
@@ -60,7 +61,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
             if failed {
                 thread::sleep(Duration::from_secs(60));
             }
-            GOING.lock().unwrap().remove(&id);
+            lock(&GOING).remove(&id);
         });
     }
 }

@@ -1,6 +1,8 @@
 //! GitLab (`glab`) MR search, project users, MR stack, default branch, and `.gitattributes` [D1030].
 
-use super::gitlab::{gl_draft, gl_state, gl_view_state, glab_api, glab_json, viewer};
+use super::gitlab::{
+    gl_draft, gl_merge_state, gl_state, gl_view_state, glab_api, glab_json, viewer,
+};
 use super::query::{self, RepoFilter, Role, State};
 use super::view::{kept_view, parse_gitattributes};
 use super::{GH_SECS, Pr, Repo, err};
@@ -23,6 +25,7 @@ fn search_node(mr: &Value) -> Value {
         "running" | "pending" | "created" => "PENDING",
         _ => "PENDING",
     });
+    let merge_state = gl_merge_state(mr);
     json!({
         "number": mr["iid"],
         "url": mr["web_url"],
@@ -33,6 +36,13 @@ fn search_node(mr: &Value) -> Value {
         "baseRefName": mr["target_branch"],
         "createdAt": mr["created_at"],
         "updatedAt": mr["updated_at"],
+        "mergedAt": mr["merged_at"],
+        "mergeable": match merge_state {
+            Some("dirty") => Some("CONFLICTING"),
+            Some("unknown") | None => None,
+            Some(_) => Some("MERGEABLE"),
+        },
+        "mergeStateStatus": merge_state,
         "additions": null,
         "deletions": null,
         "author": {"login": mr["author"]["username"]},

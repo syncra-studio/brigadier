@@ -29,6 +29,8 @@ pub struct Lid {}
 impl Lid {
     pub fn set(&mut self, _data: &Path, _want: bool) {}
 
+    pub fn shutdown(&mut self, _data: &Path) {}
+
     pub fn shown(&self, _data: &Path) -> Value {
         json!({"held": false, "warned": null, "slept": null})
     }

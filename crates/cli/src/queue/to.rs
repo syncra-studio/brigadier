@@ -9,9 +9,10 @@ use crate::{control, owner};
 use brigadier_core::{self as core, fold};
 use brigadier_frames::{procs, take_lock};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
+use std::sync::Mutex;
 use std::thread;
 
 /// `--to <wid>` must be one of `id`'s own workers.
@@ -119,6 +120,7 @@ pub fn held(data: &Path, pid: &str, wid: &str) -> io::Result<()> {
 /// The daemon's pass: a session whose queue holds a message for a worker now between turns gives
 /// it, off the daemon's loop.
 pub(super) fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
+    static GIVING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let ready = |w: &Value| {
         w["queue"].is_null()
             && w["worker"]["kind"] != "paused"
@@ -136,8 +138,12 @@ pub(super) fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         if !items.into_iter().any(waits) {
             continue;
         }
+        let Some(going) = control::enter(&GIVING, id.clone()) else {
+            continue;
+        };
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
+            let _going = going;
             if let Err(e) = give_firsts(&data, &id) {
                 eprintln!("brigadierd: queue {id}: {e}");
             }
