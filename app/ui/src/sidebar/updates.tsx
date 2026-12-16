@@ -14,7 +14,7 @@ import { BrigadierMark } from "../onboarding/mark";
 import { type Agent, type AppUpdate, checkAll, lastAgentCheckAt, store, useAgents } from "../onboarding/api";
 import { runFailure, useAgentSetup } from "../onboarding/agents";
 import { versionText } from "../accounts/parts";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 
 /*
  * The update pill at the Library strip's foot [D57]: one, whatever kinds of update
@@ -319,7 +319,7 @@ let repeatTimer: number | undefined;
 
 /** The foot's one update pill, there only while something has a newer version: an outlined chip of what it does and the marks, standing up in the Library strip. */
 export function UpdatesRow() {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   const { list } = useAgents();
   const setup = useAgentSetup(list, online);
   // Beside the Library strip's foot, as the old strip's [D56].

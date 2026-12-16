@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "./components/button";
-import { useDaemon } from "./daemon";
+import { useDaemonStatus } from "./daemon";
 import { ArrowRotateCw, Check, Copy } from "./icons";
 import { useProfile } from "./onboarding/api";
 import { INTRO_DROP, INTRO_T } from "./onboarding/intro-canvas";
@@ -45,7 +45,7 @@ const SLOW_MS = 3000;
  * once why it can't start, a refusal or a failed read, with Try again and Copy details, its mark still [D12].
  */
 export function Splash() {
-  const { daemon, refused, stuck } = useDaemon();
+  const { daemon, refused, stuck } = useDaemonStatus();
   const { error } = useProfile();
   const failed = refused ?? error;
   const [slow, setSlow] = useState(false);

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
-import type { Session } from "./item";
-import { cameUnder, lineMaker, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import type { Item, Session } from "./item";
+import { cameUnder, lastHeld, lineMaker, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
@@ -69,6 +69,13 @@ function cacheOf(id: string | undefined, data: readonly { id: string }[]): Cache
   return known && [data.map((line) => known.by.get(line.id) ?? -1), known.estimate];
 }
 
+/** Whether `now` is `was` with only its last item's words moved on, as every token of a reply leaves it. */
+function sameEnds(was: readonly Item[], now: readonly Item[]): boolean {
+  const [a, b] = [was.at(-1), now.at(-1)];
+  if (!a || !b || was.length !== now.length || was[0] !== now[0] || a.id !== b.id || a.kind !== b.kind) return false;
+  return a.kind !== "message" || b.kind !== "message" || (a.role === b.role && a.origin === b.origin && a.sentAt === b.sentAt);
+}
+
 /** The space itself: an empty svg as tall as it, since our code sets no inline styles (D68). */
 function Spacer({ space }: { space: Space }) {
   const height = space.use();
@@ -99,7 +106,15 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Under an island find went to, the newest rows load as the view gets there.
   const after = session?.after ?? null;
   const lines = useMemo(lineMaker, []);
-  const dated = useMemo(() => datedMessages(items ?? []), [items]);
+  // A streaming reply changes no date: the last answer stays while the rows' ends are the same messages.
+  const lastDated = useRef<{ items: readonly Item[]; dated: ReturnType<typeof datedMessages> }>(undefined);
+  const dated = useMemo(() => {
+    const now = items ?? [];
+    const was = lastDated.current;
+    const dated = was && sameEnds(was.items, now) ? was.dated : datedMessages(now);
+    lastDated.current = { items: now, dated };
+    return dated;
+  }, [items]);
   const threadRows = useMemo(() => (items ? lines(items, turns, work, open) : []), [lines, items, turns, work, open]);
   const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
@@ -129,6 +144,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     redraw();
   }, []);
   useLayoutEffect(() => {
+    if (!above && !held.current && drawn.current === rows) return void (ripe.current = null);
     drawn.current = rows;
     held.current = rows === all ? null : frozen;
     if (above && !shift) {
@@ -151,7 +167,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     scrolled.current = 0;
     clearTimeout(wait.current);
     wait.current = setTimeout(() => scrolled.current || letGo(), 200);
-  });
+  }, [rows, all, frozen, above, shift, letGo]);
   const hasFooter = footer !== undefined && footer !== null && footer !== false;
   const data = rows;
   const drawnData = useRef(data);
@@ -329,8 +345,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // New rows: placed, followed or taken from the space before the paint.
   useLayoutEffect(() => {
     if (phase === "idle" && after === null && drawnData.current !== data) {
-      const had = new Set(drawnData.current.map((line) => line.id));
-      const last = data.findLastIndex((line) => had.has(line.id));
+      const last = lastHeld(drawnData.current, data);
       const came = last < 0 ? undefined : data[last + 1];
       if (came) follow.arrive(came.id);
     }

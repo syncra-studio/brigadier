@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { showToast } from "../components/toast";
-import { useDaemon, type Project, type Row } from "../daemon";
+import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { nextProjectTint } from "../projects/adding";
 import { ALL, setSpaceHere, spaceHere } from "./here";
@@ -58,7 +58,8 @@ export type Spaces = {
 };
 
 export function useSpaces(): Spaces {
-  const { spaces, inbox: look = INBOX, folders, projects } = useDaemon();
+  const { spaces, inbox: look = INBOX, folders } = useDaemonSpaces();
+  const projects = useDaemonProjects();
   const pending = changes.use();
   return useMemo(() => {
     let list = spaces?.length ? spaces : ONE;

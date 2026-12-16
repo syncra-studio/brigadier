@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
-import { type Row, threadSource, useDaemon, useRow } from "../daemon";
+import { type Row, threadSource, useDaemonProjects, useDaemonStatus, useRow } from "../daemon";
 import { useStart } from "../home/start";
 import { isNotePicture } from "../mockup/notes";
 import { BackgroundCard } from "../panel/background";
@@ -41,7 +41,7 @@ export function PlanCard({ owner }: { owner: string }) {
 /** `owner`'s checkout as the card's Changes row shows it, and what its branch menu acts with: the card's and the
  *  sidebar's top pill's. */
 export function useCardBranch(owner: string) {
-  const { projects } = useDaemon();
+  const projects = useDaemonProjects();
   const row = useRow(owner);
   const { data, ops } = useSource(owner);
   // A start's own project until Rust's row, so the card's title is there from its first frame.
@@ -69,7 +69,7 @@ const sentFiles = new Map<string, CardFile[]>();
 /** The chat with its summary and plan cards beside or over it: every session's, the summary in no project with no
  *  changes nor PRs. */
 export function SummarySlot({ owner, children }: { owner: string; children: ReactNode }) {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const { row, data: shown, ops, projectId, project, folderChat, kept, prs } = useCardBranch(owner);
   const has = useHasSummary(owner);
   const loose = projectId === null;
