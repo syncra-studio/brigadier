@@ -7,7 +7,7 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects, useRows } from "../daemon";
-import { Chat, FolderPlus, PauseCircle, PlayCircle, Plus, Warning } from "../icons";
+import { Chat, FolderPlus, PauseCircle, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
 import { Clock } from "../icons/source";
 import { HoverCard } from "../pull-requests/hover-card";
 import { newSchedule, openScheduled } from "../scheduled/route";
@@ -15,7 +15,7 @@ import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { placeOf } from "./drop";
 import { ALL } from "./here";
 import { AutoFolder, closedIn, FromSpace, openChat, QuietLine, WaitsMark } from "./live-parts";
-import { SidebarMark, stepIn } from "./row";
+import { stepIn } from "./row";
 import { newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { rankSchedules, type ScheduleStand } from "../../../shared/live-folders";
@@ -37,7 +37,7 @@ const nextWords = (schedule: Schedule) => {
 /** How it stands at a glance, the shape beside a row's name. */
 function StandMark({ stand }: { stand: ScheduleStand }) {
   if (stand === "needs") return <WaitsMark />;
-  if (stand === "running") return <SidebarMark mark="working" label="Running" />;
+  if (stand === "running") return <SidebarSpinner role="img" aria-label="Running" className="size-icon-md text-foreground motion-safe:animate-row-spin" />;
   if (stand === "failed") return <Warning aria-label="The last run failed" className="size-icon-md text-destructive" />;
   return <Clock aria-hidden className="text-faint-foreground" />;
 }
