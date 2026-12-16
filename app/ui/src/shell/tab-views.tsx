@@ -1,10 +1,8 @@
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
-import { NavRow } from "../components/nav";
 import { useSessionDevices } from "../device/views";
-import { StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
 import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
@@ -12,14 +10,11 @@ import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
-import { ago } from "../panel/words";
 import { useDaemonProjects, useRow } from "../daemon";
-import { useNoteRun } from "../note/run";
-import { BrowserPins, BrowserRecents, LocalServers, NewTabSearch, useBrowserNewTab } from "../browser/new-tab";
+import { BrowserPins, LocalServers, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
-import { UNTITLED_NOTE } from "../../../shared/notes";
 import { Side, useDevicesExpanded } from "./right-panel";
 import { SummarySlot } from "./summary-card";
 import { Pips } from "../device/places";
@@ -37,56 +32,19 @@ import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, 
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
 
 /**
- * The New tab, under the browser's toolbar, laid out as the browsers' own: one centred column in the page's upper middle, a
- * search box, then the pinned sites' shortcuts; below, quieter, what they lack: live local servers, recent sites and notes
- * [D361, D388, D244, D508].
+ * The New tab, under the browser's toolbar, whose address field has the keyboard and suggests the recent sites: one calm
+ * centred column with the pinned sites' shortcuts, then the session's live local servers [D361, D388, D508].
  */
 function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
   const { data, pinSite, unpinSite } = useBrowserNewTab(owner, tab, active);
   return (
     <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 text-label text-foreground">
-      <div className="mx-auto flex w-full max-w-140 flex-col gap-6 pt-16 pb-10 @new-tab:pt-28">
-        <NewTabSearch />
+      <div className="mx-auto flex w-full max-w-reading flex-col gap-8 pt-12 pb-10 @new-tab:pt-20">
         <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-        <div className="mt-6 flex flex-col gap-6">
-          <LocalServers owner={owner} active={active} onOpen={openUrl} />
-          <BrowserRecents data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-          <NoteList owner={owner} active={active} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
-        </div>
+        <LocalServers owner={owner} active={active} onOpen={openUrl} />
       </div>
     </div>
-  );
-}
-
-/** The project's notes, newest first, as the old New tab's Recents listed pages; read again each time it shows [D244]. */
-function NoteList({ owner, active, onOpen }: { owner: string; active: boolean; onOpen: (note: string) => void }) {
-  const [notes, setNotes] = useState<{ id: string; title: string; at: number }[]>([]);
-  const run = useNoteRun(owner);
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
-    void run(["list"]).then((reply) => live && reply.ok && setNotes(reply.notes.slice(0, 20)));
-    return () => {
-      live = false;
-    };
-  }, [run, active]);
-  if (notes.length === 0) return null;
-  return (
-    <section aria-label="Notes" className="flex flex-col gap-1.5">
-      <h2 className="text-xs font-medium text-muted-foreground">Notes</h2>
-      <ul className="flex flex-col">
-        {notes.map((note) => (
-          <li key={note.id}>
-            <NavRow onClick={() => onOpen(note.id)} className="text-label text-foreground">
-              <StickyNote className="text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{note.title || UNTITLED_NOTE}</span>
-              <span className="shrink-0 text-muted-foreground">{ago(note.at, Date.now())}</span>
-            </NavRow>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

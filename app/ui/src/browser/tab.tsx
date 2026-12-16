@@ -67,7 +67,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   const [focused, setFocused] = useState(false);
   /** The suggestion the arrow keys are on; -1: the field itself. */
   const [highlight, setHighlight] = useState(-1);
-  const [suggesting, setSuggesting] = useState(true);
+  /** Whether the suggestions may show: not on the focus a new tab opens with, which would cover its page, but once clicked or typed in. */
+  const [suggesting, setSuggesting] = useState(false);
   const made = page !== undefined && !page.suspended;
   const initialUrl = tab.target;
   const pause = useAgentPause();
@@ -183,6 +184,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   /** Does what `key` asks of this tab; false when it has nothing to do it on. */
   const onBrowserKey = useEffectEvent((key: BrowserKey): boolean => {
     if (key === "address") {
+      setSuggesting(true);
       field.current?.focus();
       field.current?.select();
       return true;
@@ -261,8 +263,9 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     keyboardToPage();
   };
   const editing = focused || typed !== null;
-  const suggestions = useAddressSuggestions(owner, id, focused ? typed : null);
-  const suggestionsOpen = focused && suggesting && typed !== null && suggestions.length > 0;
+  // The New tab's empty field suggests the recent sites.
+  const suggestions = useAddressSuggestions(owner, id, focused ? (typed ?? (onNavigate ? "" : null)) : null, Boolean(onNavigate));
+  const suggestionsOpen = focused && suggesting && (typed !== null || Boolean(onNavigate)) && suggestions.length > 0;
   const pick = (row: Suggestion) => {
     setHighlight(-1);
     if (row.kind === "tab") {
@@ -335,8 +338,10 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
                   if (document.activeElement === input) input.select();
                 });
               }}
+              onMouseDown={() => setSuggesting(true)}
               onBlur={() => {
                 setFocused(false);
+                setSuggesting(false);
                 setTyped(null);
                 setHighlight(-1);
               }}

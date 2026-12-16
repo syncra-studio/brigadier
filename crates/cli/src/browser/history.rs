@@ -78,14 +78,11 @@ pub(crate) fn import_bookmarks(store: &Store, bookmarks: &[Bookmark]) -> io::Res
     Ok(added)
 }
 
-/// Suggests matching bookmarks and history entries for address-bar typing.
+/// Suggests matching bookmarks and history entries for address-bar typing; nothing typed, the recent sites alone.
 fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
     let sql = io::Error::other;
     let db = &store.db;
     let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return Ok(json!({"ok": true, "bookmarks": [], "history": []}));
-    }
     let like = format!(
         "%{}%",
         trimmed
@@ -102,13 +99,16 @@ fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
         )
         .map_err(sql)?;
     let bookmarks: Vec<Value> = b_stmt
-        .query_map(rusqlite::params![&like, cap], |row| {
-            Ok(json!({
-                "url": row.get::<_, String>(0)?,
-                "title": row.get::<_, String>(1)?,
-                "folder": row.get::<_, String>(2)?,
-            }))
-        })
+        .query_map(
+            rusqlite::params![&like, if trimmed.is_empty() { 0 } else { cap }],
+            |row| {
+                Ok(json!({
+                    "url": row.get::<_, String>(0)?,
+                    "title": row.get::<_, String>(1)?,
+                    "folder": row.get::<_, String>(2)?,
+                }))
+            },
+        )
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(sql)?;
 
