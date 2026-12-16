@@ -101,7 +101,7 @@ export type Conditions = { names: string[]; state: Toggles };
 export type Toggles = { [toggle: string]: boolean | Battery | "light" | "dark" | undefined; battery?: Battery; appearance?: "light" | "dark" };
 type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
-export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
+export type DeviceButton = "home" | "back" | "rotate" | "rotate-left" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
 /** What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`) and the session holding its sticky lease (`lease`). */
 export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
 

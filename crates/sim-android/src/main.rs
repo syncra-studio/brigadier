@@ -403,13 +403,13 @@ async fn handle(req: &Value) -> Result<Value, String> {
         "button" => match req["name"].as_str().unwrap_or("") {
             "home" => key(&e, "GoHome", KeyEventType::Keypress, false).await?,
             "back" => key(&e, "GoBack", KeyEventType::Keypress, false).await?,
-            "rotate" => {
+            name @ ("rotate" | "rotate-left") => {
                 let turns = {
                     let mut t = lock(&e.turns);
-                    *t = (*t + 1) % 4;
+                    *t = (*t + if name == "rotate" { 3 } else { 1 }) % 4;
                     *t
                 };
-                // The device turned a quarter to the left each time, as the emulator's own Rotate.
+                // Counted in quarter turns left: Rotate is a quarter right, as the emulator's ⌘→; rotate-left its ⌘←.
                 let value = pb::ParameterValue {
                     data: vec![0.0, 0.0, 90.0 * turns as f32],
                 };

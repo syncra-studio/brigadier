@@ -20,6 +20,13 @@ export const MAC = window.brigadier ? window.brigadier.platform === "darwin" : /
 export const KEYS = {
   home: "CmdOrCtrl+Shift+H",
   rotate: "CmdOrCtrl+Right",
+  // Simulator's own: Lock, Rotate Left, App Switcher, Shake and the volume.
+  rotateLeft: "CmdOrCtrl+Left",
+  lock: "CmdOrCtrl+L",
+  switcher: "Ctrl+Shift+CmdOrCtrl+H",
+  shake: "Ctrl+CmdOrCtrl+Z",
+  volumeUp: "CmdOrCtrl+Up",
+  volumeDown: "CmdOrCtrl+Down",
   screenshot: "CmdOrCtrl+S",
   record: "CmdOrCtrl+R",
   point: "CmdOrCtrl+Shift+P",

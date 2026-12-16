@@ -396,9 +396,6 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
             data-own-keys
             aria-label={device.name}
             className={`relative h-full w-full touch-none object-contain outline-none${point.pointing ? " pointer-events-none" : ""}`}
-            // While the screen has focus the app menu's keys are the device's: ⌘C copies there, ⌘S saves its screenshot.
-            onFocus={() => window.brigadier?.ignoreMenuKeys(true)}
-            onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
