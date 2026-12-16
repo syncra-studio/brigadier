@@ -19,6 +19,7 @@ use std::thread;
 
 /// What an ask that would wait on the user hears instead.
 const AWAY: &str = "The user is away overnight and can't answer. Decide it yourself by research, and go on without asking.";
+const SCHEDULED: &str = "This is a scheduled run and nobody is at the computer to answer. Decide it yourself by research, and go on without asking.";
 
 const MINUTE: u64 = 60_000;
 /// Proposed: a turn's end is left this long, for what is already on its way to go first.
@@ -271,7 +272,7 @@ fn answer(data: &Path, id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Every allow card of `id`'s still up, denied as `answer` denies one; questions and plans wait.
+/// Every allow card of scheduled run `id`'s still up, denied as `answer` denies one; questions and plans wait.
 fn deny(data: &Path, id: &str) -> io::Result<()> {
     let f = core::fold(&core::session_dir(data, id), true)?.fold;
     let Some(turn) = f.turn.as_ref() else {
@@ -280,7 +281,7 @@ fn deny(data: &Path, id: &str) -> io::Result<()> {
     let cards = (turn.asks.iter())
         .filter(|(_, r)| r["to"].is_null() && !r["items"].is_array() && r["action"] != "plan");
     for (request, _) in cards {
-        control::answer_as(data, id, request, "deny", Some(AWAY), "overnight")?;
+        control::answer_as(data, id, request, "deny", Some(SCHEDULED), "overnight")?;
     }
     Ok(())
 }
