@@ -300,7 +300,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
             }
             if r["grant"]["scope"] == "site" {
                 t += &format!(
-                    "A yes covers {} for the rest of this job: its scripts, clicks, typing, keys, deletes and sends. Paying, cards, passwords, codes and sign-in still ask.\n",
+                    "A yes covers {} for the rest of this job: its scripts, clicks, typing, keys, deletes and sends. Paying and cards always ask; passwords, codes and sign-in still ask at Ask.\n",
                     r["grant"]["pattern"].as_str().unwrap_or("")
                 );
             }
