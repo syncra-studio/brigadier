@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-browser-data"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-computer"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "brigadier-frames",
  "core-foundation",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "brigadier-frames",
  "core-foundation",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-fake"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "brigadier-frames",
  "libc",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-frames"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crc32fast",
  "libc",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-host"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "brigadier-frames",
  "getrandom 0.4.3",
@@ -469,14 +469,14 @@ dependencies = [
 
 [[package]]
 name = "brigadier-panel"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "brigadier-procs"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "brigadier-frames",
  "libc",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-remote"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
  "quinn",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-sim-android"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "cc",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-voice"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "brigadierd"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "brigadier",

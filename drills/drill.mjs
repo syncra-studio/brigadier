@@ -3080,8 +3080,8 @@ function asksPage(urls) {
       const url = urls[call.op.tab] ?? 'https://example.test/'
       // A click asks only as what it declares (pay, send…), as the page's script finds it.
       const asks = call.op.asks && (call.op.op !== 'click' || !!call.op.declared)
-      // A mockup variant's page check: it drew, with no errors.
-      const answer = call.op.op === 'check' ? { result: 'evaluated', ok: true, errors: [] } : call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
+      // A mockup variant's page check: it drew, with no errors, and its picture (2×2, black and white) isn't one color.
+      const answer = call.op.op === 'check' ? { result: 'evaluated', ok: true, errors: [], fatal: [], png: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGNgYGD4//8/GDMwAAAp5AX71ZPZmwAAAABJRU5ErkJggg==' } : call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
         : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: call.op.declared ?? 'script', what: 'button "Send"' }
       page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
     }
