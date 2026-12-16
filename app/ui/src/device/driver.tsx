@@ -12,12 +12,12 @@ import { DEVICE_WORDS as W } from "../../../shared/device";
 
 /*
  * Who drives a device, on every view of it (panel, PiP, window): the agent's own cursor, named,
- * on the screen where it last pressed, and a tag under the phone naming the chat and its project, with Open chat and
+ * on the screen where it last pressed, and a tag under the phone naming the chat, with Open chat and
  * Take over (mockup round 1, C). The chat's project hue colours both, as the sidebar's badge does.
  */
 
-/** The chat holding a device: its title, project and hue; `working` while its agent works, `waiting` while the owner has the device. */
-export type Driving = { session: string; title: string; project?: string; hue?: number; working: boolean; waiting: boolean; here: boolean };
+/** The chat holding a device: its title and its project's hue; `working` while its agent works, `waiting` while the owner has the device. */
+export type Driving = { session: string; title: string; hue?: number; working: boolean; waiting: boolean; here: boolean };
 
 const hearHash = (listener: () => void) => (addEventListener("hashchange", listener), () => removeEventListener("hashchange", listener));
 // A device window shows no chat, whatever route its main window handed it.
@@ -32,7 +32,7 @@ export function useDriving(holder: string | null | undefined, waiting: boolean):
   const project = row?.project ? projects?.find((each) => each.id === row.project) : undefined;
   // The hue its badge shows: one picked in its settings, else its name's.
   const hue = project ? (project.colour ?? hueOf(project.name, TAGS.length)) : undefined;
-  return { session: holder, title: row?.title || W.agent, project: project?.name, hue, working: row?.mark === "working", waiting, here: shown === holder };
+  return { session: holder, title: row?.title || W.agent, hue, working: row?.mark === "working", waiting, here: shown === holder };
 }
 
 /** The chat, in front: the main window's own hash, or from a device window its main window's. */
@@ -55,8 +55,8 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
 }
 
 /**
- * Under the phone, always while a chat holds it: who, its project, and the ways in, Stop while its agent works; `small` in
- * a PiP, who and its icons alone. Narrow, its buttons wrap under who, and a long project name gives way before the chat's.
+ * Under the phone, always while a chat holds it: who and the ways in, Stop while its agent works; `small` in
+ * a PiP, who and its icons alone. Narrow, its buttons wrap under who.
  * Take over and Continue only where this view watches the device, so a press reaches it.
  */
 export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { driving?: Driving; small?: boolean; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void }) {
@@ -87,7 +87,6 @@ export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { 
       <span className="flex min-w-0 items-center gap-1.5 pe-1">
         <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
         <span className="min-w-12 truncate font-medium">{driving.title}</span>
-        {driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
         {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
       </span>
       <span className="flex shrink-0 items-center gap-0.5">
