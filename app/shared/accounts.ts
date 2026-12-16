@@ -174,23 +174,21 @@ export const isBurned = (account: Account | undefined, now = Date.now()): boolea
 
 /**
  * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, usable, no limit
- * lately, and general (non-scoped) active windows under 90% (shortest < 24h) / 98% (longer) [D343].
+ * lately, and general (non-scoped) active windows under 100% [D343].
  */
 export const hasRoom = (account: Account | undefined, now = Date.now()): boolean => {
   if (!account || account.check.signed_in !== true || account.check.kept_apart === false || account.check.profile_unavailable) return false;
   if (account.limited_until !== null && now < account.limited_until) return false;
   const general = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped);
-  return general.every((limit) => {
-    const short = /hour|min/i.test(limit.name);
-    return limit.used < (short ? 90 : 98);
-  });
+  return general.every((limit) => limit.used < 100);
 };
 
 /**
  * The healthy account to use for `agent` (with `model` where known): starts from `nowOn`, and when `allowSwitch` is on
- * and that account has no room left (e.g. 100% burned), picks the signed-in account with the most headroom instead.
+ * (the user moves work to other accounts) and that account has no room left, picks the signed-in account with the most
+ * headroom instead.
  */
-export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, now = Date.now(), allowSwitch = true): string | undefined {
+export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, now = Date.now(), allowSwitch = false): string | undefined {
   const base = nowOn(agent, model);
   if (!agent?.accounts || !allowSwitch) return base;
   const list = agent.accounts.list;
@@ -212,7 +210,7 @@ export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now()
   }
   const general = activeLimits(agent.usage, now).filter((limit) => !limit.scoped);
   if (general.length === 0) return true;
-  return general.every((limit) => limit.used < (/hour|min/i.test(limit.name) ? 90 : 98));
+  return general.every((limit) => limit.used < 100);
 }
 
 /** `accounts` with `id` picked with Use, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
@@ -361,7 +359,7 @@ export const AT_LIMIT = {
   description: "When an account runs out, Brigadier can carry on with another. It never does unless you choose it here.",
   options: {
     wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
-    accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation" },
+    accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation, and starts new work on them too" },
     switch: { label: "Other accounts, then the next agent", hint: "Once all are at their limit, carries on with the next agent in Routing" },
   },
 } as const;

@@ -71,7 +71,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
     const key = ask.kind === "remove" ? `${ask.agent.name}:remove` : "agents";
     await act(key, async () => {
       if (ask.kind === "agents") await setAtLimit("switch");
-      else await removeAccount(ask.account.id, ask.agent.name);
+      else await removeAccount(ask.account.id, ask.agent.name, ask.account.own_login);
     });
     setBusy(false);
     setAsk(null);
@@ -103,7 +103,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
             onRemove={(owner, account) => {
               setAsk({ kind: "remove", agent: owner, account });
               const told = (chats: number | null) => setAsk((now) => (now?.kind === "remove" && now.account.id === account.id ? { ...now, chats } : now));
-              accountChats(account.id, owner.name).then(told, () => told(null));
+              accountChats(account.id, owner.name, account.own_login).then(told, () => told(null));
             }}
           />
         ) : (
@@ -143,7 +143,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
                     ask.account.check.kept_apart,
                     ask.chats,
                     ask.account.external,
-                    accounts.agents?.find((each) => each.name === ask.agent.name)?.accounts?.login_removed,
+                    ask.account.own_login || accounts.agents?.find((each) => each.name === ask.agent.name)?.accounts?.login_removed,
                   )
               : ""
         }

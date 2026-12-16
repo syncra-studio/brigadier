@@ -249,8 +249,8 @@ export async function closeSignIn(agent: string, id: string, cancel = false): Pr
   await (reply.removed === true ? changing(without(id), async () => {}) : readAccounts());
 }
 
-/** The computer's login ("") is named by its agent. */
-const removing = (id: string, agent: string) => ["accounts", "remove", id, ...(id ? [] : ["--agent", agent])];
+/** The computer's login ("") is named by its agent; a row it's merged into (`own_login`) takes it too. */
+const removing = (id: string, agent: string, login?: boolean) => ["accounts", "remove", id, ...(id ? (login ? ["--login"] : []) : ["--agent", agent])];
 
 /** `agent`'s computer login taken out of Brigadier, or back once Rust lists it again. */
 const loginGone = (agent: string, gone: boolean) => (seen: Seen) => ({
@@ -259,11 +259,14 @@ const loginGone = (agent: string, gone: boolean) => (seen: Seen) => ({
 });
 
 /** How many chats ran on an account, which go on with this computer's login once it's removed [C40]. */
-export const accountChats = (id: string, agent: string) => run([...removing(id, agent), "--check"]).then((reply) => (reply.chats as number) ?? 0);
+export const accountChats = (id: string, agent: string, login?: boolean) => run([...removing(id, agent, login), "--check"]).then((reply) => (reply.chats as number) ?? 0);
 
 /** Removes an account, gone at once; Rust refuses while a chat on it is working and says why, and it comes back. */
-export const removeAccount = (id: string, agent: string) =>
-  changing(id ? without(id) : loginGone(agent, true), () => run(removing(id, agent))).then(() => (id ? undefined : checkOne(agent)));
+export const removeAccount = (id: string, agent: string, login = !id) =>
+  changing(
+    (seen: Seen) => (login ? loginGone(agent, true) : (same: Seen) => same)(id ? without(id)(seen) : seen),
+    () => run(removing(id, agent, login)),
+  ).then(() => (login ? checkOne(agent) : undefined));
 
 /** Brings back `agent`'s computer login Remove took, checked again. */
 export const addLogin = (agent: string) =>

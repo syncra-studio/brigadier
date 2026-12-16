@@ -52,12 +52,12 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your computer?`, body: `${name}'s sign-in opens on your computer; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
   const rename = (account: Account) =>
     askText("Name this account", account.name).then((named) => named !== null && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged));
-  // The computer's login ("") is named by its agent, and only leaves Brigadier.
-  const removing = (account: Account) => ["accounts", "remove", account.id, ...(account.id ? [] : ["--agent", agent.name])];
+  // The computer's login ("") is named by its agent, and only leaves Brigadier; a row it's merged into takes it too.
+  const removing = (account: Account) => ["accounts", "remove", account.id, ...(account.id ? (account.own_login ? ["--login"] : []) : ["--agent", agent.name])];
   const remove = (account: Account) =>
     void run([...removing(account), "--check"]).then((reply) => {
       const chats = reply.ok ? reply.chats : null;
-      const body = account.id ? SWITCH_ASKS.remove(name, account.check.kept_apart, chats, account.external, kept?.login_removed) : SWITCH_ASKS.removeLogin(name, chats);
+      const body = account.id ? SWITCH_ASKS.remove(name, account.check.kept_apart, chats, account.external, kept?.login_removed || account.own_login) : SWITCH_ASKS.removeLogin(name, chats);
       ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body, shown: titleOf(account), args: removing(account), confirm: account.external ? "Disconnect" : "Remove" }, onChanged);
     });
   const now = Date.now();

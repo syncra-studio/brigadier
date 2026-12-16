@@ -49,6 +49,17 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();
+                        // A limit mark holds for every entry on its quota, a linked profile's too [#1056].
+                        let (u, ids) = (usage::load(data), rows.iter().map(|r| r["id"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>());
+                        let marks: Vec<Option<u64>> = ids
+                            .iter()
+                            .map(|x| (0..rows.len()).filter(|&j| usage::one_quota(&u, a.name(), x, &ids[j])).filter_map(|j| rows[j]["limited_until"].as_u64()).max())
+                            .collect();
+                        for (r, m) in rows.iter_mut().zip(marks) {
+                            if let Some(m) = m {
+                                r["limited_until"] = m.into();
+                            }
+                        }
                         // The account picked with Use, including a linked profile that's offline.
                         let mut picked = v["use"][a.name()].as_str().unwrap_or("").to_string();
                         // The computer's login signed in to an account also added here: one row, the

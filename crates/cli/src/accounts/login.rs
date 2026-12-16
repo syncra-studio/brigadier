@@ -46,6 +46,26 @@ pub(super) fn remove(data: &Path, a: &dyn Adapter, check_only: bool) -> io::Resu
     Ok(freed?.unwrap_or_else(|| json!({"ok": true})))
 }
 
+/// Removes added account `id` and the computer's login its row merged (`own_login`): the same
+/// account, so it leaves Brigadier, the login first, each with its own busy check [#1056].
+pub(super) fn with_added(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
+    let a = super::find(data, id)?.0;
+    if check_only {
+        let chats = |v: Value| v["chats"].as_u64().unwrap_or(0);
+        let on = chats(remove(data, a, true)?) + chats(super::remove(data, id, true)?);
+        return Ok(json!({"ok": true, "chats": on}));
+    }
+    let login = remove(data, a, false)?;
+    if login["ok"] != true {
+        return Ok(login);
+    }
+    let added = super::remove(data, id, false)?;
+    if added["ok"] != true {
+        set(data, a, false)?;
+    }
+    Ok(added)
+}
+
 /// Takes agent `a`'s computer login out of Brigadier (`off`) or adds it back (`accounts add A
 /// --login`) [#1056].
 pub(super) fn set(data: &Path, a: &dyn Adapter, off: bool) -> io::Result<Value> {

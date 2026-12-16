@@ -183,6 +183,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 agent(flag(args, "--agent").unwrap_or(""))?,
                 args.iter().any(|a| a == "--check"),
             ),
+            id if args.iter().any(|a| a == "--login") => {
+                login::with_added(data, id, args.iter().any(|a| a == "--check"))
+            }
             id => remove(data, id, args.iter().any(|a| a == "--check")),
         },
         ("accounts", Some(op @ ("use" | "rename"))) => {

@@ -42,8 +42,7 @@ pub(super) fn pick_account(
     model: &str,
     room: &mut Room,
 ) -> Option<String> {
-    let same =
-        |id: &str| crate::usage::same_login(data, &crate::usage::load(data), a.name(), id, cur);
+    let same = |id: &str| crate::usage::one_quota(&crate::usage::load(data), a.name(), id, cur);
     ordered(data, v, a, model)
         .into_iter()
         .filter(|id| id != cur)
