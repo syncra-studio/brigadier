@@ -156,7 +156,7 @@
   /* A shade under the page: a hovered row of the Workers and Subagents lists [D80]. */
   --color-surface-under: #141414;
   /* Behind an open dialog: the page, dimmed and blurred (backdrop-motion), so a white page never glares round it (the owner's pick). */
-  --color-dialog-backdrop: rgb(0 0 0 / 48%);
+  --color-dialog-backdrop: rgb(0 0 0 / 36%);
   /* The image viewer's backdrop: near-black, so the image reads as itself. */
   --color-image-viewer: oklch(0 0 0 / 90%);
   /* The folder drop's veil and its dashed edge, the old app's FolderDropZone values. */
@@ -166,9 +166,9 @@
   --color-destructive-border: color-mix(in oklab, var(--color-destructive) 30%, transparent);
   /* Words that act inside a toast, hovered. */
   --color-action-hover: color-mix(in oklab, var(--color-foreground) 80%, transparent);
-  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): smoked, the popover at 90%, over `glass`'s blur, so
+  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): smoked, the popover at 85%, over `glass`'s blur, so
      its words read over a white page. */
-  --color-material: color-mix(in oklab, var(--color-popover) 90%, transparent);
+  --color-material: color-mix(in oklab, var(--color-popover) 85%, transparent);
   /* A row's grey second line, a note, an empty list's words. */
   --color-quiet-foreground: color-mix(in oklab, var(--color-foreground) 65%, transparent);
   /* First launch, from the old theme: its hints and counts (muted-foreground/70), and its raised
@@ -1225,7 +1225,7 @@
 /* The one glass: dialogs, ⌘K, menus, popovers and tips. */
 @utility glass {
   background-color: var(--color-material);
-  backdrop-filter: blur(var(--blur-material)) saturate(125%);
+  backdrop-filter: blur(var(--blur-material)) saturate(135%);
   box-shadow: var(--shadow-material);
   /* The composer's card lies on the page, it doesn't float over it: its own quiet edge and no lift. */
   &:where([data-slot="composer-card"]) {
