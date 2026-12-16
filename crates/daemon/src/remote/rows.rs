@@ -7,6 +7,7 @@
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, draft_target, ids, json_of, plain, words};
 use super::fresh::{self, Need};
+use super::lock;
 use super::paths::outside;
 use brigadier_core::git::{self, Target, files};
 use brigadier_core::{projects, worktrees};
@@ -131,10 +132,10 @@ pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
     struct Held(String);
     impl Drop for Held {
         fn drop(&mut self) {
-            LOOKING.lock().unwrap().remove(&self.0);
+            lock(&LOOKING).remove(&self.0);
         }
     }
-    if !LOOKING.lock().unwrap().insert(device.into()) {
+    if !lock(&LOOKING).insert(device.into()) {
         return json!({"ok": false, "error": "busy"});
     }
     let _held = Held(device.into());
@@ -147,7 +148,7 @@ pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
 
 /// `checkout`'s listing, as the `@` menu's, listed again once `LISTING` old.
 fn listing(checkout: &git::Checkout) -> Option<Listing> {
-    let mut kept = LISTED.lock().unwrap();
+    let mut kept = lock(&LISTED);
     kept.retain(|_, (at, _)| at.elapsed() < LISTING);
     if let Some((_, listed)) = kept.get(&checkout.root) {
         return Some(listed.clone());
@@ -155,7 +156,7 @@ fn listing(checkout: &git::Checkout) -> Option<Listing> {
     drop(kept);
     let listed = Arc::new(files::mention(checkout, "", &AtomicBool::new(false)).ok()?);
     let fresh = (Instant::now(), listed.clone());
-    LISTED.lock().unwrap().insert(checkout.root.clone(), fresh);
+    lock(&LISTED).insert(checkout.root.clone(), fresh);
     Some(listed)
 }
 

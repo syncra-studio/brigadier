@@ -91,13 +91,13 @@ pub(super) fn idle() -> Option<f64> {
             let mut conn = None;
             loop {
                 let seen = sample(&mut conn).map(|s| (s, Instant::now()));
-                *SEEN.lock().unwrap() = seen;
+                *super::lock(&SEEN) = seen;
                 // Short, so an owner back at the keyboard holds pushes off within a moment.
                 std::thread::sleep(Duration::from_secs(2));
             }
         });
     });
-    let (idle, at) = (*SEEN.lock().unwrap())?;
+    let (idle, at) = (*super::lock(&SEEN))?;
     Some(idle + at.elapsed().as_secs_f64())
 }
 

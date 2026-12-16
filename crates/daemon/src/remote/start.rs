@@ -4,6 +4,7 @@
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, number, plain, words};
 use super::fresh::{self, Need};
+use super::lock;
 use super::paths::{outside, parts};
 use super::rows::{branches, reference};
 use std::{
@@ -208,7 +209,7 @@ pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<(), Fail> {
                 account_key.as_deref().unwrap_or("")
             )
         };
-        let mut last = FRESH.lock().unwrap();
+        let mut last = lock(&FRESH);
         last.retain(|_, at| at.elapsed() < MINUTE);
         if last.contains_key(&key) {
             return Err(REFUSED);

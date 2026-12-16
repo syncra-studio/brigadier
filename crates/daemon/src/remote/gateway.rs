@@ -8,7 +8,7 @@
 //! kind 5 carries its control frames; its phone streams have the top bit set. Kind 7 on stream 0
 //! asks for and answers a Direct introduction (`direct`); fd 5 is Direct's UDP socket.
 
-use super::{STATE, State, bonjour, link};
+use super::{STATE, State, bonjour, link, lock};
 use brigadier_frames::wire::Stream;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -29,7 +29,8 @@ pub(super) const OPEN: u8 = 1;
 pub(super) const CLOSE: u8 = 2;
 pub(super) const RELAY: u8 = 4;
 pub(super) const CONTROL: u8 = 5;
-/// One push: the push sender's signed URL, a newline and its text down; its answer up.
+/// One push: its number, the push sender's signed URL and its text down, a newline between each;
+/// its number, a newline and its answer up.
 pub(super) const PUSH: u8 = 6;
 pub(super) const DIRECT: u8 = 7;
 /// A relay phone stream's id has this bit set.
@@ -197,29 +198,29 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
 }
 
 /// One frame to the gateway; a gateway that's gone or stuck drops it and is cut off, and the
-/// pass starts another.
-pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) {
-    if let Some(out) = &s.out {
-        send_out(&mut out.lock().unwrap(), stream, kind, bytes);
-    }
+/// pass starts another. True only when it was written.
+pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) -> bool {
+    (s.out.as_ref()).is_some_and(|out| send_out(&mut lock(out), stream, kind, bytes))
 }
 
-pub(super) fn send_out(out: &mut Stream, stream: u32, kind: u8, bytes: &[u8]) {
+pub(super) fn send_out(out: &mut Stream, stream: u32, kind: u8, bytes: &[u8]) -> bool {
     let Ok(len) = u16::try_from(bytes.len()) else {
         eprintln!(
             "brigadierd: gateway frame too large ({} bytes)",
             bytes.len()
         );
-        return;
+        return false;
     };
     let mut frame = Vec::with_capacity(7 + bytes.len());
     frame.extend(stream.to_be_bytes());
     frame.push(kind);
     frame.extend(len.to_be_bytes());
     frame.extend(bytes);
-    if out.write_all(&frame).is_err() {
+    let sent = out.write_all(&frame).is_ok();
+    if !sent {
         let _ = out.shutdown(Shutdown::Both);
     }
+    sent
 }
 
 /// The gateway's frames, until it goes.
@@ -231,6 +232,6 @@ fn pump(mut from: Stream) {
         if from.read_exact(&mut bytes).is_err() {
             break;
         }
-        link::frame(&mut STATE.lock().unwrap(), stream, head[4], &bytes);
+        link::frame(&mut lock(&STATE), stream, head[4], &bytes);
     }
 }

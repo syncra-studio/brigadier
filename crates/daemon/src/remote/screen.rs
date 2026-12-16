@@ -1,7 +1,7 @@
 //! One chat browser tab on one phone stream; CDP is acknowledged only after the phone draws it.
 use super::allow::{Ctx, Fail, REFUSED, plain};
 use super::fresh::{self, Need};
-use super::{STATE, State, link};
+use super::{STATE, State, link, lock};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -264,7 +264,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
         } else {
             result
         };
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         if !live(&s, id, &token) {
             if super::terminal::signed_in(&s, s.streams.get(&id)) == Some(signed) {
                 let _ = fail(&mut s, id, &re, "This live view ended.");
@@ -354,7 +354,7 @@ fn pump(
         .unwrap_or("")
         .to_string();
     {
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         if !live(&s, id, &token) {
             return;
         }
@@ -381,7 +381,7 @@ fn pump(
         let sent = Instant::now();
         let relay;
         {
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             if !live(&s, id, &token) {
                 break;
             }
@@ -414,7 +414,7 @@ fn pump(
             match from.recv_timeout(Duration::from_millis(500)) {
                 Ok(ack) => break Some(ack),
                 Err(mpsc::RecvTimeoutError::Timeout) if here() => {
-                    let s = STATE.lock().unwrap();
+                    let s = lock(&STATE);
                     if !live(&s, id, &token) {
                         break None;
                     }
@@ -435,7 +435,7 @@ fn pump(
     }
     alive.store(false, Ordering::Relaxed);
     if awaiting {
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         if super::terminal::signed_in(&s, s.streams.get(&id)) == Some(signed) {
             let _ = fail(&mut s, id, &re, "This live view ended.");
         }
@@ -445,7 +445,7 @@ fn pump(
         &json!({"op": "screen_stop", "tab": tab, "token": token}),
         &|| true,
     );
-    let mut s = STATE.lock().unwrap();
+    let mut s = lock(&STATE);
     if s.streams
         .get(&id)
         .and_then(|st| st.screen.as_ref())
@@ -470,7 +470,7 @@ fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<Ato
         let Some(pcm) = chunk["pcm"].as_str().filter(|s| !s.is_empty()) else {
             continue;
         };
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         if !live(&s, id, &token) {
             break;
         }
