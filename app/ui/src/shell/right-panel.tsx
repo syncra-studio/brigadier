@@ -11,18 +11,16 @@ import { FilesView, useFilesAhead } from "../files/views";
 import { useStart } from "../home/start";
 import { run } from "../onboarding/api";
 import { useGitWatch } from "../panel/git";
-import { CARDS, type PanelView, panelNow, type SideCard, setPanelDevice, setPanelOpen, setPanelSide, setPanelWidth, usePanelFromRust, usePanelMemory } from "../panel/memory";
+import { type PanelView, panelNow, setPanelDevice, setPanelOpen, setPanelSide, setPanelWidth, usePanelFromRust, usePanelMemory } from "../panel/memory";
 import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
 import { matches } from "../shortcuts";
-import { PlanCard, Summary } from "./summary-card";
 import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
- * The side (direction A): what you glance at, beside the main card as its own rounded cards, the same gap and radius,
- * on every tab of the session. The tab bar's capsule (toolbar.tsx) toggles its cards, the summary (the plan with it) and files, shown
- * together in that order, or gives it to the device alone till the device is off. Each chat has its own, open or not
- * (owner, 2026-12-07). Its start edge drags to resize it; dragged
+ * The side (direction A): what you glance at, beside the main card as its own rounded card, the same gap and radius,
+ * on every tab of the session. The tab bar's capsule (toolbar.tsx) toggles the files, or gives it to the device alone
+ * till the device is off. Each chat has its own, open or not (owner, 2026-12-07). Its start edge drags to resize it; dragged
  * below half its least width, it closes. Too narrow a window floats it over the main card as glass, only once asked.
  * ⌥⌘B shows or hides it, ⇧⌘E the files [D1284].
  */
@@ -45,8 +43,7 @@ function useSimulators(project: string | null | undefined): boolean {
 }
 
 /** The views `owner` can show, in the capsule's order: the device where Simulators is installed and the chat is in a
- *  project, the summary once there's a session (none for New chat before its first message, nor an archived one), the
- *  files in a project, Home's its own folder. */
+ *  project, the files in a project, Home's its own folder. */
 function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
   const projects = useProjects();
@@ -54,8 +51,7 @@ function useSideViews(owner: string): PanelView[] {
   const starting = useStart(owner);
   const project = owner === HOME ? (projects?.some((each) => !each.pending && each.id === home) ? home : null) : (row ?? starting)?.project;
   const device = useSimulators(project);
-  const session = owner !== HOME && !row?.archived;
-  return [...(device ? (["device"] as const) : []), ...(session ? (["summary"] as const) : []), ...(project ? (["files"] as const) : [])];
+  return [...(device ? (["device"] as const) : []), ...(project ? (["files"] as const) : [])];
 }
 
 /** The window too narrow for the side beside the main card: it floats over it, shown only once asked in that layout. */
@@ -69,10 +65,7 @@ function setFloating(owner: string, on: boolean) {
   tell();
 }
 
-/** What `owner`'s side shows: the device alone, or the cards it can show of those on. */
-type Shown = { device: boolean; cards: SideCard[] };
-
-/** What `owner`'s side shows, if anything, and what it can show. */
+/** What `owner`'s side shows, the device alone or the files, if anything, and what it can show. */
 export function useSide(owner: string) {
   const views = useSideViews(owner);
   const memory = usePanelMemory(owner);
@@ -80,38 +73,20 @@ export function useSide(owner: string) {
   const asked = useSyncExternalStore(hear, () => floating.has(own(owner)));
   const open = memory.open && (!over || asked);
   const device = open && memory.device && views.includes("device");
-  const cards = open && !device ? CARDS.filter((card) => memory.cards.includes(card) && views.includes(card)) : [];
-  return { views, device, cards, shown: device || cards.length > 0, narrow: over, width: memory.width };
+  const files = open && !device && memory.files && views.includes("files");
+  return { views, device, files, shown: device || files, narrow: over, width: memory.width };
 }
 
-/** A capsule click. The device takes the side and gives it back. A card switches on or off; the last off closes the
- *  side, and one pressed under the device switches on with the rest. The summary's on or off is also the default for
- *  chats never toggled, kept across restarts [D134]. */
-export function toggleSide(owner: string, view: PanelView, shown: Shown) {
-  const { cards } = panelNow(owner);
+/** A capsule click, given what shows now. The device takes the side and gives it back to the files if they were on. */
+export function toggleSide(owner: string, view: PanelView, shown: { device: boolean; files: boolean }) {
   if (view === "device") {
     setPanelDevice(owner, !shown.device);
-    setFloating(owner, !shown.device || shown.cards.length > 0 || cards.length > 0);
+    setFloating(owner, !shown.device || panelNow(owner).files);
     return;
   }
-  const off = !shown.device && shown.cards.includes(view);
-  if (view === "summary") localStorage.setItem("summary-pinned", String(!off));
-  const rest = shown.cards.filter((card) => card !== view);
-  if (off) setPanelSide(owner, { cards: cards.filter((card) => card !== view), open: rest.length > 0 });
-  else setPanelSide(owner, { cards: [...cards, view], device: false, open: true });
-  setFloating(owner, !off || rest.length > 0);
+  setPanelSide(owner, shown.files ? { files: false, open: false } : { files: true, device: false, open: true });
+  setFloating(owner, !shown.files);
 }
-
-/** The app menu's Toggle summary [D133]: for the session in front, on any of its tabs. */
-function toggleSummary() {
-  const { hash } = window.location;
-  if (!hash.startsWith("#thread/")) return;
-  const owner = decodeURIComponent(hash.slice("#thread/".length));
-  const now = panelNow(owner);
-  const open = now.open && (!narrow || floating.has(own(owner)));
-  toggleSide(owner, "summary", { device: open && now.device, cards: open && !now.device ? now.cards : [] });
-}
-window.brigadier?.onMenu((command) => command === "toggle-summary" && toggleSummary());
 
 /** Files lights up the file whose tab is in front; a click opens it in the preview tab, a double click keeps it. */
 function Files({ owner }: { owner: string }) {
@@ -144,8 +119,8 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
       removeEventListener("brigadier:voice-changed", readMods);
     };
   }, [daemon]);
-  const { device, cards, shown: view, views, narrow: over } = useSide(owner);
-  useFilesAhead(owner, !views.includes("files") || cards.includes("files"));
+  const { device, files, shown: view, views, narrow: over } = useSide(owner);
+  useFilesAhead(owner, !views.includes("files") || files);
   const memory = usePanelMemory(owner);
   const expanded = useDevicesExpanded(owner);
   const [resizing, setResizing] = useState(false);
@@ -176,30 +151,27 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
       if (matches(event, "right-panel")) {
         event.preventDefault();
         setFloating(owner, !view);
-        // Back as it was left; nothing it can show of that, the summary.
-        const now = panelNow(owner);
-        const some = (now.device && views.includes("device")) || now.cards.some((card) => views.includes(card));
-        if (view || some) setPanelOpen(owner, !view);
-        else setPanelSide(owner, { open: true, cards: [...now.cards, "summary"] });
+        // Back as it was left; nothing it can show of that, the files.
+        const back = panelNow(owner).device && views.includes("device");
+        if (view || back) setPanelOpen(owner, !view);
+        else if (views.includes("files")) setPanelSide(owner, { open: true, files: true });
       } else if (matches(event, "show-files") && views.includes("files")) {
         event.preventDefault();
-        toggleSide(owner, "files", { device, cards });
+        toggleSide(owner, "files", { device, files });
       } else if (event.key === "Escape" && over && view && !document.activeElement?.closest('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]')) {
         setFloating(owner, false);
       }
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [owner, view, device, cards, views, over]);
+  }, [owner, view, device, files, views, over]);
 
   // What it showed stays through its closing slide, then goes; the device's stays, paused, so its tabs keep their
   // titles and its views their last frame (D97).
-  const now = device ? "device" : cards.join(" ") || null;
+  const now = device ? "device" : files ? "files" : null;
   const [last, setLast] = useState(now);
   if (now && now !== last) setLast(now);
   const shown = now ?? last;
-  const showing = shown && shown !== "device" ? shown.split(" ") : [];
-  const files = showing.includes("files");
   // Floating is glass over the main card, shown or gone at once; it stays so till the window widens. Otherwise the side
   // slides beside the main card, as the sidebar's fold makes or takes its room.
   const [floated, setFloated] = useState(false);
@@ -223,16 +195,13 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
         onTransitionEnd={(event) => event.target === event.currentTarget && !view && last !== "device" && setLast(null)}
         className={cx("sidebar-motion flex h-full justify-end overflow-clip rounded-content-card", !float && !expanded && "side-gap-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
         {/* Held at the end, so it slides in from the window's edge and back out, its corners round all the way. */}
-        <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 shrink-0 flex-col gap-2.5", !float && !expanded && "ps-2.5")}>
+        <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 shrink-0 flex-col", !float && !expanded && "ps-2.5")}>
           {shown === "device" && (
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
               <DevicesPanel active={device} owner={owner} />
             </div>
           )}
-          {/* Stacked in order, the summary taking the room unless the files do; the plan shows with the summary, at most half of it. */}
-          {views.includes("summary") && <Summary owner={owner} card={card} visible={showing.includes("summary")} className={files ? "max-h-1/2" : "flex-1"} />}
-          {showing.includes("summary") && <PlanCard owner={owner} card={card} className="max-h-1/2" />}
-          {files && (
+          {shown === "files" && (
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
               <Files key={owner} owner={owner} />
             </div>

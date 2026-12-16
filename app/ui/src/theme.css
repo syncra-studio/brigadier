@@ -400,6 +400,8 @@
   --container-reading: 46rem;
   /* A scrollbar's width, held on both sides of the thread (scroll-gutter-both) and so beside the composer too [D208]. */
   --spacing-scrollbar: calc(var(--spacing) * 2.5);
+  /* How far the reading column moves aside for the pinned summary card, keeping its width [D135]. */
+  --spacing-summary-room: calc(var(--spacing) * 38.5);
   /* A Settings page's column (the old app's). */
   --container-settings: 60rem;
   /* Find in the conversation: its bar (24rem, at most 70% of the window, a row 2.75rem tall), over the thread's top
@@ -1094,6 +1096,12 @@
 @custom-variant in-button (:where([data-slot="button"]) &);
 @custom-variant in-tooltip (:where([data-slot="tooltip"]) &);
 @custom-variant has-kbd (&:has([data-slot="kbd"]));
+/* The chat's reading column inside an element: its rows and the composer (the old app's thread-column). */
+@custom-variant reading-column (& .max-w-reading);
+/* The thread's pane as its own width lays the summary card out, set the moment it's measured (summary-pane.tsx, the
+   old app's data-summary): the card pinned with the column moved aside for it, or the card in a pane that floats it. */
+@custom-variant summary-shift (&[data-pinned][data-summary="shift"]);
+@custom-variant summary-floats (:where([data-summary="float"]) &);
 /* The Windows window, and Linux's, which has the same layout (main sets data-platform on the root from window.brigadier.platform) [new-design]. */
 
 @custom-variant win (:where([data-platform="win32"], [data-platform="linux"]) &);
@@ -3289,6 +3297,44 @@
   transition-property: width;
   transition-timing-function: var(--default-transition-timing-function);
   transition-duration: var(--duration-bar);
+}
+
+/* The summary card sliding in from the right and fading, a 0.3s spring [D137]: visible until it has gone. */
+@utility summary-card-motion {
+  transition-property: opacity, translate, visibility;
+  transition-duration: var(--duration-fold);
+  transition-timing-function: var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* The card's room in the thread's pane, which the reading column leaves free (summary-column): the room itself eases,
+   not the column's move and width, so a fold that narrows the pane as it switches the card's layout moves both the
+   column's edges one way, never out and back [D68]. */
+@property --summary-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@utility summary-room {
+  --summary-room: var(--spacing-summary-room);
+}
+/* The reading column moved aside by the card's room, keeping its width where the pane has it [D135];
+   with no room, as it was. */
+@utility summary-column {
+  translate: calc(var(--summary-room) * -1) 0;
+  max-width: min(var(--container-reading), 100% - var(--summary-room) * 2);
+}
+
+/* The card's room easing in and out: with the card, and with a fold when a panel's width is what makes it [D45, D49]. */
+@utility summary-shift-motion {
+  transition-property: --summary-room;
+  transition-duration: var(--duration-fold);
+  transition-timing-function: var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
 /* A side column easing between its widths; still while it is dragged. */
