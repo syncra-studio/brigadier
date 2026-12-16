@@ -1,6 +1,6 @@
 import { type ReactNode, useSyncExternalStore } from "react";
 
-import { type Row, useDaemon, useThread } from "../daemon";
+import { useRow, useThread } from "../daemon";
 import { run } from "../onboarding/api";
 import type { ComposerRow } from "../session/composer";
 import { inThread } from "../session/queued";
@@ -25,8 +25,8 @@ const open = (session: string) => {
 };
 
 function usePeer(session: string | null): PeerRef | null {
-  const rows: Row[] = useDaemon().rows ?? [];
-  return session === null ? null : peerOf(session, rows);
+  const row = useRow(session ?? undefined);
+  return session === null ? null : peerOf(session, row ? [row] : []);
 }
 
 const Opens = ({ children }: { children: ReactNode }) => <PeerOpen.Provider value={open}>{children}</PeerOpen.Provider>;
@@ -62,7 +62,8 @@ export function PeerRow({ item }: { item: PeerItem }) {
 /** Another session's message in this thread: the user's bubble, captioned with who sent it; never the user [D2034]. */
 export function PeerBubble({ from, text, at, waiting }: { from: string; text: string; at: number; waiting?: boolean }) {
   const session = useThread()?.id;
-  const worker = useDaemon().rows?.some((row) => row.id === from && row.worker?.parent === session) ?? false;
+  const parent = useRow(from)?.worker?.parent;
+  const worker = parent !== undefined && parent === session;
   return (
     <Opens>
       <PeerMessageBlock from={usePeer(from)} text={text} at={at} worker={worker} waiting={waiting} />
@@ -72,7 +73,7 @@ export function PeerBubble({ from, text, at, waiting }: { from: string; text: st
 
 /** Other sessions' messages `id`'s agent hasn't got yet, less those its thread or queue shows. */
 export function useArriving(id: string, source: Source) {
-  const row: ComposerRow | undefined = useDaemon().rows?.find((r) => r.id === id);
+  const row: ComposerRow | undefined = useRow(id);
   const shown = inThread(useSyncExternalStore(source.subscribe, source.get));
   return (row?.arriving ?? []).filter((each) => !shown.has(each.id) && !row?.queue?.items.some((item) => item.id === each.id));
 }

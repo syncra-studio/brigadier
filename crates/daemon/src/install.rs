@@ -125,11 +125,26 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
     }
     // Copied while the older daemon still runs, so an install cut off here leaves it running.
     let staged = stage_launcher(bin);
+    let label = label(data);
+    let domain = format!("gui/{}", unsafe { libc::geteuid() });
+    // The job with its daemon; its hosts are in sessions of their own and stay.
+    let bootout = || {
+        let _ = Command::new("/bin/launchctl")
+            .args(["bootout", &format!("{domain}/{label}")])
+            .output();
+    };
+    // Before the stop: launchd would start a daemon killed there again, beside this one.
+    bootout();
     if let Some(pid) = older {
         crate::stop(data, pid);
-        if lock_held(&lock) {
+    }
+    // One launchd had just started again after a crash is still ending.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while lock_held(&lock) {
+        if Instant::now() >= deadline {
             return Ok(true);
         }
+        thread::sleep(Duration::from_millis(20));
     }
     // Only now the last daemon, and its launcher, is gone: macOS refuses what a process asks for
     // while the code it runs isn't what its path holds. Failed, the job runs the launcher there is,
@@ -138,12 +153,6 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
         eprintln!("brigadierd: the launcher: {e}");
     }
     let launcher = Some(bin.join(LAUNCHER)).filter(|p| p.exists());
-    // FNV-1a: the same label from every build.
-    let path = data.to_string_lossy();
-    let hash = path.bytes().fold(0xcbf29ce484222325u64, |h, b| {
-        (h ^ b as u64).wrapping_mul(0x100000001b3)
-    });
-    let label = format!("ai.brigadier.daemon.{hash:016x}");
     let esc = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -176,7 +185,8 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
     crate::logging::trim(&mut output)?;
     let stderr = esc(&log.to_string_lossy());
     let plist = data.join("daemon.plist");
-    // Interactive: no resource limits, as when the app started it. No KeepAlive: the app starts it.
+    // Interactive: no resource limits, as when the app started it. Started again
+    // only after a crash: a stop, or leaving another daemon be, ends with 0.
     fs::write(
         &plist,
         format!(
@@ -188,28 +198,30 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
 <key>EnvironmentVariables</key><dict>{env}</dict>
 <key>StandardErrorPath</key><string>{stderr}</string>
 <key>RunAtLoad</key><true/>
-<key>KeepAlive</key><false/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>2</integer>
 <key>AbandonProcessGroup</key><true/>
 <key>ProcessType</key><string>Interactive</string>
 </dict></plist>
 "#
         ),
     )?;
-    let domain = format!("gui/{}", unsafe { libc::geteuid() });
-    // A loaded job whose daemon has exited; its hosts are in sessions of their own and stay.
-    let bootout = || {
-        let _ = Command::new("/bin/launchctl")
-            .args(["bootout", &format!("{domain}/{label}")])
-            .status();
-    };
-    bootout();
-    if !Command::new("/bin/launchctl")
-        .args(["bootstrap", &domain])
-        .arg(&plist)
-        .status()?
-        .success()
-    {
-        return Ok(false);
+    // Refused while the job booted out is still ending, which launchd gives 5s.
+    let deadline = Instant::now() + Duration::from_secs(7);
+    loop {
+        let out = Command::new("/bin/launchctl")
+            .args(["bootstrap", &domain])
+            .arg(&plist)
+            .output()?;
+        if out.status.success() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let why = String::from_utf8_lossy(&out.stderr);
+            eprintln!("brigadierd: launchd: {}", why.trim());
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(100));
     }
     let deadline = Instant::now() + Duration::from_secs(10);
     while !lock_held(&lock) && Instant::now() < deadline {
@@ -221,6 +233,13 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
         bootout();
     }
     Ok(started)
+}
+
+/// The data folder's launchd job, the same from every build; `brigadier quit` names it too (the
+/// CLI's sessions/jobs.rs).
+#[cfg(target_os = "macos")]
+fn label(data: &Path) -> String {
+    brigadier::owner::unit(data).replacen("brigadier-", "ai.brigadier.daemon.", 1)
 }
 
 /// The build `current` points at, if its folder holds a daemon.
@@ -286,6 +305,11 @@ pub(crate) fn stays(data: &Path, pid: i32, build: Option<u64>) {
         "brigadierd: daemon {pid} (build {mine}, {at}) keeps serving {}; this one (build {mine}) isn't newer, so it exits",
         data.display()
     );
+    // launchd's own, where any other end would have it started again.
+    #[cfg(target_os = "macos")]
+    if std::env::var("XPC_SERVICE_NAME").is_ok_and(|name| name == label(data)) {
+        process::exit(0);
+    }
     // The window shows this warning too, without holding a detached daemon's stderr open.
     process::exit(3);
 }

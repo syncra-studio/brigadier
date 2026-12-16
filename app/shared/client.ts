@@ -18,8 +18,28 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
   // Chunks come after `bytes`; `held` counts both.
   let chunks: Uint8Array[] = [];
   let held = 0;
-  // One-off replies by request id.
-  const replies = new Map<number, Reply>();
+  // One-off replies by request id, each with its timeout's timer if it has one.
+  const replies = new Map<number, { reply: Reply; timer?: ReturnType<typeof setTimeout> }>();
+
+  /** The reply waiting on `id`, taken out with its timer stopped. */
+  function take(id: number): Reply | undefined {
+    const waiting = replies.get(id);
+    if (!waiting) return undefined;
+    clearTimeout(waiting.timer);
+    replies.delete(id);
+    return waiting.reply;
+  }
+
+  function expire(id: number): void {
+    const reply = take(id);
+    const frame = { ok: false, error: "timeout" };
+    try {
+      reply?.(frame);
+    } catch (error) {
+      if (!onFault) throw error;
+      onFault(frame, error, reply);
+    }
+  }
 
   function send(request: object): number {
     const id = ++nextId;
@@ -46,10 +66,10 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
 
   return {
     send,
-    /** Sends a request; `onReply` gets its answer, or what `drop` gives it. */
-    ask(request: object, onReply?: Reply): number {
+    /** Sends a request; `onReply` gets its answer, what `drop` gives it, or a timeout error after `timeoutMs` (none: no limit). */
+    ask(request: object, onReply?: Reply, timeoutMs?: number): number {
       const id = send(request);
-      if (onReply) replies.set(id, onReply);
+      if (onReply) replies.set(id, { reply: onReply, timer: timeoutMs ? setTimeout(expire, timeoutMs, id) : undefined });
       return id;
     },
     // A page of older history comes in many chunks: they're joined once its frame is whole, not as each comes.
@@ -70,12 +90,9 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
         let reply: Reply | undefined;
         try {
           frame = JSON.parse(text) as Frame;
-          reply = replies.get(frame.re);
-          if (!reply) onFrame(frame);
-          else {
-            replies.delete(frame.re);
-            reply(frame);
-          }
+          reply = take(frame.re);
+          if (reply) reply(frame);
+          else onFrame(frame);
         } catch (error) {
           if (!onFault) throw error;
           onFault(frame, error, reply);
@@ -87,16 +104,10 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
       [bytes, chunks, held] = [EMPTY, [], 0];
     },
     /** Drops one waiting reply by request id (e.g. a per-request timeout that doesn't close the link). */
-    cancel(id: number): Reply | undefined {
-      const reply = replies.get(id);
-      if (reply) replies.delete(id);
-      return reply;
-    },
+    cancel: take,
     /** The connection is lost: the replies still waiting, taken out for the caller to fail. */
     drop(): Reply[] {
-      const waiting = [...replies.values()];
-      replies.clear();
-      return waiting;
+      return [...replies.keys()].map((id) => take(id)!);
     },
   };
 }

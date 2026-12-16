@@ -270,11 +270,11 @@ pub(super) fn forget_device(s: &mut State, device: &str) {
     }
 }
 
-pub(super) fn on_answer(s: &mut State, token: &str, status: u64) {
+pub(super) fn on_answer(s: &mut State, token: &str, answer: &Value) {
     let before = s.activity.watches.len();
-    if status == 410 || status == 400 {
+    if super::push::gone(answer) {
         s.activity.watches.retain(|_, w| w.token != token);
-    } else if status == 200 {
+    } else if answer["status"] == 200 {
         s.activity
             .watches
             .retain(|_, w| w.token != token || w.ending.is_none());

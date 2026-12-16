@@ -23,13 +23,14 @@ import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
-import { color, opacity, space } from "../theme";
+import { color, opacity, space, spacing } from "../theme";
 import { actionsOf, archiveRows, askDelete, deleteFailedAlert, deleting, labelsInUse, type Opens, projectChoices } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
+import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
 import { ChatsGroupRow, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
-import { ListActionBar, ListViewMenu, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
+import { ListActionBar, ListViewMenu, SpaceDock, SpaceMark, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 import { view } from "./view";
@@ -47,7 +48,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const spaceReq = useSyncExternalStore(spaceSheetAsk.subscribe, spaceSheetAsk.get);
-  const { projects, spaces, folders: spaceFolders, ready, pcs } = useSessions(pc);
+  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs } = useSessions(pc);
   const every = useSessions("all");
   const line = useStanding();
   const coming = (s: Status | undefined) => s === "connecting" || s === "connected";
@@ -197,6 +198,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
   const { projectOf, everyProject, byName, onTwo, countByProject, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
+  const live = useLiveReads(currentKey, selectedSpace, front, { macs: connectedSet, rows, projects, folders: spaceFolders, pullPrefs, spaceKeyOfRow: meta.spaceKeyOfRow, spaceKeyOfProject: meta.spaceKeyOfProject });
 
   // UI-thread 120fps pager: ZERO React re-renders while swiping (drives SpaceGroundPager & SpaceDock sliding pill directly).
   const pagerRef = useRef<any>(null);
@@ -276,10 +278,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     (line: Line) =>
       line.kind === "project" ? `p:${line.project.mac}:${line.project.id}`
       : line.kind === "folder" ? `f:${line.folder.mac}:${line.folder.id}`
-      : line.kind === "row" ? `${line.row.mac}:${line.row.id}`
+      : line.kind === "row" ? line.key ?? `${line.row.mac}:${line.row.id}`
+      : line.kind === "pull" ? `pr:${line.pull.at.mac}:${line.pull.at.id}:${line.pull.ref}`
       : line.kind === "more" ? `m:${line.groupKey}`
       : line.kind === "chats-head" ? `ch:${line.spaceKey}`
-      : line.kind === "divider" ? line.key
+      : line.kind === "divider" || line.kind === "auto" || line.kind === "quiet" ? line.key
       : `nc:${line.space?.id ?? "inbox"}`,
     [],
   );
@@ -302,7 +305,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [projects, rows, meta]);
 
   const renderSlideList = (slideKey: string, slideSpace: ListedSpace | null) => {
-    const { sections, isEmptySpace } = buildSlideSections(slideKey, meta, layoutParams);
+    const { sections, isEmptySpace } = buildSlideSections(slideKey, meta, layoutParams, live);
     return (
       <SectionList
         style={[st.page, { width }]}
@@ -353,8 +356,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
               indent={item.indent}
               pinned={Boolean(item.folder.pinned)}
               onToggle={() => toggle(`folder:${item.folder.mac}:${item.folder.id}`)}
-              menu={connectedSet.has(item.folder.mac) ? folderChoices(item.folder) : undefined}
+              icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
+              end={item.folder.live ? <LiveEnd from={item.from} mark={item.open ? null : item.mark} /> : undefined}
+              menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), ...folderChoices(item.folder)] : undefined}
             />
+          ) : item.kind === "auto" ? (
+            <FolderRow name={item.name} open={item.open} count={item.count} icon={liveIcon(item.live)} end={<LiveEnd mark={item.open ? null : item.mark} />} onToggle={() => toggle(item.key)} menu={item.pulls && pullsChoices(item.pulls, pullPrefs)} />
+          ) : item.kind === "pull" ? (
+            <PullRow pull={item.pull} from={item.from} indent={item.indent} live={connectedSet.has(item.pull.at.mac)} />
+          ) : item.kind === "quiet" ? (
+            <QuietRow words={item.words} indent={item.indent} />
           ) : item.kind === "more" ? (
             <MoreRow count={item.count} onPress={() => setExpandedGroups((prev) => [...prev, item.groupKey])} />
           ) : (
@@ -363,6 +374,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
                 row={item.row}
                 indent={item.indent}
                 badged={item.badged}
+                badge={item.from && <SpaceMark space={item.from} size={spacing.iconMd} />}
                 project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined}
                 computer={Object.keys(all).length > 1 ? (names[item.row.mac] ?? all[item.row.mac]?.name) : undefined}
                 named={item.named}

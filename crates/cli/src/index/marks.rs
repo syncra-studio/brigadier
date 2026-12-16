@@ -29,6 +29,8 @@ pub(super) struct Marks {
     /// Its PRs as the last reads kept them (`prs.json`, its claims' too), and the sidebar chip they make [D1018].
     pub(super) prs: Value,
     pub(super) pr: Value,
+    /// Whether and for what it's woken by them (`pr-watch.json`), null till asked for [D1027].
+    pub(super) pr_watch: Value,
     pub(super) overnight: core::overnight::Overnight,
 }
 
@@ -62,6 +64,9 @@ impl Marks {
             queue: crate::workers::held(dir, crate::queue::row(dir)),
             pr: core::host::chip(dir, &prs),
             prs,
+            pr_watch: text("pr-watch.json")
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default(),
             overnight: core::overnight::load(dir),
         }
     }

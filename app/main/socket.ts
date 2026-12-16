@@ -1,4 +1,5 @@
 // Holds the daemon socket in a utility process and passes bytes both ways, untouched.
+import fs from "node:fs";
 import net from "node:net";
 
 const PROTOCOL_VERSION = 4;
@@ -8,11 +9,15 @@ const RETRY_MS = 250;
 // ANSWER_MS drops the link and the usual reconnect takes over. VS Code counts its extension host unresponsive after 3s [D557].
 const PROBE_MS = 6000;
 const ANSWER_MS = 3000;
+/** How often a link nobody answers is checked to still wait at the daemon's socket. */
+const RECOVER_MS = 15_000;
 const socketPath = process.argv[2];
 
 let port: Electron.MessagePortMain;
 let socket: net.Socket | undefined;
 let retry: NodeJS.Timeout;
+/** The link is connected, its hello written. */
+let ready = false;
 let lastData = 0;
 // A daemon that doesn't answer still holds its lock, and its socket queues the next link; the kernel resets that link only
 // when the daemon ends, so it waits there, and no probe adds to a queue nobody takes from. Only a link that ends on its
@@ -20,6 +25,16 @@ let lastData = 0;
 // daemon's own start leaves one that doesn't answer be (crates/daemon's replace_older).
 let dropped: net.Socket | undefined;
 let silent = false;
+/** The socket file the link connected to: a daemon started since put another in its place. */
+let linked: string | undefined;
+let check: net.Socket | undefined;
+
+/** The socket file there now, none once removed. A Windows pipe has none: looking would take the daemon's next link. */
+function file(): string | undefined {
+  if (process.platform === "win32") return "pipe";
+  const at = fs.statSync(socketPath, { throwIfNoEntry: false });
+  return at && `${at.ino} ${at.ctimeMs}`;
+}
 
 function hello(): Buffer {
   const version = Buffer.alloc(4);
@@ -30,8 +45,16 @@ function hello(): Buffer {
 function connect(): void {
   const current = net.connect(socketPath);
   socket = current;
-  current.on("connect", () => current.write(hello()));
+  ready = false;
+  // Held until it connects, as is what the page sends meanwhile, which so never goes ahead of it.
+  current.write(hello());
+  current.on("connect", () => {
+    if (socket !== current) return;
+    linked = file();
+    ready = true;
+  });
   current.on("data", (chunk) => {
+    if (socket !== current) return;
     silent = false;
     lastData = Date.now();
     port.postMessage(chunk);
@@ -54,8 +77,11 @@ process.parentPort.on("message", ({ ports: [next] }) => {
   port.start();
   clearTimeout(retry);
   const previous = socket;
-  socket = undefined;
+  socket = dropped = undefined;
+  silent = false;
+  lastData = 0;
   previous?.destroy();
+  check?.destroy(); // its answer, or none, was the last link's
   connect();
 });
 
@@ -64,24 +90,37 @@ function probe(): void {
   // Still silent, each page is told again: one that loaded or reloaded meanwhile, its first told it was starting, shows
   // it offline (app/ui's daemon.ts), as it did when each probe dropped the link.
   if (silent) {
-    port?.postMessage(null);
+    port.postMessage(null);
+    // The link waits at the silent daemon's socket. With another there, or none, that daemon was replaced or is gone: the
+    // link starts over, and only its being refused starts a daemon. Looking adds no link to a paused daemon's queue.
+    if (ready && file() !== linked) {
+      dropped = socket;
+      socket?.destroy();
+    }
+    return void setTimeout(probe, RECOVER_MS);
+  }
+  // Skip opening a probe socket while there is no link to judge, or it is already actively receiving frames.
+  if (!port || !socket || socket.destroyed || !ready || Date.now() - lastData < PROBE_MS) {
     return void setTimeout(probe, PROBE_MS);
   }
-  // Skip opening a probe socket while the primary socket is already actively receiving frames (or before any port exists).
-  if (!port || (socket && !socket.destroyed && Date.now() - lastData < PROBE_MS)) {
-    return void setTimeout(probe, PROBE_MS);
-  }
-  const check = net.connect(socketPath);
+  const [target, seen] = [socket, lastData];
+  const current = net.connect(socketPath);
+  check = current;
   const miss = setTimeout(() => {
-    check.destroy();
+    current.destroy();
+    // Another link since, or this one answered: nothing to drop.
+    if (socket !== target || lastData !== seen) return;
     silent = true;
-    dropped = socket;
-    socket?.destroy();
+    dropped = target;
+    target.destroy();
   }, ANSWER_MS);
-  check.on("connect", () => check.write(hello()));
-  check.on("data", () => check.destroy());
-  check.on("error", () => {});
-  check.on("close", () => {
+  current.on("connect", () => current.write(hello()));
+  current.on("data", () => {
+    clearTimeout(miss);
+    current.destroy();
+  });
+  current.on("error", () => {});
+  current.on("close", () => {
     clearTimeout(miss);
     setTimeout(probe, PROBE_MS);
   });

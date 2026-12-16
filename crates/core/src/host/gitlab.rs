@@ -1,7 +1,7 @@
 //! GitLab (`glab`) MR discovery, API transport, and pipeline checks [D1030].
 
 use super::prs::{Key, kept, mark, sort};
-use super::row::tally;
+use super::row::{Facts, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo, cache, failed, setup, tool};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
@@ -193,6 +193,22 @@ pub(super) fn fetch_checks(repo: &Repo, iid: u64) -> Vec<Value> {
         .collect()
 }
 
+/// An open MR's merge state in the words every host's rows share.
+pub(super) fn gl_merge_state(mr: &Value) -> Option<&'static str> {
+    if gl_state(mr) != "open" {
+        return None;
+    }
+    let said = mr["detailed_merge_status"].as_str();
+    Some(match said.map(str::to_ascii_lowercase).as_deref() {
+        _ if mr["has_conflicts"] == true => "dirty",
+        Some("conflict") => "dirty",
+        Some("need_rebase") => "behind",
+        Some("checking" | "unchecked" | "preparing") => "unknown",
+        Some("mergeable") | None => "clean",
+        Some(_) => "blocked",
+    })
+}
+
 pub(super) fn row_from_gl(mr: &Value, checks: Option<&[Value]>) -> Value {
     let state = gl_state(mr);
     let draft = gl_draft(mr);
@@ -204,35 +220,20 @@ pub(super) fn row_from_gl(mr: &Value, checks: Option<&[Value]>) -> Value {
         count("cancel"),
         count("skipping"),
     );
-    let conflicts = mr["has_conflicts"] == true;
-    let health = if failed.is_some_and(|n| n > 0) {
-        "failed"
-    } else if conflicts {
-        "conflicts"
-    } else if running.is_some_and(|n| n > 0) {
-        "running"
-    } else if cancelled.is_some_and(|n| n > 0) {
-        "cancelled"
-    } else if checks.is_none() {
-        "unknown"
-    } else {
-        "ready"
-    };
+    let merge_state = gl_merge_state(mr);
+    let conflicts = merge_state == Some("dirty");
+    let health = health(&Facts {
+        failed,
+        running,
+        cancelled,
+        conflicts,
+        changes: false,
+        behind: merge_state == Some("behind"),
+    });
     let head = mr["sha"]
         .as_str()
         .or_else(|| mr["diff_refs"]["head_sha"].as_str())
         .unwrap_or("");
-    let mergeable = if state != "open" {
-        None
-    } else if conflicts {
-        Some(false)
-    } else {
-        match mr["detailed_merge_status"].as_str() {
-            Some("mergeable") => Some(true),
-            Some("conflict") => Some(false),
-            _ => Some(!conflicts),
-        }
-    };
     json!({
         "number": mr["iid"],
         "title": mr["title"],
@@ -262,7 +263,13 @@ pub(super) fn row_from_gl(mr: &Value, checks: Option<&[Value]>) -> Value {
             tally(cs.len(), cs.len().saturating_sub(ok), fail)
         }),
         "approved": null,
-        "mergeable": mergeable,
+        "mergeable": (state == "open").then_some(!conflicts),
+        "mergeState": merge_state,
+        "mergedAtMs": mr["merged_at"].as_str().and_then(iso_ms),
+        // The list read doesn't count an MR's open threads.
+        "unresolved": null,
+        "failedCheckItems": checks.map(failed_items),
+        "reviewRequested": state == "open" && mr["reviewers"].as_array().is_some_and(|r| !r.is_empty()),
     })
 }
 

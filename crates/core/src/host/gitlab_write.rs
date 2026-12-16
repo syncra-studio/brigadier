@@ -368,6 +368,20 @@ pub(super) fn merge(repo: &Repo, number: u64, method: &str, head: &str) -> io::R
         .map_err(io::Error::other)
 }
 
+pub(super) fn update_branch(repo: &Repo, number: u64, head: Option<&str>) -> io::Result<()> {
+    let ep = format!("projects/{}/merge_requests/{number}", encode(&repo.path));
+    // A rebase takes no expected head of its own.
+    if let Some(head) = head {
+        let mr = glab_json(&repo.host, "GET", &ep, None, GH_SECS).map_err(io::Error::other)?;
+        if mr["sha"] != head {
+            return err("The branch has new commits. Look at them, then update it again.");
+        }
+    }
+    glab_json(&repo.host, "PUT", &format!("{ep}/rebase"), None, GH_SECS)
+        .map(drop)
+        .map_err(io::Error::other)
+}
+
 pub(super) fn automerge(repo: &Repo, number: u64, method: Option<&str>) -> io::Result<()> {
     let enc = encode(&repo.path);
     match method {

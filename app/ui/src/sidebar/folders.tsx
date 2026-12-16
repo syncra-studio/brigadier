@@ -12,12 +12,13 @@ import { newSession } from "../home/start";
 import { ChatCompose, DotsHorizontal, Folder as FolderIcon, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
 import { Count, Drawer, LiveIcon, useLive } from "./live";
+import { FromSpace } from "./live-parts";
 import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
 import { PinMenuItem } from "./pin-menu";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, putInFolder, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
-import type { Folder } from "../../../shared/spaces";
+import type { Folder, Space } from "../../../shared/spaces";
 
 /*
  * Folders of chats, at the top of their space or in one another, as Arc's: open, their chats a step in; closed, only the open chat shows and
@@ -98,8 +99,8 @@ export function Level({ entries, parent, depth, project, zone, ...props }: Level
   );
 }
 
-/** A folder's row and what's in it; pinned, in the pinned section, its Unpin shows as a chat's does. */
-export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project" | "zone"> & { entry: FolderEntry; depth: number }) {
+/** A folder's row and what's in it; pinned, in the pinned section, its Unpin shows as a chat's does. `from`: in the Inbox, its space. */
+export function FolderItem({ entry, depth, from, ...props }: Omit<LevelProps, "project" | "zone"> & { entry: FolderEntry; depth: number; from?: Space }) {
   const { folder, rows } = entry;
   const { active } = props;
   const naming = namingFolder.use() === folder.id;
@@ -165,10 +166,11 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
                 >
                   {icon}
                   <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                  {(!folder.open || Boolean(live?.count)) && (
+                  {(!folder.open || from || Boolean(live?.count)) && (
                     <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
+                      {from && <FromSpace space={from} />}
                       {Boolean(live?.count) && <Count>{live!.count}</Count>}
-                      {!folder.open && <Rolled rows={rows} active={active} />}
+                      {!folder.open && (live?.mark ?? <Rolled rows={rows} active={active} />)}
                     </span>
                   )}
                 </TooltipTrigger>

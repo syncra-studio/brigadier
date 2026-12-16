@@ -5,7 +5,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { ask, useDaemon } from "../daemon";
+import { ask, useRow, useRows } from "../daemon";
 import { useHomeDraft } from "../home/start";
 import { History, MinimizeRight } from "../icons/note";
 import { ago } from "../panel/words";
@@ -156,11 +156,11 @@ export function NoteWithChat({ owner, note, offline, onChat, children }: { owner
   );
 }
 
-const useChatRow = (id: string | null) => useDaemon().rows?.find((row) => row.id === id);
+const useChatRow = (id: string | null) => useRow(id ?? undefined);
 
 /** The session's earlier side chats, newest first, each reopened here; shown only when there are some [D288]. */
 function ChatHistory({ owner, id, onOpen }: { owner: string; id: string | null; onOpen: (chat: string) => void }) {
-  const rows = useDaemon().rows;
+  const rows = useRows();
   const [kept, setKept] = useState<string[]>([]);
   const run = useNoteRun(owner);
   useEffect(() => {

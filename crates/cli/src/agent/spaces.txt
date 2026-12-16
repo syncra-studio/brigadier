@@ -24,6 +24,7 @@ brigadier spaces folder create "<name>" [--space <space>] [--project <p>] [--par
 brigadier spaces folder edit <folder> [--name "…"] [--open true|false]
 brigadier spaces folder move <folder> [--space <space>] [--project <p>] [--parent <folder>]
 brigadier spaces folder delete <folder>        its chats and folders go up a level
+brigadier spaces folder pulls <id> filter review|authored|involved|all|drafts on|off|dismiss <ref>|restore <ref>|all
 brigadier spaces folder put <folder> <chat-id>...
 brigadier spaces folder remove <chat-id>...
 The user's sidebar shows each change at once.

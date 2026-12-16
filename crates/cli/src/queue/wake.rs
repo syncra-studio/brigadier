@@ -3,17 +3,27 @@
 
 use super::Queue;
 use brigadier_core as core;
-use std::io;
 use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
+use std::{fs, io};
 
 /// How many times a queue changed in this process.
 static CHANGED: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 
-/// Writes the queue as a new file renamed into place, and wakes whoever waits on a change.
+/// Writes the queue as a new file renamed into place, and wakes whoever waits on a change. Beside
+/// it, `queue.waiting` is there while a step's end has something to hand over, so an agent's hook
+/// starts Brigadier only then; without it a row goes at the turn's end instead, never lost.
 pub(super) fn write(dir: &Path, q: &Queue) -> io::Result<()> {
+    let mark = dir.join("queue.waiting");
+    let waits = !q.ready("next").is_empty();
+    if waits {
+        let _ = fs::write(&mark, []);
+    }
     core::write_atomic(&dir.join("queue.json"), &serde_json::to_vec(q)?)?;
+    if !waits {
+        let _ = fs::remove_file(&mark);
+    }
     now();
     Ok(())
 }

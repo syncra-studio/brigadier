@@ -2,8 +2,14 @@
 
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
+
+/// The longest a server may take to accept, to take a request in, and to say anything back: its
+/// first answer waits for the session's instance (its plugins and MCP servers).
+const CONNECT: Duration = Duration::from_secs(10);
+const WRITE: Duration = Duration::from_secs(30);
+const READ: Duration = Duration::from_secs(120);
 
 pub struct Server {
     pub addr: String,
@@ -12,7 +18,11 @@ pub struct Server {
 
 impl Server {
     fn connect(&self, method: &str, path: &str, body: &Value) -> io::Result<TcpStream> {
-        let mut stream = TcpStream::connect(&self.addr)?;
+        let addr = (self.addr.to_socket_addrs()?.next())
+            .ok_or_else(|| io::Error::other(format!("no address for {}", self.addr)))?;
+        let mut stream = TcpStream::connect_timeout(&addr, CONNECT)?;
+        stream.set_write_timeout(Some(WRITE))?;
+        stream.set_read_timeout(Some(READ))?;
         let body = if body.is_null() {
             String::new()
         } else {
@@ -28,8 +38,7 @@ impl Server {
         Ok(stream)
     }
 
-    /// One request: its status and body, however long its server takes to start the session's
-    /// instance (its plugins and MCP servers): its own answer is the readiness, never a clock.
+    /// One request: its status and body.
     pub fn request(&self, method: &str, path: &str, body: &Value) -> io::Result<(u16, String)> {
         let mut r = BufReader::new(self.connect(method, path, body)?);
         let (status, chunked) = head(&mut r)?;

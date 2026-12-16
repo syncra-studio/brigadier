@@ -5,7 +5,7 @@ import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
 import { showToast } from "../components/toast";
 import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
-import { threadSource, useDaemon, useRowState, view } from "../daemon";
+import { threadSource, useRow, view } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { sendDropped } from "../sidebar/actions";
 import { sendFailed } from "../thread/follow";
@@ -42,11 +42,12 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
     for (const each of list.filter(done)) forget(id, each.cid);
   });
   // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
-  const queued = (useDaemon().rows?.find((row) => row.id === id) as ComposerRow | undefined)?.queue?.items;
+  const row: ComposerRow | undefined = useRow(id);
+  const queued = row?.queue?.items;
   const shown = list.filter((each) => !done(each) && !queued?.some((item) => item.id === each.cid));
-  // Its own Thinking only when the thread draws none: a running turn's line is the thread's, by Rust's state [D170].
-  const state = useRowState(id);
-  const line = session?.turns.at(-1)?.status === "running" ? null : liveLine(state);
+  // Its own Thinking only when the thread draws none: a running or held turn's line is the thread's, by Rust's state [D170].
+  const last = session?.turns.at(-1);
+  const line = last?.status === "running" || (last?.held && row?.holding) ? null : liveLine(row?.state);
   if (shown.length === 0) return null;
   // Dated as their rows will be (after the thread's last message, or the bubble before), so a row takes its place without a shift.
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");

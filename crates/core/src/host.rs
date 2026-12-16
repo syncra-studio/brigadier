@@ -20,6 +20,7 @@ mod cache;
 mod chat;
 mod chip;
 mod create;
+mod gh_api;
 mod github;
 mod github_write;
 mod gitlab;
@@ -50,21 +51,21 @@ use cache::{find_cli, invalidate_cli_if_missing, invalidate_token, token};
 pub use chat::{chat, listed};
 pub use chip::{chip, moved_on, opened};
 pub use create::Create;
+use gh_api::graphql;
 use github::hosted;
 pub use github::{clone_github, github_repos, noreply, project_repos, scopes};
 pub use prs::kept;
 pub(crate) use repo::Kind;
 pub use repo::{Repo, pr_ref, project_of, repo};
 use repo::{hosted_slug, slug, split_pr_url};
-pub use search::{kept_key, kept_search};
-use serde_json::Value;
+pub use search::{kept_key, kept_search, search_waits};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 pub use view::{kept_files, kept_view, tabbed};
-pub use write::{REVIEW, Verdict, actions_for, named, qualified};
+pub use write::{REVIEW, Verdict, actions_for, named, qualified, ref_of};
 
 /// Proposed: gh gets this long for a look, and a create this long.
 const GH_SECS: u64 = 20;
@@ -184,52 +185,6 @@ fn gh(repo: &Repo, pick: Option<&str>) -> Option<Gh> {
         }
     }
     None
-}
-
-/// One GraphQL read on `repo` through `gh` [D207], `$owner` and `$name` set: its data, and why a part
-/// of it couldn't be read; or why none could, forgetting the account only on real auth/access errors.
-fn graphql(
-    gh: &Gh,
-    repo: &Repo,
-    query: &str,
-    vars: &[(&str, &str)],
-) -> Result<(Value, Option<String>), String> {
-    let (owner, name) = repo.path.split_once('/').unwrap_or((&repo.path, ""));
-    let mut command = gh.command();
-    command.args(["api", "graphql", "--hostname", &repo.host]);
-    command.args([
-        "-f",
-        &format!("query={query}"),
-        "-f",
-        &format!("owner={owner}"),
-        "-f",
-        &format!("name={name}"),
-    ]);
-    for (key, value) in vars {
-        command.args(["-f", &format!("{key}={value}")]);
-    }
-    let out = setup::run(&mut command, GH_SECS).inspect_err(|_| {
-        invalidate_cli_if_missing("gh", &gh.path);
-    })?;
-    // gh exits non-zero on any error, printing what was read all the same.
-    let body: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
-    let why = (body["errors"].as_array().into_iter().flatten())
-        .filter_map(|e| e["message"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if body["data"].is_object() {
-        if cache::is_rate_limit(&why) {
-            cache::note_rate_limit(&repo.host);
-        }
-        return Ok((body["data"].clone(), (!why.is_empty()).then_some(why)));
-    }
-    let err_msg = match why.is_empty() {
-        true => failed(&out),
-        false => why,
-    };
-    let combined = format!("{err_msg}\n{}", String::from_utf8_lossy(&out.stderr));
-    cache::handle_error(repo, gh, &combined, 0);
-    Err(err_msg)
 }
 
 /// Whether `gh` can read `repo`; None when GitHub couldn't be asked (offline, rate-limited, or SAML SSO).

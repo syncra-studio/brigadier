@@ -2,6 +2,7 @@
 
 use super::bitbucket::{bb_login, bb_state, bb_view_state, fetch_checks, row_from_bb};
 use super::bitbucket_auth::{api_json, credential, no_bb};
+use super::row::{Facts, status};
 use super::view::{keep, kept_path, now_ms};
 use super::{GH_SECS, Pr, Repo};
 use crate::adapters::{encode, iso_ms};
@@ -322,13 +323,15 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         .filter(|r| r["state"] == "changes")
         .map(|r| r["login"].clone())
         .collect();
-    let status = match state {
-        "merged" | "closed" | "draft" => state,
-        _ if failed > 0 => "checks_failed",
-        _ if running > 0 => "checks_running",
-        _ if !changes_by.is_empty() => "changes_requested",
-        _ => "ready",
+    let facts = Facts {
+        failed: Some(failed),
+        running: Some(running),
+        cancelled: None,
+        conflicts: false,
+        changes: !changes_by.is_empty(),
+        behind: false,
     };
+    let status = status(state, &facts, false);
     let blocked = failed > 0 || !changes_by.is_empty();
     let mine = other.is_none() && !pr.branch.is_empty() && branch == pr.branch;
     if mine && matches!(state, "open" | "draft") {

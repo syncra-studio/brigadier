@@ -4,7 +4,7 @@ import type { PatchContents, Review, ReviewFile } from "./review";
 // only, the UI writes the words [D65, D71, D1017].
 
 export type PrState = "open" | "draft" | "merged" | "closed";
-export type PrStatus = "merged" | "closed" | "checks_failed" | "draft" | "checks_running" | "changes_requested" | "conflicts" | "ready" | "review_needed";
+export type PrStatus = "merged" | "closed" | "checks_failed" | "draft" | "checks_running" | "changes_requested" | "conflicts" | "behind" | "ready" | "review_needed";
 
 export type PullRequest = {
   id: string;
@@ -165,5 +165,13 @@ export type PrRow = {
   deletions?: number | null;
   /** The head commit's checks, as GitHub rolls them up: "success", "failure", "error", "pending", "expected". */
   checks?: string | null;
+  /** False with conflicts; null when the host doesn't say. */
+  mergeable?: boolean | null;
+  /** The host's merge state, lower case: clean, blocked, behind, dirty… */
+  mergeState?: string | null;
+  review?: string | null;
+  /** Review threads still open. */
+  unresolved?: number | null;
+  mergedAtMs?: number | null;
 };
 

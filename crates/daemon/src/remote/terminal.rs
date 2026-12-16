@@ -9,6 +9,7 @@
 use super::allow::{Checked, Ctx, Fail, REFUSED, plain};
 use super::fresh::{self, Need};
 use super::link::Stream;
+use super::lock;
 use brigadier_core::TERM;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -90,7 +91,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             let new = !tab_of(cx, owner, tab)?
                 && brigadier::terminal_holders(cx.data, tab).is_empty()
                 && !brigadier_core::session_dir(cx.data, &host(tab)).exists()
-                && !OPENED.lock().unwrap().contains(tab);
+                && !lock(&OPENED).contains(tab);
             new.then(|| fresh::power("shell", args)).ok_or(REFUSED)
         }
         ("tabs", Some("close"), 4) => has_tab(cx, owner, a(3)?)?.then_some(None).ok_or(REFUSED),
@@ -185,7 +186,7 @@ pub(super) fn mark(
         let stop = ended(stream);
         // Checked, signed and kept under one hold of the phones' state, so no second open passes.
         if word(0) == Some("tabs") {
-            OPENED.lock().unwrap().insert(word(3).unwrap_or("").into());
+            lock(&OPENED).insert(word(3).unwrap_or("").into());
         }
         stream.term = signed.map(|signed| Grant {
             term,

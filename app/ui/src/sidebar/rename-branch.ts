@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { errorText, run } from "../onboarding/api";
 
 type Preview = { state: "ready" | "error" | "disconnected"; branch: string | null; reason: string };
@@ -8,7 +8,7 @@ const OFFLINE: Preview = { state: "disconnected", branch: null, reason: "Brigadi
 
 /** Rust owns branch eligibility, collision suffixes and the name the confirm pins. */
 export function useBranchPreview(session: string, title: string) {
-  const connected = !!useDaemon().daemon;
+  const connected = useOnline();
   const [preview, setPreview] = useState<Preview | null>(null);
   const request = useMemo(() => {
     let pending: Promise<Preview> | undefined;

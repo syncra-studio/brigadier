@@ -10,7 +10,7 @@
 //! running it, and a process that can do that could edit the data folder anyway. Close it with a
 //! signed per-launch token if an agent CLI ever runs such commands unasked.
 
-use super::Shared;
+use super::{Shared, lock};
 use brigadier_core::agent::{GRANT, SESSION, granted};
 use brigadier_frames::wire::Stream;
 use brigadier_frames::{procs, wire};
@@ -135,12 +135,12 @@ pub(super) fn serve(
             );
             // A wait may take minutes: never hold up this connection's reads.
             thread::spawn(move || {
-                let rows = || state.lock().unwrap().rows.values().cloned().collect();
+                let rows = || lock(&state).rows.values().cloned().collect();
                 let here = || here.load(Ordering::SeqCst);
                 // Till the first list no session is in it: a moment, unless it's rebuilt from nothing.
                 let started = Instant::now();
                 let listed = || {
-                    let s = state.lock().unwrap();
+                    let s = lock(&state);
                     s.ready && !s.indexing
                 };
                 while !listed() && here() && started.elapsed() < FIRST_LIST {

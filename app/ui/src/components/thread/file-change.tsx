@@ -1,4 +1,4 @@
-import { useDaemon, useThread } from "../../daemon";
+import { useRow, useThread } from "../../daemon";
 import { openReview } from "../../panel/open";
 import type { FileChange, Progress } from "../../thread/item";
 import { CodeBlock } from "../../thread/code";
@@ -80,7 +80,7 @@ export function FileChangeRow({ keep, change, progress, approval }: { keep: stri
 /** The thread's session when it has a checkout to review in; a chat with no project has none. */
 function useReviewSession() {
   const id = useThread()?.id;
-  return useDaemon().rows?.find((row) => row.id === id)?.project ? id : undefined;
+  return useRow(id)?.project ? id : undefined;
 }
 
 /** "+7 −2", always green and red, a zero grey [D98]. Quiet: the row's mono figures. */

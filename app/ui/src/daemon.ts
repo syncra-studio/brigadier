@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
-import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
+import { putList, rows, set, view } from "./daemon-hooks";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
@@ -14,32 +13,14 @@ import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
 export type { Project, Row } from "../../shared/rows";
+export { connected, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowState, view } from "./daemon-hooks";
 
-type View = {
-  /** undefined until the first answer, then the running daemon or null. */
-  daemon: Daemon | null | undefined;
-  refused?: string;
-  /** Unanswered for LASTING_MS: said quietly where it's waited on, never as the whole window [D2]. */
-  stuck?: boolean;
-  /** undefined until the first list; kept while disconnected, so it never flashes empty. */
-  rows?: Row[];
-  /** While the daemon's first pass still folds sessions: the rows so far, which only the sidebar's list shows. */
-  indexing?: Row[];
-  /** The same for the projects, which come with the rows [D40, D71]. */
-  projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
-  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */ usage?: number; routing?: number;
-} & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
-
-export let view: View = { daemon: undefined };
 let port: MessagePort | undefined;
 const wire = client((frame) => port?.postMessage(frame), onFrame);
 const send = wire.send;
 let listId = 0;
 // The list at N, then each update N+1, N+2… in order [D40]. A gap asks for a fresh list.
-let rows = new Map<string, Row>();
-let projects = new Map<string, Project>(), projectsList: Project[] = [];
 let n: number | undefined;
-const listeners = new Set<() => void>();
 /** Every open terminal's handler, each taking only its own stream's frames, by its watch id [D315]. */
 export const termHandlers = new Set<(frame: Record<string, any>) => void>();
 /** Every live Device view's handler, each taking only its own `sim` watch's pushes (shared/device.ts SimPush). */
@@ -75,20 +56,6 @@ const threadListeners = new Set<() => void>();
 const KEPT_THREADS = 10;
 const left = new Map<string, Session>();
 
-let listFlush = false;
-function flushList(): void {
-  listFlush = false;
-  for (const listener of listeners) listener();
-}
-
-function set(next: Partial<View>): void {
-  view = { ...view, ...next };
-  if (!listFlush) {
-    listFlush = true;
-    queueMicrotask(flushList);
-  }
-}
-
 // Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
 // seen, chips…) wait for the start's answer, or with `listed` for Rust's list to show the session, then go in order, so
 // none is refused as "no session" meanwhile [D30]. One gone (given back, deleted) answers each as a dropped link, which
@@ -112,7 +79,18 @@ export function releaseRuns(id: string, gone = false): void {
   for (const { request, onReply } of waiting?.held ?? []) gone ? onReply?.({ ok: false, error: "disconnected" }) : ask(request, onReply);
 }
 
-/** Sends a request to the daemon; `onReply` gets its answer, or a disconnected error. */
+/** How long a request may go unanswered before its caller is told, so a lost answer never leaves one waiting. */
+const TIMEOUT_MS = 60_000;
+/**
+ * The commands and ops with no limit: each can wait on the user (a sign-in, a system prompt), the network or long work,
+ * or sends what a false failure would have the user send twice. A lost connection still ends them.
+ */
+const UNTIMED = new Set(
+  ("accounts agents archive attach awake browser computer delete draft feedback forges fork host mods plugins projects queue rebirth reconnect recover remote " +
+    "restore rewind send setup shell side sim source start storage switch voice warm workers sim_boot sim_control sim_create sim_delete sim_launch sim_watch").split(" "),
+);
+
+/** Sends a request to the daemon; `onReply` gets its answer, or a disconnected or timeout error. */
 export function ask(request: object, onReply?: (frame: Record<string, any>) => void): number {
   const { op, args } = request as { op?: string; args?: unknown[] };
   // The session a command is about: `<command> <id>`, or `models --session <id>`.
@@ -130,7 +108,7 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
     onReply?.({ ok: false, error: "disconnected" });
     return 0;
   }
-  return wire.ask(request, onReply);
+  return wire.ask(request, onReply, UNTIMED.has(String(op === "run" ? args?.[0] : op)) ? 0 : TIMEOUT_MS);
 }
 
 /** Where the git watch's pushed frames go: one watch per connection [D71]. */
@@ -283,7 +261,8 @@ function onFrame(frame: Record<string, any>): void {
     void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
     return;
   }
-  if (frame.status === "running") {
+  // Not a reply that came after its request timed out, which may say the same.
+  if (frame.status === "running" && frame.re === undefined) {
     clearTimeout(lasting);
     lasting = undefined;
     set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined, stuck: undefined });
@@ -294,10 +273,8 @@ function onFrame(frame: Record<string, any>): void {
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
     set({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
   } else if (frame.re === listId) {
-    rows = new Map((frame.rows as Row[]).filter((row) => !isHelper(row)).map((row) => [row.id, row]));
-    projects = new Map(frame.projects.map((project: Project) => [project.id, project]));
     n = frame.n;
-    listed(frame, true);
+    listed(frame, true, true);
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
     const next: Session = frame.session;
@@ -321,16 +298,13 @@ function onFrame(frame: Record<string, any>): void {
   } else if (frame.re === undefined && typeof frame.n === "number" && n !== undefined) {
     if (frame.n !== n + 1) return subscribe();
     n = frame.n;
-    applyListFrame(frame, rows, projects);
-    listed(frame, (frame.gone as string[]).length > 0 || view.indexing !== undefined);
+    listed(frame, false, (frame.gone as string[]).length > 0 || view.indexing !== undefined);
   }
 }
 
-function listed(frame: Record<string, any>, prune: boolean): void {
-  if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
-  if (frame.spaces || frame.inbox || frame.folders) set(applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [] }));
-  const all = [...rows.values()];
-  if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
+function listed(frame: Record<string, any>, first: boolean, prune: boolean): void {
+  putList(frame, first);
+  if (frame.indexing) return;
   if (prune) {
     const live = new Set(rows.keys());
     pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live);
@@ -340,7 +314,6 @@ function listed(frame: Record<string, any>, prune: boolean): void {
     for (const k of Object.keys(reached)) if (!live.has(k)) { delete reached[k]; dirtyR = true; }
     if (dirtyR) store(REACH, reached);
   }
-  set({ rows: all, indexing: undefined, projects: projectsList, lid: frame.lid, usage: frame.usage, routing: frame.routing });
   for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
 
@@ -372,53 +345,6 @@ window.addEventListener("message", (event) => {
     for (const reply of waiting) reply({ ok: false, error: "disconnected" });
   };
 });
-
-/** Rust's state for one session's row, so a line drawn by it redraws only when it changes. */
-export const useRowState = (id: string | undefined): string | undefined =>
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => (id === undefined || !view.rows ? undefined : rows.get(id)?.state),
-  );
-
-/** One session's row by id, so consumers only redraw when that session changes. */
-export const useRow = (id: string | undefined): Row | undefined =>
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => (id === undefined || !view.rows ? undefined : rows.get(id)),
-  );
-
-/** Resolves once the daemon has said hello: a folder Finder opens the app with reaches the page before it does. */
-export const connected = (): Promise<void> =>
-  new Promise((done) => {
-    const check = () => void (view.daemon && (listeners.delete(check), done()));
-    listeners.add(check);
-    check();
-  });
-
-/** A project's folder icon as Rust found it (its `logo`), by id, so a badge redraws only when it changes. */
-export const useProjectLogo = (id: string | undefined): string | null | undefined =>
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => (id === undefined ? undefined : projects.get(id)?.logo),
-  );
-
-export const useDaemon = (): View =>
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => view,
-  );
 
 /** Asks for a page or an island of the open thread; its answer is dropped once the rows held start over. */
 function page(request: object, done: (result: Paged) => void): void {
@@ -491,10 +417,3 @@ export const threadSource: Omit<Source, "older"> & {
 };
 
 export const useThread = (): ThreadState | undefined => useSyncExternalStore(threadSource.subscribe, () => thread);
-
-/** Whether a session is a chat on a folder of repos [D494]. */
-export function useFolderChat(id: string | undefined): boolean {
-  const { rows, projects } = useDaemon();
-  const project = rows?.find((row) => row.id === id)?.project;
-  return Boolean(project) && projects?.find((each) => each.id === project)?.kind === "folder";
-}

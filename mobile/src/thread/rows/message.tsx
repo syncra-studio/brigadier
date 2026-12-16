@@ -33,7 +33,7 @@ import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, Cursor, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { Box, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
-import { STARTING_CONVERSATION, STILL_STARTING, workingWord } from "../../../../app/shared/session/turn";
+import { STARTING_CONVERSATION, STATUS_LINES, STILL_STARTING, workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../../../app/ui/src/onboarding/mark";
 import { useStill } from "../../Loader";
 
@@ -76,6 +76,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const setup = told ? (waiting ? launching(told, waiting.worktree?.cli ?? null) : told) : waiting?.worktree ? pendingSetup(waiting.worktree.base) : null;
   const last = session?.turns.at(-1);
   const line = threadActivity(tail, last, session?.after, row);
+  const status = row?.state === "retrying" ? { words: retryWords(row.reason), live: true } : STATUS_LINES[row?.state ?? ""];
   let progress: ReactNode;
   if (setup) {
     progress = (
@@ -84,7 +85,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
         <SetupRow keep={id + ":setup"} setup={setup} />
       </View>
     );
-  } else if (row?.state === "retrying") progress = <Live>{retryWords(row.reason)}</Live>;
+  } else if (status) progress = status.live ? <Live>{status.words}</Live> : <Text style={cs.muted}>{status.words}</Text>;
   else if (waiting) progress = <Live>{STARTING_CONVERSATION}</Live>;
   else if (line === "starting") progress = <Text style={cs.muted}>{STILL_STARTING}</Text>;
   else if (line) progress = <ThinkingLine turn={last?.id} />;
