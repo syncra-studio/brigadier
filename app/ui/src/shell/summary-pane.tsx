@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Popover } from "@base-ui/react/popover";
 
 import { cx } from "../components/cx";
+import { px } from "../components/resize-handle";
 import { tokenMs } from "../components/tooltip";
 import { useRow } from "../daemon";
 import { useSettings } from "../settings/api";
@@ -48,7 +49,22 @@ function fold(pane: Element) {
     left += panel.getBoundingClientRect().width - Number.parseFloat(to);
     start = easing?.startTime ?? start;
   }
-  return { left, start };
+  const sidebar = sidebarFold(pane);
+  return { left: left + sidebar.left, start: start ?? sidebar.start };
+}
+
+/** The same of the left sidebar, which folds on a spring of its own (--sidebar-fold, components/sidebar.tsx): its room and
+ * the content card's gap where that ends, as the theme's sidebar-room and content-card have them. */
+function sidebarFold(pane: Element) {
+  const ground = pane.closest('[data-slot="sidebar-wrapper"]');
+  const open = ground?.querySelector<HTMLElement>(".sidebar-panel-width")?.offsetWidth ?? 0;
+  for (const each of ground?.getAnimations() ?? []) {
+    const to = each.playState === "running" && each.effect instanceof KeyframeEffect ? each.effect.getKeyframes().at(-1)?.["--sidebar-fold"] : undefined;
+    if (!ground || to === undefined) continue;
+    const now = Number(getComputedStyle(ground).getPropertyValue("--sidebar-fold"));
+    return { left: (open - px("--spacing") * 2.5) * (Number(to) - now), start: each.startTime };
+  }
+  return { left: 0, start: null };
 }
 
 /** Per owner: `floating`, shown over the thread where it floats. Pinned is one app-wide show or hide, on until hidden,
