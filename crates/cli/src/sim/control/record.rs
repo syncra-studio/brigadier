@@ -291,20 +291,26 @@ pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
 
 fn pull_android(serial: &str, remote: &str, dest: &PathBuf) -> Result<(), String> {
     let q = android::quote(remote);
-    // Interrupt only the running screenrecord cleanly and bound the wait to 10 s.
+    // Interrupt only the running screenrecord cleanly and bound the wait to 10 s; it fails if
+    // screenrecord still runs. One line for the device's shell: `shell` would quote it as one word.
     let stop_cmd = format!(
         "if pgrep -f {q} >/dev/null 2>&1; then \
            pkill -INT -f {q}; \
            i=0; while pgrep -f {q} >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; \
-         fi"
+         fi; ! pgrep -f {q} >/dev/null 2>&1"
     );
-    let _ = android::shell(serial, &[&stop_cmd], 20);
+    let remove = || android::adb(&["-s", serial, "shell", &format!("rm -f {q}")], 10);
+    if let Err(e) = android::adb(&["-s", serial, "shell", &stop_cmd], 20) {
+        let _ = android::adb(&["-s", serial, "shell", &format!("pkill -KILL -f {q}")], 10);
+        let _ = remove();
+        return Err(format!("The recording didn't stop cleanly, so it wasn't saved: {e}"));
+    }
     let part = dest.with_extension("mp4.part");
     let pull = android::adb(
         &["-s", serial, "pull", remote, &part.to_string_lossy()],
         120,
     );
-    let _ = android::shell(serial, &[&format!("rm -f {q}")], 10);
+    let _ = remove();
     if let Err(e) = pull {
         let _ = fs::remove_file(&part);
         return Err(e);
