@@ -172,15 +172,27 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
   const lines = useMemo(() => withSetup(make(session.items, turns, work, opened), session.id, setup), [make, session.items, turns, work, opened, setup, session.id]);
+  // The flat list holds the rows from `start` on: the newest ones at first, so it opens at their end without drawing its way down from the oldest.
+  const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
+  const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
+  let hidden = flat ? lines.findIndex((line) => line.id === start) : 0;
+  if (hidden < 0) {
+    hidden = Math.max(0, lines.length - PAGE);
+    if (lines[hidden]?.id !== start) setStart(lines[hidden]?.id);
+  }
+  const startAt = (at: number) => setStart(lines[Math.max(0, at)]?.id);
+  // An older page came in above the first row: its nearest rows show at once, since the list doesn't ask again till its height changes.
+  const above = useRef(hidden);
+  useLayoutEffect(() => {
+    if (!above.current && hidden) startAt(hidden - PAGE);
+    above.current = hidden;
+  }, [hidden]);
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
   const lift = useLift();
   const frozen = useDerivedValue(() => sheetHeld.value > 0);
   const list = useRef<FlatList<Line>>(null);
   const retried = useRef(0);
   const atEnd = useRef(!back);
-  // The reader's distance from the end, and when the first row last changed (an older page came in above).
-  const fromEnd = useRef(0);
-  const top = useRef<{ id: string; at: number; session?: Session }>({ id: "", at: 0 });
   const height = useRef(0);
   const view = useRef(0);
   const inset = useRef(0);
@@ -195,8 +207,8 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     seen.current = Math.max(0, ...viewableItems.map((each) => each.index ?? 0));
   });
   const [away, setAway] = useState(back?.away ?? false);
-  const current = useRef({ session, opened, away });
-  current.current = { session, opened, away };
+  const current = useRef({ session, opened, away, lines, hidden });
+  current.current = { session, opened, away, lines, hidden };
   useLayoutEffect(() => () => {
     const { session, opened, away } = current.current;
     const following = flat ? atEnd.current : from.current < 40;
@@ -225,7 +237,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const end = () => (flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current);
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
   const reveal = useReveal(list, flat, inset, from, follow, pad);
-  const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
+  const data = useMemo(() => (flat ? lines.slice(hidden) : lines.slice().reverse()), [lines, flat, hidden]);
   const smooth = flat ? atEnd.current : pinned;
   const target = useRef(back?.anchor);
   const Cell = useMemo(() => (flat ? cellOf((id, y) => {
@@ -239,6 +251,8 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   // UIKit can clamp the initial offset or coalesce the scroll event. Reveal once both sizes are known.
   const place = () => {
     if (height.current <= 0 || view.current <= 0) return;
+    // Too few rows to fill the screen can't be scrolled to the ones before them.
+    if (hidden > 0 && height.current <= view.current) return startAt(hidden - PAGE);
     if (atEnd.current || (!placed && !hasAnchor)) toEnd();
     if (!placed && (!hasAnchor || height.current + inset.current <= view.current)) setPlaced(true);
   };
@@ -248,7 +262,12 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     drawn.current = lines;
     return new Set(came);
   }, [lines]);
-  useFindGoTo(session.id, lines, flat, list, setOpened, () => (follow.current = false));
+  // A row the flat list doesn't hold yet: shown from a little above it, and gone to once measured.
+  const reach = (at: number) => {
+    target.current = { id: lines[at].id, offset: -view.current / 3 };
+    startAt(at - 5);
+  };
+  useFindGoTo(session.id, lines, flat, hidden, reach, list, setOpened, () => (follow.current = atEnd.current = false));
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
     (id: string) =>
@@ -267,6 +286,9 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     setAway(false);
     clearTimeout(newestTimer.current);
     newestTimer.current = setTimeout(() => (held.current = false), 600);
+    // From far up, the list holds only the newest rows again, instead of drawing its way down through the ones between.
+    const { away, lines, hidden } = current.current;
+    if (flat && away && lines.length - hidden > PAGE * 2) return setStart(lines[lines.length - PAGE].id);
     const offset = flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current;
     list.current?.scrollToOffset({ offset, animated: true });
   }, [flat]);
@@ -293,8 +315,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         alwaysBounceVertical: false,
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           from.current = e.contentOffset.y;
-          fromEnd.current = e.contentSize.height - e.contentOffset.y;
-          const left = fromEnd.current - e.layoutMeasurement.height + inset.current;
+          const left = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height + inset.current;
           // Initial inset changes also emit scroll events. Only a drag, Find or a focused field leaves the newest row.
           if (!placed || follow.current) return;
           atEnd.current = left < 40;
@@ -306,26 +327,14 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
           place();
         },
         onContentSizeChange: (_w: number, h: number) => {
-          const grew = h - height.current;
           height.current = h;
-          if (data[0]?.id !== top.current.id) top.current = { id: data[0]?.id, at: Date.now(), session };
-          if (atEnd.current || !placed) return place();
-          // The list's own shift misses a page's rows it draws a moment later (it anchors on their placeholder): for a second, the reader stays as far from the end.
-          if (Date.now() - top.current.at < 1000) {
-            // But news from the Mac meanwhile grew below the reader, whom the list keeps in place: as far from the new end, then.
-            if (session !== top.current.session) {
-              top.current.session = session;
-              fromEnd.current += grew;
-            } else list.current?.scrollToOffset({ offset: h - fromEnd.current, animated: false });
-          }
+          if (atEnd.current || !placed) place();
         },
-        // A touch ends that second: a row the reader opens grows below them, which the list's own shift keeps right.
-        onTouchStart: () => (top.current.at = 0),
         onScrollBeginDrag: () => {
           follow.current = false;
           setScrolled(true);
         },
-        onStartReached: scrolled ? () => void onOlder() : undefined,
+        onStartReached: scrolled ? () => void (hidden > 0 ? startAt(hidden - PAGE) : onOlder()) : undefined,
         onStartReachedThreshold: 0.5,
         ListHeaderComponent: loading,
         ListFooterComponent: newestRows,
@@ -367,7 +376,8 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         automaticallyAdjustContentInsets={false}
         data={data}
         onViewableItemsChanged={viewed.current}
-        initialNumToRender={back ? Math.max(10, back.rows + 2) : 12}
+        // A step of older rows and the ones being read under it are always drawn, so the list shifts by their true height and never blanks.
+        initialNumToRender={flat ? PAGE * 2 : back ? Math.max(10, back.rows + 2) : 12}
         windowSize={9}
         maxToRenderPerBatch={8}
         updateCellsBatchingPeriod={30}
@@ -412,7 +422,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
  * Find's go-to (Find.tsx): the row that holds the item, its work fold or group opened first where it is shut away,
  * brought to the middle of the list.
  */
-function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefObject<FlatList<Line> | null>, setOpened: (open: (was: ReadonlySet<string>) => ReadonlySet<string>) => void, away: () => void) {
+function useFindGoTo(id: string, lines: Line[], flat: boolean, hidden: number, reach: (at: number) => void, list: React.RefObject<FlatList<Line> | null>, setOpened: (open: (was: ReadonlySet<string>) => ReadonlySet<string>) => void, away: () => void) {
   const target = useSyncExternalStore(findGoTo.subscribe, findGoTo.get);
   const done = useRef(0);
   useEffect(() => {
@@ -429,7 +439,8 @@ function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefOb
     }
     done.current = target.at;
     away();
-    const index = flat ? at : lines.length - 1 - at;
+    if (at < hidden) return reach(at);
+    const index = flat ? at - hidden : lines.length - 1 - at;
     list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
   }, [target, lines]);
 }
@@ -457,6 +468,9 @@ export function useLift() {
 
 /** How far from the newest row, in points, the jump back to it shows. */
 const AWAY = 200;
+
+/** The rows the flat list opens with, and adds at a time as the reader scrolls up. */
+const PAGE = 20;
 
 const cellOf = (measured: (id: string, y: number) => void) =>
   function Cell({ item, onLayout, style, children }: { item: Line; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
