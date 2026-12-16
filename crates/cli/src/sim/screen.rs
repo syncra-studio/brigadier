@@ -8,7 +8,7 @@ mod elements;
 mod settle;
 use elements::{Elements, elements};
 use serde_json::{Value, json};
-pub(super) use settle::{Armed, OWNER, arm, before, drop_kept, in_run, settled, wait_for};
+pub(super) use settle::{Armed, OWNER, arm, before, changes, drop_kept, in_run, settled, wait_for};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -103,6 +103,8 @@ pub(super) struct Screen {
     pub owner: bool,
     pub offscreen: usize,
     pub scrollable: bool,
+    /// After an action, the screen's picture just before it (settle.rs `changes`).
+    pub was: Option<String>,
 }
 
 impl Screen {
@@ -224,6 +226,7 @@ fn read_if(
         owner: false,
         offscreen,
         scrollable,
+        was: None,
     };
     if !accept(&s) || by.is_some_and(|by| Instant::now() >= by || !here()) {
         return Ok(None);
@@ -337,6 +340,7 @@ pub(super) fn snapshot(
         owner: s.owner,
         offscreen: s.offscreen,
         scrollable: s.scrollable,
+        was: None,
     };
     let mut out = shown_with_ids(device, &filtered, ids);
     if filtered.items.is_empty() && !s.items.is_empty() {

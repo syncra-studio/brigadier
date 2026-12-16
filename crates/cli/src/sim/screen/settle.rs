@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 pub(in crate::sim) struct Armed {
     request: Option<Value>,
     early: bool,
+    /// The screen's picture just before the input (`changes`).
+    was: Option<String>,
 }
 
 impl Armed {
@@ -57,9 +59,45 @@ pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> A
         req["quiet"] = token.into();
         Some(req)
     });
+    // After the arm: on iOS it's what has the simulator fill the screen's surface.
+    let was = request.as_ref().and_then(|_| picture(data, here, d));
     Armed {
         request,
         early: false,
+        was,
+    }
+}
+
+/// The screen's picture, coarsened, as a hash (the helpers' `picture`); a few tries, as the
+/// surface can come a moment after the arm.
+fn picture(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Option<String> {
+    let mut req = droid::target(d).ok()?;
+    req["op"] = "picture".into();
+    (0..3).find_map(|i| {
+        thread::sleep(Duration::from_millis(50 * i));
+        let got = helper::call(data, here, req.clone(), Duration::from_secs(5)).ok()?;
+        got["picture"].as_str().map(String::from)
+    })
+}
+
+/// What an action changed: the elements' diff; where no element read changed, whether the picture
+/// did and holds still, for what the reader can't see (a web page, a system sheet).
+pub(in crate::sim) fn changes(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    before: &Screen,
+    now: &Screen,
+) -> String {
+    let diff = super::diff(before, now);
+    let Some(was) = now.was.as_ref().filter(|_| diff.starts_with("Nothing")) else {
+        return diff;
+    };
+    let after = picture(data, here, d);
+    thread::sleep(Duration::from_millis(250));
+    match after.is_some_and(|a| &a != was && picture(data, here, d) == Some(a)) {
+        true => "No element read changed, but the screen's picture did: what changed may be one the reader can't see (a web page or a system sheet); screenshot to see it.".into(),
+        false => diff,
     }
 }
 
@@ -171,6 +209,7 @@ pub(in crate::sim) fn settled(
     }
     last.settled = quiet;
     last.owner = owner;
+    last.was = armed.was.take();
     if owner {
         drop_kept(me, &d.udid);
     }

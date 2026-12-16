@@ -206,7 +206,8 @@ pub(super) fn control(data: &Path, d: &Device, what: &str, req: &Value) -> Optio
     })
 }
 
-/// `{hit, size, element: {role, label, id, frame}}`, the frame in the screen's own units as `size` is.
+/// `{hit, size, element: {role, label, id, frame}, stack}`, the frame in the screen's own units as `size` is;
+/// `stack` is every element under the point, smallest first, `element` the first of it.
 fn hit(data: &Path, d: &Device, x: f64, y: f64) -> Result<Value, String> {
     match &d.serial {
         Some(serial) if d.android() => layout::hit(data, serial, x, y),
@@ -214,12 +215,18 @@ fn hit(data: &Path, d: &Device, x: f64, y: f64) -> Result<Value, String> {
             let call = json!({"op": "hit", "udid": d.udid, "x": x, "y": y});
             let r = helper::call(data, &|| true, call, Duration::from_secs(10))?;
             let mut v = json!({"hit": r["hit"] == true, "size": r["screen"]});
-            if r["hit"] == true {
-                let words = |k: &str| r[k].as_str().unwrap_or("").to_string();
+            let element = |e: &Value| {
+                let words = |k: &str| e[k].as_str().unwrap_or("").to_string();
                 let label = Some(words("label"))
                     .filter(|l| !l.is_empty())
                     .unwrap_or_else(|| words("value"));
-                v["element"] = json!({"role": r["role"], "label": label, "id": words("id"), "frame": r["frame"]});
+                json!({"role": e["role"], "label": label, "id": words("id"), "frame": e["frame"]})
+            };
+            if r["hit"] == true {
+                v["element"] = element(&r);
+                v["stack"] = (r["stack"].as_array().into_iter().flatten())
+                    .map(element)
+                    .collect();
             }
             Ok(v)
         }
