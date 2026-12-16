@@ -33,7 +33,7 @@ const TABS = [
 const KINDS = [
   { value: "login", label: "Website login" },
   { value: "secret", label: "API key or secret" },
-  { value: "card", label: "Payment card (always asks)" },
+  { value: "card", label: "Payment card (asks, except in Full access)" },
 ] as const;
 
 type Revealed = { secret: string; notes: string; otpauth: string };
