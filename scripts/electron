@@ -88,7 +88,17 @@ if [ "$name" != Brigadier ]; then
     kill -"$signal" $pids 2>/dev/null || true
     gone daemon && break
   done
-  echo $$ >"$BRIGADIER_DATA/dev-app.pid"
+  # Started by launchd with its environment, as the installed app is: a shell's host above it would
+  # make its daemon's `brigadier helper` calls look like an agent's. Its output: dev-app.log, this run's.
+  : >"$BRIGADIER_DATA/dev-app.log"
+  open -n --stdout "$BRIGADIER_DATA/dev-app.log" --stderr "$BRIGADIER_DATA/dev-app.log" \
+    --env BRIGADIER_DEV=1 --env "BRIGADIER_DATA=$BRIGADIER_DATA" "$app" --args "$@"
+  for _ in $(seq 50); do
+    pid="$(pgrep -nf "^$PWD/$app/Contents/MacOS/Electron")" && break
+    sleep 0.1
+  done
+  echo "$pid" >"$BRIGADIER_DATA/dev-app.pid"
+  exit
 fi
 # By its whole path: computer use knows an Electron app by the framework beside its executable's path.
 exec "$PWD/$app/Contents/MacOS/Electron" "$@"
