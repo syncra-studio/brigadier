@@ -35,9 +35,9 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
   or asks you.
 - Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
   `Workers`, `Subagents`) and live view, never in your sidebar. Active workers, subagents, background
-  tasks, watches and reviews sit together in the workers strip above the composer; the chat's plan is a card
-  in the side panel. Archive a session and its finished workers go
-  with it.
+  tasks, watches and reviews sit together in the workers strip above the composer; the chat's summary
+  and plan are cards pinned beside it, shown or hidden with the **Summary** button. Archive a session and its
+  finished workers go with it.
 - Sessions message each other across agents, and search and read past sessions.
 - Each worker's result carries Brigadier's verified record first—how it ended, disk-verified check status
   (`PASSED`, `STALE`, `FAILED`, `UNVERIFIED`), branch, commits, diff stat, merge state and review—followed
@@ -147,6 +147,9 @@ next, even on another agent, the moment one runs out. [Routing](https://brigadie
   (**Default CLI**, **Managed**, **Linked folder**) and every 5-hour and weekly window at a glance.
 - A wrong result retries smart: one effort up, then the job's next model, at most two steps before
   you decide. A whole job out of quota holds the worker and asks you, never silently.
+- **Rules hold for everything Brigadier runs.** In **Settings › Routing › Rules**, bar a model, cap the effort for
+  every agent or one, or write a rule in your own words for every lead. They reach running work too. Up to 30,
+  your own words up to 300 characters each.
 - Images go only to models that make images, in your order. Switch a running chat to another agent or
   account and it applies cleanly on the next message from a hand-off, without opening a second work block.
 
@@ -186,6 +189,7 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   what you hover—resolving React, Vue, and Svelte component names and `file:line` locations on any live
   browser tab—so you can click an element or drag a box and add a note. Password fields are painted out of
   every picture.
+- Swipe sideways on the trackpad to go Back and Forward, over frames inside the page too. A PDF opens in its tab.
 - Live agent cursor animates across scripted clicks, focus, fill, key presses and scrolls without slowing
   agents down.
 - Optional idle agent-tab cleanup, DevTools, and device sizes from iPhone SE to desktop.
@@ -284,8 +288,9 @@ away from what you're doing.
 
 - Start from six ready-made schedules, such as a morning summary or a weekly report. Work in a new copy of a
   branch each time, or in no checkout at all.
-- **Runs** lists every run: how it ended, what it said and how long it took. A run that needs you says so in
-  the sidebar.
+- **Library › Scheduled** lists your schedules, with the one you pick beside them: its prompt, its form when you
+  edit it, and its runs, with how each ended, what it said and how long it took. A run that needs you says so in the
+  list and in the sidebar.
 - Times follow your computer's clock, right across clock changes.
 - A run that's still working when the next is due skips that one and says so.
 - Missed while Brigadier was closed or the computer slept, it runs once when it's back, and says why
@@ -343,14 +348,19 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **Notes.** Markdown notes per project (or projectless notes) in the Library, with per-row menus (Rename, Pin,
   Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.
   @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
+  A note made in a session shows at once.
   [Notes](https://brigadier.sh/docs/notes)
 - **Files.** A file tree and viewer; a PDF an agent names opens in place.
 
 ## Spaces, windows and many repos
 
-- **Spaces.** A space holds your projects, each with its chats and folders, and loose chats too. You see
+- **Spaces.** A space holds your projects, each with its chats, and loose chats too. You see
   one space at a time: swipe the sidebar, pick one from the name at its top, or press Ctrl+1 to 9 (Alt on Windows and Linux).
-  Drag spaces into your order. Folders nest, and a live folder fills itself with the space's pull requests or a schedule's runs.
+  Drag spaces into your order.
+- **Folders.** They sit at the top of a space, above its chats and projects, and take any chat of that space; one
+  tied to a project takes only that project's chats. Folders nest, and a live folder fills itself with the pull
+  requests waiting on your review or a schedule's runs. A **Pull requests** folder shows by itself in the Inbox
+  and in each space while chats there have open pull requests; turn it off in **Settings › General**.
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
   image) and one of ten colours, and the colour tints the whole window as strongly as you set. The Inbox
   has a look of its own too. Work and
@@ -385,7 +395,8 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   the workers its dropped turns started and cleans up browser and computer-use state.
 - **Switch agents.** Move a chat to another agent or account mid-way; a calm **Next turn** line waits
   until the next turn launches from a deterministic hand-off, and live working lines animate the Brigadier
-  mark in full spectrum.
+  mark in full spectrum. A new effort reaches the running turn where the agent takes one mid-turn (Claude Code and
+  OpenCode), else your next one; a new model waits for the next turn.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
 - **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,
