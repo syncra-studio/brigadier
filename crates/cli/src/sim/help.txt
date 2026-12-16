@@ -12,7 +12,7 @@ Devices:
   brigadier sim list                          name, OS, booted|booting|shut down, who has it, UDID or AVD name
   brigadier sim boot [ios|android] [--device <name|udid>]   ios takes an iPad when there's no iPhone
   brigadier sim shutdown
-  brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--choices]   --choices lists each OS and its models; by default the newest iPhone or a Pixel 10
+  brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--choices]   only when the owner asks for a new device; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10
   brigadier sim delete --device <name|udid>   from disk; refused while another session has it
   brigadier sim erase [--device <name|udid>]  wipe its content and settings; it's left shut down
   brigadier sim show [--in panel|pip|window] [--corner tl|tr|bl|br]   bring its view in sight where the owner has it; --in only when the user asked for that place

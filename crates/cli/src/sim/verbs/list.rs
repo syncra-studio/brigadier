@@ -13,7 +13,9 @@ pub(in crate::sim) fn list(
     rows: &[Value],
 ) -> String {
     let held = |d: &Device| {
-        let owner = holder::holder(&d.udid).or_else(|| holder::active_lease(data, &d.udid));
+        let owner = (holder::holder(&d.udid))
+            .or_else(|| holder::active_lease(data, &d.udid))
+            .or_else(|| holder::chat_lease(data, &d.udid).filter(|c| c == chat));
         match owner {
             Some(h) if h == me || h == chat => " · yours".to_string(),
             Some(h) => format!(

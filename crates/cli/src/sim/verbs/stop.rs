@@ -25,6 +25,7 @@ pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Res
             Some(d) if d.android() && d.booted => {
                 emulator::shutdown(d.serial.as_deref().unwrap_or(""))
             }
+            Some(d) if d.android() && d.booting => emulator::end_starting(&d.udid),
             Some(d) if !d.android() && (d.booted || d.booting) => simctl::shutdown(&d.udid),
             // Listed and down, or gone from a list that read.
             Some(d) if !d.android() || android_ok => Ok(()),

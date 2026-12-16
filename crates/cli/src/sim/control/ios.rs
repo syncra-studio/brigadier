@@ -29,6 +29,14 @@ const SIZES: [(&str, f64); 12] = [
 /// simctl's own location scenarios (`simctl location <udid> list`).
 const SCENARIOS: [&str; 4] = ["City Run", "City Bicycle Ride", "Freeway Drive", "Apple"];
 
+const ENROLLED: &str = "com.apple.BiometricKit.enrollmentChanged";
+
+/// Face ID or Touch ID enrolled, as passkeys need: a simulator boots with neither.
+pub(super) fn enroll(data: &Path, u: &str) -> Result<(), String> {
+    let req = json!({"op": "notify", "udid": u, "name": ENROLLED, "state": 1});
+    helper::call(data, &|| true, req, Duration::from_secs(10)).map(drop)
+}
+
 pub(super) fn set(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -61,7 +69,7 @@ pub(super) fn set(
                     Some("off") => false,
                     _ => return Err(usage("enrolled on|off")),
                 };
-                let name = "com.apple.BiometricKit.enrollmentChanged";
+                let name = ENROLLED;
                 private(json!({"op": "notify", "udid": u, "name": name, "state": on as u8}))?;
                 let now = notified(u, name);
                 return Ok(match now.as_deref() {

@@ -5,7 +5,7 @@
 use super::{BootError, lock};
 use brigadier_core::adapters::setup;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
@@ -108,12 +108,6 @@ fn os_of(runtime: &str) -> Option<String> {
 /// The devices settled since this daemon started.
 static SETTLED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// Boots `udid` and waits until it has finished booting; then `settle`.
-pub(super) fn boot(udid: &str) -> Result<(), String> {
-    up(udid)?;
-    settle(udid)
-}
-
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
 /// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
 pub(super) fn up(udid: &str) -> Result<(), BootError> {
@@ -206,12 +200,56 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
     }
 }
 
+/// The clipboard syncs running: each device's devicectl pid.
+static SYNCS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// The Mac's clipboard and `udid`'s kept the same both ways, with Xcode's own `devicectl
+/// pasteboard sync-with-host`, as Device Hub does: one per device, started again each time its
+/// session ends till the device is down. A UDID only: an AVD name is no simulator.
+pub(super) fn sync_clipboard(udid: &str) {
+    let uuid = udid.len() == 36 && udid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+    if NO_IOS || !uuid || lock(&SYNCS).get_or_insert_default().contains_key(udid) {
+        return;
+    }
+    lock(&SYNCS).get_or_insert_default().insert(udid.into(), 0);
+    let udid = udid.to_string();
+    thread::spawn(move || {
+        loop {
+            let at = Instant::now();
+            let mut c = Command::new("/usr/bin/xcrun");
+            // Ten minutes a session, so one a crash leaves ends soon; devicectl's own --timeout
+            // must be longer.
+            c.args(["devicectl", "--timeout", "660", "device", "pasteboard"])
+                .args(["sync-with-host", "--session-timeout", "600", "--device", &udid])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            let Ok(mut child) = brigadier_frames::spawn::grouped(&mut c) else {
+                break;
+            };
+            lock(&SYNCS).get_or_insert_default().insert(udid.clone(), child.id());
+            let _ = child.wait();
+            // Over at once: the device is down, or devicectl can't sync it.
+            let stopped = !lock(&SYNCS).get_or_insert_default().contains_key(&udid);
+            if stopped || at.elapsed() < Duration::from_secs(30) {
+                break;
+            }
+        }
+        lock(&SYNCS).get_or_insert_default().remove(&udid);
+    });
+}
+
 /// Shuts `udid` down; one still booting or shutting down (CoreSimulator's 405) is asked again
 /// for up to 15 s, and one already down or gone is done.
 pub(super) fn shutdown(udid: &str) -> Result<(), String> {
     super::control::stop_for_shutdown(udid);
     super::live::shutting_down(udid);
     lock(&SETTLED).get_or_insert_default().remove(udid);
+    if let Some(pid) = lock(&SYNCS).get_or_insert_default().remove(udid)
+        && pid != 0
+    {
+        brigadier_frames::spawn::kill_tree(pid);
+    }
     let until = Instant::now() + Duration::from_secs(15);
     loop {
         match run(&["shutdown", udid], 60) {

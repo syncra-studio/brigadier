@@ -206,6 +206,7 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         attached(data, session, added);
         for d in prev_devices.difference(&next_devices) {
             super::holder::unlease(session, d);
+            super::records::unused(data, session, d);
         }
     }
     kept
@@ -441,22 +442,16 @@ pub(super) fn remove_session(data: &Path, session: &str) {
     }
 }
 
-/// The owner attached `devices` in `session`'s view: each is the session's, and one already up is
-/// adopted, so it shuts down once no live session uses it. Listed off the page's call.
+/// The owner attached `devices` in `session`'s view: each is the session's, so one Brigadier
+/// started shuts down once no live session uses it; one the owner started stays theirs.
 fn attached(data: &Path, session: &str, devices: Vec<String>) {
-    if devices.is_empty() || session.is_empty() {
+    if session.is_empty() {
         return;
     }
-    let (data, session) = (data.to_path_buf(), session.to_string());
-    std::thread::spawn(move || {
-        let all = super::verbs::devices().unwrap_or_default();
-        for d in devices {
-            match all.iter().any(|x| x.udid == d && (x.booted || x.booting)) {
-                true => super::records::adopt(&data, &session, &d),
-                false => super::records::used(&data, &session, &d),
-            }
-        }
-    });
+    for d in devices {
+        super::records::used(data, session, &d);
+        super::simctl::sync_clipboard(&d);
+    }
 }
 
 /// A removed project's Home draft: its views go, and the devices it alone used shut down.
