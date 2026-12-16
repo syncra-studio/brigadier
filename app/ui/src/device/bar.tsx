@@ -241,6 +241,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
               : flag(W.showKeyboard, flags.showKeyboard, (value) => (on.flags?.({ showKeyboard: value }), on.control?.({ control: "showKeyboard", value })))}
             {ios ? tick(W.reduceMotion, "reduce-motion") : tick(W.wifi, "wifi")}
             {ios ? tick(W.contrast, "contrast") : tick(W.airplane, "airplane")}
+            {!ios && tick(W.sound, "sound")}
           </section>
           <section className="flex items-center gap-1 p-2">
             {ios && (

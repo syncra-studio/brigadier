@@ -269,6 +269,7 @@ export const DEVICE_WORDS = {
   mobileData: "Mobile data",
   wifi: "Wi-Fi",
   airplane: "Airplane mode",
+  sound: "Sound",
   incomingCall: "Incoming call",
   caller: "5550100",
   hangUp: "Hang up",

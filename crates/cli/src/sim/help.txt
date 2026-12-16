@@ -47,7 +47,7 @@ Conditions:
   brigadier sim status-bar <live|941|full>    ·   clipboard [get|set "<text>"]   ·   add-media </abs/path/photo-or-video>
   brigadier sim set <what> <value…>          answered with what the device reads after it, or Sent where nothing reads it back:
       both: location <lat,lon> · route <file.gpx|file.kml>|stop · biometric match|nomatch · text-size <scale> (1 is normal)
-      Android: battery [<0-100>] [charging|unplugged] · signal <0-4> · data on|off · wifi on|off · airplane on|off · call <number>|hangup · sms <from> "<text>" · sensor <name> <x,y,z> · posture closed|half|open · trim-memory <package> running-low|running-critical|hidden
+      Android: battery [<0-100>] [charging|unplugged] · signal <0-4> · data on|off · wifi on|off · airplane on|off · sound on|off · call <number>|hangup · sms <from> "<text>" · sensor <name> <x,y,z> · posture closed|half|open · trim-memory <package> running-low|running-critical|hidden
       iOS: location clear · route "City Run"|"City Bicycle Ride"|"Freeway Drive"|Apple · biometric enrolled on|off · memory warning · contrast on|off · text-size extra-small…accessibility-extra-extra-extra-large · reduce-motion on|off
       Android's biometric is a touch with finger 1 (nomatch: finger 7): enrol a fingerprint in the emulator's Settings › Security first. Neither has network speed; a simulator has no real battery or thermal state.
 

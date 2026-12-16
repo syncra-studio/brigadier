@@ -2,7 +2,10 @@
 //! one dispatcher for every device condition, as Android Studio's Extended Controls set them. Each
 //! answers what the device reads after it, never only that the call went.
 
-use super::reads::{battery, call, gps, inbox, posture, prints, signal, telephony, trimmed};
+use super::reads::{
+    battery, call, gps, inbox, onoff, posture, prints, read, settle, signal, sound, telephony,
+    trimmed,
+};
 use super::route;
 use crate::sim::simctl::Device;
 use crate::sim::{android, droid, helper, lock};
@@ -10,11 +13,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Each platform's names (help.txt lists them).
-pub(super) const ANDROID: [&str; 14] = [
+pub(super) const ANDROID: [&str; 15] = [
     "location",
     "route",
     "biometric",
@@ -24,6 +26,7 @@ pub(super) const ANDROID: [&str; 14] = [
     "data",
     "wifi",
     "airplane",
+    "sound",
     "call",
     "sms",
     "sensor",
@@ -273,6 +276,20 @@ fn droid(
                 &format!("airplane mode reads {}", onoff(now)),
             ))
         }
+        "sound" => {
+            let on = on()?;
+            sh(&[
+                "cmd",
+                "audio",
+                if on { "adj-unmute" } else { "adj-mute" },
+                "3",
+            ])?;
+            let now = sound(s);
+            Ok(read(
+                now == Some(on),
+                &format!("sound reads {}", onoff(now)),
+            ))
+        }
         "call" => {
             let hangup = first == "hangup";
             if !hangup
@@ -449,33 +466,6 @@ fn droid(
             })
         }
         _ => Err(format!("Not sent: set {what} isn't on Android.")),
-    }
-}
-
-fn read(ok: bool, now: &str) -> String {
-    match ok {
-        true => format!("Done: {now}."),
-        false => format!("Sent: asked for it, but {now}."),
-    }
-}
-
-fn onoff(v: Option<bool>) -> &'static str {
-    match v {
-        Some(true) => "on",
-        Some(false) => "off",
-        None => "unread",
-    }
-}
-
-/// The first read that's `done`, else the last at `secs`.
-fn settle<T>(read: impl Fn() -> T, done: impl Fn(&T) -> bool, secs: u64) -> T {
-    let until = Instant::now() + Duration::from_secs(secs);
-    loop {
-        let now = read();
-        if done(&now) || Instant::now() > until {
-            return now;
-        }
-        thread::sleep(Duration::from_millis(250));
     }
 }
 
