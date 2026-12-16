@@ -132,7 +132,6 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
         "-port",
         &console,
         "-no-window",
-        "-no-audio",
         "-no-boot-anim",
     ])
     // gRPC never runs without its token.
