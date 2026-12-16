@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-const USAGE: &str = "usage: space add <json> [project…]|edit|order|icon|delete|put|fold …, folder add|edit|move|delete|put …";
+const USAGE: &str = "usage: space add <json> [project…]|edit|order|icon|delete|put|fold …, folder add|edit|move|delete|put|pulls …";
 
 fn parse<T: DeserializeOwned>(raw: &str, what: &str) -> io::Result<T> {
     serde_json::from_str(raw).map_err(|e| io::Error::other(format!("bad {what}: {e}")))
@@ -417,6 +417,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let f = s.folder_mut(id)?.clone();
                 put(s, &f, &held)
             })?
+        }
+        ("folder", "pulls") => {
+            let id = arg(args, 2)?;
+            spaces::change(data, |s| s.set_pulls(id, &args[3..]))?
         }
         _ => return err(USAGE),
     };
