@@ -28,11 +28,7 @@ const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
 pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
     // One already starting it, as Android Studio checks: a second on its folder would fail.
     if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at)) {
-        match starting(avd, pid)? {
-            Some(serial) => return Ok(serial),
-            // It ended first: the one started next is Brigadier's.
-            None => super::records::booted(data, avd),
-        }
+        return starting(avd, pid);
     }
     super::sdk::main_keys(data, avd);
     match start(data, avd, "host") {
@@ -41,9 +37,9 @@ pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
     }
 }
 
-/// The emulator `pid` already starting `avd`, waited for till Android has booted; None if it ends
-/// first.
-fn starting(avd: &str, pid: i32) -> Result<Option<String>, BootError> {
+/// The emulator `pid` already starting `avd`, waited for till Android has booted. One that ends
+/// first, shut down or crashed, isn't started again behind the owner's back.
+fn starting(avd: &str, pid: i32) -> Result<String, BootError> {
     let limit = Duration::from_secs(300);
     let until = Instant::now() + limit;
     loop {
@@ -51,10 +47,10 @@ fn starting(avd: &str, pid: i32) -> Result<Option<String>, BootError> {
             && boot_done(&serial)
         {
             let _ = super::droid::grpc(&serial);
-            return Ok(Some(serial));
+            return Ok(serial);
         }
         if !procs::info(pid).is_some_and(|p| !p.zombie) {
-            return Ok(None);
+            return Err("The emulator already starting this phone stopped before Android finished starting. Boot it again to start it here.".to_string().into());
         }
         if Instant::now() > until {
             return Err(BootError::timeout(limit, false));
