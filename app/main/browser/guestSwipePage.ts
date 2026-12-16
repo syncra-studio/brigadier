@@ -20,28 +20,36 @@ function scrollsSideways(from: EventTarget | null, dx: number): boolean {
   return false;
 }
 
-/** Whether this scroll is a swipe, decided at its first event; null between scrolls. */
-let ours: boolean | null = null;
+/** Whether this scroll is a swipe, decided at its first event; "lifted" for its momentum, null between scrolls. */
+let ours: boolean | "lifted" | null = null;
 let dx = 0;
 let events = 0;
 let last = 0;
 
-addEventListener("wheel", (event) => {
+const tallied = (event: WheelEvent) => {
   if (!event.isTrusted) return;
-  if (ours !== null && event.timeStamp - last > (ours ? RESTS_MS : OVER_MS)) ours = null;
+  if (ours !== null && event.timeStamp - last > (ours === true ? RESTS_MS : OVER_MS)) ours = null;
   last = event.timeStamp;
   const first = ours === null;
   if (first) {
     ours = Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.defaultPrevented && !scrollsSideways(event.target, event.deltaX);
     dx = events = 0;
   }
-  if (ours) {
+  if (ours === true) {
     dx += event.deltaX;
     events += 1;
   }
   // The first says which frame has the scroll, a swipe or not, so main can tell it when it's over.
-  if (ours || first) ipcRenderer.send("brigadier:guest-swipe", dx, events);
-}, { passive: true });
+  if (ours === true || first) ipcRenderer.send("brigadier:guest-swipe", dx, events);
+};
+// Each event moves the tally behind the page's own window listeners, so one that takes the scroll has already said so.
+addEventListener("wheel", () => {
+  removeEventListener("wheel", tallied);
+  addEventListener("wheel", tallied, { passive: true });
+}, { capture: true, passive: true });
 
-// Lifted (false), the rest is momentum and no swipe; over (null), the next event starts afresh.
-ipcRenderer.on("brigadier:guest-swipe-over", (_event, next: false | null) => void (ours = next));
+// A `begin` can come after its own scroll's first events, so it only ends the last one's momentum.
+ipcRenderer.on("brigadier:guest-swipe-fingers", (_event, now: "begin" | "lift" | "end") => {
+  if (now === "lift") ours = "lifted";
+  else if (now === "end" || ours === "lifted") ours = null;
+});

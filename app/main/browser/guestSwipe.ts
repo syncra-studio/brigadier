@@ -28,19 +28,19 @@ export function installGuestSwipe(guest: WebContents): void {
     tally = { dx, events };
     tell(false);
   });
-  const over = (next: false | null) => {
+  const over = (now: "begin" | "lift" | "end") => {
     tell(true);
     host = null;
     tally = null;
-    if (frame && !frame.isDestroyed()) frame.send("brigadier:guest-swipe-over", next);
+    if (frame && !frame.isDestroyed()) frame.send("brigadier:guest-swipe-fingers", now);
   };
   watchScrolls(guest, {
     begin: () => {
-      over(null);
+      over("begin");
       host = guest.hostWebContents;
     },
-    lift: () => over(false),
-    end: () => over(null),
+    lift: () => over("lift"),
+    end: () => over("end"),
   });
   // A page that goes mid-swipe ends it, so its disc never stays.
   guest.once("destroyed", () => tell(true));
