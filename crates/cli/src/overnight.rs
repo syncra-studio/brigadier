@@ -3,6 +3,7 @@
 //! once they have answered, and its morning is written from what an agent that used the result saw.
 
 pub(crate) mod agent;
+mod away;
 mod handover;
 mod night;
 pub(crate) mod png;

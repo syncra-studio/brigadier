@@ -4,6 +4,7 @@
 //! a restart, an update or a sleep goes on where it was; every message has its own command id, so
 //! it goes once [D54].
 
+use super::away::{answer, deny};
 use super::handover::{self, Next, fatal, hand_over, stuck};
 use super::{end, grant, load, settle};
 use crate::{control, owner, queue, switching, workers};
@@ -16,10 +17,6 @@ use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
-
-/// What an ask that would wait on the user hears instead.
-const AWAY: &str = "The user is away overnight and can't answer. Decide it yourself by research, and go on without asking.";
-const SCHEDULED: &str = "This is a scheduled run and nobody is at the computer to answer. Decide it yourself by research, and go on without asking.";
 
 const MINUTE: u64 = 60_000;
 /// Proposed: a turn's end is left this long, for what is already on its way to go first.
@@ -240,55 +237,6 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
 fn halt(data: &Path, id: &str) -> io::Result<()> {
     if control::interrupt(data, id, "overnight")?.is_none() {
         owner::call(data, id, json!({"op": "stop", "by": "overnight"}))?;
-    }
-    Ok(())
-}
-
-/// Every request of `id`'s that waits on its user, answered for them: a question hears they're
-/// away, an approval is denied with that, a plan goes ahead, a mockup is skipped, a worker out of
-/// quota waits for its reset.
-fn answer(data: &Path, id: &str) -> io::Result<()> {
-    let f = core::fold(&core::session_dir(data, id), true)?.fold;
-    let choose = |request: &str, choice: &str| {
-        let answers = json!([choice]).to_string();
-        let args = ["answer", id, request, "--answers", &answers].map(String::from);
-        control::answer(data, &args).map(|_| ())
-    };
-    if let Some(hold) = f.hold.as_ref().filter(|_| core::fold::held(&f)) {
-        let options = hold["request"]["items"][0]["options"].as_array();
-        // Out of retries it stops, its lead told; else it waits.
-        let at = match hold["retry"] == true {
-            true => options.and_then(|o| o.last()),
-            false => options.and_then(|o| o.first()),
-        };
-        let choice = at.map(|o| str_of(o, "label")).unwrap_or_default();
-        return choose(&str_of(hold, "id"), &choice);
-    }
-    let Some(turn) = f.turn.as_ref() else {
-        return Ok(());
-    };
-    for (request, r) in turn.asks.iter().filter(|(_, r)| r["to"].is_null()) {
-        if r["items"].is_array() {
-            control::reply(data, id, AWAY, &Value::Null, None, Some("overnight"))?;
-        } else if r["action"] == "plan" {
-            control::answer_as(data, id, request, "allow", None, "overnight")?;
-        } else {
-            control::answer_as(data, id, request, "deny", Some(AWAY), "overnight")?;
-        }
-    }
-    Ok(())
-}
-
-/// Every allow card of scheduled run `id`'s still up, denied as `answer` denies one; questions and plans wait.
-fn deny(data: &Path, id: &str) -> io::Result<()> {
-    let f = core::fold(&core::session_dir(data, id), true)?.fold;
-    let Some(turn) = f.turn.as_ref() else {
-        return Ok(());
-    };
-    let cards = (turn.asks.iter())
-        .filter(|(_, r)| r["to"].is_null() && !r["items"].is_array() && r["action"] != "plan");
-    for (request, _) in cards {
-        control::answer_as(data, id, request, "deny", Some(SCHEDULED), "overnight")?;
     }
     Ok(())
 }
