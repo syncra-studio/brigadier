@@ -9,9 +9,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { app, type BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import { app, type BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
 
-import { frontMain, mainCount, showChat } from "./windows";
+import { frontMain, mainCount, mainWindows, showChat } from "./windows";
 
 /** A menu bar icon's height on macOS, in points: it draws the PNG by height, in its text colour. */
 const ICON_POINTS = 18;
@@ -43,6 +43,8 @@ let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = 
 let running: { id: string; title: string }[] = [];
 let using: { id: string; chat: string; title: string; queued: boolean }[] = [];
 let needs = 0;
+/** What a real Quit would end, as the page counts it (settings/notices.ts): chats and workers at work, background commands. */
+let working = { chats: 0, workers: 0, background: 0 };
 let menuScheduled = false;
 let lastMenuSig = "";
 let lastIconActive: boolean | null = null;
@@ -112,7 +114,7 @@ function flushMenu(): void {
             })),
             { type: "separator" as const },
           ]),
-      { label: "Quit Brigadier", click: () => app.quit() },
+      { label: "Quit Brigadier", click: () => void askQuit() },
     ]),
   );
 }
@@ -134,6 +136,7 @@ export function serveTray(): void {
     setMenu();
     for (const id of stops.splice(0)) event.sender.send("computer-stop", id);
   });
+  ipcMain.on("working", (_event, counts: typeof working) => (working = counts));
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
   // A test copy started behind the user's windows stays there (main.ts).
   ipcMain.on("show-window", () => process.env.BRIGADIER_BEHIND === "1" || showMain());
@@ -166,6 +169,51 @@ export function serveTray(): void {
 /** Lets the windows close and the app quit, for the update's restart, which closes them before `before-quit` (update.ts). */
 export const allowQuit = () => void (quitting = true);
 
+/** Hides a main window behind the item, and the Dock icon with it. */
+function hideToTray(window: BrowserWindow): void {
+  const hide = () => {
+    window.hide();
+    app.dock?.hide();
+  };
+  // Hidden while full screen, macOS brings it back square, without its buttons and stuck in place: it leaves full screen first.
+  if (!window.isFullScreen()) return hide();
+  window.once("leave-full-screen", hide);
+  window.setFullScreen(false);
+}
+
+let asking = false;
+const count = (n: number, one: string, many = `${one}s`) => n > 0 && `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The user's Quit (the app menu, ⌘Q, the item's): with work running it asks first, keeping it running behind the item by
+ * default. Nothing else comes here, so an update's restart, a shutdown, a log out, app.exit and a signal quit as before.
+ */
+export async function askQuit(): Promise<void> {
+  if (asking) return;
+  const { chats, workers, background } = working;
+  const parts = [count(chats, "chat"), count(workers, "worker"), count(background, "background command")].filter((part) => part !== false);
+  if (parts.length === 0) return app.quit();
+  // Hidden off Linux only, where closing quits (keepOnClose).
+  const keep = tray !== null && process.platform !== "linux";
+  const where = process.platform === "darwin" ? "the menu bar" : "the notification area";
+  const buttons = [...(keep ? [`Keep running in ${where}`] : []), "Stop and quit", "Cancel"];
+  const words = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  const busy = chats + workers + background > 1;
+  app.focus({ steal: true });
+  asking = true;
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    message: `${words} ${busy ? "are" : "is"} still running`,
+    detail: `Quitting stops ${busy ? "them" : "it"}.${keep ? ` Brigadier can keep running in ${where} instead.` : ""}`,
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+    noLink: true,
+  }).finally(() => (asking = false));
+  if (buttons[response] === "Stop and quit") app.quit();
+  else if (keep && response === 0) for (const window of mainWindows()) hideToTray(window);
+}
+
 /** Closing the app's last window hides it, and the Dock icon with it, while the item can bring it back; any other just closes. */
 export function keepOnClose(window: BrowserWindow): void {
   // shortcut: sized for the screen it opens on; a move to a screen of another scale keeps it until the next launch.
@@ -174,14 +222,7 @@ export function keepOnClose(window: BrowserWindow): void {
   window.on("close", (event) => {
     if (quitting || !tray || process.platform === "linux" || mainCount() > 1) return;
     event.preventDefault();
-    const hide = () => {
-      window.hide();
-      app.dock?.hide();
-    };
-    // Hidden while full screen, macOS brings it back square, without its buttons and stuck in place: it leaves full screen first.
-    if (!window.isFullScreen()) return hide();
-    window.once("leave-full-screen", hide);
-    window.setFullScreen(false);
+    hideToTray(window);
   });
   window.on("show", () => {
     if (app.dock && !app.dock.isVisible()) void app.dock.show();

@@ -181,6 +181,8 @@ pub fn mark(
         }
         "failed" | "interrupted" | "undelivered" | "uncertain" | "unresumable" | "limited"
         | "out_of_credits" | "stalled" | "unresponsive" => Some("amber"),
+        // The app's quit stopped it: amber, in Needs you, till Resume or the next message.
+        "stopped" if super::quit(fold, state) => Some("amber"),
         // The user's own stop: nothing to tell them, as in the old app.
         "stopped" => None,
         _ if fold.finished > seen => Some("unread"),

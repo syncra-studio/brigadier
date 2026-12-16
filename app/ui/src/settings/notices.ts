@@ -108,6 +108,14 @@ export function useNotices(open: string | null): void {
   // The menu bar item's Running list, as the old app's: sessions an agent works in now, not workers or archived ones.
   const running = JSON.stringify(rows?.filter((row) => row.works && !row.archived && !row.worker).map((row) => ({ id: row.id, title: titleOf(row) })) ?? []);
   useEffect(() => window.brigadier?.running(JSON.parse(running)), [running]);
+  // What a Quit would end, so it asks first (app/main/tray.ts): workers and what's left running in the background too.
+  const live = all?.filter((row) => !row.archived) ?? [];
+  const working = JSON.stringify({
+    chats: live.filter((row) => row.works && !row.worker).length,
+    workers: live.filter((row) => row.works && row.worker).length,
+    background: live.reduce((sum, row) => sum + (row.background?.length ?? 0) + (row.watches?.length ?? 0), 0),
+  });
+  useEffect(() => window.brigadier?.working(JSON.parse(working)), [working]);
   // Who uses the computer now and who waits in line for it, each named by the chat it's in (a worker's lead chat), for
   // the menu bar item and the update's wait [D907, D957].
   // Not between a turn's calls, where its Live work row stays: only a call at the computer or in line for it.

@@ -29,7 +29,7 @@ pub use status::{
     status, switchable, woke, works,
 };
 use std::collections::{BTreeMap, BTreeSet};
-pub use turns::{End, Turn};
+pub use turns::{End, Turn, quit};
 
 /// How a lead's answer starts when it passes on the user's own, which Brigadier checked [N6].
 pub const RELAYED: &str = "(The user's answer, relayed by your lead) ";
@@ -438,6 +438,7 @@ impl Fold {
             "unknown" | "unknown_frame" => self.unknown += 1,
             "note" => match item["event"].as_str() {
                 Some("interrupted") => self.close_all("interrupted", item["reason"].clone(), ts),
+                Some("quit") => self.quit(),
                 Some("rebirth_cut") => {
                     (self.cut, self.switched) = (Some(str_of("turn")), item["switch"] == true)
                 }
