@@ -29,7 +29,8 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
   const [failed, setFailed] = useState<Failed[]>([]);
   const queue = useRef<string[]>([]);
   const busy = useRef(false);
-  const files = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  // Files, or a link dragged from a browser or Mail, which opens on the device.
+  const files = (event: DragEvent) => event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes("text/uri-list");
 
   const next = () => {
     const path = queue.current.shift();
@@ -57,6 +58,8 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
           if (!files(event)) return;
           event.preventDefault();
           const paths = [...event.dataTransfer.files].map((file) => window.brigadier?.pathForFile(file) ?? "").filter(Boolean);
+          const link = event.dataTransfer.getData("text/uri-list").split(/\r?\n/).find((line) => line && !line.startsWith("#"));
+          if (!paths.length && link) paths.push(link);
           queue.current.push(...paths);
           if (!busy.current) next();
         },
