@@ -160,7 +160,7 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   return (
     <DropdownMenu>
       <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule ps-2.5 pe-2 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
-        <span className="truncate font-medium">{device.name}</span>
+        <span data-slot="device-name" className="truncate font-medium">{device.name}</span>
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("max-h-available min-w-64 overflow-y-auto", SURFACE)}>

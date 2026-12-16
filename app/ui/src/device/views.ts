@@ -276,7 +276,8 @@ export const sizePip = (device: string, width: number) =>
   change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, width: Math.round(width) } : each)) }));
 
 export function pipFits(from: Element | null, box?: { w: number; h: number }) {
-  const room = from?.closest(".device-pips")?.getBoundingClientRect();
+  // A PiP is a window of its own: it fits the screen.
+  const room = from && (from.closest(".device-pips")?.getBoundingClientRect() ?? { width: screen.availWidth, height: screen.availHeight });
   return Boolean(room && box && box.w <= room.width - 24 && box.h + 36 <= room.height - 24);
 }
 

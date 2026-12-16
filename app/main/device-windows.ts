@@ -131,9 +131,11 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
   // A window's resize keeps the phone's shape: the window less its bar and margins (`extra`) is the phone's.
   const aspect = set.aspect;
   if (aspect && !pips.has(window) && aspect.ratio > 0 && Number.isFinite(aspect.ratio)) {
-    const { ratio, extraW, extraH, minW } = aspect;
+    const { ratio, extraW, extraH } = aspect;
     window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
-    const minH = Math.round(extraH + (minW - extraW) / ratio);
+    // No taller than the screen it's on.
+    const minH = Math.round(Math.min(extraH + (aspect.minW - extraW) / ratio, screen.getDisplayMatching(window.getBounds()).workArea.height));
+    const minW = extraW + ratio * (minH - extraH);
     window.setMinimumSize(Math.round(minW), minH);
     const [w, h] = window.getContentSize();
     const wanted = Math.round(extraW + ratio * (h - extraH));

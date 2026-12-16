@@ -233,7 +233,7 @@ export function DeviceTab({
     const reveal = "transition-opacity duration-200 ease-out opacity-0 pointer-events-none group-hover/pip:pointer-events-auto group-hover/pip:opacity-100 group-focus-within/pip:pointer-events-auto group-focus-within/pip:opacity-100";
     return (
       <MenuDevice value={device.id}>
-        <div ref={own} data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip flex w-max flex-col items-center gap-2 p-2 outline-none">
+        <div ref={own} data-pane="device" data-ground data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip flex w-max flex-col items-center gap-2 p-2 outline-none">
           <div className={cx("flex justify-center", reveal)}>{bar("top")}</div>
           <div data-width={pipWidth} className="device-wide relative flex justify-center app-drag">
             {phone(width ? undefined : "w-full")}
@@ -248,7 +248,7 @@ export function DeviceTab({
           </div>
           <div className={cx("flex w-max max-w-96 justify-center", reveal)}>{pill}</div>
           {showLogs && <DeviceLogs logs={logs} pip />}
-          <Captures device={device.id} owner={owner} />
+          <Captures device={device.id} />
           {drop.overlay}
         </div>
       </MenuDevice>
@@ -272,7 +272,7 @@ export function DeviceTab({
               <div className={cx("flex min-h-0 w-full flex-1 flex-col items-center", width ? "overflow-auto" : "justify-center")}>
                 {phone(width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full"))}
               </div>
-              <Captures device={device.id} owner={owner} className="end-0 bottom-0" />
+              <Captures device={device.id} owner={place === "panel" ? owner : undefined} className="end-0 bottom-0" />
             </div>
             {pill}
             {drop.overlay}
@@ -304,7 +304,9 @@ function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>) {
       const bar = root.querySelector("[data-slot=device-bar]")?.getBoundingClientRect();
       if (!stage?.height || !phone?.height || !bar) return;
       const extraH = innerHeight - stage.height;
-      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width + (MAC ? 92 : 156)) } });
+      // The least is the bar with its device name cut short, so it doesn't grow as a wider window shows more of the name.
+      const name = root.querySelector("[data-slot=device-name]")?.getBoundingClientRect().width ?? 0;
+      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - name + 48 + (MAC ? 92 : 156)) } });
     };
     const sizes = new ResizeObserver(tell);
     sizes.observe(root);
