@@ -206,7 +206,6 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         attached(data, session, added);
         for d in prev_devices.difference(&next_devices) {
             super::holder::unlease(session, d);
-            super::records::unused(data, session, d);
         }
     }
     kept

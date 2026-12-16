@@ -128,12 +128,6 @@ pub(super) fn used(data: &Path, me: &str, device: &str) {
     add(data, &used_file(data, me), device);
 }
 
-/// Session `me` let go of `device` (its tab closed): it no longer keeps it up.
-pub(super) fn unused(data: &Path, me: &str, device: &str) {
-    let file = used_file(data, me);
-    locked(data, || strip(&file, &|l| l != device));
-}
-
 /// A Home draft's devices go with the session it started.
 pub(super) fn transfer_used(data: &Path, from: &str, to: &str) {
     let (from, to) = (used_file(data, from), used_file(data, to));
