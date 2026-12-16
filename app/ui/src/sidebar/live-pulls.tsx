@@ -7,7 +7,7 @@ import { NavRow } from "../components/nav";
 import { showToast } from "../components/toast";
 import { openLink } from "../browser/links";
 import { useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
-import { Branch, Chat, Check, Comment, ExternalLink, Eye, EyeOff, Filter, Pencil, Warning, XCircleFilled } from "../icons";
+import { Branch, Chat, Check, Comment, ExternalLink, Eye, EyeOff, Filter, Pencil, SidebarSpinner, Warning, XCircleFilled } from "../icons";
 import { StateIcon } from "../landing/pr-parts";
 import type { PullRequest } from "../landing/pull-requests";
 import { errorText, store } from "../onboarding/api";
@@ -94,7 +94,10 @@ function PullRow({ id, pull, depth, space, again }: { id: string; pull: LivePull
           <StateIcon state={pull.draft ? "draft" : pull.state} />
           <span className="min-w-0 flex-1 truncate">{pull.title}</span>
           {space && <FromSpace space={space} />}
-          <span className={cx("shrink-0 text-xs tabular-nums", TONES[badge.tone])}>{badge.label}</span>
+          <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
+            {pull.running && badge.label === "Running" && <SidebarSpinner className="size-icon-sm motion-safe:animate-row-spin" />}
+            {badge.label}
+          </span>
         </NavRow>
       </PrHoverCard>
     </li>
