@@ -40,8 +40,8 @@ export function itemsOf(now: ReturnType<typeof useTabs>, held: Held | null): Ite
 }
 
 type Place = Pick<Held, "at" | "into"> & { left: number };
-/** Where what's held can land, by its left edge there: in each gap, and at an open group's end twice, in it and after it. */
-function placesOf(held: Held, items: Item[], joins: (key: string) => boolean, widthOf: (id: string) => number, gap: number): Place[] {
+/** Where what's held can land, by its left edge there: between each two, and at an open group's end twice, in it and `past` it. */
+function placesOf(held: Held, items: Item[], joins: (key: string) => boolean, widthOf: (id: string) => number, past: number): Place[] {
   const rest = items.filter((item) => !isHeld(held, item));
   const places: Place[] = [];
   let x = 0;
@@ -50,8 +50,8 @@ function placesOf(held: Held, items: Item[], joins: (key: string) => boolean, wi
     const key = isChip(before) ? before.key : keyOf(before);
     const whole = held.id.startsWith(CHIP);
     if (key && !whole && joins(key)) places.push({ at, into: key, left: x });
-    if (!key || keyOf(next) !== key) places.push({ at, left: x + (key || whole ? gap : 0) });
-    if (next) x += (isChip(next) || (key && keyOf(next) !== key) ? gap : 0) + widthOf(next.id);
+    if (!key || keyOf(next) !== key) places.push({ at, left: x + (key || whole ? past : 0) });
+    if (next) x += widthOf(next.id);
   }
   return places;
 }
@@ -200,14 +200,14 @@ export const endOf = (key: string) => `--tabs-end-${CSS.escape(key)}`;
 /** And the one it starts at, its chip. */
 export const startOf = (key: string) => `--tabs-start-${CSS.escape(key)}`;
 
-type Spot = { left: number; right: number; margin: number };
+type Spot = { left: number; right: number };
 /** Each child of the strip as it shows, from the strip's scrolled start. */
 function spotsOf(list: HTMLElement): Map<Element, Spot> {
   const origin = list.getBoundingClientRect().left - list.scrollLeft;
   return new Map(
     [...list.children].map((element) => {
       const { left, right } = element.getBoundingClientRect();
-      return [element, { left: left - origin, right: right - origin, margin: parseFloat(getComputedStyle(element).marginLeft) }];
+      return [element, { left: left - origin, right: right - origin }];
     }),
   );
 }
@@ -230,8 +230,6 @@ export class TabSlides extends Component<{ strip: RefObject<HTMLDivElement | nul
     const slides = !still && !reduced();
     const slide = (element: Element, side: "left" | "marginLeft" | "marginRight", by: number) => Math.abs(by) > 0.1 && element.animate({ [side]: [`${by}px`, "0px"] }, { ...SLIDE, composite: "add" });
     const washes = [...list.querySelectorAll("[data-wash]")];
-    // A node moved in the DOM has its new gap at once: it eases to it too.
-    if (slides) for (const [element, { margin }] of spotsOf(list)) if (!washes.includes(element)) slide(element, "marginLeft", (before.get(element)?.margin ?? margin) - margin);
     follow(true);
     if (!slides) return;
     for (const [element, { left }] of spotsOf(list)) if (!washes.includes(element) && !element.hasAttribute("data-held")) slide(element, "left", (before.get(element)?.left ?? left) - left);

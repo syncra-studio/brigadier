@@ -35,7 +35,7 @@ type Ask = (group: { name: string; key: string }) => void;
  * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
  * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
-function GroupChip({ owner, driver, tabs, group, separator, closing, entering, onFold, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; separator: boolean; closing: boolean; entering: boolean; onFold: () => void; onAsk: Ask; onMove: (forward: boolean) => void }) {
+function GroupChip({ owner, driver, tabs, group, closing, entering, onFold, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; closing: boolean; entering: boolean; onFold: () => void; onAsk: Ask; onMove: (forward: boolean) => void }) {
   const { name, state } = useTabGroup(tabs);
   const folded = Boolean(group.folded);
   // The state it last showed, which stays in its room while that shuts.
@@ -49,7 +49,7 @@ function GroupChip({ owner, driver, tabs, group, separator, closing, entering, o
   const cut = () => (label.current ? label.current.scrollWidth > label.current.clientWidth : false);
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<span data-slot="tab-group-chip" data-group={driver} data-start={startOf(driver)} data-end={endOf(driver)} data-group-color={group.color} data-folded={folded || undefined} data-fresh={fresh || undefined} data-separator={separator || undefined} data-closing={closing || undefined} inert={closing} onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)} className="tab-group-chip" />}>
+      <ContextMenuTrigger render={<span data-slot="tab-group-chip" data-group={driver} data-start={startOf(driver)} data-end={endOf(driver)} data-group-color={group.color} data-folded={folded || undefined} data-fresh={fresh || undefined} data-closing={closing || undefined} inert={closing} onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)} className="tab-group-chip" />}>
         <Tooltip open={tip} onOpenChange={(open) => setTip(open && cut())}>
           <TooltipTrigger
             render={
@@ -356,7 +356,7 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
                   const next = items.slice(index + 1).find((each) => (isChip(each) ? each.group.folded && !presence.closing.has(each.id) : shown(each)));
                   // None beside what's held, as beside the front tab.
                   const separator = item.id !== active && !closing && Boolean(next) && next?.id !== active && isHeld(carried, item) === isHeld(carried, next);
-                  if (isChip(item)) return <GroupChip key={item.id} owner={owner} driver={item.key} tabs={item.tabs} group={item.group} separator={separator} closing={closing} entering={entering} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
+                  if (isChip(item)) return <GroupChip key={item.id} owner={owner} driver={item.key} tabs={item.tabs} group={item.group} closing={closing} entering={entering} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
                   const key = groupOf(item);
                   const group = key ? now.groups[key] : undefined;
                   return <OtherTab key={item.id} owner={owner} tab={item} onStep={(forward) => step(item, forward)} selected={item.id === active} separator={separator} closing={closing} entering={entering} order={order} onClose={() => closeHere(item.id)} group={group} />;

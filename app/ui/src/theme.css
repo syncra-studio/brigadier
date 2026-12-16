@@ -2753,9 +2753,9 @@
   &[data-active] {
     min-width: max(var(--spacing-session-tab-min), clamp(0px, (100px - 100cqi / var(--all) + var(--chip-share, 0px)) * 1000, var(--spacing-session-tab-front)));
   }
-  /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx) and the gaps round them, which Chat's keeps. */
+  /* A strip tab's share is less its part of the group chips' room (data-chips, tab-bar.tsx), which Chat's keeps. */
   .tab-scroll > & {
-    --chip-share: calc((var(--chips) * 1px + min(var(--chips) * 1px, var(--groups) * var(--spacing) * 8)) / max(var(--all) - 1, 1));
+    --chip-share: calc(var(--chips) * 1px / max(var(--all) - 1, 1));
   }
   /* Its icon and title centred between two springs, the end one 28 at least with the 6 gap for its × (Chat's "…"),
      the start one 11. */
@@ -2861,11 +2861,11 @@
   &[data-separator]::before {
     opacity: 1;
   }
-  /* Beside a group, in the middle of the gap round its pill; only while it shows, as the strip would scroll by it. */
+  /* None beside a group's pill, as none beside the front tab. */
   &[data-separator]:has(+ .tab-group-chip, + [data-closing] + .tab-group-chip)::before,
   &[data-separator][data-group-color]:not(:has(+ .session-tab[data-group-color]:not([data-closing])))::before,
   .session-tab-list:has(> * > .tab-group-chip:first-child) > &[data-separator]::before {
-    inset-inline-end: calc(var(--spacing) * -2);
+    opacity: 0;
   }
   &:hover::before,
   &:has(+ .session-tab:hover)::before {
@@ -2963,8 +2963,6 @@
   flex: none;
   align-items: center;
   align-self: stretch;
-  --gap: calc(var(--spacing) * 4);
-  margin-inline-start: var(--gap);
   padding-inline: 3px;
   /* Its outline's start, and its end while no tab of it is out (tab-group-wash). */
   anchor-name: attr(data-start type(<custom-ident>)), attr(data-end type(<custom-ident>));
@@ -2977,52 +2975,25 @@
   }
   transition:
     width var(--duration-session-tab) var(--ease-session-tab),
-    margin var(--duration-session-tab) var(--ease-session-tab),
     padding var(--duration-session-tab) var(--ease-session-tab),
     opacity var(--duration-session-tab) var(--ease-session-tab);
   &[data-fresh] {
     @starting-style {
       width: 0;
-      margin-inline-start: 0;
       padding-inline: 0;
       opacity: 0;
     }
   }
   &[data-closing] {
     width: 0;
-    margin-inline-start: 0;
     padding-inline: 0;
     opacity: 0;
     /* Its last tab dragged out moves it in the DOM too, which would start it shut. */
     @starting-style {
       width: max-content;
-      margin-inline-start: var(--gap);
       padding-inline: 3px;
       opacity: 1;
     }
-  }
-  /* Folded, the rule after its group is its own, once its tabs, whose last one's it was, are in (session-tab's ::before). */
-  &[data-folded]::after {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    margin-block: auto;
-    inset-inline-end: 0;
-    height: var(--spacing-session-tab-rule-height);
-    width: var(--spacing-session-tab-rule);
-    background: var(--color-border);
-    pointer-events: none;
-    transition: visibility 0s var(--duration-session-tab);
-    @starting-style {
-      visibility: hidden;
-    }
-  }
-  &[data-separator]::after {
-    inset-inline-end: calc(var(--spacing) * -2);
-  }
-  &:not([data-separator])::after,
-  &:has(~ .session-tab[data-folded] + .session-tab:hover):not(:has(~ .tab-group-chip ~ .session-tab:hover))::after {
-    opacity: 0;
   }
   & > button {
     display: flex;
@@ -3031,7 +3002,7 @@
     height: 20px;
     /* Whole while that leaves each tab 100, its title's least (below); then its name is cut at 120 with "…", whole in
        its tip, so a crowd of groups leaves the tabs room. */
-    max-width: max(120px, max(var(--all) - 1, 1) * (100cqi / var(--all) - 100px) / var(--groups) - 8px - var(--spacing) * 8);
+    max-width: max(120px, max(var(--all) - 1, 1) * (100cqi / var(--all) - 100px) / var(--groups) - 8px);
     transition: max-width var(--duration-session-tab) var(--ease-session-tab);
     padding-inline: 8px;
     border-radius: var(--radius-capsule);
@@ -3065,7 +3036,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tab-group-chip,
-  .tab-group-chip::after,
   .tab-group-chip > button,
   .tab-group-chip-extra {
     transition: none;
@@ -3098,20 +3068,6 @@
   background: var(--group-wash);
   transition: background-color var(--duration-session-tab) var(--ease-session-tab);
   pointer-events: none;
-}
-/* The same gap after its pill, as before it: on the next tab, past one that's closing, and after a chip whose only tab
-   is held outside it. */
-.session-tab[data-group-color] + .session-tab,
-.session-tab[data-group-color] + [data-closing] + .session-tab,
-.tab-group-chip:not([data-closing]) + .session-tab {
-  &:not([data-group-color], [data-closing]) {
-    margin-inline-start: calc(var(--spacing) * 4);
-    &[data-fresh] {
-      @starting-style {
-        margin-inline-start: 0;
-      }
-    }
-  }
 }
 /* Moved along the strip by a drag and its slides (tab-drag.tsx); held, over the others, and a tab by itself still
    as if hovered, as the strip has the pointer. */
