@@ -1,8 +1,8 @@
-// Shared primitives for mobile waiting cards (ApprovalCard, QuestionCard): dark-tinted glass surface, pinned two-tier
+// Shared primitives for mobile waiting cards (ApprovalCard, QuestionCard): dark-tinted glass surface, pinned
 // header, styled multiline input, option marker, step pager, close button, and error strip.
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { GlassView } from "expo-glass-effect";
-import { Pressable, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Pressable, ScrollView, type ScrollViewInstance, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Check, ChevronRight, ChevronUp, Pencil, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { glass } from "../Glass";
@@ -27,30 +27,42 @@ export function CardSurface({ style, maxHeight, children }: { style?: StyleProp<
   );
 }
 
-/** Pinned two-tier card header: icon + kind (+ optional worker) + trailing controls, over the title, detail, and hint. */
-export function CardHeader({ icon, kind, agent, trailing, title, detail, hint }: {
+/** Keep only the single row of controls fixed, even for a long question. */
+export function CardHeader({ icon, kind, agent, trailing }: {
   icon: IconType;
   kind: ReactNode;
   agent?: string;
   trailing?: ReactNode;
-  title: ReactNode;
-  detail?: string;
-  hint?: string;
 }) {
   return (
     <View style={st.header}>
-      <View style={st.kindRow}>
-        <RowIcon icon={icon} size={14} tint={color.cardKind} />
-        <Text style={[st.kind, !agent && st.shrink]} numberOfLines={1}>{kind}</Text>
-        {agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {agent}</Text> : null}
-        {trailing ? <View style={st.trailing}>{trailing}</View> : null}
-      </View>
-      <View style={st.titleGroup}>
+      <RowIcon icon={icon} size={14} tint={color.cardKind} />
+      <Text style={[st.kind, st.shrink]} numberOfLines={1}>{kind}</Text>
+      {agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {agent}</Text> : null}
+      {trailing ? <View style={st.trailing}>{trailing}</View> : null}
+    </View>
+  );
+}
+
+const Editing = createContext<(on: boolean) => void>(() => {});
+
+/** The prompt, choices and actions share one scroll area. Keep the answer in view as the keyboard or field grows. */
+export function CardBody({ title, detail, hint, children }: { title: ReactNode; detail?: string; hint?: string; children: ReactNode }) {
+  const scroll = useRef<ScrollViewInstance>(null);
+  const editing = useRef(false);
+  const reveal = () => {
+    if (editing.current) scroll.current?.scrollToEnd({ animated: false });
+  };
+  return (
+    <ScrollView ref={scroll} style={st.shrink} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+      onLayout={reveal} onContentSizeChange={reveal}>
+      <View style={st.titleGroup} accessibilityLiveRegion="polite">
         <Text style={st.title} accessibilityRole="header" selectable>{title}</Text>
         {detail ? <Text style={st.detail} selectable><CodeSpans text={detail} /></Text> : null}
         {hint ? <Text style={st.hint}>{hint}</Text> : null}
       </View>
-    </View>
+      <Editing value={(on) => { editing.current = on; if (on) reveal(); }}>{children}</Editing>
+    </ScrollView>
   );
 }
 
@@ -66,6 +78,7 @@ export function CardInput({ label, placeholder, value, onChange, marker = true, 
 }) {
   const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
+  const editing = useContext(Editing);
   return (
     <View style={[st.inputBox, focused && st.inputFocused, style]}>
       {marker ? <View style={st.pencil} accessible={false}><RowIcon icon={Pencil} size={14} tint={color.mutedForeground} /></View> : null}
@@ -77,8 +90,8 @@ export function CardInput({ label, placeholder, value, onChange, marker = true, 
         onChange={onChange}
         multiline
         autoFocus={autoFocus}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => (setFocused(true), editing(true))}
+        onBlur={() => (setFocused(false), editing(false))}
         style={st.inputWrap}
         textStyle={{ fontSize: 15, lineHeight: 20, paddingTop: 11, paddingBottom: 11, maxHeight: space(28) * fontScale }}
       />
@@ -171,12 +184,11 @@ export function Problem({ error, onDismiss, style }: { error?: string | null; on
 const st = StyleSheet.create({
   surface: { flexShrink: 1, borderRadius: 24, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: color.popoverEdge, boxShadow: shadow.overlay },
   solid: { backgroundColor: color.popover },
-  header: { flexShrink: 0, gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(3) },
-  kindRow: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
+  header: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(2) },
   kind: { fontSize: 13, lineHeight: 18, fontWeight: fontWeight.medium, color: color.cardKind },
   shrink: { flexShrink: 1, minWidth: 0 },
   trailing: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: space(2), flexShrink: 0 },
-  titleGroup: { gap: space(1) },
+  titleGroup: { gap: space(1), paddingHorizontal: space(4), paddingBottom: space(3) },
   title: { fontSize: 16, lineHeight: 22, fontWeight: fontWeight.semibold, color: color.chatTitle },
   detail: { fontSize: 14, lineHeight: 20, color: color.mutedForeground },
   hint: { fontSize: 13, lineHeight: 18, color: color.mutedForeground },

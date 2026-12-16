@@ -36,6 +36,8 @@ export function liveLine(state: string | undefined): "thinking" | "starting" | n
 }
 const QUIET = new Set(["waiting_answer", "sign_in", "stalled", "retrying", "checking", "unresponsive"]);
 
+export const STARTING_CONVERSATION = "Starting the conversation";
+
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */
 export const STILL_STARTING = "Still starting";
 

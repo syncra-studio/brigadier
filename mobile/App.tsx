@@ -6,7 +6,6 @@ import { AppState, Keyboard, Linking, Modal, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
-import { PROTO } from "../app/shared/proto";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { dropLink, focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
@@ -122,9 +121,11 @@ export default function App() {
     const prev = statusNow.current[mac.pk];
     const silent = (how === "quiet" || how === "again") && prev !== undefined && prev !== "connected" && prev !== "lost" && prev !== "connecting";
     if (!held(mac.pk) && !silent) setStatus((s) => (s[mac.pk] === "connecting" ? s : { ...s, [mac.pk]: "connecting" }));
-    const r = await signIn(mac, () => mine === p.reaching);
+    const result = await signIn(mac, () => mine === p.reaching);
     if (mine !== p.reaching) return;
     p.busy = false;
+    // A close during sign-in couldn't schedule its own retry while busy.
+    const r = result === "ok" && linkOf(mac.pk).streamNow() < 0 ? "lost" : result;
     if (r !== "ok" && p.again && now.current.shown) return void reach(mac, how);
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     if (r !== "ok") reveal(mac.pk);
@@ -270,6 +271,8 @@ export default function App() {
         // The computer in front's saved list is ready under the loader while it signs in [D108 D20].
         const next = home(list);
         if (next.at === "mac") focus(next.mac.pk);
+        // Mount the loader under the native splash before Sessions takes over on layout.
+        covering.set(next.at === "mac");
         setAt(next);
       } catch {
         setAt({ at: "notice", problem: "keychain", retry: load });
@@ -299,14 +302,10 @@ export default function App() {
       }
     });
     const ping = (quiet = false) => {
+      if (now.current.away) return;
       for (const mac of kept.current) {
-        if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
-        const link = linkOf(mac.pk), n = link.streamNow();
-        try {
-          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => (r.ok ? (of(mac.pk).woke = false) : link.close(n)), quiet ? 4_000 : 10_000, true);
-        } catch {
-          if (!quiet) link.close(n);
-        }
+        const p = of(mac.pk);
+        if (!p.busy && statusNow.current[mac.pk] === "connected") linkOf(mac.pk).ping(quiet ? 4_000 : 10_000, () => (p.woke = false));
       }
     };
     let left = 0;

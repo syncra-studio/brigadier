@@ -7,7 +7,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { hueOf } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
 import { INBOX, type Space } from "../../../app/shared/spaces";
-import { computers, showing } from "../mac/mac";
+import { computers, type ListedSpace, showing } from "../mac/mac";
 import { color } from "../theme";
 
 /** Active slide on the mobile list: Inbox ("__all__") or `${mac}:${space.id}` for a specific Space. */
@@ -140,12 +140,12 @@ function GroundLayer({ space, index, progress }: { space: Space | null; index: n
 }
 
 /** Real-time 120fps crossfading Space ground behind the swipeable pager (matches desktop smooth space tint transition). */
-export function SpaceGroundPager({ slides, progress }: { slides: readonly (Space | null)[]; progress: SharedValue<number> }) {
+export function SpaceGroundPager({ slides, progress }: { slides: readonly (ListedSpace | null)[]; progress: SharedValue<number> }) {
   const inbox = worn(useInboxLook());
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color.ground }]}>
       {slides.map((space, index) => (
-        <GroundLayer key={space ? space.id : "__inbox__"} space={space ?? inbox} index={index} progress={progress} />
+        <GroundLayer key={space ? `${space.mac}:${space.id}` : INBOX_SPACE} space={space ?? inbox} index={index} progress={progress} />
       ))}
     </View>
   );

@@ -340,21 +340,6 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                             st.bridge = Some(bridge::open(id, &device)?);
                         }
                     }
-                    if fits {
-                        let stale: Vec<u32> = s
-                            .streams
-                            .iter()
-                            .filter(|(other, st)| {
-                                **other != id
-                                    && st.device == device
-                                    && matches!(st.step, Step::Device { .. })
-                            })
-                            .map(|(other, _)| *other)
-                            .collect();
-                        for other in stale {
-                            close(s, other);
-                        }
-                    }
                     json!({"ok": fits, "error": (!fits).then_some("proto"), "proto_min": PROTO.0,
                         "proto_max": PROTO.1, "build": brigadier_frames::wire::build(), "name": s.live.as_ref().map(|l| &l.1),
                         "relay": super::relay::hello(s), "route": route,
@@ -415,8 +400,9 @@ pub(super) fn seal_frame(s: &mut State, id: u32, frame: &Value) -> Result<Sealed
 pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
     let (out, sealed) = seal_frame(s, id, frame)?;
     if let Some(out) = out {
+        let mut out = out.lock().unwrap();
         for chunk in sealed {
-            gateway::send_out(&out, id, gateway::DATA, &chunk);
+            gateway::send_out(&mut out, id, gateway::DATA, &chunk);
         }
     }
     Ok(())

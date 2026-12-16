@@ -138,7 +138,6 @@ export function SpaceSheet({
 
   // --- CREATE SPACE ---
   if (req.mode === "create") {
-    const macSpaces = spaces.filter((s) => s.mac === req.mac);
     const macProjects = projects.filter((p) => p.mac === req.mac).sort((a, b) => a.name.localeCompare(b.name));
     const initSet = new Set([...(req.initialProjects ?? []), ...pickedProjects]);
     const toggleProj = (id: string) => {
@@ -159,7 +158,9 @@ export function SpaceSheet({
       await addSpace(req.mac, { name, icon: draftIcon, colour: draftColour, intensity: draftIntensity }, ids);
     };
     return (
-      <Sheet title="New space" onClose={close}>
+      <Sheet title="New space" onClose={close} pin footer={
+        <DialogButton title="Create space" size="lg" disabled={!draftName.trim()} onPress={() => void create()} />
+      }>
         <Input label="Space name" value={draftName} onChange={setDraftName} autoFocus returnKeyType="done" onSubmitEditing={() => void create()} />
         <LookEditor
           space={draft}
@@ -186,7 +187,6 @@ export function SpaceSheet({
             </Card>
           </>
         ) : null}
-        <DialogButton title={macSpaces.length ? "Create space" : "Create space"} size="lg" disabled={!draftName.trim()} onPress={() => void create()} />
       </Sheet>
     );
   }

@@ -113,8 +113,8 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   };
   /** An agent's logins to start on, named without the agent; "" the computer's own. */
   const logins = (provider: string) => agentOptions.filter((each) => each.provider === provider).map((each) => ({ value: each.account ?? "", label: each.label.split(" · ").slice(1).join(" · ") || each.label, hint: each.hint }));
-  const login = (provider: string, account: string) => {
-    setPicked(null);
+  const login = (provider: string, account: string, next?: ModelChoice) => {
+    setPicked(next ?? null);
     setOverride({ provider, account: agentOptions.find((each) => each.provider === provider && (each.account ?? "") === account)?.account ?? null });
   };
   const on = (provider: string) => {

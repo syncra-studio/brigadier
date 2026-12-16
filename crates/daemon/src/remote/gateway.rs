@@ -200,11 +200,11 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
 /// pass starts another.
 pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) {
     if let Some(out) = &s.out {
-        send_out(out, stream, kind, bytes);
+        send_out(&mut out.lock().unwrap(), stream, kind, bytes);
     }
 }
 
-pub(super) fn send_out(out: &Arc<Mutex<Stream>>, stream: u32, kind: u8, bytes: &[u8]) {
+pub(super) fn send_out(out: &mut Stream, stream: u32, kind: u8, bytes: &[u8]) {
     let Ok(len) = u16::try_from(bytes.len()) else {
         eprintln!(
             "brigadierd: gateway frame too large ({} bytes)",
@@ -217,7 +217,6 @@ pub(super) fn send_out(out: &Arc<Mutex<Stream>>, stream: u32, kind: u8, bytes: &
     frame.push(kind);
     frame.extend(len.to_be_bytes());
     frame.extend(bytes);
-    let mut out = out.lock().unwrap();
     if out.write_all(&frame).is_err() {
         let _ = out.shutdown(Shutdown::Both);
     }

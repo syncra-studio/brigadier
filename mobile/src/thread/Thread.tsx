@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Platform, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { KeyboardChatScrollView } from "react-native-keyboard-controller";
 import Reanimated, { type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,18 +18,18 @@ import { macNow, request, shownStream } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
-import { sheetHeld, useHeldKeyboardStyle, useReduceTransparency } from "../sheets/Sheet";
+import { sheetHeld, useHeldKeyboard, useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { cameUnder, type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
+import { cameUnder, type Line, lineMaker, threadSetup, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
 import { useStarting } from "../start/starting";
-import { RetryLine } from "./rows/work";
+import { forMac } from "../compose/state";
 import { Trouble } from "../pair/PairCard";
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
@@ -43,12 +43,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const held = useRef<typeof now>(null);
   if (now?.id === id && threadMacNow() === pk) held.current = now;
   const open = held.current;
-  // Keep iOS 26/27 scrollEdgeEffects hidden synchronously before the push animation begins so UIKit never flashes an
-  // inverted-scrollview progressive blur across the thread.
-  const flat = useReduceTransparency();
-  useLayoutEffect(() => {
-    navigation.setOptions({ scrollEdgeEffects: { top: "hidden", bottom: "hidden" } });
-  }, [flat, navigation]);
+  // On iOS 26+ a flipped scroll view can spread the navigation bar's blur over the entire chat during a push.
+  const flat = useReduceTransparency() || (Platform.OS === "ios" && parseInt(Platform.Version, 10) >= 26);
   useSeen(open?.status === "missing" ? undefined : open?.id);
   const pad = useSharedValue(pads.get(key) ?? 84);
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
@@ -60,6 +56,11 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
   const session = open?.session ?? null;
+  // Keep the push edgeless. Adding the sides makes the native stack reapply all edges to a late list.
+  const loaded = !!session;
+  useLayoutEffect(() => {
+    if (loaded) navigation.setOptions({ scrollEdgeEffects: { top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" } });
+  }, [loaded, navigation]);
   // New chat's start, its session not on the Mac yet: opening till it is, its message shown; given back, New chat again.
   const start = useStarting(id, session, (where) => navigation.replace("start", where));
   const status = (start && !session && open?.status !== "ready" ? null : open?.status) ?? "loading";
@@ -77,8 +78,6 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
     <View style={[styles.fill, { backgroundColor: bg }]}>
-      {/* Non-scroll first subview prevents UIKit from auto-attaching UIScrollEdgeEffect blur to the inverted FlatList during push. */}
-      <View collapsable={false} style={{ height: 0 }} />
       {/* Its rows as last seen stay under the reason they're no longer live. */}
       {session && problem && (
         <View style={[styles.banner, { paddingTop: head }]}>
@@ -169,7 +168,10 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => back?.opened ?? new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
   const work = useMemo(() => new Map((session.work ?? []).map((w) => [w.turnId, w])), [session.work]);
-  const lines = useMemo(() => setupRow(make(session.items, turns, work, opened), session), [make, session.items, turns, work, opened, session.setup, session.id]);
+  const last = session.turns.at(-1);
+  const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
+  const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
+  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened), session.id, setup), [make, session.items, turns, work, opened, setup, session.id]);
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
   const lift = useLift();
   const frozen = useDerivedValue(() => sheetHeld.value > 0);
@@ -222,19 +224,24 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const [scrolled, setScrolled] = useState(false);
   const end = () => (flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current);
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
-  const reveal = useReveal(list, flat, inset, from, follow);
+  const reveal = useReveal(list, flat, inset, from, follow, pad);
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
-  const smooth = !flat && pinned;
+  const smooth = flat ? atEnd.current : pinned;
   const target = useRef(back?.anchor);
-  const targetOffset = useRef<number | null>(null);
   const Cell = useMemo(() => (flat ? cellOf((id, y) => {
     offsets.current.set(id, y);
     if (target.current?.id !== id) return;
-    targetOffset.current = Math.max(0, y + target.current.offset);
-    list.current?.scrollToOffset({ offset: targetOffset.current, animated: false });
-    if (Math.abs(from.current - targetOffset.current) < 1) (target.current = undefined, setPlaced(true));
+    list.current?.scrollToOffset({ offset: Math.max(0, y + target.current.offset), animated: false });
+    target.current = undefined;
+    setPlaced(true);
   }) : undefined), [flat]);
   const hasAnchor = back?.anchor && data.some((line) => line.id === back.anchor?.id);
+  // UIKit can clamp the initial offset or coalesce the scroll event. Reveal once both sizes are known.
+  const place = () => {
+    if (height.current <= 0 || view.current <= 0) return;
+    if (atEnd.current || (!placed && !hasAnchor)) toEnd();
+    if (!placed && (!hasAnchor || height.current + inset.current <= view.current)) setPlaced(true);
+  };
   const drawn = useRef(lines);
   const fresh = useMemo(() => {
     const came = smooth ? cameUnder(drawn.current, lines) : [];
@@ -256,22 +263,18 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   useEffect(() => () => clearTimeout(newestTimer.current), []);
   const newest = useCallback(() => {
     [follow.current, held.current] = [true, true];
+    atEnd.current = true;
+    setAway(false);
     clearTimeout(newestTimer.current);
     newestTimer.current = setTimeout(() => (held.current = false), 600);
     const offset = flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current;
     list.current?.scrollToOffset({ offset, animated: true });
   }, [flat]);
   const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
-  const sent = useMemo(
-    () => (
-      <>
-        <SentBubbles id={session.id} session={session} onSent={newest} />
-        <RetryLine id={session.id} />
-      </>
-    ),
-    [session, newest],
-  );
-  const invertedHeader = useMemo(
+  const tail = lines.at(-1);
+  const sent = useMemo(() => <SentBubbles id={session.id} session={session} tail={tail} onSent={newest} />, [session, tail, newest]);
+  // Keep the composer space in the content so the first scroll includes it even before keyboard insets arrive.
+  const newestRows = useMemo(
     () => (
       <>
         {sent}
@@ -280,39 +283,35 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     ),
     [sent, room],
   );
-  // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
+  // Older systems can use the inverted list to start at the newest message without an initial scroll.
   const shape = flat
     ? {
         // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
         contentContainerStyle: [styles.content, styles.flat, { paddingTop: head }],
-        maintainVisibleContentPosition: placed ? { minIndexForVisible: 0 } : undefined,
+        // Anchoring the first row of a bottom-aligned chat pushes a growing reply behind the composer.
+        maintainVisibleContentPosition: placed && (back || scrolled) ? { minIndexForVisible: 0 } : undefined,
+        alwaysBounceVertical: false,
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           from.current = e.contentOffset.y;
           fromEnd.current = e.contentSize.height - e.contentOffset.y;
           const left = fromEnd.current - e.layoutMeasurement.height + inset.current;
-          if (!placed) {
-            const reached = targetOffset.current === null ? !hasAnchor && left <= 1 : Math.abs(from.current - targetOffset.current) < 1;
-            if (reached) (target.current = undefined, setPlaced(true));
-            return;
-          }
+          // Initial inset changes also emit scroll events. Only a drag, Find or a focused field leaves the newest row.
+          if (!placed || follow.current) return;
           atEnd.current = left < 40;
           setAway(left > AWAY);
         },
-        // The list taller or shorter keeps the newest row in sight (the keyboard and the composer inset it instead).
+        // The list taller or shorter keeps the newest row in sight (the keyboard insets it instead).
         onLayout: (e: LayoutChangeEvent) => {
           view.current = e.nativeEvent.layout.height;
-          if (!placed && height.current > 0 && height.current + inset.current <= view.current) setPlaced(true);
-          if (atEnd.current) toEnd();
+          place();
         },
         onContentSizeChange: (_w: number, h: number) => {
           const grew = h - height.current;
           height.current = h;
-          if (!placed && h + inset.current <= view.current) setPlaced(true);
           if (data[0]?.id !== top.current.id) top.current = { id: data[0]?.id, at: Date.now(), session };
-          if (atEnd.current || (!placed && !hasAnchor)) toEnd();
-          else if (!placed) return;
+          if (atEnd.current || !placed) return place();
           // The list's own shift misses a page's rows it draws a moment later (it anchors on their placeholder): for a second, the reader stays as far from the end.
-          else if (Date.now() - top.current.at < 1000) {
+          if (Date.now() - top.current.at < 1000) {
             // But news from the Mac meanwhile grew below the reader, whom the list keeps in place: as far from the new end, then.
             if (session !== top.current.session) {
               top.current.session = session;
@@ -322,11 +321,14 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         },
         // A touch ends that second: a row the reader opens grows below them, which the list's own shift keeps right.
         onTouchStart: () => (top.current.at = 0),
-        onScrollBeginDrag: () => setScrolled(true),
+        onScrollBeginDrag: () => {
+          follow.current = false;
+          setScrolled(true);
+        },
         onStartReached: scrolled ? () => void onOlder() : undefined,
         onStartReachedThreshold: 0.5,
         ListHeaderComponent: loading,
-        ListFooterComponent: sent,
+        ListFooterComponent: newestRows,
       }
     : {
         inverted: true,
@@ -345,7 +347,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         onEndReached: () => void onOlder(),
         onEndReachedThreshold: 0.5,
         ListFooterComponent: loading,
-        ListHeaderComponent: invertedHeader,
+        ListHeaderComponent: newestRows,
       };
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
@@ -355,12 +357,12 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   datedRef.current = dated;
   freshRef.current = fresh;
   const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
-  const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} extraContentPadding={flat ? pad : undefined} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, flat, lift, pad, frozen, onInset]);
+  const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, flat, lift, frozen, onInset]);
   return (
     <View style={styles.fill}>
       <Reveal value={reveal}><FlatList
         ref={list}
-        style={[styles.page, !placed && data.length > 0 && { opacity: 0 }]}
+        style={[styles.fill, !placed && data.length > 0 && { opacity: 0 }]}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         data={data}
@@ -440,7 +442,7 @@ const pads = new Map<string, number>();
 
 /** Rides the keyboard frame by frame, as KeyboardStickyView; held where it is while a sheet is up (sheetHeld). */
 function Sticky({ style, onLayout, children }: { style: StyleProp<ViewStyle>; onLayout?: (e: LayoutChangeEvent) => void; children: ReactNode }) {
-  const ride = useHeldKeyboardStyle(useLift());
+  const { ride } = useHeldKeyboard(useLift());
   return (
     <Reanimated.View style={[style, ride]} pointerEvents="box-none" onLayout={onLayout}>
       {children}
@@ -460,10 +462,6 @@ const cellOf = (measured: (id: string, y: number) => void) =>
   function Cell({ item, onLayout, style, children }: { item: Line; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
     return <View onLayout={(e) => (onLayout?.(e), measured(item.id, e.nativeEvent.layout.y))} style={style}>{children}</View>;
   };
-
-/** The worktree's setup row under its input (app/shared/lines.ts); before its input is in (a start still setting up, or one that failed doing it), the newest row. */
-const setupRow = (rows: Line[], session: Session): Line[] =>
-  session.setup?.after === null ? [...rows, { type: "setup", id: `${session.id}:setup`, gap: rows.length ? "turn" : "first", setup: session.setup }] : withSetup(rows, session.id, session.setup);
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <View style={[styles.page, { alignItems: "center", justifyContent: "center", gap: space(2), padding: space(6) }]}>{children}</View>;

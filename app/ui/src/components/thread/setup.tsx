@@ -21,15 +21,6 @@ export function SetupRow({ keep, setup, whole }: { keep: string; setup: Setup; w
   return <Card key={late ? `${phase}:background` : phase} keep={late ? `${keep}:background` : keep} setup={setup} phase={phase} late={late} />;
 }
 
-/**
- * While the session's agent is on its way and Rust has no word of its launch yet, its step shows starting under the
- * worktree, so the start reads in its order and its row runs on till the agent is up.
- */
-export function launching(setup: Setup, cli: string | null): Setup {
-  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && !(step.kind === "build" && step.beside) && step.state !== "done"))) return setup;
-  return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
-}
-
 function Card({ keep, setup, phase, late }: { keep: string; setup: Setup; phase: Setup["state"]; late: boolean }) {
   const [open, setOpen] = useKept(`${keep}:${phase}`, phase !== "done" || late);
   return (
