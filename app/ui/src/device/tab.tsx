@@ -126,7 +126,7 @@ export function DeviceTab({
   /** The screen's native pixels to a device point, for Pixel accurate. */
   scale?: number;
   flags?: Flags;
-  point?: { available: boolean; pointing: boolean; count: number; toggle: () => void; stop: () => void };
+  point?: { available: boolean; pointing: boolean; count: number; trail: string[]; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
@@ -187,7 +187,13 @@ export function DeviceTab({
     // Picking: what's picked and Send to chat take the pill's place.
     <>
       <span data-slot="device-picking" className={cx("glass flex h-control-md w-full max-w-96 shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
-        <span aria-live="polite" className={cx("min-w-0 flex-1 truncate", point.count === 0 && "text-muted-foreground")}>{point.count > 0 ? W.picked(point.count) : W.pickHint}</span>
+        {point.trail.length > 0 ? (
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {point.trail.map((role, i) => <span key={i} className={cx(i === point.trail.length - 1 && "text-foreground")}>{i > 0 && " › "}{role}</span>)}
+          </span>
+        ) : (
+          <span aria-live="polite" className={cx("min-w-0 flex-1 truncate", point.count === 0 && "text-muted-foreground")}>{point.count > 0 ? W.picked(point.count) : W.pickHint}</span>
+        )}
         <Button size="xs" onClick={point.stop}>
           <Chat />
           {W.sendToChat}
