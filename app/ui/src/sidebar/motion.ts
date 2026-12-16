@@ -87,14 +87,14 @@ export const rowMove = () => curve(120, "cubic-bezier(0, 0, 0.58, 1)");
 
 /** How far a folder's rows slide out from under it, and a row coming into one. */
 const SLIDE = 8;
-/** The folders folding now, by their box (live.tsx's Drawer): its height's animation, then its list's. */
-const folding = new Map<HTMLElement, { open: boolean; moves: [Animation, Animation] }>();
+/** The folders folding now, or fitting what came or went (`fit`), by their box (live.tsx's Drawer): its height's animation, then its list's. */
+const folding = new Map<HTMLElement, { to: "open" | "shut" | "fit"; moves: [Animation, Animation?] }>();
 /** How far each fold since the last `glide` takes what's below it; the fold itself moves that. */
 const shifts = new Map<HTMLElement, number>();
 
 /** A fold is over, or its box gone: the box is its own height again. */
 export function settle(box: HTMLElement) {
-  for (const each of folding.get(box)?.moves ?? []) each.cancel();
+  for (const each of folding.get(box)?.moves ?? []) each?.cancel();
   folding.delete(box);
 }
 
@@ -119,8 +119,21 @@ export function fold(box: HTMLElement, open: boolean, rest: string | null, shut:
   const how = { ...motion, fill: open ? "none" : "forwards" } as const;
   const { height, ...from } = was;
   const grow = box.animate([{ height: `${height}px`, overflow: "clip" }, { height: `${open ? full : small}px`, overflow: "clip" }], how);
-  folding.set(box, { open, moves: [grow, list.animate([from, open ? out : under], how)] });
+  folding.set(box, { to: open ? "open" : "shut", moves: [grow, list.animate([from, open ? out : under], how)] });
   grow.onfinish = () => (open ? settle(box) : shut());
+}
+
+/** An open folder's rows came or went: `box` eases from `was` tall to its height now, what's below moving with it. */
+export function fit(box: HTMLElement, was: number) {
+  const full = (box.firstElementChild as HTMLElement).offsetHeight;
+  const motion = rowMove();
+  if (full === was || !motion.duration) return;
+  const from = folding.has(box) ? box.getBoundingClientRect().height : was;
+  settle(box);
+  shifts.set(box, (shifts.get(box) ?? 0) + full - was);
+  const grow = box.animate([{ height: `${from}px`, overflow: "clip" }, { height: `${full}px`, overflow: "clip" }], motion);
+  folding.set(box, { to: "fit", moves: [grow] });
+  grow.onfinish = () => settle(box);
 }
 
 /** The list showing, and where each of its rows was, folds done. */
@@ -147,15 +160,16 @@ export function glide(list: HTMLElement, id: string) {
     const key = row.dataset.rowId ?? row.dataset.flip!;
     const inside = [...folding].find(([box]) => box.contains(row));
     // Under a closing folder: where it'll show if it stays, the folder's first.
-    const top = inside && !inside[1].open ? topOf(inside[0]) + 1 : topOf(row);
+    const top = inside?.[1].to === "shut" ? topOf(inside[0]) + 1 : topOf(row);
     tops.set(key, top);
-    if (!was || inside) continue;
+    if (!was || (inside && inside[1].to !== "fit")) continue;
     let before = was.get(key);
     if (before === undefined) {
       moves.push([row, [{ opacity: 0, translate: `0px ${row.closest("[data-drawer]") ? -SLIDE : 0}px` }, { opacity: 1, translate: "0px 0px" }]]);
       continue;
     }
-    for (const [box, by] of shifts) if (box.compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING) before += by;
+    // The other spaces' lists, off to the side, fold too.
+    for (const [box, by] of shifts) if (list.contains(box) && box.compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING) before += by;
     if (before !== top) moves.push([row, [{ translate: `0 ${before - top}px` }, { translate: "0" }]]);
   }
   for (const { grow, at } of grows) grow.currentTime = at;

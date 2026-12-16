@@ -18,7 +18,7 @@ import { runSchedule, setScheduleOn, useScheduled, useWaitingRuns } from "../sch
 import { setSetting, useSettings } from "../settings/api";
 import { placeOf } from "./drop";
 import { ALL } from "./here";
-import { countIn, fold, glideSoon, settle } from "./motion";
+import { countIn, fit, fold, glideSoon, settle } from "./motion";
 import { stepIn } from "./row";
 import { newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
@@ -40,6 +40,7 @@ import type { Folder, Live } from "../../../shared/spaces";
 export function Drawer({ open, rest, under = false, children }: { open: boolean; rest?: { id: string; list: ReactNode }; under?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const was = useRef(open);
+  const tall = useRef<number | null>(null);
   // What was in it stays drawn while it closes.
   const last = useRef(children);
   if (open) last.current = children;
@@ -48,6 +49,9 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
   useLayoutEffect(() => {
     if (was.current !== open) fold(box.current!, (was.current = open), rest?.id ?? null, () => setShut(true));
     else if (shut) settle(box.current!);
+    else if (open && tall.current !== null) fit(box.current!, tall.current);
+    // One with folders in it leaves their rows to them.
+    tall.current = open && !box.current!.querySelector("[data-drawer]") ? (box.current!.firstElementChild as HTMLElement).offsetHeight : null;
     glideSoon();
   });
   useLayoutEffect(() => {
