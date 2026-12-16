@@ -158,12 +158,25 @@ export function usePeek(open: boolean, onToggle: () => void) {
   };
 }
 
-/** A folder no one made, there by itself while `shown`: it can't be moved or renamed. Closed, `mark` rolls up what's in it, and resting on it peeks. */
-export function AutoFolder({ kind, title, shown, open, onToggle, count, mark, menu, children }: { kind: Live["kind"]; title: string; shown: boolean; open: boolean; onToggle: () => void; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
+/**
+ * A folder no one made, there by itself while `shown`: it can't be moved or renamed. Closed, `mark` rolls up what's in it,
+ * and resting on it peeks. It comes and goes as a folder made or deleted does, but comes as new only once what fills it
+ * (`ready`) had it hidden, not as that loads.
+ */
+export function AutoFolder({ kind, title, shown, ready, open, onToggle, count, mark, menu, children }: { kind: Live["kind"]; title: string; shown: boolean; ready: boolean; open: boolean; onToggle: () => void; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
   const head = useRef<HTMLDivElement>(null);
   const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(open, onToggle);
+  const hid = useRef(false);
+  useLayoutEffect(() => {
+    if (!shown) hid.current ||= ready;
+    else if (hid.current) {
+      head.current?.setAttribute("data-new", "");
+      hid.current = false;
+    }
+    glideSoon();
+  }, [shown, ready]);
   return (
-    <Drawer open={shown}>
+    shown && (
       <section aria-label={title} className="flex flex-col pb-2">
         <Popover open={peek} onOpenChange={onOpenChange}>
           <ContextMenu>
@@ -187,6 +200,6 @@ export function AutoFolder({ kind, title, shown, open, onToggle, count, mark, me
           <ul className="flex flex-col gap-px">{children}</ul>
         </Drawer>
       </section>
-    </Drawer>
+    )
   );
 }

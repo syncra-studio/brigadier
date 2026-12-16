@@ -178,15 +178,16 @@ export function fit(box: HTMLElement, was: number) {
 /** A folder's row as last drawn: what fades if it goes (a live folder with its rows), where, and the box it was in. */
 type Head = { el: HTMLElement; at: DOMRect; scroll: number; box: Element | null };
 /** The list showing, where each of its rows was, folds done, and its folders' rows. */
-let seen: { id: string; list: HTMLElement; tops: Map<string, number>; heads: Map<string, Head> } | null = null;
+let seen: { id: string; list: HTMLElement; busy: boolean; tops: Map<string, number>; heads: Map<string, Head> } | null = null;
 let due = false;
-/** Every folder ever drawn here: only one never seen before is new, not one a space change or a filter shows again. */
+/** Every folder ever drawn here: only one never seen before is new, not one a space change or a filter shows again; a folder that shows by itself is new when it says so (`data-new`). */
 const known = new Set<string>();
 
 /** Rows of space `id`'s `list` moving to their place or coming in, less what a fold moves; not as the space changes. */
 export function glide(list: HTMLElement, id: string) {
   due = false;
-  const was = seen?.id === id && seen.tops.size > 0 ? seen.tops : null;
+  // Not as it loads: a list empty once loaded is a list.
+  const was = seen?.id === id && !seen.busy ? seen.tops : null;
   const tops = new Map<string, number>();
   const heads = new Map<string, Head>();
   const made: HTMLElement[] = [];
@@ -207,11 +208,13 @@ export function glide(list: HTMLElement, id: string) {
     // Under a closing folder: where it'll show if it stays, the folder's first.
     const top = inside?.[1].to === "shut" ? topOf(inside[0]) + 1 : topOf(row);
     tops.set(key, top);
-    if (key.startsWith("f:")) {
+    const auto = key.startsWith("auto:");
+    if (auto || key.startsWith("f:")) {
       const li = row.closest("li");
-      const el = li?.hasAttribute("data-live") ? li : row;
+      const el = auto ? row.closest("section")! : li?.hasAttribute("data-live") ? li : row;
       heads.set(key, { el, at: el.getBoundingClientRect(), scroll: list.scrollTop, box: el.parentElement!.closest("[data-drawer]") });
-      if (was && !known.has(key)) made.push(row);
+      if (was && (auto ? row.hasAttribute("data-new") : !known.has(key))) made.push(row);
+      row.removeAttribute("data-new");
       known.add(key);
     }
     if (!was || (inside && inside[1].to !== "fit")) continue;
@@ -236,7 +239,7 @@ export function glide(list: HTMLElement, id: string) {
   for (const [row, frames] of moves) row.animate(frames, motion);
   for (const row of made) sparkle(row);
   shifts.clear();
-  seen = { id, list, tops, heads };
+  seen = { id, list, busy: Boolean(list.querySelector("[aria-busy]")), tops, heads };
 }
 
 /** Measures text as `el` draws it. */
