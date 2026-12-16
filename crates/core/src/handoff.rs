@@ -330,7 +330,6 @@ pub fn build(
     ahead: bool,
 ) -> io::Result<String> {
     let id = spec.id.as_str();
-    step::again(why, last)?;
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
     let was =

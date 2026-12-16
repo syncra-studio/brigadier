@@ -33,13 +33,6 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         respond_perm(st, rid, deny_id);
         return;
     }
-    // A read of a file past agy's 24 MB inline media budget per request would end this
-    // conversation and every later turn of it: refused before it runs, whatever the level.
-    if too_big(tc) {
-        emit("brigadier.denied", json!({}));
-        respond_perm(st, rid, deny_id);
-        return;
-    }
     // Computer-use (osascript/cliclick) and raw agent CLI spawn guards.
     let cmd = tc["rawInput"]["CommandLine"]
         .as_str()
@@ -102,31 +95,6 @@ pub(super) fn cancel(st: &mut State) {
         );
         emit("brigadier.resolved", json!({"id": id}));
     }
-}
-
-/// Whether this asks to read a media file bigger than agy's inline media budget (25165824
-/// bytes); text is read in slices, never inlined.
-fn too_big(tc: &Value) -> bool {
-    let read = tc["kind"] == "read" || matches!(s(tc, &["name"]), "read_file" | "view_file");
-    let raw = &tc["rawInput"];
-    let path = ["Path", "AbsolutePath", "path", "file_path"]
-        .iter()
-        .find_map(|k| raw[k].as_str())
-        .or_else(|| tc["locations"][0]["path"].as_str());
-    let media = |p: &str| {
-        let ext = std::path::Path::new(p)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("");
-        [
-            "mov", "mp4", "m4v", "webm", "avi", "mkv", "png", "jpg", "jpeg", "gif", "webp", "heic",
-            "tiff", "bmp", "mp3", "wav", "m4a", "aac", "flac", "ogg", "pdf",
-        ]
-        .iter()
-        .any(|m| ext.eq_ignore_ascii_case(m))
-    };
-    read && path
-        .is_some_and(|p| media(p) && std::fs::metadata(p).is_ok_and(|m| m.len() > 25_165_824))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {

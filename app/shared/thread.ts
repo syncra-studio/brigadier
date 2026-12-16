@@ -257,8 +257,6 @@ export type Item = Base &
         error?: string;
         /** The whole note as Rust wrote it, for a switch logged before the shape. */
         text: string;
-        /** Its CLI's own words at the limit or refused resume; kept once `text` turns into the note. */
-        said?: string | null;
         backend?: string;
         account?: string;
         /** When the limit resets (ms), if its CLI said; null otherwise [D74]. */

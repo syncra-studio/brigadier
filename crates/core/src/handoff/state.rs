@@ -112,8 +112,7 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
             return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
         }
         let message = message.map_or(String::new(), |m| format!("; their newest message is {m}"));
-        // Not after a conversation that couldn't go on: opening them may be what ended it.
-        let open = if named && f.refused.is_none() {
+        let open = if named {
             " Open each file before you answer."
         } else {
             ""

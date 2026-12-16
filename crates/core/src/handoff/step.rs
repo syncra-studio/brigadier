@@ -64,12 +64,6 @@ pub(super) fn next(
         "lost" | "picked" | "forked" if ahead => {
             "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into()
         }
-        // Its CLI's own words for why the old one couldn't go on, so the step that did it isn't
-        // taken again, as a file too big for it read whole.
-        "unresumable" if last["outcome"] == "unresumable" => format!(
-            "The old conversation couldn't go on: {}. Carry on from where it stopped, without repeating what caused that: don't read a large image or video whole again; check a file's size first, and take only what you need of a big one another way, or ask the user.",
-            last["reason"].as_str().unwrap_or("").trim_end_matches('.')
-        ),
         "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => {
             super::FOLLOWS.into()
         }
@@ -81,16 +75,4 @@ pub(super) fn next(
         }
         _ => "The last message wasn't worked on yet. Do it now.".into(),
     }
-}
-
-/// A fresh conversation that couldn't go on in its very first turn, as the one before it:
-/// another would only end the same, so it stops here, once, with its reason.
-pub(super) fn again(why: &str, last: &Value) -> std::io::Result<()> {
-    if why != "unresumable" || last["switch"]["why"] != "unresumable" {
-        return Ok(());
-    }
-    let said = last["reason"].as_str().unwrap_or("").trim_end_matches('.');
-    Err(std::io::Error::other(format!(
-        "the new conversation stopped the same way at once ({said}), so no other was started. Send a message without what caused it to go on."
-    )))
 }

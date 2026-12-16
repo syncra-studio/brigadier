@@ -31,8 +31,6 @@ const LOST: &[&str] = &[
     "plan model not specified",
     "unknown model key MODEL_PLACEHOLDER_",
     "Corrupted thought signature",
-    // More images or video than one request may carry: every later request resends them.
-    "inline media budget",
 ];
 
 pub(super) enum Notice {
@@ -128,15 +126,10 @@ fn words(notice: &str) -> String {
     if verification(notice) {
         return "Google needs you to verify this account. Sign in to Antigravity again.".into();
     }
+    // agy 1.5.31's limit on all of a conversation's media in one request; 1.5.32 turns the
+    // older ones into text references by itself.
     if notice.contains("inline media budget") {
-        let limit = notice
-            .rsplit("exceeds limit ")
-            .next()
-            .and_then(|n| n.trim().parse::<u64>().ok());
-        let mb = limit.map_or(String::new(), |b| format!(" ({} MB)", b >> 20));
-        return format!(
-            "This conversation holds more images or video than Antigravity can send in one request{mb}, so it can't go on."
-        );
+        return "This conversation holds more images or video than Antigravity sends in one request (24 MB). Antigravity CLI 1.5.32 and newer drop the older ones by themselves: update with `agy update`.".into();
     }
     let bare = notice.strip_prefix(WARN).unwrap_or(notice).trim();
     let Some((_, rest)) = bare.split_once(", Message: ") else {
