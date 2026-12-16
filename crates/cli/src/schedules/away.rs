@@ -50,8 +50,12 @@ pub fn decide(data: &Path, id: &str) -> io::Result<u64> {
 fn on_run(data: &Path, id: &str) -> Option<Schedule> {
     let chat = crate::workers::place(data, id).0;
     let f = core::fold(&core::session_dir(data, &chat), true).ok()?.fold;
-    let turn = f.turn.as_ref().map(|t| t.id.as_str());
-    let turn = turn.or_else(|| f.last.as_ref().and_then(|l| l["id"].as_str()))?;
+    let turn = f.turn.as_ref().map(|t| t.report());
+    let mut turn = turn.or_else(|| f.last.as_ref().and_then(|l| l["id"].as_str()))?;
+    // Back through carry-ons to the turn the run started.
+    while let Some((of, _)) = f.carried.iter().find(|(_, to)| to.as_str() == turn) {
+        turn = of;
+    }
     let ran = |r: &Run| r.session.as_deref() == Some(&chat) && r.turn.as_deref() == Some(turn);
     let saved = read(data).ok()?;
     saved.schedules.into_iter().find(|s| s.runs.iter().any(ran))

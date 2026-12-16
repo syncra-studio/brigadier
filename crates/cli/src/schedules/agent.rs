@@ -27,7 +27,10 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                     true => "No schedules.".to_string(),
                     false => lines.join("\n"),
                 };
-                json!({"ok": true, "text": crate::agent::cap(&text), "schedules": saved.schedules})
+                match args.iter().any(|a| a == "--json") {
+                    true => json!({"ok": true, "schedules": saved.schedules}),
+                    false => json!({"ok": true, "text": crate::agent::cap(&text)}),
+                }
             }
             Err(e) => refuse(&e.to_string()),
         };
