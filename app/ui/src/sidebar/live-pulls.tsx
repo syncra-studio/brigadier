@@ -221,6 +221,7 @@ export function SessionPullsFolder({ space, here }: { space: string; here: boole
       kind="pulls"
       title="Pull requests"
       shown={on && (read.pulls.length > 0 || stays)}
+      ready={read.read}
       open={open}
       onToggle={() => closed.toggle(space)}
       count={read.pulls.length}
