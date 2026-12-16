@@ -92,9 +92,11 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let (data, sid) = (data.to_path_buf(), id.clone());
         once(id, &row.clone(), move || ask(&data, &sid));
     }
-    // A scheduled run's allow card has nobody to answer it: denied as the night denies one.
+    // A scheduled Full access run's allow card has nobody to answer it: denied as the night denies one.
     let unattended = |id: &str, r: &Value| {
-        r["state"] == "waiting_answer" && crate::schedules::unattended(data, id)
+        r["state"] == "waiting_answer"
+            && r["level"] == "full"
+            && crate::schedules::unattended(data, id)
     };
     for (id, row) in rows.iter().filter(|(id, r)| unattended(id, r)) {
         let (data, sid) = (data.to_path_buf(), id.clone());
@@ -275,9 +277,8 @@ fn deny(data: &Path, id: &str) -> io::Result<()> {
     let Some(turn) = f.turn.as_ref() else {
         return Ok(());
     };
-    let cards = (turn.asks.iter()).filter(|(_, r)| {
-        r["to"].is_null() && !r["items"].is_array() && r["action"] != "plan"
-    });
+    let cards = (turn.asks.iter())
+        .filter(|(_, r)| r["to"].is_null() && !r["items"].is_array() && r["action"] != "plan");
     for (request, _) in cards {
         control::answer_as(data, id, request, "deny", Some(AWAY), "overnight")?;
     }
