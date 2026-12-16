@@ -306,7 +306,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
             {!editing && <SiteInfo url={url} />}
             <input
               ref={field}
-              // ⌘T opens the tab to type an address at once. A tab with an address has its page coming.
+              // A new tab opens to type an address at once. A tab with an address has its page coming.
               autoFocus={active && !made && !initialUrl}
               value={typed ?? (focused ? url : shownAddress(url, false))}
               placeholder="Search or enter a URL"

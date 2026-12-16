@@ -30,7 +30,7 @@ import { HOME_WORDS } from "../../../shared/words";
 import type { When } from "../../../shared/schedules";
 import { ScheduleChip } from "../scheduled/chip";
 
-/** Inside ⌘K's bar (New session): the composer alone, `end` before its buttons. */
+/** Inside ⌘T's New chat bar: the composer alone, `end` before its buttons. */
 export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 

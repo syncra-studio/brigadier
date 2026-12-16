@@ -3221,7 +3221,7 @@
     min-height: calc(var(--spacing) * 13);
   }
 }
-/* ⌘K's New session: Home's composer in the bar's glass, one sheet, its card's own ground cleared; the field the search's size. */
+/* ⌘T's New chat: Home's composer in ⌘K's glass bar, one sheet, its card's own ground cleared; the field the search's size. */
 @utility commander-composer {
   /* Its + and ends where the search row has its icon, at 20px in. */
   & > * {
