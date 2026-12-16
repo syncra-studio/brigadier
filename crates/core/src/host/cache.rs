@@ -21,13 +21,13 @@ const ETAGS_KEPT: usize = 500;
 
 type CliCache = Mutex<HashMap<String, (Option<String>, Instant)>>;
 type TokenCache = Mutex<HashMap<(String, String), (String, Instant)>>;
+type QuotaCache = Mutex<HashMap<(String, String, String), Quota>>;
 
 static SSH_HOSTS: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
 static CLI_PATHS: LazyLock<CliCache> = LazyLock::new(Mutex::default);
 static TOKENS: LazyLock<TokenCache> = LazyLock::new(Mutex::default);
 static RATE_LIMITED: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
-static QUOTAS: LazyLock<Mutex<HashMap<(String, String, String), Quota>>> =
-    LazyLock::new(Mutex::default);
+static QUOTAS: LazyLock<QuotaCache> = LazyLock::new(Mutex::default);
 static ETAGS: LazyLock<Mutex<HashMap<String, (String, Instant)>>> = LazyLock::new(Mutex::default);
 static SSO_URLS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
 

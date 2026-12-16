@@ -55,7 +55,10 @@ fn refresh(data: &Path) -> std::io::Result<()> {
         let space = saved.of_project(&p.id).to_string();
         for repo in host::project_repos(data, &p.id) {
             let word = format!(" repo:{repo}");
-            by_space.entry(space.clone()).or_default().push(word.clone());
+            by_space
+                .entry(space.clone())
+                .or_default()
+                .push(word.clone());
             all_repos.push(word);
         }
     }

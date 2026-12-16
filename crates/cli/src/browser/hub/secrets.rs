@@ -266,8 +266,9 @@ fn fill_credential(
     let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
     let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
     let grants = policy == "grants" && item.kind == "login";
-    let allowed =
-        one_shot || (grants && (matches!(level, "auto" | "full") || vault::has_site_grant(data, &item.id, &site)));
+    let allowed = one_shot
+        || (grants
+            && (matches!(level, "auto" | "full") || vault::has_site_grant(data, &item.id, &site)));
     if !allowed {
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)
