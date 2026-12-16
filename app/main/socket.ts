@@ -1,8 +1,11 @@
 // Holds the daemon socket in a utility process and passes bytes both ways, untouched.
 import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 
 const PROTOCOL_VERSION = 4;
+/** macOS caps `sun_path` at 104 bytes including NUL; Linux at 108. Match crates/frames/src/wire/unix.rs. */
+const UNIX_PATH_MAX = 103;
 const RETRY_MS = 250;
 // A daemon that stops answering (paused, hung) keeps its socket open, so nothing closes. Every PROBE_MS a second
 // connection waits for the daemon's hello, which its accept thread sends whatever requests are running; none within
@@ -42,8 +45,36 @@ function hello(): Buffer {
   return version;
 }
 
+/** Connects to `socketPath`, using a short `/tmp/brigadier-socket-*` alias when a Unix path exceeds `sun_path`. */
+function dial(): net.Socket {
+  if (process.platform === "win32" || Buffer.byteLength(socketPath) <= UNIX_PATH_MAX) {
+    return net.connect(socketPath);
+  }
+  let dir: string | undefined;
+  try {
+    dir = fs.mkdtempSync("/tmp/brigadier-socket-");
+    const alias = path.join(dir, "d");
+    fs.symlinkSync(path.resolve(path.dirname(socketPath)), alias);
+    const created = dir;
+    const s = net.connect(path.join(alias, path.basename(socketPath)));
+    let cleaned = false;
+    const clean = () => {
+      if (cleaned) return;
+      cleaned = true;
+      try { fs.rmSync(created, { recursive: true, force: true }); } catch {}
+    };
+    s.once("connect", clean);
+    s.once("error", clean);
+    s.once("close", clean);
+    return s;
+  } catch {
+    if (dir) try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+    return net.connect(socketPath);
+  }
+}
+
 function connect(): void {
-  const current = net.connect(socketPath);
+  const current = dial();
   socket = current;
   ready = false;
   // Held until it connects, as is what the page sends meanwhile, which so never goes ahead of it.
@@ -104,7 +135,7 @@ function probe(): void {
     return void setTimeout(probe, PROBE_MS);
   }
   const [target, seen] = [socket, lastData];
-  const current = net.connect(socketPath);
+  const current = dial();
   check = current;
   const miss = setTimeout(() => {
     current.destroy();
