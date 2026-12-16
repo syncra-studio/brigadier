@@ -190,12 +190,12 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
         };
         // Stopped at its time limit, as `limits` stops one.
         let limited = end.how == "stopped" && end.by.as_deref() == Some("limit");
-        let said = match limited {
-            true => Some(format!(
-                "It worked {} minutes, its time limit, so it was stopped.",
-                limit.unwrap_or_default()
+        let said = match (limited, limit.unwrap_or_default()) {
+            (true, 1) => Some("It worked 1 minute, its time limit, so it was stopped.".into()),
+            (true, n) => Some(format!(
+                "It worked {n} minutes, its time limit, so it was stopped."
             )),
-            false => said,
+            (false, _) => said,
         };
         let now = Run {
             how: Some(if limited {

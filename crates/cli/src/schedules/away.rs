@@ -34,8 +34,13 @@ pub fn decide(data: &Path, id: &str) -> io::Result<u64> {
     if left > 0 {
         return Ok(left);
     }
+    let minutes = if after == 1 {
+        "1 minute".into()
+    } else {
+        format!("{after} minutes")
+    };
     let text = format!(
-        "This is a scheduled run and nobody answered in {after} minutes. Decide it yourself and say what you assumed."
+        "This is a scheduled run and nobody answered in {minutes}. Decide it yourself and say what you assumed."
     );
     control::reply(data, id, &text, &Value::Null, None, Some("overnight"))?;
     Ok(2_000)
