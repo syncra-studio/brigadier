@@ -21,13 +21,15 @@ import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
-import { keepOnClose, serveTray } from "./tray";
+import { askQuit, keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
 import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
-const APP_NAME = "Brigadier";
+// `pnpm dev-app`'s source run, on its own folder (scripts/electron); not passed on to the daemon, nor to agents' shells and the `pnpm start` they run.
+const APP_NAME = !app.isPackaged && process.env.BRIGADIER_DEV === "1" ? "Brigadier Dev" : "Brigadier";
+delete process.env.BRIGADIER_DEV;
 const APP_ID = "sh.brigadier.app";
 const ORIGIN = `app://${APP_ID}`;
 
@@ -373,7 +375,8 @@ function setMenu(): void {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      { role: "quit" },
+      // Asks first while work runs (tray.ts); macOS's own quit (a shutdown, the Dock's Quit) doesn't come here.
+      { label: `Quit ${APP_NAME}`, accelerator: "Command+Q", click: () => void askQuit() },
     ],
   };
   Menu.setApplicationMenu(
@@ -391,7 +394,7 @@ function setMenu(): void {
           ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
           // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
           { label: "Close", accelerator: keysOf("close"), click: (_item, window) => closeTabOrWindow(window as BrowserWindow | undefined) },
-          ...(process.platform === "darwin" ? [] : [{ role: "quit" as const }]),
+          ...(process.platform === "darwin" ? [] : [{ label: process.platform === "win32" ? "Exit" : "Quit", accelerator: process.platform === "win32" ? undefined : "Ctrl+Q", click: () => void askQuit() }]),
         ],
       },
       {

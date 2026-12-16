@@ -3,6 +3,15 @@ name: Release
 # puts them all on one draft release, which the owner publishes (proposed). Signing and notarizing run
 # only where their secrets are set; a draft needs GPG-signed checksums and both Mac packages signed and
 # notarized. Windows ships unsigned [D39].
+#
+# Cutting a release:
+# 1. A big change: use it with `pnpm dev-app` before merging it.
+# 2. Set the version to X.Y.Z-beta.N in package.json and in Cargo.toml's [workspace.package]
+#    (scripts/limits fails if they differ), run cargo check so Cargo.lock follows, and merge.
+# 3. Tag the merge vX.Y.Z-beta.N and push the tag; wait for this workflow's draft release.
+# 4. Write the notes: what changed for users, in plain words. Publish it as a pre-release.
+# 5. Install it once over the daily app and use it for a day or two.
+# 6. Then X.Y.Z the same way, published as the latest release.
 on:
   push:
     tags: ["v*"]
@@ -257,6 +266,9 @@ jobs:
           [ -n "$GPG_KEY" ] || { echo "::error::The checksums must be GPG-signed: GPG_PRIVATE_KEY is not set"; exit 1; }
           case "$GITHUB_REF" in refs/tags/*) [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME isn't v$version"; exit 1; } ;; esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          # A pre-release version (1.2.0-beta.1) makes a pre-release: /releases/latest, which stable installs and
+          # brigadier.sh read, never points at one; beta installs find it in the releases feed (electron-updater).
+          case "${version%%+*}" in *-*) echo "PRERELEASE=true" >> "$GITHUB_ENV" ;; esac
         env:
           GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -266,6 +278,7 @@ jobs:
           merge-multiple: true
       # Version-free copies, so brigadier.sh can link /releases/latest/download/<name> without an API call [D214].
       - name: Latest names
+        if: env.PRERELEASE != 'true'
         run: |
           cd dist
           for f in *.dmg *.exe *.AppImage *.deb *.rpm; do cp "$f" "$(echo "$f" | sed "s/[-_]$VERSION//")"; done
@@ -284,7 +297,7 @@ jobs:
       - run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/publish/v$VERSION" -f sha="$GITHUB_SHA" >/dev/null
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Brigadier $VERSION" --notes "" dist/*
+      - run: gh release create "v$VERSION" --draft ${PRERELEASE:+--prerelease} --target "$GITHUB_SHA" --title "Brigadier $VERSION" --notes "" dist/*
         env:
           GH_TOKEN: ${{ github.token }}
       - if: always()

@@ -35,6 +35,27 @@ export const SCHEDULE_WORDS = {
   minute: "Minute",
   days: "Days",
   repeat: "Repeat",
+  every: "Every",
+  hoursApart: (hours: number) => `${hours} hours`,
+  day: "Day",
+  limit: "Time limit",
+  noLimit: "No limit",
+  limitLine: "A run still working then is stopped.",
+  limitOf: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
+  /** The decide switch's words, round its minutes. */
+  decideBefore: "If I don't answer in",
+  decideAfter: "minutes, decide yourself",
+  decideLine: "A run that asks you something goes on by itself, so nothing hangs while you're away.",
+  /** The run chat's bar, and the wait before a first run. */
+  firstRun: (soon: string) => `Runs ${soon}`,
+  pause: "Pause",
+  resume: "Resume",
+  stop: "Stop",
+  archived: "Archived schedule",
+  undo: "Undo",
+  /** Delete on a schedule's row: the schedule and every chat it started. */
+  deletedWithRuns: (chats: number) => `stops running${chats ? `, and ${chats === 1 ? "its chat is" : `its ${chats} chats are`} deleted` : ""}.`,
+  gone: "This schedule was deleted.",
   advanced: "Advanced",
   project: "Project",
   noProject: "No project",
@@ -76,10 +97,18 @@ export const SCHEDULE_WORDS = {
 export const OFTEN: { value: When["kind"]; label: string; repeat: string }[] = [
   { value: "once", label: "Once", repeat: "Once" },
   { value: "hourly", label: "Hourly", repeat: "Every hour" },
+  { value: "every", label: "Every N h", repeat: "Every few hours" },
   { value: "daily", label: "Daily", repeat: "Every day" },
   { value: "weekdays", label: "Weekdays", repeat: "Weekdays" },
   { value: "weekly", label: "Weekly", repeat: "Every week" },
+  { value: "monthly", label: "Monthly", repeat: "Every month" },
 ];
+
+/** How many hours apart an `every` runs, from midnight. */
+export const EVERY_HOURS = [2, 3, 4, 6, 8, 12];
+
+/** "1st", "22nd", a day of the month. */
+export const dayOfMonth = (day: number) => `${day}${[11, 12, 13].includes(day % 100) ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th")}`;
 
 /** The days as a week is read, Monday first: each one's number in `days` (0 is Sunday), its letter and its name. */
 export const DAYS = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, letter: "SMTWTFS"[day]!, name: ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][day]! }));
@@ -158,6 +187,10 @@ export function whenWords(when: When, now = Date.now()): string {
       return `Once, ${atWords(when.at, now)}`;
     case "hourly":
       return `Every hour at :${pad(when.minute)}`;
+    case "every":
+      return `Every ${when.hours} hours at :${pad(when.minute)}`;
+    case "monthly":
+      return `Monthly on the ${dayOfMonth(when.day)} at ${when.time}`;
     case "daily":
       return `Every day at ${when.time}`;
     case "weekdays":
@@ -179,7 +212,17 @@ export function firstRun(when: When, now = Date.now()): number | null {
     at.setMinutes(when.minute);
     return at.getTime() > now ? at.getTime() : at.getTime() + 3_600_000;
   }
+  if (when.kind === "every") {
+    // Each `hours` from midnight, the day's last then the next day's midnight.
+    for (let step = 0; step < 2; step++, at.setDate(at.getDate() + 1))
+      for (let hour = 0; hour < 24; hour += when.hours) if (at.setHours(hour, when.minute) > now) return at.getTime();
+    return null;
+  }
   const [hours, minutes] = when.time.split(":").map(Number);
+  if (when.kind === "monthly") {
+    const run = (step: number) => new Date(at.getFullYear(), at.getMonth() + step, when.day, hours, minutes).getTime();
+    return run(0) > now ? run(0) : run(1);
+  }
   at.setHours(hours!, minutes!);
   const days = when.kind === "daily" ? [0, 1, 2, 3, 4, 5, 6] : when.kind === "weekdays" ? [1, 2, 3, 4, 5] : when.days;
   for (let step = 0; step < 8; step++, at.setDate(at.getDate() + 1)) if (at.getTime() > now && days.includes(at.getDay())) return at.getTime();
@@ -203,7 +246,7 @@ export function runWords(run: ScheduleRun): string | null {
 }
 
 /** How a run ended that didn't finish, where Rust has no words of its own for it. */
-export const endWords = (how: string) => ({ stopped: "Stopped", interrupted: "Interrupted", limited: "Stopped at a usage limit", out_of_credits: "Out of credits", sign_in: "Needs you to sign in" })[how] ?? "Failed";
+export const endWords = (how: string) => ({ stopped: "Stopped", limit: "Stopped at its time limit", interrupted: "Interrupted", limited: "Stopped at a usage limit", out_of_credits: "Out of credits", sign_in: "Needs you to sign in" })[how] ?? "Failed";
 
 /** A start argument's value: `--model`'s, `--text`'s. */
 export function flagValue(args: string[], flag: string): string | undefined {

@@ -111,6 +111,8 @@ declare global {
       badge(count: number): void;
       /** The menu bar item's Running list: the sessions an agent works in now. */
       running(sessions: { id: string; title: string }[]): void;
+      /** What a Quit would end: chats and workers at work, background commands; it asks first while any runs. */
+      working(counts: { chats: number; workers: number; background: number }): void;
       usingComputer(using: { id: string; chat: string; title: string; queued: boolean }[]): void;
       onComputerStop(heard: (id: string) => void): () => void;
       /** Brigadier's own update, downloaded and ready; `waiting` while an agent uses the computer, which the restart waits for (app/main/update.ts). */

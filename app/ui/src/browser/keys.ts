@@ -84,7 +84,6 @@ const MAC = window.brigadier?.platform === "darwin";
  * are the menu's, sent on as its commands (preload.ts); the old app's New browser, Side chat and New page aren't built.
  */
 const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: boolean; alt?: boolean; alone?: boolean }> = {
-  new: { code: "KeyT" },
   reopen: { code: "KeyT", shift: true },
   address: { code: "KeyL" },
   "close-others": { code: "KeyW", alt: true },

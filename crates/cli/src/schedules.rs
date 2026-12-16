@@ -16,13 +16,17 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
+pub(crate) mod agent;
+mod away;
 mod runs;
 mod tidy;
-pub use runs::runs_of;
+pub mod wake;
+pub use away::{decide, unattended};
 use runs::{Run, launch, launch_all, settle};
+pub use runs::{limits, runs_of};
 pub use tidy::tidy;
 
-const MIN: u64 = 60_000;
+pub(crate) const MIN: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MIN;
 const RUNS: usize = 50;
 const NAME_MAX: usize = 120;
@@ -32,15 +36,18 @@ const LATE: u64 = 2 * MIN;
 const EVERY: Duration = Duration::from_secs(5);
 const GONE: &str = "Its project is gone, so it was turned off.";
 
-/// When it runs, in local time: `time` "HH:MM", `days` 0 (Sunday) to 6, `at` unix ms.
+/// When it runs, in local time: `time` "HH:MM", `days` 0 (Sunday) to 6, `at` unix ms; `every`
+/// each `hours` hours from midnight, `monthly` on `day` 1 to 28.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum When {
     Once { at: u64 },
     Hourly { minute: u32 },
+    Every { hours: u32, minute: u32 },
     Daily { time: String },
     Weekdays { time: String },
     Weekly { days: Vec<u8>, time: String },
+    Monthly { day: u32, time: String },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -56,6 +63,12 @@ struct Schedule {
     same: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chat: Option<String>,
+    /// Minutes a run may work, its waits on the user left out, before it's stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limit: Option<u64>,
+    /// Minutes a run's question waits before it's told to decide itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decide: Option<u64>,
     #[serde(default)]
     runs: Vec<Run>,
 }
@@ -93,6 +106,18 @@ struct Given {
     when: Option<When>,
     start: Option<Vec<String>>,
     same: Option<bool>,
+    /// Minutes; 0 takes it off.
+    limit: Option<u64>,
+    decide: Option<u64>,
+}
+
+/// Minutes given, 0 for none.
+fn minutes_of(n: u64) -> io::Result<Option<u64>> {
+    match n {
+        0 => Ok(None),
+        1..=1440 => Ok(Some(n)),
+        _ => Err(io::Error::other("Pick minutes from 1 to 1440.")),
+    }
 }
 
 fn local(ms: u64) -> libc::tm {
@@ -110,31 +135,41 @@ fn minutes(time: &str) -> Option<u32> {
 /// after it; one they pass twice runs the first time only.
 fn next_after(when: &When, from: u64) -> Option<u64> {
     let first = from / MIN * MIN + MIN;
-    let (target, days) = match when {
+    let all = [true; 7];
+    let (targets, days, month, look) = match when {
         When::Once { at } => return (*at > from).then_some(*at),
         When::Hourly { minute } => {
             return (0..3 * 60)
                 .map(|i| first + i * MIN)
                 .find(|m| local(*m).tm_min as u32 == *minute);
         }
-        When::Daily { time } => (minutes(time)?, [true; 7]),
-        When::Weekdays { time } => (minutes(time)?, [false, true, true, true, true, true, false]),
+        When::Every { hours, minute } => {
+            let each = (0..24).step_by((*hours).max(1) as usize);
+            (each.map(|h| h * 60 + minute).collect(), all, None, 2)
+        }
+        When::Daily { time } => (vec![minutes(time)?], all, None, 9),
+        When::Weekdays { time } => {
+            let on = [false, true, true, true, true, true, false];
+            (vec![minutes(time)?], on, None, 9)
+        }
         When::Weekly { days, time } => {
             let mut on = [false; 7];
             days.iter().for_each(|d| on[*d as usize % 7] = true);
-            (minutes(time)?, on)
+            (vec![minutes(time)?], on, None, 9)
         }
+        When::Monthly { day, time } => (vec![minutes(time)?], all, Some(*day as i32), 32),
     };
     let hm = |t: &libc::tm| (t.tm_hour * 60 + t.tm_min) as u32;
     let day = |t: &libc::tm| (t.tm_year, t.tm_yday);
     let start = local(from);
     let mut prev = local(first - MIN);
-    for i in 0..9 * 24 * 60 {
+    for i in 0..look * 24 * 60 {
         let m = first + i * MIN;
         let now = local(m);
-        let reached = hm(&now) >= target && (day(&prev) != day(&now) || hm(&prev) < target);
-        let had = day(&now) == day(&start) && hm(&start) >= target;
-        if reached && !had && days[now.tm_wday as usize % 7] {
+        let reached = |t: u32| hm(&now) >= t && (day(&prev) != day(&now) || hm(&prev) < t);
+        let had = |t: u32| day(&now) == day(&start) && hm(&start) >= t;
+        let on = days[now.tm_wday as usize % 7] && month.is_none_or(|d| d == now.tm_mday);
+        if on && targets.iter().any(|t| reached(*t) && !had(*t)) {
             return Some(m);
         }
         prev = now;
@@ -163,8 +198,18 @@ fn check_when(when: When) -> io::Result<When> {
         When::Once { at } if at <= log::now_ms() => {
             return Err(io::Error::other("Pick a time that's still to come."));
         }
-        When::Hourly { minute } if minute >= 60 => return Err(bad("minute from 0 to 59")),
-        When::Daily { time: ref t } | When::Weekdays { time: ref t } => time(t)?,
+        When::Hourly { minute } | When::Every { minute, .. } if minute >= 60 => {
+            return Err(bad("minute from 0 to 59"));
+        }
+        When::Every { hours, .. } if !(2..=12).contains(&hours) => {
+            return Err(bad("number of hours from 2 to 12"));
+        }
+        When::Monthly { day, .. } if !(1..=28).contains(&day) => {
+            return Err(bad("day of the month from 1 to 28"));
+        }
+        When::Daily { time: ref t }
+        | When::Weekdays { time: ref t }
+        | When::Monthly { time: ref t, .. } => time(t)?,
         When::Weekly { mut days, time: t } => {
             time(&t)?;
             days.sort_unstable();
@@ -384,6 +429,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     start,
                     same: given.same.unwrap_or_default(),
                     chat: None,
+                    limit: given.limit.map_or(Ok(None), minutes_of)?,
+                    decide: given.decide.map_or(Ok(None), minutes_of)?,
                     runs: vec![],
                 });
             }
@@ -406,6 +453,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     }
                 }
                 s.same = given.same.unwrap_or(s.same);
+                if let Some(n) = given.limit {
+                    s.limit = minutes_of(n)?;
+                }
+                if let Some(n) = given.decide {
+                    s.decide = minutes_of(n)?;
+                }
                 if given.name.is_some() {
                     s.name = named(given.name, &s.start);
                 }

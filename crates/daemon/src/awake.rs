@@ -202,13 +202,13 @@ impl Awake {
     }
 }
 
-/// Whether the setting keeps the Mac awake now: off, while a session works, or always [D30, D36];
-/// a night holds it whatever the setting.
+/// Whether the setting keeps the Mac awake now: off, while a session works or a schedule is soon
+/// due, or always [D30, D36]; a night holds it whatever the setting.
 pub fn wanted(data: &Path, rows: &BTreeMap<String, Value>) -> bool {
     let on = match brigadier_core::awake_mode(data) {
         "off" => false,
         "always" => true,
-        _ => rows.values().any(|r| r["works"] == true),
+        _ => rows.values().any(|r| r["works"] == true) || brigadier::schedules::wake::soon(data),
     };
     on || rows.values().any(|r| r["overnight"]["state"] == "night")
 }

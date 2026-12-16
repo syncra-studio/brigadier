@@ -3,6 +3,7 @@
 //! once they have answered, and its morning is written from what an agent that used the result saw.
 
 pub(crate) mod agent;
+mod away;
 mod handover;
 mod night;
 pub(crate) mod png;
@@ -275,7 +276,7 @@ pub(crate) fn settle(data: &Path, id: &str) -> io::Result<()> {
         if !core::fold(&spec.dir, true)?.fold.turn.is_none() {
             queue::stop(data, id, "user", None)?;
         }
-        workers::end_all(data, id)?;
+        workers::end_all(data, id, "user")?;
         change(&spec.dir, |o| {
             o.stop = false;
             Ok(())

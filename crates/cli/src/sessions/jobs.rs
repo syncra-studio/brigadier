@@ -176,13 +176,21 @@ pub(crate) fn quit(data: &Path) -> Value {
         .collect();
     // Leads first: each one's workers end with it, as the user's Stop of them [D58].
     for id in ids.iter().filter(|id| workers::link(data, id).is_none()) {
-        if let Err(e) = workers::end_all(data, id) {
+        if let Err(e) = workers::end_all(data, id, "quit") {
             eprintln!("brigadier quit: session {id}'s workers: {e}");
         }
-        if super::working(data, id, &all)
-            && let Err(e) = crate::queue::stop(data, id, "user", None)
-        {
-            eprintln!("brigadier quit: session {id}'s turn: {e}");
+        if super::working(data, id, &all) {
+            // Only a turn still open is the quit's to mark; background work alone leaves the last Stop as it was.
+            let open =
+                core::fold(&core::session_dir(data, id), true).is_ok_and(|f| f.fold.turn.is_some());
+            match crate::queue::stop(data, id, "user", None) {
+                // Stopped as by the user's Stop; this says it was the quit, so the app offers Resume when it opens again.
+                Ok(_) if open => {
+                    _ = owner::call(data, id, json!({"op": "note", "data": {"event": "quit"}}))
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("brigadier quit: session {id}'s turn: {e}"),
+            }
         }
     }
     for pass in 0..2 {

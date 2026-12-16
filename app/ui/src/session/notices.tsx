@@ -3,7 +3,7 @@ import { type Key, useContext, useEffect, useRef, useState, useSyncExternalStore
 import { Button } from "../components/button";
 import type { Draft } from "../components/composer/draft";
 import { type Notice, Notices } from "../components/composer/rail";
-import { openThread, type Row, useDaemonStatus, useRow, useThread } from "../daemon";
+import { openThread, type Row, useDaemonStatus, useRow, useRows, useThread } from "../daemon";
 import type { Item, SetupStep, Turn } from "../thread/item";
 import { Body } from "../components/thread/body";
 import { WorkingLine } from "../components/thread/work";
@@ -21,6 +21,7 @@ import { putBack } from "./side";
 import { useGitNotice } from "../panel/notice";
 import { leavePlace } from "../sidebar/in-place";
 import { DISK_FULL } from "../../../shared/session/run";
+import { QUIT_WORDS } from "../../../shared/rows";
 
 type Failed = Extract<Item, { reason: "failed" }>;
 
@@ -210,8 +211,9 @@ const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", buil
  * thread that couldn't load (with Retry), the app's own connection, a setup that didn't finish. ✕ hides one for
  * this view only.
  */
-export function SessionNotices({ id, offline, source, run }: { id: string; offline: boolean; source: Source; run: Runner }) {
+export function SessionNotices({ id, offline, source, run, onResume }: { id: string; offline: boolean; source: Source; run: Runner; onResume?: () => void }) {
   const thread = useThread();
+  const quit = useRows()?.filter((row) => row.quit && !row.archived) ?? [];
   const session = useSyncExternalStore(source.subscribe, source.get);
   const [gone, setGone] = useState<ReadonlySet<Key>>(new Set());
   const retiring = useRetiring(id);
@@ -253,6 +255,26 @@ export function SessionNotices({ id, offline, source, run }: { id: string; offli
       </Button>
     );
     notices.push({ id: "start", level: "error", text: `Couldn’t start this conversation. ${start.error}`, action: again });
+  }
+  // Stopped by the app's quit, as Rust's row says: Resume carries it on as after a Stop, and every chat the quit stopped at once.
+  if (onResume && !offline && quit.some((row) => row.id === id)) {
+    const all = () => {
+      onResume();
+      for (const row of quit) if (row.id !== id) void run(["queue", row.id, "resume"]);
+    };
+    const action = (
+      <>
+        <Button variant="link-blue" size="xs" className="-my-0.5" onClick={onResume}>
+          Resume
+        </Button>
+        {quit.length > 1 && (
+          <Button variant="link-blue" size="xs" className="-my-0.5" onClick={all}>
+            Resume all {quit.length}
+          </Button>
+        )}
+      </>
+    );
+    notices.push({ id: "quit", level: "info", text: QUIT_WORDS, action });
   }
   // A git action that failed here, said here and not in a toast [D1264].
   const git = useGitNotice(id);

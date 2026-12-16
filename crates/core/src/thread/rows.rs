@@ -239,7 +239,7 @@ impl Thread {
                 // Brigadier's own stop for a hand-off leaves a cut waiting on its carry-on.
                 self.settle_held(item["by"] != "handoff");
                 #[rustfmt::skip] // one line: the 500-line limit
-                let stops = ["user", "pause", "lead", "rebirth", "stall", "overnight", "summary"];
+                let stops = ["user", "pause", "lead", "rebirth", "stall", "overnight", "summary", "limit"];
                 if let Some(by) = item["by"].as_str().filter(|b| stops.contains(b)) {
                     match self.open.as_mut() {
                         Some(o) => o.stopped_by(by, item["from"].as_str()),
@@ -356,6 +356,13 @@ impl Thread {
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
             "note" if item["event"] == "spawn_failed" => self.switch_orphaned(),
+            // The app's quit, right after its stop: that stop's line says so.
+            "note" if item["event"] == "quit" => {
+                let at = self.items.iter().rposition(|r| r["reason"] == "stopped");
+                if let Some(at) = at {
+                    self.items[at]["by"] = "quit".into();
+                }
+            }
             // Send as new [D204]: a row per session started here, intent then result; never sent to the agent.
             "note" if item["event"] == "side" => {
                 let id = format!("side:{}", str_of("session"));

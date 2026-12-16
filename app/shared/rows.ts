@@ -50,6 +50,8 @@ export type Row = {
   works?: boolean;
   /** Rust has an open turn running. */
   running?: boolean;
+  /** Its last turn was stopped by the app's quit, and Resume carries it on. */
+  quit?: boolean;
   /** Answered, its block open on its live subagents. */
   holding?: boolean;
   /** One or more workers in its family are currently working. */
@@ -286,6 +288,9 @@ const STATE_WORDS: Record<string, string | null> = {
   new: null,
 };
 
+/** A chat whose turn the app's quit stopped, till Resume carries it on. */
+export const QUIT_WORDS = "Interrupted when Brigadier quit";
+
 // A state this build has no words for yet still says what its mark means.
 const MARK_WORDS: Record<NonNullable<Mark>, string> = { working: "Working", needs: "Needs you", amber: "Failed", unread: "New reply", background: "Background job" };
 
@@ -309,8 +314,9 @@ export function retryWords(reason: unknown, brief = false): string {
 export const isApproval = (row: Pick<Row, "state"> & { reason?: unknown }) => row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason;
 
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
-export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
+export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching" | "quit"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
+  if (row.quit) return QUIT_WORDS;
   // A worker may move to another model, not only another account [D2037].
   if (row.switching) return "Switching automatically";
   if (row.state === "limited") {

@@ -1,0 +1,17 @@
+brigadier schedule [list] [--json]
+brigadier schedule edit <id> '<json>'
+brigadier schedule on|off|run|delete <id>
+
+The user's scheduled chats: each sends a saved message at its time, in the computer's local time.
+`list` gives each one's id, name, timing, whether it's on and its next run, its time limit and how long
+a question waits; this chat's is marked. Change one only when the user asks ("make this weekly",
+"pause this"): `off` pauses it, `on` resumes it, `run` runs it now, `delete` removes it.
+`edit` takes what changes, as JSON:
+  "name": "…"
+  "when": {"kind": "once", "at": <unix ms>} | {"kind": "hourly", "minute": 0-59}
+        | {"kind": "every", "hours": 2-12, "minute": 0-59}   from midnight
+        | {"kind": "daily" | "weekdays", "time": "HH:MM"}
+        | {"kind": "weekly", "days": [0-6, Sunday 0], "time": "HH:MM"}
+        | {"kind": "monthly", "day": 1-28, "time": "HH:MM"}
+  "limit": minutes a run may work before it's stopped, 0 for none
+  "decide": minutes a run's question waits before it decides itself, 0 to wait for the user

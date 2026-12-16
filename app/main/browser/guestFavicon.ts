@@ -1,9 +1,11 @@
 // A tab's icon, fetched outside its page as a browser does, in the guest's own session with no credentials: most
 // sites' icons carry no CORS header, so a page can't read its own (Google's, for one). What comes back goes only to
 // the app's page, which decodes it (app/ui/src/browser/favicon.ts); the site's page never sees it.
-import { webContents, type Session } from "electron";
+import { session, webContents, type Session } from "electron";
 
 import { handleFromApp } from "./appPage";
+import { isDeleting } from "./profileStore";
+import { isEphemeralProfile, profilePartition } from "./profiles";
 
 const MAX_BYTES = 512 * 1024;
 const TIMEOUT_MS = 10_000;
@@ -51,5 +53,10 @@ export function installGuestFavicon(): void {
     const guest = webContents.fromId(id);
     if (!guest || guest.isDestroyed() || guest.getType() !== "webview" || guest.hostWebContents !== event.sender) return null;
     return fetchIcon(guest.session, href).catch(() => null);
+  });
+  // A pinned site never visited: its icon from the site itself, in the profile's own session, as a tab would fetch it.
+  handleFromApp("brigadier:site-favicon", async (_event, profileId: string, href: string) => {
+    if (isEphemeralProfile(profileId) || isDeleting(profileId)) return null;
+    return fetchIcon(session.fromPartition(profilePartition(profileId)), href).catch(() => null);
   });
 }
