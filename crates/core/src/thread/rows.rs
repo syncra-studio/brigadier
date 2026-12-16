@@ -356,6 +356,13 @@ impl Thread {
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
             "note" if item["event"] == "spawn_failed" => self.switch_orphaned(),
+            // The app's quit, right after its stop: that stop's line says so.
+            "note" if item["event"] == "quit" => {
+                let at = self.items.iter().rposition(|r| r["reason"] == "stopped");
+                if let Some(at) = at {
+                    self.items[at]["by"] = "quit".into();
+                }
+            }
             // Send as new [D204]: a row per session started here, intent then result; never sent to the agent.
             "note" if item["event"] == "side" => {
                 let id = format!("side:{}", str_of("session"));

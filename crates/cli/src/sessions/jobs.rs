@@ -182,7 +182,9 @@ pub(crate) fn quit(data: &Path) -> Value {
         if super::working(data, id, &all) {
             match crate::queue::stop(data, id, "user", None) {
                 // Stopped as by the user's Stop; this says it was the quit, so the app offers Resume when it opens again.
-                Ok(_) => _ = owner::call(data, id, json!({"op": "note", "data": {"event": "quit"}})),
+                Ok(_) => {
+                    _ = owner::call(data, id, json!({"op": "note", "data": {"event": "quit"}}))
+                }
                 Err(e) => eprintln!("brigadier quit: session {id}'s turn: {e}"),
             }
         }

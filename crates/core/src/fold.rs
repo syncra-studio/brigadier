@@ -25,11 +25,11 @@ pub use rewind::Boundary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use status::{
-    Owner, RECONNECTS, held, host_died, mark, notice, open_card, quiet, quit, reconnect, resumable,
+    Owner, RECONNECTS, held, host_died, mark, notice, open_card, quiet, reconnect, resumable,
     status, switchable, woke, works,
 };
 use std::collections::{BTreeMap, BTreeSet};
-pub use turns::{End, Turn};
+pub use turns::{End, Turn, quit};
 
 /// How a lead's answer starts when it passes on the user's own, which Brigadier checked [N6].
 pub const RELAYED: &str = "(The user's answer, relayed by your lead) ";

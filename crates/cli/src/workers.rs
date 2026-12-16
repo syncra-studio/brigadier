@@ -355,6 +355,13 @@ pub(crate) fn working(data: &Path, id: &str) -> Vec<String> {
         .collect()
 }
 
+/// How a worker the app's quit ended reads in its result: what its lead runs to start it again.
+pub(crate) fn quit_ended(wid: &str) -> String {
+    format!(
+        "was ended when Brigadier quit. `brigadier start --retry {wid} \"Brigadier quit while it worked\"` starts it again"
+    )
+}
+
 /// The user is back mid-night, or the app quits (`by` "quit"): every worker still at it ends with its session's turn.
 pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
     let now = working(data, id);

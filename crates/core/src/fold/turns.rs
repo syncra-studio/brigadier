@@ -468,3 +468,8 @@ impl Fold {
         }
     }
 }
+
+/// The last turn was stopped by the app's quit, and Resume carries it on.
+pub fn quit(fold: &Fold, state: &str) -> bool {
+    super::resumable(fold, state) && fold.last.as_ref().is_some_and(|l| l["quit"] == true)
+}
