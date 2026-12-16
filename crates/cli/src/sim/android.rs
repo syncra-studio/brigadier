@@ -139,10 +139,15 @@ pub(super) fn lock_pid(at: &Path) -> Option<i32> {
         .iter()
         .find_map(|f| {
             let p = at.join(f);
-            let text = fs::read_to_string(if p.is_dir() { p.join("pid") } else { p }).ok()?;
+            let p = if p.is_dir() { p.join("pid") } else { p };
+            let text = fs::read_to_string(&p).ok()?;
             let pid = (text.split(|c: char| !c.is_ascii_digit())).find(|n| !n.is_empty())?;
             let pid = pid.parse().ok()?;
-            brigadier_frames::procs::info(pid).is_some_and(|p| !p.zombie).then_some(pid)
+            // Started before it wrote the lock: one a crash left names a pid since reused.
+            let wrote = fs::metadata(&p).ok()?.modified().ok()?;
+            let wrote = wrote.duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64;
+            let p = brigadier_frames::procs::info(pid)?;
+            (!p.zombie && brigadier_frames::procs::wall_us(p.start_us) <= wrote).then_some(pid)
         })
 }
 

@@ -148,6 +148,6 @@ pub(super) fn other_free(
     let any = up.or_else(|| all.iter().find(kin))?;
     Some(format!(
         "{} is free: brigadier sim boot --device \"{}\".",
-        any.name, any.name
+        any.name, any.udid
     ))
 }

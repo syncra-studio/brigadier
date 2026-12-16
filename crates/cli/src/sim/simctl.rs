@@ -228,7 +228,14 @@ pub(super) fn sync_clipboard(udid: &str) {
                 break;
             };
             lock(&SYNCS).get_or_insert_default().insert(udid.clone(), child.id());
+            // Its own group outlives the daemon: noted so the app's quit ends it.
+            let start = brigadier_frames::procs::info(child.id() as i32).map_or(0, |p| p.start_us);
+            let notes = clipboard_notes(&brigadier_core::data_dir());
+            let _ = std::fs::create_dir_all(&notes);
+            let note = notes.join(&udid);
+            let _ = std::fs::write(&note, format!("{} {start}", child.id()));
             let _ = child.wait();
+            let _ = std::fs::remove_file(&note);
             // Over at once: the device is down, or devicectl can't sync it.
             let stopped = !lock(&SYNCS).get_or_insert_default().contains_key(&udid);
             if stopped || at.elapsed() < Duration::from_secs(30) {
@@ -237,6 +244,27 @@ pub(super) fn sync_clipboard(udid: &str) {
         }
         lock(&SYNCS).get_or_insert_default().remove(&udid);
     });
+}
+
+fn clipboard_notes(data: &std::path::Path) -> std::path::PathBuf {
+    data.join("sim-records/clipboard")
+}
+
+/// The app's quit: every clipboard sync still running ends, the simulators it leaves up too.
+pub(super) fn end_clipboard_syncs(data: &std::path::Path) {
+    let Ok(dir) = std::fs::read_dir(clipboard_notes(data)) else {
+        return;
+    };
+    for f in dir.filter_map(Result::ok).map(|e| e.path()) {
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        if let Some((pid, start)) = text.split_once(' ')
+            && let (Ok(pid), Ok(start)) = (pid.parse::<i32>(), start.parse::<u64>())
+            && brigadier_frames::procs::info(pid).is_some_and(|p| p.start_us == start)
+        {
+            brigadier_frames::procs::kill_group(pid, start);
+        }
+        let _ = std::fs::remove_file(f);
+    }
 }
 
 /// Shuts `udid` down; one still booting or shutting down (CoreSimulator's 405) is asked again
