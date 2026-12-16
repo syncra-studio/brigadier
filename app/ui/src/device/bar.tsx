@@ -154,10 +154,10 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
   const run = (name: KeyName) => (close(), press(name));
   const has = (name: string) => names?.includes(name) ?? false;
   const set = (what: string, ...value: string[]) => on.control?.({ control: "set", what, value }, read);
-  const tick = (title: string, what: string) => (
+  const tick = (title: string, what: string, words = (on: boolean) => [on ? "on" : "off"]) => (
     <div className={ROW}>
       <span>{title}</span>
-      <Switch checked={state?.[what] === true} disabled={state?.[what] === undefined} onCheckedChange={(next) => (setState({ ...state, [what]: next }), set(what, next ? "on" : "off"))} />
+      <Switch checked={state?.[what] === true} disabled={state?.[what] === undefined} onCheckedChange={(next) => (setState({ ...state, [what]: next }), set(what, ...words(next)))} />
     </div>
   );
   const flag = (title: string, value: boolean, change: (next: boolean) => void) => (
@@ -214,7 +214,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
             </div>
           </section>
           <section className="flex flex-col gap-1.5 p-3">
-            {ios && tick(W.faceId, "biometric")}
+            {ios && tick(W.faceId, "biometric", (on) => ["enrolled", on ? "on" : "off"])}
             <div className="flex gap-1.5">
               <Button size="sm" variant="soft" className="flex-1" disabled={!has("biometric")} onClick={() => set("biometric", "match")}>
                 {ios ? W.matchFace : W.matchFinger}
