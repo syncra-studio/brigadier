@@ -155,8 +155,8 @@
   --color-fill-faint: rgb(255 255 255 / 2.9%);
   /* A shade under the page: a hovered row of the Workers and Subagents lists [D80]. */
   --color-surface-under: #141414;
-  /* Behind an open dialog: the page, dimmed and blurred (backdrop-motion), so a white page never glares round it (the owner's pick). */
-  --color-dialog-backdrop: rgb(0 0 0 / 36%);
+  /* Behind an open dialog: the page, dimmed lightly and blurred (backdrop-motion), so a white page stays soft under glass (the owner's pick). */
+  --color-dialog-backdrop: rgb(0 0 0 / 22%);
   /* The image viewer's backdrop: near-black, so the image reads as itself. */
   --color-image-viewer: oklch(0 0 0 / 90%);
   /* The folder drop's veil and its dashed edge, the old app's FolderDropZone values. */
@@ -166,9 +166,9 @@
   --color-destructive-border: color-mix(in oklab, var(--color-destructive) 30%, transparent);
   /* Words that act inside a toast, hovered. */
   --color-action-hover: color-mix(in oklab, var(--color-foreground) 80%, transparent);
-  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): smoked, the popover at 85%, over `glass`'s blur, so
-     its words read over a white page. */
-  --color-material: color-mix(in oklab, var(--color-popover) 85%, transparent);
+  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): luminous frosted glass, the popover at 74% over `glass`'s 38px blur,
+     so it feels glassy while staying readable over a white page. */
+  --color-material: color-mix(in oklab, var(--color-popover) 74%, transparent);
   /* A row's grey second line, a note, an empty list's words. */
   --color-quiet-foreground: color-mix(in oklab, var(--color-foreground) 65%, transparent);
   /* First launch, from the old theme: its hints and counts (muted-foreground/70), and its raised
@@ -582,9 +582,9 @@
   --shadow-mockup-pin: 0 0 0 1px oklch(1 0 0);
   /* The image viewer's round buttons: the old app's black 5% ring over Tailwind's shadow-md. */
   --shadow-image-viewer-button: 0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  /* The glass's edges (a light top edge inside, dark outside) and deep shadow (the owner's pick). */
+  /* The glass's edges (a crisp light top edge inside, dark outside) and clean elevation shadow without a wide halo. */
   --shadow-material:
-    inset 0 0.5px 0 0.5px oklch(1 0 0 / 16%), 0 0 0 0.5px oklch(0 0 0 / 55%), 0 24px 70px oklch(0 0 0 / 45%), 0 4px 14px oklch(0 0 0 / 25%);
+    inset 0 0.5px 0 0.5px oklch(1 0 0 / 18%), 0 0 0 0.5px oklch(0 0 0 / 40%), 0 12px 32px -4px oklch(0 0 0 / 28%), 0 2px 8px oklch(0 0 0 / 16%);
 
   --ease-enter: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -1212,7 +1212,7 @@
   }
 }
 @utility backdrop-motion {
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
   transition-property: opacity;
   transition-duration: var(--duration-popup-fast);
   transition-timing-function: var(--ease-popup);
@@ -1225,11 +1225,15 @@
 /* The one glass: dialogs, ⌘K, menus, popovers and tips. */
 @utility glass {
   background-color: var(--color-material);
-  backdrop-filter: blur(var(--blur-material)) saturate(135%);
+  backdrop-filter: blur(var(--blur-material)) saturate(165%);
   box-shadow: var(--shadow-material);
   /* The composer's card lies on the page, it doesn't float over it: its own quiet edge and no lift. */
   &:where([data-slot="composer-card"]) {
     box-shadow: var(--shadow-composer);
+  }
+  /* The PR page's floating review dock: crisp edge and subtle lift without a wide dark halo. */
+  &:where([data-dock]) {
+    box-shadow: var(--shadow-overlay);
   }
   /* Glass on glass stacks into a dark slab: a composer's card in a dialog, or in a schedule's form, is a field of it, what's under showing through. */
   :where(.glass, [data-slot="schedule-form"]) &:where([data-slot="composer-card"]) {
