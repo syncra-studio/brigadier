@@ -119,14 +119,15 @@ let heldSheets = 0;
 export const sheetHeld = makeMutable(0);
 
 /** The keyboard's current position, held while a sheet has focus. */
-export function useHeldKeyboardStyle(lift: number) {
+export function useHeldKeyboard(lift: number) {
   const { height, progress } = useReanimatedKeyboardAnimation();
-  const at = useSharedValue(0);
+  const at = useSharedValue({ shift: 0, progress: 0 });
   useAnimatedReaction(
-    () => sheetHeld.value === 0 ? height.value + progress.value * lift : null,
+    () => sheetHeld.value === 0 ? { shift: height.value + progress.value * lift, progress: progress.value } : null,
     (position) => { if (position !== null) at.value = position; },
   );
-  return useAnimatedStyle(() => ({ transform: [{ translateY: at.value }] }));
+  const ride = useAnimatedStyle(() => ({ transform: [{ translateY: at.value.shift }] }));
+  return { at, ride };
 }
 
 function holdSheet() {

@@ -114,16 +114,16 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     });
   };
   /** Another login of the chat's agent or another provider: what its connections change, then "Switch to X?" signed [D225, D226]. */
-  const pickLogin = (provider: string, account: string) => {
+  const pickLogin = (provider: string, account: string, choice?: ModelChoice) => {
     const targetGroup = ownGroups?.find((each) => each.provider === provider);
     const firstModel = targetGroup?.models[0];
-    const targetChoice = provider === value.provider
+    const targetChoice = choice ?? (provider === value.provider
       ? value
       : provider === row?.backend && row?.model
         ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
         : firstModel
           ? { provider, model: firstModel.id, effort: firstModel.defaultEffort ?? null }
-          : null;
+          : null);
     if (!targetChoice) return;
     if (provider !== row?.backend) setOtherAccounts((was) => ({ ...was, [provider]: account }));
     const op = newId();

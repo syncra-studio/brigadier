@@ -41,6 +41,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
   onDone: (reply: Frame | null, at?: number) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ reply: Frame; at: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Taps before the spinner shows don't start a second signature.
   const going = useRef(false);
@@ -57,12 +58,15 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
       reply = mac !== undefined && macNow() !== mac ? { ok: false, error: "closed" } : await signed(all[done.current]!);
       if (!reply.ok) break;
     }
-    going.current = false;
-    setBusy(false);
     if (all.length > 0) (reply.ok ? haptic.success : haptic.error)();
     // Nothing was sent: the sheet stays, so the user can try again or cancel.
-    if (reply.error === "notSigned") return setError(String(reply.message));
-    onDone(reply, Math.min(done.current, all.length - 1));
+    if (reply.error === "notSigned") {
+      going.current = false;
+      setBusy(false);
+      return setError(String(reply.message));
+    }
+    // Keep the measured contents mounted until iOS finishes dismissing the sheet.
+    setResult({ reply, at: Math.min(done.current, all.length - 1) });
   }
   // A switch's "<its label>: On" only says the title again; several lines are a command, kept in code.
   const repeats = !shown || shown.toLowerCase().startsWith(title.replace(/\?$/, "").toLowerCase());
@@ -73,7 +77,8 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
       title={title}
       description={body}
       hero={destructive ? { Icon: Trash, tone: color.destructive, tint: color.destructiveWashHover } : { Icon: ShieldExclamation, tone: color.warning, tint: color.warningWash }}
-      onClose={() => !busy && onDone(null)}
+      shut={result !== null}
+      onClose={() => result ? onDone(result.reply, result.at) : !busy && onDone(null)}
       footer={<DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} disabled={disabled} onPress={go} />}
     >
       {repeats && rows.length === 0 ? null : (

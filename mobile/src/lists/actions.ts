@@ -24,7 +24,7 @@ import { computers, showProject } from "../mac/mac";
 /** A change the computer refused, put back, with why: a few seconds over the list, as Archive's Undo [D98]. */
 export const noted = store<string | null>(null);
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
-const say = (words: string) => {
+export const say = (words: string) => {
   clearTimeout(noteTimer);
   noted.set(words);
   noteTimer = setTimeout(() => noted.set(null), 5000);
@@ -86,7 +86,7 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: r
   return [
     // Pin is available in both phone list views [D66].
     ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => (haptic.select(), actions.pin(row, !row.pinned))) }] : []),
-    ...(!closed(row) && row.finished > 0 ? [{ label: row.mark === "unread" ? "Mark read" : "Mark unread", run: act(({ actions }) => (haptic.select(), actions.unread(row, row.mark !== "unread"))) }] : []),
+    ...(!closed(row) && row.finished > 0 ? [{ label: row.mark === "unread" ? "Mark read" : "Mark unread", icon: row.mark === "unread" ? "Eye" : "EyeOff", run: act(({ actions }) => (haptic.select(), actions.unread(row, row.mark !== "unread"))) }] : []),
     ...(!closed(row) ? snooze : []),
     ...(!closed(row) && (row.reset?.held === "unbegun" || row.reset?.held === "unconfirmed") ? [{label: "Try starting again", icon: "Reload", run: act(() => void signed(["recover", row.id]).then((r) => r.ok || Alert.alert(failure(r))))}] : []),
     ...(closed(row) ? [] : [
@@ -94,7 +94,7 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: r
       ...(opens ? [{ label: "Fork", icon: "BranchAlt", run: act(() => opens.fork()) }] : []),
     ]),
     { label: "Label", icon: "Tag", run: () => {}, sub: label },
-    { label: "Copy", icon: "Copy", run: () => {}, sub: copy, cut: true },
+    { label: "Copy", icon: "Copy", run: () => {}, sub: copy },
     ...(opens && row.project ? [{ label: "Project settings", icon: "Settings", run: act(() => opens.projectSettings()) }] : []),
     ...(closed(row) ? [] : [{ label: "Archive", icon: "Archive", run: act(() => void archive(row, mac)), cut: true }]),
     ...(row.archived ? [{ label: "Restore", icon: "Unarchive", run: act(({ actions }) => actions.restore(row)), cut: true }] : []),
@@ -226,9 +226,9 @@ export function undoArchive() {
   if (!was) return;
   haptic.soft();
   for (const batch of was.batches) {
-    front(batch.mac);
-    const m = onMac(batch.mac);
-    batch.rows.forEach((row) => m?.actions.restore(row));
+    // Undo can outlive the list. Restore on the original computer without switching the open chat.
+    const actions = actionsOf(batch.mac);
+    batch.rows.forEach((row) => actions.restore(row));
   }
 }
 

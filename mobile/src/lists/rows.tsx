@@ -1,19 +1,19 @@
-// The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+// The sessions list's rows (Sessions.tsx): projects, sessions and their shared styles.
+import { memo, type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hasBackground, hueOf, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Archive, Chat, CheckCircle, ChevronDown, ChevronRight, Folder, FolderPlus, Pin, Plus, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, CheckCircle, ChevronDown, ChevronRight, Folder, FolderPlus, Pin, Plus, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
 import { computers, type Listed } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import { getProjectLogo, logoSvg, logoUri, macOf, subscribeLogos } from "./logos";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
@@ -193,100 +193,34 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
       </View>
     </Pressable>
   );
-  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "checkmark.circle", run: onSelect }, ...(extraMenu ?? []), ...rowChoices(row, mac, opens, labels).map((each, at) => (at === 0 ? { ...each, cut: true } : each))]);
+  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "CheckCircle", run: onSelect }, ...(extraMenu ?? []), ...rowChoices(row, mac, opens, labels)]);
   const left = leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (
-    <Swipe onArchive={mac === undefined || picking || closed(row) ? undefined : () => void archiveRows([row], mac)}>
-      <Host matchContents={{ vertical: true }}>
-        <ContextMenu modifiers={[disabled(mac === undefined || Boolean(picking))]}>
-          <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
-          <ContextMenu.Trigger>
-            <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
-          </ContextMenu.Trigger>
-          <ContextMenu.Preview>
-            <RNHostView matchContents>
-              <View style={st.preview}>
-                <Text style={st.previewTitle} numberOfLines={3}>{title}</Text>
-                {project || computer ? (
-                  <View style={st.previewLine}>
-                    {project ? <ProjectBadge project={project} /> : null}
-                    <Text style={st.snippet} numberOfLines={1}>{[project?.name, computer].filter(Boolean).join(" · ")}</Text>
-                  </View>
-                ) : null}
-                <Text style={st.snippet}>{words ?? `Last message ${sentAt(row.sent)}`}</Text>
-              </View>
-            </RNHostView>
-          </ContextMenu.Preview>
-        </ContextMenu>
-      </Host>
-    </Swipe>
+    <Host matchContents={{ vertical: true }}>
+      <ContextMenu modifiers={[disabled(mac === undefined || Boolean(picking))]}>
+        <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
+        <ContextMenu.Trigger>
+          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+        </ContextMenu.Trigger>
+        <ContextMenu.Preview>
+          <RNHostView matchContents>
+            <View style={st.preview}>
+              <Text style={st.previewTitle} numberOfLines={3}>{title}</Text>
+              {project || computer ? (
+                <View style={st.previewLine}>
+                  {project ? <ProjectBadge project={project} /> : null}
+                  <Text style={st.snippet} numberOfLines={1}>{[project?.name, computer].filter(Boolean).join(" · ")}</Text>
+                </View>
+              ) : null}
+              <Text style={st.snippet}>{words ?? `Last message ${sentAt(row.sent)}`}</Text>
+            </View>
+          </RNHostView>
+        </ContextMenu.Preview>
+      </ContextMenu>
+    </Host>
   );
 });
-
-/** How far a row opens to show its Archive. */
-const ACTION = 88;
-
-/**
- * iOS's swipe on a row, as Mail's: drawn left, Archive shows under it; past half the screen it archives, past half
- * the button it stays open for a tap [phone-polish D31]. With no `onArchive` (an archived row), no swipe.
- */
-function Swipe({ onArchive, children }: { onArchive?: () => void; children: ReactNode }) {
-  const winWidth = useWindowDimensions().width;
-  const [width, setWidth] = useState(() => Math.max(1, winWidth - 2 * space(2)));
-  const x = useRef(new Animated.Value(0)).current;
-  const open = useRef(false);
-  const past = useRef(false);
-  // The responder is made once: it reads these as they are now.
-  const latest = useRef({ onArchive, width });
-  latest.current = { onArchive, width };
-  const to = (value: number) => Animated.spring(x, { toValue: value, useNativeDriver: true, bounciness: 0, speed: 20 }).start();
-  const at = (dx: number) => Math.min(0, dx - (open.current ? ACTION : 0));
-  const pan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) =>
-        Boolean(latest.current.onArchive) &&
-        (open.current ? Math.abs(g.dx) > 12 : g.dx < -12) &&
-        Math.abs(g.dx) > Math.abs(g.dy) * 2,
-      onPanResponderMove: (_, g) => {
-        x.setValue(at(g.dx));
-        // A tick as the row crosses the point past which letting go archives, either way.
-        const beyond = at(g.dx) <= -latest.current.width / 2;
-        if (beyond === past.current) return;
-        past.current = beyond;
-        haptic.select();
-      },
-      onPanResponderRelease: (_, g) => {
-        past.current = false;
-        const end = at(g.dx);
-        const half = -latest.current.width / 2;
-        open.current = end > half && end < -ACTION / 2;
-        to(open.current ? -ACTION : 0);
-        if (end <= half) latest.current.onArchive?.();
-      },
-      onPanResponderTerminate: () => ((open.current = past.current = false), to(0)),
-    }),
-  ).current;
-  useEffect(() => {
-    if (onArchive) return;
-    open.current = false;
-    x.setValue(0);
-  }, [Boolean(onArchive)]);
-  const underX = useMemo(() => x.interpolate({ inputRange: [-width, 0], outputRange: [0, width] }), [x, width]);
-  return (
-    // Clipped: at rest Archive sits just past the row's end, in the list's margin.
-    <View style={{ overflow: "hidden" }} onLayout={(e) => { const w = e.nativeEvent.layout.width; if (w > 0 && Math.abs(w - width) > 1) setWidth(w); }}>
-      {/* Archive follows the row's end in from the right: the rows are see-through. */}
-      <Animated.View style={[st.swipeUnder, { transform: [{ translateX: underX }] }]}>
-        {onArchive ? <Pressable accessibilityRole="button" accessibilityLabel="Archive" onPress={() => ((open.current = false), to(0), onArchive())} style={st.swipeAction}>
-          <Archive width={20} height={20} color={color.foreground} />
-          <Text style={st.swipeText}>Archive</Text>
-        </Pressable> : null}
-      </Animated.View>
-      <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
-    </View>
-  );
-}
 
 /** A folder row inside a Space or Project (matching desktop `sidebar/folders.tsx`), with native iOS context menu. */
 export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, onToggle, menu }: { name: string; open: boolean; count: number; indent?: number; pinned?: boolean; onToggle: () => void; menu?: Choice[] }) {
@@ -389,10 +323,6 @@ export const st = StyleSheet.create({
   preview: { width: 300, padding: 16, gap: 6, backgroundColor: color.popover },
   previewTitle: { fontSize: 17, fontWeight: "600", color: color.foreground },
   previewLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  // What a row swiped left shows under it: Archive, in Mail's indigo.
-  swipeUnder: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, borderRadius: 14, backgroundColor: color.groupIndigo, alignItems: "flex-start", justifyContent: "center" },
-  swipeAction: { width: ACTION, alignItems: "center", justifyContent: "center", gap: 2, alignSelf: "stretch" },
-  swipeText: { fontSize: 13, fontWeight: "600", color: color.foreground },
   // NavSection's title row, a section's gap (gap-4) over it.
   headRow: { flexDirection: "row", alignItems: "center", gap: space(2), marginTop: space(4), marginBottom: space(1), paddingRight: space(1.5) },
   head: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1), minHeight: spacing.sectionTitle, paddingLeft: space(2) },

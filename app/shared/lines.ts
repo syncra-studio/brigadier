@@ -1,5 +1,6 @@
 // Which rows the list draws, from the session and what the user has opened: drawing only, no thread rules.
 // Rust sends groups and work folds ready-made; this hides what a closed one covers and places the work header.
+import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work } from "./thread";
 
 export type Group = Extract<Item, { kind: "group" }>;
@@ -54,6 +55,33 @@ const worked = (items: readonly Item[], at: number, turnId: string) => {
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
 export const running = (item: Item) => "progress" in item && (item.progress === "running" || item.progress === "pending");
+
+/** Whether the thread's last row already draws a live working indicator, so Thread shouldn't draw a second one. */
+function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn: string | undefined): boolean {
+  if (!tail) return false;
+  if (tail.type === "setup") return tail.setup.state === "running";
+  if (tail.type === "work") return tail.open === false && tail.turn.id === last?.id;
+  if (tail.type === "marks") return false;
+  if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
+  const { item } = tail;
+  if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
+  if (running(item)) return true;
+  if (item.kind === "reasoning") return item.streaming;
+  if (item.kind === "message") return item.role === "assistant" && item.streaming && item.text.trim() !== "";
+  if (item.kind === "approval") return item.decision === null;
+  if (item.kind === "question") return item.answer === null && !item.withdrawn;
+  if (item.kind === "switch") return item.state === "switching";
+  if (item.kind === "peer") return item.state === "sending" || (item.wait && item.state === "sent" && !item.waited);
+  if (item.kind === "browser_handoff") return item.status === "waiting";
+  if (item.kind === "notice" && "reason" in item && item.reason === "failed") return !item.resumed && reconnectTurn === item.turnId;
+  return false;
+}
+
+/** Show activity until a step, reply or the session's own status takes over. */
+export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; reconnect?: { turn: string } | null }) {
+  if (after != null || last?.status !== "running" || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;
+  return liveLine(row?.state);
+}
 
 type Walk = { items: readonly Item[]; out: Line[]; starts: number[]; counts: number[] };
 
@@ -234,9 +262,29 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
 }
 
 /**
+ * While the session's agent is on its way and Rust has no word of its launch yet, its step shows starting under the
+ * worktree, so the start reads in its order and its row runs on till the agent is up.
+ */
+export function launching(setup: Setup, cli: string | null): Setup {
+  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && !(step.kind === "build" && step.beside) && step.state !== "done"))) return setup;
+  return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
+}
+
+/** Only its own turn can keep a setup open while the agent launches. */
+export function threadSetup(setup: Session["setup"], items: Session["items"] | undefined, last: Turn | undefined, cli: string | null) {
+  if (setup?.after == null || last?.status !== "running" || last.quiet) return setup;
+  const input = items?.findLast((item) => item.kind === "message" && item.role === "user");
+  return setup.after === input?.id ? launching(setup, cli) : setup;
+}
+
+/** The requested branch until Rust reports its first setup step. */
+export function pendingSetup(base: string): Setup {
+  return { state: "running", after: null, steps: [{ kind: "worktree", state: "running", branch: null, base, error: null }] };
+}
+
+/**
  * The worktree's setup row under its input, first in that turn [D70]: folded away with its turn's work, and under its
- * header opened [D77]. Until the input's row is in, `rows` as they are (the desktop's footer draws it, the phone's
- * newest row).
+ * header opened [D77]. Until the input's row is in, the footer draws setup below the pending message.
  */
 export function withSetup(rows: Line[], id: string, setup: Setup | null | undefined): Line[] {
   const at = setup?.after ? rows.findIndex((row) => row.id === setup.after) : -1;

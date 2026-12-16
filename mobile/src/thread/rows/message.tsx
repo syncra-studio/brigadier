@@ -9,7 +9,7 @@ import type { Item, SentFile, Session } from "../../../../app/shared/thread";
 import { datedAfter, datedWords, sentAt } from "../../../../app/shared/words";
 import { type Draft, plainText } from "../../../../app/shared/draft";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
-import { markSentDrawn } from "../../../../app/shared/lines";
+import { launching, type Line as ThreadLine, markSentDrawn, pendingSetup, threadActivity } from "../../../../app/shared/lines";
 import { sends } from "../../../../app/shared/session/sent";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
@@ -17,7 +17,9 @@ import { failure } from "../../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../../Button";
 import { haptic } from "../../haptics";
 import { Card, Link, type Named, named, OnItsWay, st as cs } from "../../compose/parts";
-import { Shimmer } from "../../compose/motion";
+import { retryWords } from "../../../../app/shared/rows";
+import { SetupRow } from "./setup";
+import { WorkHeader } from "./work";
 import { again, discard, heldIn, type Starting as StartingNow, starts, textOf } from "../../start/starting";
 import { forMac, newId } from "../../compose/state";
 import { computers, lists, thread } from "../../mac/mac";
@@ -31,7 +33,7 @@ import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, Cursor, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { Box, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
-import { workingWord } from "../../../../app/shared/session/turn";
+import { STARTING_CONVERSATION, STILL_STARTING, workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../../../app/ui/src/onboarding/mark";
 import { useStill } from "../../Loader";
 
@@ -45,10 +47,11 @@ const FOLD_LINES = 20;
  * will be, so the row takes a bubble's place without a shift [D30]. Rust's queue may show one instead: never both.
  */
 /** `session` is null before the thread's first rows come: what's sent meanwhile still shows. */
-export function SentBubbles({ id, session, onSent }: { id: string; session: Session | null; onSent: () => void }) {
+export function SentBubbles({ id, session, tail, onSent }: { id: string; session: Session | null; tail?: ThreadLine; onSent: () => void }) {
   const { uncertain } = forMac();
   const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
-  const queued = useSyncExternalStore(lists.subscribe, () => (lists.get().rows.find((each) => each.id === id) as ComposerRow | undefined)?.queue?.items);
+  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id));
+  const queued = (row as ComposerRow | undefined)?.queue?.items;
   const delivered = inThread(session);
   const shown = sends(going).filter((each) => !delivered.has(each.cid) && !queued?.some((item) => item.id === each.cid));
   // A new one sent here is brought into view, as the desktop's follow.ts glides to a send.
@@ -58,15 +61,42 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
     count.current = shown.length;
   });
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
-  // New chat's message, its thread open before its session is: Starting… under it, or why it didn't and what next.
   const start = useSyncExternalStore(starts.subscribe, () => starts.get().get(id));
   const held = start && heldIn(start, session);
-  // In its thread already but its agent didn't confirm it (`logged`): why, Try again and Discard stay under it.
   if (start && !start.back && !held) markSentDrawn(start.entry.cid);
-  const first = !start || start.back ? null : !held ? <View key={start.entry.cid} style={{ paddingTop: space(8) }}><Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} actions={<Starting start={start} />} /></View> : start.error ? <View key={start.entry.cid} style={{ paddingTop: space(2) }}><Starting start={start} /></View> : null;
+  const first = start && !start.back && !held ? (
+    <View key={start.entry.cid} style={{ paddingTop: space(8) }}>
+      <Bubble keep={start.entry.cid} text={textOf(start.entry.op) || plainText(start.entry.draft.parts)} time={start.entry.at} />
+    </View>
+  ) : null;
+  // Keep the start under the message until its own turn takes over in this render.
+  const blocked = start && !start.back && (start.error || start.entry.offline);
+  const waiting = start && !start.back && !blocked && !session?.turns.some((turn) => turn.id === start.entry.cid) ? start : null;
+  const told = session?.setup?.after === null ? session.setup : null;
+  const setup = told ? (waiting ? launching(told, waiting.worktree?.cli ?? null) : told) : waiting?.worktree ? pendingSetup(waiting.worktree.base) : null;
+  const last = session?.turns.at(-1);
+  const line = threadActivity(tail, last, session?.after, row);
+  let progress: ReactNode;
+  if (setup) {
+    progress = (
+      <View style={{ gap: space(3) }}>
+        {waiting && <WorkHeader turn={{ id: waiting.entry.cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />}
+        <SetupRow keep={id + ":setup"} setup={setup} />
+      </View>
+    );
+  } else if (row?.state === "retrying") progress = <Live>{retryWords(row.reason)}</Live>;
+  else if (waiting) progress = <Live>{STARTING_CONVERSATION}</Live>;
+  else if (line === "starting") progress = <Text style={cs.muted}>{STILL_STARTING}</Text>;
+  else if (line) progress = <ThinkingLine turn={last?.id} />;
+  const activity = (progress || blocked) && (
+    <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
+      {progress}
+      {blocked && <Starting start={start} />}
+    </View>
+  );
   const lastItem = session?.items.at(-1);
   const afterUser = lastItem?.kind === "message" && lastItem.role === "user";
-  return [first, ...shown.map((each, index) => {
+  return [first, activity, ...shown.map((each, index) => {
     markSentDrawn(each.cid);
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };
@@ -83,7 +113,7 @@ export function SentBubbles({ id, session, onSent }: { id: string; session: Sess
   })];
 }
 
-/** Under a start's message: Starting…, waiting for its computer, or why it didn't go with Try again and Discard. */
+/** Under a start's message: waiting for its computer, or why it didn't go with Try again and Discard. */
 function Starting({ start }: { start: StartingNow }) {
   if (start.error) {
     return (
@@ -104,7 +134,7 @@ function Starting({ start }: { start: StartingNow }) {
       </View>
     );
   }
-  return <Shimmer style={cs.muted}>{start.delivered ? "Setting up…" : "Starting…"}</Shimmer>;
+  return null;
 }
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
