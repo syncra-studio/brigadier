@@ -301,9 +301,9 @@ export const DEVICE_WORDS = {
   zoomFit: "Zoom to fit",
   physical: "Point accurate",
   pixelAccurate: "Pixel accurate",
-  screenshot: "Save screenshot",
-  record: "Record video",
-  stopRecording: "Stop recording",
+  screenshot: "Screenshot",
+  record: "Record Screen",
+  stopRecording: "Stop Recording",
   // The capture thumbnail (capture.tsx, D131).
   open: "Open",
   saveAs: "Save As…",

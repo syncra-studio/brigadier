@@ -28,8 +28,9 @@ export const KEYS = {
   shake: MAC ? "Ctrl+CmdOrCtrl+Z" : "Alt+CmdOrCtrl+Z",
   volumeUp: "CmdOrCtrl+Up",
   volumeDown: "CmdOrCtrl+Down",
-  screenshot: "CmdOrCtrl+S",
-  record: "CmdOrCtrl+R",
+  // The system's device window's: ⇧⌘R is the View menu's Force Reload, which main hands the screen (CARD_KEYS).
+  screenshot: "CmdOrCtrl+Shift+S",
+  record: "CmdOrCtrl+Shift+R",
   point: "CmdOrCtrl+Shift+P",
   zoomIn: "CmdOrCtrl+=",
   zoomOut: "CmdOrCtrl+-",

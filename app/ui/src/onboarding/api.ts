@@ -81,6 +81,8 @@ declare global {
       deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean }): void;
       /** Opens a simulator in Device Hub, behind the app. */
       openDeviceHub?(device: string): void;
+      /** An SF Symbol, as a PNG at 4 px per point; null off macOS (device/capture-buttons.tsx). */
+      symbol?(name: string): Promise<{ url: string; width: number; height: number } | null>;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
       screens?: {
         /** The port the helpers hand screens to, and the devices whose screen the app already holds; why not, if none. */

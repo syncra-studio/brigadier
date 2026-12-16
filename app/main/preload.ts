@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   // A device window's own fit: Stay on top, its phone's shape, a PiP's size, and whether a press there goes through.
   deviceWindowSet: (set: DeviceWindowSet) => ipcRenderer.send("device-window-set", set),
   openDeviceHub: (device: string) => ipcRenderer.send("open-device-hub", device),
+  symbol: (name: string): Promise<{ url: string; width: number; height: number } | null> => ipcRenderer.invoke("symbol", name),
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
   screens: {
     service: (): Promise<{ service: string; ready: string[] } | { error: string }> => ipcRenderer.invoke("screens-service"),

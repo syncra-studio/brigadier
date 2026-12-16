@@ -3,7 +3,7 @@ import path from "node:path";
 import { reloadAfterCrash } from "./crashes";
 import { oldestMain, onMains, showChat } from "./windows";
 
-import { app, BrowserWindow, ipcMain, screen, shell } from "electron";
+import { app, BrowserWindow, ipcMain, nativeImage, screen, shell } from "electron";
 
 /*
  * Device windows (simulator.md "Several device views at once", D57): one device each, its page at `?device=`, wired as
@@ -205,6 +205,11 @@ export function serveDeviceWindows(kit: Kit): void {
   // Device Hub opens on the simulator, behind the app; only a simulator's UDID goes into the link.
   ipcMain.on("open-device-hub", (_event, device: string) => {
     if (/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i.test(device)) void shell.openExternal(`devices://device/open?id=${device}`, { activate: false });
+  });
+  // An SF Symbol as Device Hub draws it, for the device bar's capture buttons; null off macOS or for an unknown name.
+  ipcMain.handle("symbol", (_event, name: string) => {
+    const image = process.platform === "darwin" ? nativeImage.createFromNamedImage(String(name)) : null;
+    return image && !image.isEmpty() ? { url: image.toDataURL(), ...image.getSize() } : null;
   });
   ipcMain.on("device-window-chat", (_event, session: string) => showChat(session, kit.openMain));
   ipcMain.on("device-window-focus", (_event, device: string) => {
