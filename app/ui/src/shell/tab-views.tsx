@@ -45,8 +45,8 @@ function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boole
   const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
   const { data, pinSite, unpinSite } = useBrowserNewTab(owner, tab, active);
   return (
-    <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 pt-16 pb-10 text-label text-foreground @new-tab:pt-28">
-      <div className="mx-auto flex w-full max-w-140 flex-col gap-6">
+    <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 text-label text-foreground">
+      <div className="mx-auto flex w-full max-w-140 flex-col gap-6 pt-16 pb-10 @new-tab:pt-28">
         <NewTabSearch />
         <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
         <div className="mt-6 flex flex-col gap-6">
