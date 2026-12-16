@@ -108,12 +108,6 @@ fn os_of(runtime: &str) -> Option<String> {
 /// The devices settled since this daemon started.
 static SETTLED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// Boots `udid` and waits until it has finished booting; then `settle`.
-pub(super) fn boot(udid: &str) -> Result<(), String> {
-    up(udid)?;
-    settle(udid)
-}
-
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
 /// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
 pub(super) fn up(udid: &str) -> Result<(), BootError> {

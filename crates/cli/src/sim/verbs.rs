@@ -257,8 +257,10 @@ fn verb(
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
             false => {
-                simctl::boot(&d.udid)?;
+                simctl::up(&d.udid)?;
+                let settled = simctl::settle(&d.udid);
                 super::control::enroll(data, &d);
+                settled?;
             }
         }
         owed(data);

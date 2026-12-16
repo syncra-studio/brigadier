@@ -355,7 +355,8 @@ fn droid(
     }
 }
 
-/// A simulator this boot started has Face ID or Touch ID enrolled, so passkeys work.
+/// A simulator this boot started has Face ID or Touch ID enrolled, so passkeys work: once it has
+/// settled, as BiometricKit clears what's sent while it starts.
 pub(super) fn enroll(data: &Path, d: &simctl::Device) {
     if !d.booted
         && let Err(e) = ios::enroll(data, &d.udid)
@@ -390,8 +391,12 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
         false => simctl::up(&d.udid).inspect(|_| {
-            enroll(data, &d);
             simctl::sync_clipboard(&d.udid);
+            let (data, d) = (data.to_path_buf(), d.clone());
+            std::thread::spawn(move || {
+                let _ = simctl::settle(&d.udid);
+                enroll(&data, &d);
+            });
         }),
     };
     match done {
