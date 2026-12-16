@@ -108,9 +108,6 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
     cur.views.windows.some((each) => each.device === reply.active) &&
     !next.windows.some((each) => each.device === reply.active);
   if (back) revealReturned(owner, reply.active);
-  if (opensPanel && owner === session && typeof reply.show?.device === "string" && reply.show.in !== "panel") {
-    leavePanel(reply.show.device);
-  }
   bySession.set(owner, { rev: reply.rev, views: next, loaded: true });
   if (typeof reply.show?.device === "string") {
     shownTimes.set(reply.show.device, (shownTimes.get(reply.show.device) ?? 0) + 1);
@@ -261,16 +258,10 @@ export function toPanel(device: string) {
   if (shows) setPanelDevice(shows, true);
 }
 
-const leavePanel = (device: string) => {
-  const cur = slotOf(session).views;
-  if (shows && cur.tabs.length === 1 && cur.tabs[0] === device) setPanelDevice(shows, false);
-};
-
 export const closeTab = (device: string) => change((now) => without(now, device));
 export const setExpanded = (expanded: boolean) => change((now) => ({ ...now, expanded }));
 
 export function toPip(device: string, corner: Corner = "tr") {
-  leavePanel(device);
   change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
 export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
@@ -290,7 +281,6 @@ export function pipFits(from: Element | null, box?: { w: number; h: number }) {
 }
 
 export function toWindow(device: string, bounds: Bounds) {
-  leavePanel(device);
   change((now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
 }
 
