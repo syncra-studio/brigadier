@@ -201,7 +201,7 @@ export function DeviceFrame({
       type="button"
       tabIndex={onButton ? 0 : -1}
       aria-label={each.title ?? each.name}
-      className={cx("device-at device-size absolute rounded-sm focus-visible:focus-ring", !onButton && "pointer-events-none", pressed.includes(each.name) && !each.image && "brightness-75")}
+      className={cx("device-at device-size app-no-drag absolute rounded-sm focus-visible:focus-ring", !onButton && "pointer-events-none", pressed.includes(each.name) && !each.image && "brightness-75")}
       {...at(px(each.x), px(each.y), px(each.w), px(each.h))}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -264,7 +264,7 @@ export function DeviceFrame({
                   alt=""
                   draggable={false}
                   src={real.back.url}
-                  className={cx("device-at device-size device-skin pointer-events-none absolute max-w-none", !backNow && "invisible")}
+                  className={cx("device-at device-size pointer-events-none absolute max-w-none", !backNow && "invisible")}
                   {...at(px(real.back.x), px(real.back.y), px(backNow?.w ?? 0), px(backNow?.h ?? 0))}
                   onLoad={(event) => {
                     const image = event.currentTarget;
@@ -292,7 +292,7 @@ export function DeviceFrame({
                 />
               </>
             )}
-            <div data-screen className="device-at device-size device-corners pointer-events-auto absolute overflow-hidden bg-surface-under" {...at(screen.left, screen.top, screen.width, screen.height)} {...corners(shape.radii)}>
+            <div data-screen className="device-at device-size device-corners app-no-drag pointer-events-auto absolute overflow-hidden bg-surface-under" {...at(screen.left, screen.top, screen.width, screen.height)} {...corners(shape.radii)}>
               {turns % 4 ? (
                 <div className={cx("device-size absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2", TURNED[4 - (turns % 4)])} data-width={landscape ? screen.height : screen.width} data-height={landscape ? screen.width : screen.height}>
                   {children}
