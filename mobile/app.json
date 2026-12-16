@@ -13,7 +13,7 @@
     "ios": {
       "bundleIdentifier": "sh.brigadier.mobile",
       "appleTeamId": "7JQSPMWT79",
-      "buildNumber": "20",
+      "buildNumber": "21",
       "supportsTablet": true,
       "requireFullScreen": true,
       "associatedDomains": [
