@@ -223,7 +223,7 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
     <li data-flip={`s:${schedule.id}`}>
       <ContextMenu>
         <ContextMenuTrigger render={<div data-schedule={schedule.id} className="group/row relative" />}>
-            <NavRow aria-current={here ? "page" : undefined} {...stepIn(1)} className={cx("pe-1.5 page-current:font-semibold", ROOM)} aria-expanded={folder ? unfolded : undefined} onClick={() => (folder ? setUnfolded(!unfolded) : opens ? openChat(opens.id) : openWaiting(schedule.id))}>
+            <NavRow aria-current={here ? "page" : undefined} {...stepIn(1)} className={cx("pe-1.5", ROOM)} aria-expanded={folder ? unfolded : undefined} onClick={() => (folder ? setUnfolded(!unfolded) : opens ? openChat(opens.id) : openWaiting(schedule.id))}>
               {folder ? (
                 <span aria-hidden className="-ms-0.5 flex size-icon-lg shrink-0 items-center justify-center text-faint-foreground">
                   <ChevronRight className={cx("size-icon-sm transition-transform motion-reduce:transition-none", unfolded && "rotate-90")} />
