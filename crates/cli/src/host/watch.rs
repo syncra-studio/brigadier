@@ -64,8 +64,8 @@ fn watch(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     let next = match (word, pr) {
         ("on", None) => json!({"enabled": true, "on": on, "prs": []}),
         ("on", Some(pr)) => {
-            // Already watching them all, this one is among them.
-            if !(watching && prs.is_empty() || prs.contains(&pr)) {
+            // From watching them all, this narrows to the one named.
+            if !prs.contains(&pr) {
                 prs.push(pr);
             }
             json!({"enabled": true, "on": on, "prs": prs})

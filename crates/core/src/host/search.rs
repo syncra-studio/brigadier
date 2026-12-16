@@ -65,8 +65,12 @@ impl Pr {
             host: String::new(),
             path: String::new(),
         };
+        // The one account's host, when only one is read: its errors don't name it.
+        let mut only = String::new();
         let (read, home) = match self.repo.as_ref().filter(|r| r.supports_prs()) {
-            _ if self.id == super::REVIEW => (self.search_accounts(queries, after), page),
+            _ if self.id == super::REVIEW => {
+                (self.search_accounts(queries, after, &mut only), page)
+            }
             Some(repo) if self.scope.len() > 1 => {
                 (self.search_hosts(repo, queries, after), repo.at(""))
             }
@@ -124,7 +128,8 @@ impl Pr {
             })
             .collect();
         for read in &mut found {
-            read["authIssue"] = auth_issue(&home.host, &read["error"]);
+            let host = if only.is_empty() { &home.host } else { &only };
+            read["authIssue"] = auth_issue(host, &read["error"]);
         }
         let all = read_kept(path(&self.dir));
         let older = (all["queries"].as_array().into_iter().flatten())
@@ -255,11 +260,12 @@ impl Pr {
     }
 
     /// The Code Review page's search [D159, D1030]: searches every signed-in GitHub, GitLab, and
-    /// Bitbucket account in parallel and merges their rows.
+    /// Bitbucket account in parallel and merges their rows. `only` is set to the host when there's one.
     fn search_accounts(
         &self,
         queries: &[&str],
         after: Option<&str>,
+        only: &mut String,
     ) -> Result<(Value, Option<String>), String> {
         enum Source {
             GitHub(Gh, Repo),
@@ -355,6 +361,12 @@ impl Pr {
             } else {
                 return Err("Connect GitHub, GitLab, or Bitbucket to load pull requests.".into());
             }
+        }
+        if let (Some(one), 1) = (sources.values().next(), sources.len()) {
+            only.clone_from(match one {
+                Source::GitHub(_, Repo { host, .. }) | Source::GitLab(host, _) => host,
+                Source::Bitbucket(bb) => &bb.2,
+            });
         }
         let keys: Vec<String> = sources.keys().cloned().collect();
         let read = |key: &str, cursor: Option<&str>, many: bool| match &sources[key] {
