@@ -14,6 +14,7 @@ import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
+import { begun } from "../../../shared/rows";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { flushChips } from "../panel/chips";
@@ -454,11 +455,10 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   // Every Home draft's starts, once read: after a reload, its rows come from Rust's book and the app's copies [C65].
   const keys = [HOME_DRAFT, REVIEW_DRAFT, ...(projects ?? []).map((each) => keyOf(each.id))].join("\n");
   useEffect(() => { if (daemon) for (const key of keys.split("\n")) void restore(key); }, [daemon, keys]);
-  // Delivered, in Rust's rows and, when open, in its thread: nothing left to show from here.
+  // Delivered, taken in by Rust's row and, when open, in its thread: nothing left to show from here.
   useEffect(() => {
     for (const entry of pending.values()) {
-      const done = entry.outcome === "delivered" && rows?.some((row) => row.id === entry.id);
-      if (done && (entry.id !== open || openHasTurn)) put(entry.id, null);
+      if (entry.outcome === "delivered" && rows?.some((row) => row.id === entry.id && begun(row, Boolean(entry.fork))) && (entry.id !== open || openHasTurn)) put(entry.id, null);
     }
   }, [pending, rows, open, openHasTurn]);
   const known = Boolean(open && rows?.some((row) => row.id === open));
@@ -466,12 +466,12 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   if (!rows) return rows;
   for (const entry of pending.values()) if (entry.title) titles.set(entry.id, entry.title);
   // While Rust finishes creating a new session (before its first message is logged), keep its optimistic title, timestamp and mark.
-  const named = rows.some((row) => (!row.title && titles.has(row.id)) || (pending.has(row.id) && row.items === 0))
+  const named = rows.some((row) => (!row.title && titles.has(row.id)) || pending.has(row.id))
     ? rows.map((row) => {
         const entry = pending.get(row.id);
         const title = row.title || entry?.title || titles.get(row.id) || row.title;
-        if (!entry || row.items > 0) return title === row.title ? row : { ...row, title };
-        const at = row.sent || entry.sent || loaded;
+        if (!entry || begun(row, Boolean(entry.fork))) return title === row.title ? row : { ...row, title };
+        const at = Math.max(row.sent, entry.sent ?? 0) || loaded;
         return { ...row, title, sent: at, updated: Math.max(row.updated, at), mark: entry.error ? ("amber" as const) : (row.mark ?? ("working" as const)) };
       })
     : rows;

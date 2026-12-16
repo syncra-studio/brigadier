@@ -391,28 +391,23 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             no_start_ms: 30_000,
         });
     let Some(delivered) = turn.delivered else {
-        let acks = turn
-            .cid
-            .as_ref()
-            .is_some_and(|c| fold.acking.contains_key(c));
+        let acks = (turn.cid.as_ref()).is_some_and(|c| fold.acking.contains_key(c));
         let confirm = adapters::get(&turn.backend).map_or(10_000, |a| a.confirm_ms());
         let wait = if acks { confirm } else { 2_000 };
-        let young =
-            live.now.saturating_sub(turn.ts) < wait && live.owner == Owner::Alive && !turn.orphaned;
+        let hosted = live.owner == Owner::Alive && !turn.orphaned;
         // A child's gate opens, and its input is written, only after its `spawned` record: with the
         // owner gone and no such record, the log proves no child read this [D60, D82].
         let never_ran = turn.spawning && (turn.orphaned || live.owner == Owner::Dead);
-        // An agent that acks answers while it lives, however long its start takes (its servers,
-        // a loaded Mac): its own reply settles it, not a clock.
-        let answering = acks
-            && live.owner == Owner::Alive
-            && !turn.orphaned
-            && live.child.as_ref().is_some_and(|c| !c.stopped);
+        // A live host still starts the agent, or writes to one that reads only once it's up, however
+        // long that takes (its servers, a loaded Mac): one that acks settles it itself, not a clock.
+        let up = hosted && live.child.as_ref().is_some_and(|c| !c.stopped);
         let waited = live.now.saturating_sub(turn.ts);
         return match () {
-            _ if young => ("logged", Value::Null),
-            _ if answering && waited > timing.no_start_ms => ("no_turn_started", waited.into()),
-            _ if answering => ("starting", waited.into()),
+            _ if hosted && waited < wait => ("logged", Value::Null),
+            _ if (up || hosted && turn.spawning) && waited <= timing.no_start_ms => {
+                ("starting", waited.into())
+            }
+            _ if up && acks => ("no_turn_started", waited.into()),
             // Written to an agent gone without its reply: it may have taken it [D82, D222].
             _ if acks && !never_ran => ("uncertain", turn.cid.clone().into()),
             _ => ("undelivered", turn.cid.clone().into()),
@@ -431,6 +426,10 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         return ("unresponsive", Value::Null);
     }
     let Some(child) = live.child else {
+        // Its live host is about to log its end, which settles the turn.
+        if fold.child.as_ref().is_some_and(|c| !c.exited) {
+            return ("working", Value::Null);
+        }
         return ("interrupted", json!({"child_gone": true}));
     };
     if child.stopped {
