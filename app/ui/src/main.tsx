@@ -51,7 +51,6 @@ import { type DrawPulls, PrCards } from "./sidebar/library-pages";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
-import { CloseDeviceDialog } from "./device/close";
 import { installLinks } from "./browser/links";
 import "./theme.css";
 
@@ -311,7 +310,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       <RemoveProjectHost />
       <FeedbackBar />
       {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
-      <CloseDeviceDialog />
       <FolderDrop />
     </div>
   );
@@ -417,7 +415,7 @@ createRoot(document.getElementById("root")!).render(
       </Suspense>
     ) : deviceWindow ? (
       <>
-        <DeviceWindowPage device={deviceWindow} />
+        <DeviceWindowPage device={deviceWindow} pip={new URLSearchParams(location.search).has("pip")} />
         <Toaster className="top-2" />
         {/* A capture thumbnail's Open (device/capture.tsx). */}
         <ImageViewerHost />

@@ -31,7 +31,6 @@ import { Grid } from "../icons/tab";
 import { useSessionMockups } from "../mockup/store";
 import { Side, useDevicesExpanded } from "./right-panel";
 import { SummarySlot } from "./summary-card";
-import { Pips } from "../device/places";
 
 const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
@@ -225,7 +224,6 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   return (
     <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
       <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background", expanded && "hidden")}>
-        <Pips owner={owner} active={!expanded} />
         <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
           <SummarySlot owner={owner}>{children}</SummarySlot>
         </div>

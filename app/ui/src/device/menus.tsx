@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ComponentP
 
 import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, MenuRow } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
-import { Check, ChevronDown, DotsHorizontal, ExternalLink, Phone, Spinner } from "../icons";
-import { PictureInPicture } from "../icons/note";
+import { Check, ChevronDown, DotsHorizontal, ExternalLink, Phone, Spinner, type IconProps } from "../icons";
+import { MinimizeRight, PictureInPicture } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { cx } from "../components/cx";
 import { useDaemon } from "../daemon";
@@ -60,18 +60,19 @@ function DropdownMenu(props: ComponentProps<typeof Menu>) {
 }
 export const SHOWN = Object.fromEntries(Object.entries(KEYS).map(([name, accelerator]) => [name, pressOf(accelerator)])) as Record<KeyName, string>;
 
-// Where a device can go from where it is, each with its icon; × anywhere but the panel sends it home too.
-const PLACES: { to: Where; title: string; icon: typeof Undo; keys?: KeyName }[] = [
-  { to: "panel", title: W.inPanel, icon: Undo },
-  { to: "pip", title: W.pip, icon: PictureInPicture, keys: "pip" },
+// Where a device can go from where it is, each with its icon and key ("Bare phone, v3").
+const Panel = (props: IconProps) => <MinimizeRight {...props} className="-scale-x-100" />;
+const PLACES: { to: Where; title: string; icon: typeof Undo; keys: KeyName }[] = [
+  { to: "panel", title: W.inPanel, icon: Panel, keys: "back" },
   { to: "window", title: W.inWindow, icon: ExternalLink, keys: "window" },
+  { to: "pip", title: W.pip, icon: PictureInPicture, keys: "pip" },
 ];
 const places = (place: Place, on: DeviceActions) =>
   PLACES.filter((each) => each.to !== place).map(({ to, title, icon: Glyph, keys }) => (
     <DropdownMenuItem key={to} onClick={() => on.move?.(to)}>
       <Glyph />
       {title}
-      {keys && (to !== "pip" || place === "panel") && <DropdownMenuShortcut>{SHOWN[keys]}</DropdownMenuShortcut>}
+      <DropdownMenuShortcut>{SHOWN[keys]}</DropdownMenuShortcut>
     </DropdownMenuItem>
   ));
 
@@ -114,44 +115,7 @@ const item = (title: string, onClick?: () => void, keys?: string) => (
   </DropdownMenuItem>
 );
 
-/** The device picker (D66): Booted, then Available (will boot), Add, Open in new window, Shut down. */
-const KINDS = ["iPhone", "iPad", "Android"] as const;
-const kindOf = (each: Device) => (each.platform === "android" ? "Android" : each.name.startsWith("iPad") ? "iPad" : "iPhone");
 const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
-
-/** Devices not booted, a submenu per kind: its newest runtime's devices straight in it, older runtimes a submenu deeper (D108, D113, D117). */
-export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: string) => void }) {
-  const plain = (each: Device) => (
-    <DropdownMenuItem key={each.id} onClick={() => pick(each.id)}>
-      {each.name}
-      <span className="ms-auto ps-3 text-xs text-link">{W.boot}</span>
-    </DropdownMenuItem>
-  );
-  return KINDS.map((kind) => {
-    const all = devices.filter((each) => kindOf(each) === kind);
-    const [newest, ...older] = [...new Set(all.map((each) => each.os))].sort(newestFirst);
-    if (!newest) return null;
-    return (
-      <DropdownMenuSub key={kind}>
-        <DropdownMenuSubTrigger>
-          <Phone />
-          {kind}
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className={SURFACE}>
-          <DropdownMenuLabel>{newest}</DropdownMenuLabel>
-          {all.filter((each) => each.os === newest).map(plain)}
-          {older.length > 0 && <DropdownMenuSeparator />}
-          {older.map((os) => (
-            <DropdownMenuSub key={os}>
-              <DropdownMenuSubTrigger>{os}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className={SURFACE}>{all.filter((each) => each.os === os).map(plain)}</DropdownMenuSubContent>
-            </DropdownMenuSub>
-          ))}
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-    );
-  });
-}
 
 type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null };
 
@@ -170,20 +134,22 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
   return <DeviceRow name={device.name} detail={`${device.os} · ${W.bootingNow}`} icon={<Spinner className="motion-safe:animate-spin" />} onClick={onClick} />;
 }
 
+/** The device picker, which is also the switcher: every device in one flat list, one click opens it (booting it first). */
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
   const { rows } = useDaemon();
   const { session } = useViews();
-  const booting = devices.filter((each) => each.booting);
-  const booted = devices.filter((each) => each.booted && !each.booting);
-  const rest = devices.filter((each) => !each.booted && !each.booting);
+  const running = (each: Shown) => Boolean(each.booted || each.booting);
+  // Running first, then the rest by name, newest runtime first.
+  const sorted = [...devices].sort((a, b) => Number(running(b)) - Number(running(a)) || newestFirst(a.os, b.os) || a.name.localeCompare(b.name));
   const sessionTitle = (id: string) => rows?.find((each) => each.id === id)?.title || W.agent;
   const row = (each: Shown) => {
+    if (each.booting) return <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />;
     const otherLease = each.lease && each.lease !== session ? sessionTitle(each.lease) : undefined;
     return (
       <DeviceRow
         key={each.id}
         name={each.name}
-        detail={otherLease ? W.inUseBy(otherLease) : `${each.os} · ${W.booted}`}
+        detail={otherLease ? W.inUseBy(otherLease) : `${each.os} · ${each.booted ? W.running : W.off}`}
         warn={Boolean(otherLease)}
         end={each.id === device.id && <Check className="size-icon-md" />}
         onClick={() => on.device?.(each.id)}
@@ -193,19 +159,14 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   return (
     <DropdownMenu>
       <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule ps-2.5 pe-2 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
-        <Phone className="size-icon-sm shrink-0 text-muted-foreground @max-dialog:hidden" /> {/* The theme has no `sm`; `dialog` is its 24rem. */}
         <span className="truncate font-medium">{device.name}</span>
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
-        {booting.map((each) => <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />)}
-        {booted.map(row)}
-        {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
-        <Unbooted devices={rest} pick={(id) => on.device?.(id)} />
+      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("max-h-(--available-height) min-w-64 overflow-y-auto", SURFACE)}>
+        {sorted.map(row)}
         <DropdownMenuSeparator />
-        {place !== "window" && item(W.newWindow, () => on.move?.("window"), SHOWN.window)}
+        {place === "panel" && on.close && item(W.close, on.close)}
         {device.booted && <DropdownMenuItem variant="destructive" onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}
-        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => openSettings("simulators")}>{W.manageSimulators}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
