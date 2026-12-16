@@ -93,7 +93,8 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 - Rich encrypted push notifications with project name and question, approval or reply previews when a
   session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
   A Live Activity's chat title and short status line on the Lock Screen go through the relay to Apple: Apple gives no way to seal them.
-- Run the night from your phone: start Overnight, see how far it is, say you're back, and read what it did in the chat. Pause, resume
+- Run the night from your phone: start Overnight, answer its questions and say you're back; the new morning reply
+  comes with the next iPhone update. Pause, resume
   or end a worker, or all of them at once. Change a session's permission level; Full access asks first.
 - Set up from the phone: install, update and sign in to agents on the computer, with the one-time code
   shown on the phone, and add, switch, rename or remove accounts. Add a project or clone a repository by
