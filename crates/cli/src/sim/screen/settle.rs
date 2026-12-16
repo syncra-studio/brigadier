@@ -96,10 +96,13 @@ pub(in crate::sim) fn changes(
     let after = picture(data, here, d);
     thread::sleep(Duration::from_millis(250));
     match after.is_some_and(|a| &a != was && picture(data, here, d) == Some(a)) {
-        true => "No element read changed, but the screen's picture did: what changed may be one the reader can't see (a web page or a system sheet); screenshot to see it.".into(),
+        true => PICTURE.into(),
         false => diff,
     }
 }
+
+/// `changes` where only the picture changed; a run's step keeps it, as its element diff can't see it.
+pub(in crate::sim) const PICTURE: &str = "No element read changed, but the screen's picture did: what changed may be one the reader can't see (a web page or a system sheet); screenshot to see it.";
 
 /// An action the owner took the device over in the middle of: what's read after is theirs too.
 pub(in crate::sim) const OWNER: &str =
