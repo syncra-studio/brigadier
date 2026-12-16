@@ -40,5 +40,5 @@ export type Schedule = {
   runs: ScheduleRun[];
 };
 
-/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `run <id>` and `delete <id>`. */
+/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `run <id>` and `delete <id>`. The JSON's `limit` and `decide` take 0 for none. */
 export type Schedules = { schedules: Schedule[]; rev: number };

@@ -194,6 +194,7 @@ pub fn run(
         }
         Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
+        Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
@@ -243,6 +244,7 @@ pub fn run(
             Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
+            Some("schedule") => crate::schedules::agent::HELP,
             Some("computer") => crate::computer::HELP,
             Some("sim") => crate::sim::HELP,
             Some(c) => match spec(c) {

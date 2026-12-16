@@ -105,6 +105,13 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
             deny(&data, &sid).map(|()| 2_000)
         });
     }
+    // A scheduled run's question left unanswered past its schedule's minutes: decided by its agent.
+    for (id, row) in rows.iter().filter(|(_, r)| r["state"] == "waiting_answer") {
+        let (data, sid) = (data.to_path_buf(), id.clone());
+        once(&format!("{id} decide"), row, move || {
+            crate::schedules::decide(&data, &sid)
+        });
+    }
     for (id, row) in nights() {
         let team: Vec<Value> = (workers::below(data, id).iter())
             .filter_map(|r| rows.get(&r.wid).cloned())

@@ -1,11 +1,15 @@
 //! A schedule's runs: each started in a chat of its own or sent to the schedule's one chat, and
 //! what came of it once its turn is over.
 
-use super::{Schedule, change, opt, read};
+use super::{MIN, Schedule, change, opt, read};
 use brigadier_core::{self as core, adapters};
-use brigadier_frames::procs;
+use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Mutex;
+use std::time::Instant;
 use std::{io, thread};
 
 /// What's kept of a reply: more than a row's one line shows.
@@ -151,7 +155,8 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
     let saved = read(data)?;
     let mut all = None;
     let mut ended = vec![];
-    for run in saved.schedules.iter().flat_map(|s| &s.runs) {
+    let runs = (saved.schedules.iter()).flat_map(|s| s.runs.iter().map(move |r| (s.limit, r)));
+    for (limit, run) in runs {
         let (Some(sid), Some(turn)) = (&run.session, &run.turn) else {
             continue;
         };
@@ -183,8 +188,21 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
             "stopped" => None,
             _ => own.and_then(|l| l["reason"].as_str().map(String::from)),
         };
+        // Stopped at its time limit, as `limits` stops one.
+        let limited = end.how == "stopped" && end.by.as_deref() == Some("limit");
+        let said = match limited {
+            true => Some(format!(
+                "It worked {} minutes, its time limit, so it was stopped.",
+                limit.unwrap_or_default()
+            )),
+            false => said,
+        };
         let now = Run {
-            how: Some(end.how.clone()),
+            how: Some(if limited {
+                "limit".into()
+            } else {
+                end.how.clone()
+            }),
             said: said
                 .map(|s| s.trim().chars().take(SAID).collect::<String>())
                 .filter(|s| !s.is_empty()),
@@ -206,6 +224,74 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
         }
         Ok((true, ()))
     })
+}
+
+/// The daemon's pass: each run still working once it has worked its schedule's limit, its waits
+/// on the user left out as `took` leaves them, stopped as the user's Stop stops one, by "limit".
+pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
+    static STOPPED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap();
+        if last.is_some_and(|l| l.elapsed() < super::EVERY) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let working =
+        (rows.iter()).filter(|(_, r)| r["schedule"].is_string() && r["mark"] == "working");
+    let mut working = working.peekable();
+    if working.peek().is_none() {
+        return;
+    }
+    let Ok(saved) = read(data) else {
+        return;
+    };
+    let now = log::now_ms();
+    for (sid, row) in working {
+        let s = saved
+            .schedules
+            .iter()
+            .find(|s| row["schedule"] == s.id.as_str());
+        let Some(limit) = s.and_then(|s| s.limit).map(|l| l * MIN) else {
+            continue;
+        };
+        let runs = s.into_iter().flat_map(|s| &s.runs);
+        let Some(run) = runs.into_iter().find(|r| r.session.as_ref() == Some(sid)) else {
+            continue;
+        };
+        let (Some(ran), Some(turn), None) = (run.ran, &run.turn, &run.how) else {
+            continue;
+        };
+        if now.saturating_sub(ran) < limit || STOPPED.lock().unwrap().contains(turn) {
+            continue;
+        }
+        let Ok(f) = core::fold(&core::session_dir(data, sid), true).map(|f| f.fold) else {
+            continue;
+        };
+        let mut last = turn;
+        while let Some(next) = f.carried.get(last) {
+            last = next;
+        }
+        let Some(t) = f.turn.as_ref().filter(|t| t.id == *last) else {
+            continue;
+        };
+        let asking = if t.asks.is_empty() {
+            0
+        } else {
+            now.saturating_sub(t.asked_at)
+        };
+        if now.saturating_sub(ran).saturating_sub(t.waited + asking) < limit {
+            continue;
+        }
+        STOPPED.lock().unwrap().insert(turn.clone());
+        let (data, sid) = (data.to_path_buf(), sid.clone());
+        thread::spawn(move || {
+            if let Err(e) = crate::queue::stop(&data, &sid, "limit", None) {
+                eprintln!("brigadierd: stopping scheduled run {sid} at its limit: {e}");
+            }
+        });
+    }
 }
 
 /// Schedule `id`'s project and its runs' chats, for a folder made to keep them.

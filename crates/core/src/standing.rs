@@ -34,6 +34,13 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     // A summary turn keeps its session's text, so its conversation's prompt cache holds.
     let head = format!("{} {}", agent_style(), LINE.trim());
     let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
+    // A scheduled chat's agent changes its schedule when the user asks.
+    let repos = match spec.opts.get("schedule") {
+        Some(id) => format!(
+            "{repos}This chat runs on the user's schedule {id}: `brigadier schedule` shows its name and timing. Change it only when they ask (`brigadier schedule --help`).\n\n"
+        ),
+        None => repos,
+    };
     let own = if spec.naked { WORKER } else { LEAD };
     let list = (HELP.lines())
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
