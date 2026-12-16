@@ -51,7 +51,9 @@ jobs:
 
   # The port's compile map [D135 D171]: informational and expected red until each system's phase
   # clears it. The failing steps continue, so every step's own outcome still shows.
+  # On main after each merge, never on a pull request: a PR waits only for check and mobile.
   port-linux:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
@@ -62,6 +64,7 @@ jobs:
         continue-on-error: true
 
   port-windows:
+    if: github.event_name == 'push'
     runs-on: windows-2025
     continue-on-error: true
     steps:
@@ -80,9 +83,9 @@ jobs:
 
   # The drill off macOS [D135 D159]: its own process lister must pass; killloop starts and stays red
   # until each system's phase ports the product.
-  # Not on Dependabot's bumps: main runs the drill after each merge.
+  # On main after each merge, never on a pull request.
   port-drill:
-    if: github.actor != 'dependabot[bot]'
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
