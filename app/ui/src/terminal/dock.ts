@@ -16,7 +16,9 @@ const SHUT: Dock = { open: false };
 const docks = new Map<string, Dock>();
 export const useDock = (owner: string): Dock => useSyncExternalStore(subscribe, () => docks.get(own(owner)) ?? SHUT);
 export const dockOf = (owner: string): Dock => docks.get(own(owner)) ?? SHUT;
-export function setDock(owner: string, dock: Dock): void {
-  docks.set(own(owner), dock);
+export const setDock = (owner: string, dock: Dock): void => setDockKey(own(owner), dock);
+/** By the slot's own key, as Rust answered it: Chats' `@home` stays Chats' whichever project Home is on. */
+export function setDockKey(key: string, dock: Dock): void {
+  docks.set(key, dock);
   notify();
 }

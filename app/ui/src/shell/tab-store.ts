@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { newId } from "../session/store";
-import { dockOf, onStrip, setDock } from "../terminal/dock";
+import { dockOf, onStrip, setDock, setDockKey } from "../terminal/dock";
 import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
 
 export * from "./tab-kinds";
@@ -77,7 +77,7 @@ function land(key: string, slot: Slot, reply: Record<string, any>): void {
     // the front goes back to the tab it was opened from.
     const front = tabs.find((tab) => tab.id === slot.rust.active);
     if (front && !onStrip(front)) {
-      setDock(key, { open: true, front: front.id });
+      setDockKey(key, { open: true, front: front.id });
       const back = tabs.some((tab) => tab.id === front.opener && onStrip(tab)) ? front.opener : CHAT;
       return push(key, { args: ["select", back], change: (now) => (has(now, back) ? { ...now, active: back } : now) });
     }
@@ -355,7 +355,7 @@ export function ungroupTabs(owner: string, driver: string): void {
 
 /**
  * Folds `driver`'s group to its chip, or unfolds it, as a browser's chip click does: the tab in front, if folded away,
- * gives the front to the next one not folded, right first, then left (tabs/group.rs's `fold`).
+ * gives the front to the next one not folded nor a terminal, right first, then left (tabs/group.rs's `fold`).
  */
 export function foldGroup(owner: string, driver: string, folded: boolean): void {
   act(owner, {
@@ -366,7 +366,7 @@ export function foldGroup(owner: string, driver: string, folded: boolean): void 
       const next = { ...now, groups: { ...now.groups, [driver]: { ...group, folded } } };
       const at = now.tabs.findIndex((tab) => tab.id === now.active);
       if (at < 0 || !isFolded(next, now.tabs[at])) return next;
-      const open = [...now.tabs.slice(at), ...now.tabs.slice(0, at).toReversed()].find((tab) => !isFolded(next, tab));
+      const open = [...now.tabs.slice(at), ...now.tabs.slice(0, at).toReversed()].find((tab) => onStrip(tab) && !isFolded(next, tab));
       return { ...next, active: open?.id ?? CHAT };
     },
   });
@@ -398,7 +398,7 @@ export function closeTab(owner: string, id: string): void {
       const gone = now.tabs[at]!;
       const tabs = now.tabs.toSpliced(at, 1);
       if (now.active !== id) return { ...now, tabs };
-      const back = gone.opener === CHAT || tabs.some((tab) => tab.id === gone.opener);
+      const back = gone.opener === CHAT || tabs.some((tab) => tab.id === gone.opener && onStrip(tab));
       return { ...now, tabs, active: back ? gone.opener : ((tabs.slice(at).find(onStrip) ?? tabs.slice(0, at).findLast(onStrip))?.id ?? CHAT) };
     },
   });

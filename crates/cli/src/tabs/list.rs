@@ -64,14 +64,15 @@ impl super::Tabs {
     }
 
     /// Closes `at`; the tab in front goes to its opener, else the nearest on its right, else its
-    /// left, never a terminal: the app shows those in a panel of their own.
+    /// left, never a terminal, even its opener: the app shows those in a panel of their own.
     pub(super) fn close(&mut self, at: usize) {
         let tab = self.remove(at);
         if self.active != tab.id {
             return;
         }
         let shown = |t: &&Tab| t.kind != TERMINAL;
-        let next = if self.exists(&tab.opener) {
+        let opener = self.at(&tab.opener).map(|i| self.tabs[i].kind != TERMINAL);
+        let next = if opener.unwrap_or(tab.opener == CHAT) {
             Some(tab.opener)
         } else {
             (self.tabs[at..].iter().find(shown))
