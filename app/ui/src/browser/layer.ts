@@ -26,6 +26,7 @@ declare global {
     brigadierShell: {
       profilePartition(profileId: string): Promise<string>;
       guestFavicon(id: number, href: string): Promise<string | null>;
+      siteFavicon(profileId: string, href: string): Promise<string | null>;
       onGuestPopup(listener: (details: { from: number; url: string }) => void): void;
       onGuestWindow(listener: (details: WindowSeen) => void): void;
       onGuestPermission(listener: (details: { from: number; request: number; origin: string; camera: boolean; microphone: boolean; location: boolean }) => void): void;

@@ -23,7 +23,7 @@ pub use hub::{
     agent, gone, leave, page, paused, rewound, row_seen, screen, turn_ended, unless_acting,
 };
 
-const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|record|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
+const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|top|pin|unpin|record|icon|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
 
 /// Opens Settings at `page` in the app's window [archived-bench D61]; false with none open.
 pub fn settings(page: &str) -> bool {

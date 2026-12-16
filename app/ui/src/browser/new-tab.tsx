@@ -12,16 +12,20 @@ import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
 import { run } from "../onboarding/api";
 import { HOME, type Tab } from "../shell/tab-store";
 import { browserAddress } from "./address";
+import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
 
-export type PinnedSite = { url: string; title: string };
-export type RecentSite = { url: string; title: string; at: number };
+/** `icon`: the site's own icon, a small PNG data: URL kept by Rust (`history icon`). */
+export type PinnedSite = { url: string; title: string; icon?: string };
+export type RecentSite = { url: string; title: string; at: number; icon?: string };
 export type BookmarkSite = { url: string; title: string; folder: string };
 export type TopData = { pins: PinnedSite[]; recent: RecentSite[]; bookmarks: BookmarkSite[] };
 
 const EMPTY_TOP: TopData = { pins: [], recent: [], bookmarks: [] };
 /** Instant first-paint cache per profile so opening a new tab never flashes empty. */
 const topCache = new Map<string, TopData>();
+/** Pinned sites whose own icon was already asked for this run, per profile and host, so one with none isn't asked again. */
+const iconAsked = new Set<string>();
 
 const MONOGRAM_BG = ["bg-glyph-1", "bg-glyph-2", "bg-glyph-3", "bg-glyph-4", "bg-glyph-5", "bg-glyph-6", "bg-glyph-7", "bg-glyph-8"] as const;
 
@@ -83,6 +87,29 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
       window.removeEventListener("focus", refresh);
     };
   }, [owner, active, profile.id]);
+
+  // A pinned site never visited has no icon kept: ask the site itself for its /favicon.ico, as a tab would.
+  useEffect(() => {
+    if (!active) return;
+    for (const pin of data.pins) {
+      const host = hostOf(pin.url);
+      const key = `${profile.id} ${host}`;
+      if (pin.icon || iconAsked.has(key)) continue;
+      iconAsked.add(key);
+      void readFavicon(
+        async () => new URL("/favicon.ico", pin.url).href,
+        (href) => window.brigadierShell.siteFavicon(profile.id, href),
+      ).then((icon) => {
+        if (!icon) return;
+        void run(["browser", owner, "history", "icon", pin.url, icon, "--profile", profile.id]).catch(() => {});
+        setData((cur) => {
+          const next = { ...cur, pins: cur.pins.map((p) => (hostOf(p.url) === host ? { ...p, icon } : p)) };
+          topCache.set(profile.id, next);
+          return next;
+        });
+      });
+    }
+  }, [owner, active, profile.id, data.pins]);
 
   const pinSite = useCallback(
     (url: string, title: string) => {
@@ -190,6 +217,7 @@ function SiteSquare({
   const host = hostOf(site.url);
   const label = shortLabel(site.title, host);
   const { letter, bg } = monogramOf(host, label);
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div data-slot="new-tab-pin" data-pinned />}>
@@ -204,9 +232,13 @@ function SiteSquare({
               />
             }
           >
-            <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-background", bg)}>
-              {letter}
-            </span>
+            {site.icon && broken !== site.icon ? (
+              <img src={site.icon} alt="" aria-hidden onError={() => setBroken(site.icon ?? null)} className="size-6 shrink-0 rounded-sm" />
+            ) : (
+              <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-background", bg)}>
+                {letter}
+              </span>
+            )}
           </TooltipTrigger>
           <TooltipContent side="bottom" className="flex flex-col">
             <span>{site.title || host}</span>

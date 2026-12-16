@@ -140,6 +140,17 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     run(["browser", owner, "history", "record", url, page?.title ?? "", "--tab", id]).catch(() => {});
   }, [owner, id, url, page?.title, loading]);
 
+  // The site's icon, kept beside its history for the New tab's tiles and the address field's recents.
+  const favicon = page?.favicon;
+  const iconRecorded = useRef("");
+  useEffect(() => {
+    if (!favicon || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    const key = `${originOf(url)}\0${favicon}`;
+    if (key === iconRecorded.current) return;
+    iconRecorded.current = key;
+    run(["browser", owner, "history", "icon", url, favicon, "--tab", id]).catch(() => {});
+  }, [owner, id, url, favicon]);
+
   useEffect(() => {
     if (active && ready) syncZoom(id);
   }, [active, ready, id]);

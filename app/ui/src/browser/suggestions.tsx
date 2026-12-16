@@ -17,11 +17,11 @@ export type Suggestion =
   | { kind: "go"; url: string; search: boolean; text: string }
   | { kind: "tab"; id: string; url: string; title: string }
   | { kind: "bookmark"; url: string; title: string; folder?: string }
-  | { kind: "history"; url: string; title: string };
+  | { kind: "history"; url: string; title: string; icon?: string };
 
 /** A Browser tab of the session, as the address field may switch to it. */
 type OpenTab = { id: string; url: string; title: string };
-type StoredEntry = { url: string; title: string; folder?: string };
+type StoredEntry = { url: string; title: string; folder?: string; icon?: string };
 type StoredSuggestions = { bookmarks: StoredEntry[]; history: StoredEntry[] };
 /** What Rust gave, and for which text: the recent sites (for "") never stand in for matches, nor matches for them. */
 type Stored = StoredSuggestions & { query: string | null };
@@ -64,7 +64,7 @@ function addressSuggestions(typed: string, tabs: readonly OpenTab[], self: strin
   for (const h of stored.history) {
     if (historyCount >= HISTORY) break;
     if (!web(h.url) || seenUrls.has(h.url)) continue;
-    found.push({ kind: "history", url: h.url, title: h.title });
+    found.push({ kind: "history", url: h.url, title: h.title, icon: h.icon });
     seenUrls.add(h.url);
     historyCount += 1;
   }
@@ -118,7 +118,7 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
 
   if (!asking) return [];
   const known = (stored.query === "") === (query === "") ? stored : EMPTY_STORED;
-  if (query.length < 1) return known.history.filter((h) => web(h.url)).map((h): Suggestion => ({ kind: "history", url: h.url, title: h.title }));
+  if (query.length < 1) return known.history.filter((h) => web(h.url)).map((h): Suggestion => ({ kind: "history", url: h.url, title: h.title, icon: h.icon }));
   const tabs = all.flatMap((tab) => (tab.kind === "browser" ? [{ id: tab.id, url: browserPage(tab.id)?.url || tab.target || "", title: browserPage(tab.id)?.title ?? "" }] : []));
   return addressSuggestions(query, tabs, self, known);
 }
@@ -181,7 +181,11 @@ export function AddressSuggestions({
                 onKeyDown={(event) => event.key === "Enter" && onPick(row)}
                 className={cx("group/suggestion flex h-browser-menu-item cursor-pointer items-center gap-2 rounded-menu-item px-2 text-label", index === highlight && "bg-fill")}
               >
-                <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                {row.kind === "history" && row.icon ? (
+                  <img src={row.icon} alt="" aria-hidden className="size-icon-md shrink-0 rounded-sm" />
+                ) : (
+                  <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                )}
                 <span className="min-w-0 flex-1 truncate">
                   {label(row)}
                   {row.kind !== "go" && row.title && <span className="text-muted-foreground"> · {row.url.replace(/^https?:\/\/(www\.)?/, "")}</span>}

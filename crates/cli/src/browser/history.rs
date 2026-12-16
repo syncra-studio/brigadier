@@ -11,6 +11,40 @@ use std::io;
 /// Maximum history entries kept from one browser import.
 pub(crate) const IMPORT_HISTORY_LIMIT: usize = 3_000;
 
+/// The site icons kept per profile, the newest; each a small PNG of at most `ICON_MAX` bytes.
+const ICONS_KEPT: i64 = 500;
+const ICON_MAX: usize = 16 * 1024;
+
+/// A site's key for its icon: the address's host, lowercase, without `www.`.
+fn host_of(url: &str) -> String {
+    let host = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    host.strip_prefix("www.").map(str::to_owned).unwrap_or(host)
+}
+
+/// Adds each entry's site icon, where one is kept.
+fn with_icons(store: &Store, items: &mut [Value]) {
+    let Ok(mut stmt) = store
+        .db
+        .prepare_cached("SELECT icon FROM site_icons WHERE host = ?1")
+    else {
+        return;
+    };
+    for item in items {
+        let Some(host) = item["url"].as_str().map(host_of) else {
+            continue;
+        };
+        if let Ok(icon) = stmt.query_row([host], |row| row.get::<_, String>(0)) {
+            item["icon"] = Value::String(icon);
+        }
+    }
+}
+
 /// Inserts imported history entries into `visits`, keeping the newest timestamp per URL.
 pub(crate) fn import_history(store: &Store, entries: &[HistoryEntry]) -> io::Result<usize> {
     if entries.is_empty() {
@@ -139,6 +173,7 @@ fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
             }
         }
     }
+    with_icons(store, &mut history);
     Ok(json!({"ok": true, "bookmarks": bookmarks, "history": history}))
 }
 
@@ -152,7 +187,7 @@ fn read_pins(store: &Store) -> io::Result<Vec<Value>> {
              ORDER BY at_ms ASC",
         )
         .map_err(sql)?;
-    let pins: Vec<Value> = stmt
+    let mut pins: Vec<Value> = stmt
         .query_map([], |row| {
             Ok(json!({
                 "url": row.get::<_, String>(0)?,
@@ -161,6 +196,7 @@ fn read_pins(store: &Store) -> io::Result<Vec<Value>> {
         })
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(sql)?;
+    with_icons(store, &mut pins);
     Ok(pins)
 }
 
@@ -192,13 +228,7 @@ fn top(store: &Store) -> io::Result<Value> {
         })
         .map_err(sql)?;
     for (url, title, hits, at_ms) in freq_rows.flatten() {
-        let host = url
-            .split_once("://")
-            .map_or(url.as_str(), |(_, rest)| rest)
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let host = host_of(&url);
         if !host.is_empty() && seen_hosts.insert(host) {
             frequent.push(json!({"url": url, "title": title, "hits": hits, "at": at_ms}));
             if frequent.len() >= 8 {
@@ -217,7 +247,7 @@ fn top(store: &Store) -> io::Result<Value> {
              LIMIT 10",
         )
         .map_err(sql)?;
-    let recent: Vec<Value> = rec_stmt
+    let mut recent: Vec<Value> = rec_stmt
         .query_map([], |row| {
             Ok(json!({
                 "url": row.get::<_, String>(0)?,
@@ -227,6 +257,8 @@ fn top(store: &Store) -> io::Result<Value> {
         })
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(sql)?;
+
+    with_icons(store, &mut recent);
 
     let mut b_stmt = db
         .prepare(
@@ -252,7 +284,7 @@ fn top(store: &Store) -> io::Result<Value> {
     )
 }
 
-/// `history suggest <query> | top | pin <url> [title] | unpin <url> | record <url> [title] | stats | clear`
+/// `history suggest <query> | top | pin <url> [title] | unpin <url> | record <url> [title] | icon <url> <png data: URL> | stats | clear`
 pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
     let sql = io::Error::other;
     match crate::arg(args, 0)? {
@@ -303,6 +335,33 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
                 .map_err(sql)?;
             Ok(json!({"ok": true}))
         }
+        "icon" => {
+            let url = crate::arg(args, 1)?;
+            super::web_address(url)?;
+            let icon = crate::arg(args, 2)?;
+            if icon.len() > ICON_MAX || !icon.starts_with("data:image/png;base64,") {
+                return Err(io::Error::other(
+                    "history icon: a PNG data: URL of at most 16 KB",
+                ));
+            }
+            store
+                .db
+                .execute(
+                    "INSERT INTO site_icons (host, icon, at_ms) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (host) DO UPDATE SET icon = excluded.icon, at_ms = excluded.at_ms",
+                    rusqlite::params![host_of(url), icon, now()],
+                )
+                .map_err(sql)?;
+            store
+                .db
+                .execute(
+                    "DELETE FROM site_icons WHERE host NOT IN
+                     (SELECT host FROM site_icons ORDER BY at_ms DESC LIMIT ?1)",
+                    [ICONS_KEPT],
+                )
+                .map_err(sql)?;
+            Ok(json!({"ok": true}))
+        }
         "stats" => {
             let history: i64 = store
                 .db
@@ -326,8 +385,19 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
                         rusqlite::params![ms],
                     )
                     .map_err(sql)?;
+                store
+                    .db
+                    .execute(
+                        "DELETE FROM site_icons WHERE at_ms >= ?1",
+                        rusqlite::params![ms],
+                    )
+                    .map_err(sql)?;
             } else {
                 store.db.execute("DELETE FROM visits", []).map_err(sql)?;
+                store
+                    .db
+                    .execute("DELETE FROM site_icons", [])
+                    .map_err(sql)?;
             }
             if args.iter().any(|a| a == "--bookmarks") {
                 store.db.execute("DELETE FROM bookmarks", []).map_err(sql)?;
@@ -335,7 +405,7 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true}))
         }
         _ => Err(io::Error::other(
-            "usage: history suggest QUERY | top | record URL [TITLE] | stats | clear [--since MS] [--bookmarks]",
+            "usage: history suggest QUERY | top | record URL [TITLE] | icon URL PNG_DATA_URL | stats | clear [--since MS] [--bookmarks]",
         )),
     }
 }
