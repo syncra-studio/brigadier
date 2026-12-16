@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/dialog";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { AgentCard, stateOf, useAgentSetup } from "../onboarding/agents";
 import { checkAll, checkOne, useAgents } from "../onboarding/api";
 
@@ -10,8 +10,7 @@ import { checkAll, checkOne, useAgents } from "../onboarding/api";
  * CLI's own install or sign-in. It closes once the agent has a model to pick, and the picker then lists them.
  */
 export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClose: () => void }) {
-  const { daemon } = useDaemon();
-  const online = Boolean(daemon);
+  const online = useOnline();
   const { list, checking } = useAgents();
   const { starting, failed, begin, close } = useAgentSetup(list, online);
   const agent = list?.find((each) => each.name === name);

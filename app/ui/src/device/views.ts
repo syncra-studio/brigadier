@@ -266,9 +266,7 @@ const leavePanel = (device: string) => {
   if (shows && cur.tabs.length === 1 && cur.tabs[0] === device) setPanelDevice(shows, false);
 };
 
-export const showTab = (device: string) => change((now) => ({ ...now, active: device }));
 export const closeTab = (device: string) => change((now) => without(now, device));
-export const reorderTabs = (tabs: string[]) => change((now) => ({ ...now, tabs }));
 export const setExpanded = (expanded: boolean) => change((now) => ({ ...now, expanded }));
 
 export function toPip(device: string, corner: Corner = "tr") {
@@ -349,13 +347,6 @@ export function useDeviceName(id: string | undefined): string | undefined {
   return useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
     () => (id ? names.get(id) : undefined),
-  );
-}
-
-export function useHeld(key: string | undefined): boolean {
-  return useSyncExternalStore(
-    (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
-    () => (key ? Boolean(holders.get(`live:${key}`) ?? holders.has(key)) : false),
   );
 }
 

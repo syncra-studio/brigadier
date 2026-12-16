@@ -249,8 +249,19 @@ pub(crate) fn list_summaries(data: &Path, origin_filter: Option<&str>) -> io::Re
         .collect())
 }
 
+/// What agents may do with the vault, from Settings › Brigadier Vault: `grants`, `always-ask` or `off`.
+pub(crate) fn access(data: &Path) -> &'static str {
+    let settings = crate::settings::read(data);
+    match settings["vault_agent_access"].as_str() {
+        _ if settings["vault_enabled"] == false => "off",
+        Some("off") => "off",
+        Some("always-ask") => "always-ask",
+        _ => "grants",
+    }
+}
+
 /// Whether two hosts are one site: the same, or one under the other.
-fn same_site(a: &str, b: &str) -> bool {
+pub(crate) fn same_site(a: &str, b: &str) -> bool {
     !a.is_empty() && (a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}")))
 }
 

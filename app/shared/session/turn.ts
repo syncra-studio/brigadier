@@ -36,6 +36,13 @@ export function liveLine(state: string | undefined): "thinking" | "starting" | n
 }
 const QUIET = new Set(["waiting_answer", "sign_in", "stalled", "retrying", "checking", "unresponsive"]);
 
+/** What the thread says in the live line's place for a quiet state with no row of its own; only a `live` one moves. */
+export const STATUS_LINES: Readonly<Record<string, { words: string; live: boolean } | undefined>> = {
+  stalled: { words: "Stalled · no output from the agent for a while", live: false },
+  checking: { words: "Running extra safety checks · this can take a little longer", live: true },
+  unresponsive: { words: "Not responding", live: false },
+};
+
 export const STARTING_CONVERSATION = "Starting the conversation";
 
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */

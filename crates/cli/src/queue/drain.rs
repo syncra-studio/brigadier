@@ -1,7 +1,10 @@
 //! The queue's drain [D188]: what may go now goes, a message to the agent, a `!` command to its shell.
 
 use super::*;
+use crate::control::enter;
 use std::cell::Cell;
+use std::collections::BTreeSet;
+use std::sync::{Mutex, PoisonError};
 
 /// What the agent reads after a command's report (proposed words).
 const REPLY: &str =
@@ -14,11 +17,13 @@ const CUT: &str = "[Your last turn was cut off at your usage limit, which has re
 /// The states a session takes its next queued message in: between turns, however the last ended
 /// but at a limit, a sign-in or a cut-off run, which need the user (D237); but for a cut-off
 /// worker, which its parent's message carries on (`cut`).
-/// Sessions handing rows into their agent's inbox now.
-static HANDING: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
 pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
+
+/// Sessions handing rows into their agent's inbox now.
+static HANDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Sessions sending their first queued message now.
+static DRAINING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Whether a worker at its limit, or on the routing card its limit opened, takes its next message:
 /// a minute past its reset, as a chat's carry-on goes, and no move of the daemon's under way for
@@ -36,25 +41,24 @@ fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
 /// lets it go by `past_limit`, never a guess [D74, D182]. `finished`: its row's, so a later limit
 /// is asked at once. One ask at a time each, as a check can take a while.
 fn ask(data: &Path, id: &str, finished: &Value) {
-    static ASKED: std::sync::Mutex<BTreeMap<String, (Value, u64)>> =
-        std::sync::Mutex::new(BTreeMap::new());
-    static GOING: std::sync::Mutex<std::collections::BTreeSet<String>> =
-        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    static ASKED: Mutex<BTreeMap<String, (Value, u64)>> = Mutex::new(BTreeMap::new());
+    static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let now = brigadier_frames::log::now_ms();
-    let mut asked = ASKED.lock().unwrap();
+    let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
     let again = |when: u64| when.saturating_add(core::reset::waits().1);
-    if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < again(*when))
-        || !GOING.lock().unwrap().insert(id.into())
-    {
+    if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < again(*when)) {
         return;
     }
+    let Some(going) = enter(&GOING, id.to_string()) else {
+        return;
+    };
     asked.insert(id.into(), (finished.clone(), now));
     let (data, id) = (data.to_path_buf(), id.to_string());
     thread::spawn(move || {
+        let _going = going;
         if let Err(e) = crate::accounts::reset::ask(&data, &id) {
             eprintln!("brigadierd: queue {id}: limit: {e}");
         }
-        GOING.lock().unwrap().remove(&id);
     });
 }
 
@@ -84,15 +88,15 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
             && !q.paused
             && !q.stopping
             && q.items.iter().any(waits)
-            && HANDING.lock().unwrap().insert(id.clone())
+            && let Some(going) = enter(&HANDING, id.clone())
         {
             // One hand-over at a time each, so its inbox takes them in the strip's order.
-            let (dir, id) = (core::session_dir(data, id), id.clone());
+            let dir = core::session_dir(data, id);
             thread::spawn(move || {
+                let _going = going;
                 if let Err(e) = step::hand(&dir, "queue") {
                     eprintln!("brigadierd: queue: {e}");
                 }
-                HANDING.lock().unwrap().remove(&id);
             });
         }
         let held = (row["holding"] == true).then(|| row["dealt"].as_u64().unwrap_or(0));
@@ -126,8 +130,12 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
         {
             continue;
         }
+        let Some(going) = enter(&DRAINING, id.clone()) else {
+            continue;
+        };
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
+            let _going = going;
             if let Err(e) = send_first(&data, &id, switching) {
                 eprintln!("brigadierd: queue {id}: {e}");
             }

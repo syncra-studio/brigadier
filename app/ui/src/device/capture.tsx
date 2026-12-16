@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
 import { DEVICE_WORDS as W } from "../../../shared/device";
 import { fileManager } from "../../../shared/files";
 import { store } from "../../../shared/store";
+import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { viewImage } from "../components/image-viewer";
@@ -10,13 +11,15 @@ import { copyImage } from "../components/image-save";
 import { DropdownMenuShortcut } from "../components/menu";
 import { showToast } from "../components/toast";
 import { ArrowUpRight, Copy, Download, FolderOpen, Play, X } from "../icons";
-import { Trash } from "../icons/thread";
+import { Chat, Trash } from "../icons/thread";
+import { attachInto } from "../session/files";
 import { MAC, SURFACE } from "./menus";
 
 /*
- * The capture thumbnail (D131), as Simulator's after ⌘S: a screenshot or recording just saved to the Desktop rests at
- * the device view's lower right for 5 s, kept while the pointer is on it. Click opens it, drag takes the file out,
- * right-click has Open, Copy, Save As…, Show in Finder and Delete (to the Trash). The file is saved before it shows.
+ * The capture card (D131, "Bare phone, v3"): a screenshot or recording just saved to the Desktop rests at the device
+ * view's lower right for 5 s, kept while the pointer is on it, its thumbnail beside Copy, Send to chat and Show in Finder.
+ * The thumbnail's click opens it, its drag takes the file out, its right-click has Open, Copy, Save As…, Show in Finder
+ * and Delete (to the Trash). The file is saved before it shows.
  */
 
 /** A capture saved from a device; `seconds` is a recording's length. */
@@ -40,8 +43,8 @@ function leave(id: number): void {
   setTimeout(() => drop(id), LEAVE_MS);
 }
 
-/** The device's thumbnails over its view's lower right, newest in front. */
-export function Captures({ device, className = "end-3 bottom-3" }: { device: string; className?: string }) {
+/** The device's saved cards over its view's lower right, newest in front; `owner`, the chat Send to chat attaches to. */
+export function Captures({ device, owner, className = "end-3 bottom-3" }: { device: string; owner?: string; className?: string }) {
   const all = useSyncExternalStore(captures.subscribe, captures.get).filter((each) => each.device === device);
   // The pointer on one, or its menu open, keeps them all. React counts the menu's portal as inside, so leaving into
   // it was never heard: the pointer is read from the DOM's over and out instead.
@@ -66,13 +69,13 @@ export function Captures({ device, className = "end-3 bottom-3" }: { device: str
       onPointerOut={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setHover(false)}
     >
       {shown.map((each, at) => (
-        <Thumb key={each.id} capture={each} depth={shown.length - 1 - at} onMenu={setMenu} gone={() => setHover(false)} />
+        <Thumb key={each.id} capture={each} owner={owner} depth={shown.length - 1 - at} onMenu={setMenu} gone={() => setHover(false)} />
       ))}
     </div>
   );
 }
 
-function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: number; onMenu: (open: boolean) => void; gone: () => void }) {
+function Thumb({ capture, owner, depth, onMenu, gone }: { capture: Capture; owner?: string; depth: number; onMenu: (open: boolean) => void; gone: () => void }) {
   const video = capture.seconds !== undefined;
   const thumb = useRef<HTMLButtonElement>(null);
   const ask = (what: "drag" | "reveal" | "open" | "trash") => window.brigadier?.capture(what, capture.url);
@@ -81,6 +84,16 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
   const open = () => (video ? act(() => ask("open")) : viewImage([{ name: capture.name, url: capture.url, reveal }], 0));
   const copy = () => void copyImage(capture.url);
   const save = () => act(() => window.brigadier?.saveAttachment(capture.url, capture.name));
+  const showIn = `Show in ${fileManager(window.brigadier?.platform)}`;
+  // Into the chat's composer, as a file dropped there would be.
+  const send = () =>
+    act(() =>
+      fetch(capture.url)
+        .then((reply) => reply.blob())
+        .then((blob) => {
+          if (owner && attachInto(owner, [new File([blob], capture.name, { type: blob.type })])) leave(capture.id);
+        }),
+    );
   const trash = () =>
     act(() =>
       ask("trash")?.then(() => {
@@ -103,7 +116,8 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
   return (
     <div
       className={cx(
-        "group/capture relative col-start-1 row-start-1 self-end justify-self-end transition duration-300 ease-enter starting:translate-x-8 starting:opacity-0",
+        "group/capture glass relative col-start-1 row-start-1 flex w-56 items-center gap-2.5 self-end justify-self-end rounded-surface p-2 shadow-overlay transition duration-300 ease-enter starting:translate-x-8 starting:opacity-0",
+        SURFACE,
         // Older ones peek out above the newest.
         PEEK[depth],
         capture.leaving && "translate-x-8 opacity-0",
@@ -124,18 +138,18 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
                 event.preventDefault();
                 act(() => ask("drag"));
               }}
-              className="relative block cursor-pointer overflow-hidden rounded-image-viewer bg-surface-under shadow-overlay outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="relative block shrink-0 cursor-pointer overflow-hidden rounded-image-viewer bg-surface-under outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           }
         >
           {video ? (
             <>
-              <video src={`${capture.url}#t=0.1`} muted playsInline preload="auto" className="block max-h-40 max-w-24" />
-              <Play className="absolute inset-0 m-auto size-7 text-white drop-shadow" />
+              <video src={`${capture.url}#t=0.1`} muted playsInline preload="auto" className="block h-24 max-w-24" />
+              <Play className="absolute inset-0 m-auto size-6 text-white drop-shadow" />
               <span className="absolute end-1 bottom-1 rounded-badge bg-image-viewer px-1 font-mono text-2xs font-semibold text-white">{length(capture.seconds ?? 0)}</span>
             </>
           ) : (
-            <img src={capture.url} alt="" draggable={false} className="block max-h-40 max-w-24" />
+            <img src={capture.url} alt="" draggable={false} className="block h-24 max-w-24" />
           )}
         </ContextMenuTrigger>
         {/* Beside the thumbnail, not over it at the pointer (owner, D131 review). */}
@@ -157,7 +171,7 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
           </ContextMenuItem>
           <ContextMenuItem onClick={reveal}>
             <FolderOpen />
-            Show in {fileManager(window.brigadier?.platform)}
+            {showIn}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem variant="destructive" onClick={trash}>
@@ -167,7 +181,13 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      {/* Dismiss; the file stays on the Desktop. */}
+      {/* What it is, then what to do with it; the file stays on the Desktop. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate px-1.5 text-xs font-medium">{W.saved(video)}</span>
+        {!video && action(<Copy />, W.copy, copy)}
+        {owner && action(<Chat />, W.sendToChat, send)}
+        {action(<FolderOpen />, showIn, reveal)}
+      </div>
       <button
         type="button"
         aria-label={W.dismiss}
@@ -180,15 +200,22 @@ function Thumb({ capture, depth, onMenu, gone }: { capture: Capture; depth: numb
   );
 }
 
+const action = (glyph: ReactNode, label: string, onClick: () => void) => (
+  <Button size="xs" variant="ghost" className="justify-start text-muted-foreground hover:text-foreground" onClick={onClick}>
+    {glyph}
+    {label}
+  </Button>
+);
+
 /** A recording's length, "0:24". */
 const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** A recording's running time beside the pill's stop, from when Rust started it, so every view shows the same. */
-export function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since, className = "font-mono text-xs tabular-nums" }: { since: number; className?: string }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className="font-mono text-xs tabular-nums">{length(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
+  return <span className={className}>{length(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
 }

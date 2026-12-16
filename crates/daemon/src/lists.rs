@@ -1,6 +1,6 @@
 //! The sessions list a subscriber gets: the snapshot on subscribe and each pass's update after it.
 
-use super::{Shared, State, git, prs, switch};
+use super::{Shared, State, git, lock, prs, switch};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -20,7 +20,7 @@ pub(crate) fn publish(
     indexing: Option<bool>,
 ) {
     switch::hold(data, &mut rows);
-    let mut s = state.lock().unwrap();
+    let mut s = lock(state);
     let read = spaces::read(data);
     // Every row and project says its space; a damaged file keeps the last records read.
     let saved = read.unwrap_or_else(|e| {
@@ -93,6 +93,7 @@ pub(crate) fn publish(
     let spaces_moved = saved.spaces != s.spaces.spaces;
     let inbox_moved = saved.inbox != s.spaces.inbox;
     let folders_moved = saved.folders != s.spaces.folders;
+    let pulls_moved = saved.pull_prefs != s.spaces.pull_prefs;
     // A turn's start or end reads its session's checkout again [D48]: `running` is whether the fold
     // has a turn open, and `finished` moves at each end, so a turn begun and ended within one pass
     // still counts.
@@ -124,6 +125,7 @@ pub(crate) fn publish(
         || spaces_moved
         || inbox_moved
         || folders_moved
+        || pulls_moved
         || lid.as_ref().is_some_and(|lid| s.lid != *lid)
         || usage != s.usage
         || routing != s.routing;
@@ -154,6 +156,9 @@ pub(crate) fn publish(
     if folders_moved {
         update["folders"] = json!(saved.folders);
     }
+    if pulls_moved {
+        update["pull_prefs"] = json!(saved.pull_prefs);
+    }
     s.spaces = saved;
     let update = update.to_string();
     let mut subs = std::mem::take(&mut s.subs);
@@ -181,7 +186,8 @@ pub(crate) fn publish(
 pub(crate) fn snapshot(re: &Value, s: &State) -> String {
     let (rows, projects) = (s.rows.values(), s.projects.values());
     json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
-        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox(), "folders": s.spaces.folders, "lid": s.lid,
+        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox(), "folders": s.spaces.folders,
+        "pull_prefs": s.spaces.pull_prefs, "lid": s.lid,
         "indexing": s.indexing, "usage": s.usage, "routing": s.routing})
     .to_string()
 }

@@ -4,7 +4,7 @@ import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { cx } from "../components/cx";
 import { px, ResizeHandle } from "../components/resize-handle";
 import { useSidebar } from "../components/sidebar";
-import { useDaemon } from "../daemon";
+import { useDaemonStatus, useRow } from "../daemon";
 import { DevicesPanel } from "../device/places";
 import { useViews } from "../device/views";
 import { FilesView, useFilesAhead } from "../files/views";
@@ -47,7 +47,7 @@ function useSimulators(project: string | null | undefined): boolean {
 function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
   const projects = useProjects();
-  const row = useDaemon().rows?.find((each) => each.id === owner);
+  const row = useRow(owner);
   const starting = useStart(owner);
   const project = owner === HOME ? (projects?.some((each) => !each.pending && each.id === home) ? home : null) : (row ?? starting)?.project;
   const device = useSimulators(project);
@@ -107,7 +107,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   useArchivedGitNotice(owner);
   usePanelFromRust();
   useGitWatch(project ? owner : null);
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   // Simulators' install, read on connect, on focus and as Settings changes an extension.
   useEffect(() => {
     if (!daemon) return;

@@ -6,7 +6,7 @@ use super::cards::{CARDS, Card};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
-use crate::browser::vault;
+use crate::browser::vault::{self, access};
 use crate::owner as host_owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -44,17 +44,6 @@ pub(super) fn subprofile_partition(id: &str) -> Result<String, Value> {
     };
     sp.expires_at = Instant::now() + Duration::from_secs(DEFAULT_TTL_MINS * 60);
     Ok(format!("browser-subprofile-{}", sp.id))
-}
-
-/// What agents may do with the vault, from Settings › Brigadier Vault: `grants`, `always-ask` or `off`.
-fn access(data: &Path) -> &'static str {
-    let settings = crate::settings::read(data);
-    match settings["vault_agent_access"].as_str() {
-        _ if settings["vault_enabled"] == false => "off",
-        Some("off") => "off",
-        Some("always-ask") => "always-ask",
-        _ => "grants",
-    }
 }
 
 const VAULT_OFF: &str = "Brigadier Vault is off for agents in Settings › Brigadier Vault, so no saved credential can be listed or filled. Ask the user to sign in in this tab, and go on when they say so.";
@@ -261,13 +250,14 @@ fn fill_credential(
     if policy == "off" {
         return refuse(VAULT_OFF);
     }
-    // Logins fill automatically in Full access or with a 30-day site grant (unless the user chose
+    // Logins fill automatically in Auto and Full access or with a 30-day site grant (unless the user chose
     // "always ask"); cards and standalone secrets ALWAYS ask. One-shot late approval consumes its key.
     let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
     let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
     let grants = policy == "grants" && item.kind == "login";
-    let allowed =
-        one_shot || (grants && (level == "full" || vault::has_site_grant(data, &item.id, &site)));
+    let allowed = one_shot
+        || (grants
+            && (matches!(level, "auto" | "full") || vault::has_site_grant(data, &item.id, &site)));
     if !allowed {
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)
@@ -352,6 +342,7 @@ fn fill_credential(
         "value": item.secret,
         "expectedSite": site,
         "submit": w.flags.contains("--submit"),
+        "level": level,
     });
     let result = held(&owner_session, me, &agent_name, &op, here);
     if result["result"] == "failed" {

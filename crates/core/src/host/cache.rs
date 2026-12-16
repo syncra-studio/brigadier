@@ -2,6 +2,8 @@
 
 use crate::adapters::setup;
 use crate::repos::tool;
+use brigadier_frames::log::now_ms;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
@@ -11,14 +13,23 @@ const SSH_SECS: u64 = 5;
 const CLI_TTL: Duration = Duration::from_secs(60);
 const TOKEN_TTL: Duration = Duration::from_secs(5 * 60);
 const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(90);
+/// Proposed: a look answered "unchanged" for this long is followed by a full read all the same, as a
+/// pull request's page says nothing of its threads.
+const ETAG_TTL: Duration = Duration::from_secs(10 * 60);
+/// Proposed: this many ETags are kept in memory.
+const ETAGS_KEPT: usize = 500;
 
 type CliCache = Mutex<HashMap<String, (Option<String>, Instant)>>;
 type TokenCache = Mutex<HashMap<(String, String), (String, Instant)>>;
+type QuotaCache = Mutex<HashMap<(String, String, String), Quota>>;
 
 static SSH_HOSTS: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
 static CLI_PATHS: LazyLock<CliCache> = LazyLock::new(Mutex::default);
 static TOKENS: LazyLock<TokenCache> = LazyLock::new(Mutex::default);
 static RATE_LIMITED: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+static QUOTAS: LazyLock<QuotaCache> = LazyLock::new(Mutex::default);
+static ETAGS: LazyLock<Mutex<HashMap<String, (String, Instant)>>> = LazyLock::new(Mutex::default);
+static SSO_URLS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
 
 /// Cached `ssh -G` hostname lookup for `alias`, bounded to 5 s.
 pub(super) fn ssh_host(alias: &str) -> Option<String> {
@@ -124,17 +135,173 @@ pub(super) fn invalidate_token(host: &str, user: Option<&str>) {
 
 /// Records a per-host rate-limit cooldown so background watches back off.
 pub(super) fn note_rate_limit(host: &str) {
-    RATE_LIMITED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(
-            host.to_ascii_lowercase(),
-            Instant::now() + RATE_LIMIT_COOLDOWN,
-        );
+    cool(host, RATE_LIMIT_COOLDOWN);
+}
+
+/// Holds background looks at `host` back for `time`, never ending a longer wait early.
+fn cool(host: &str, time: Duration) {
+    let until = Instant::now() + time;
+    let mut map = RATE_LIMITED.lock().unwrap_or_else(|e| e.into_inner());
+    let at = map.entry(host.to_ascii_lowercase()).or_insert(until);
+    *at = until.max(*at);
+}
+
+/// What one reply's headers said of the rate limit.
+#[derive(Default)]
+pub(super) struct Headers {
+    pub(super) remaining: Option<u64>,
+    pub(super) limit: Option<u64>,
+    /// When the count starts over, in seconds.
+    pub(super) reset: Option<u64>,
+    pub(super) resource: Option<String>,
+    pub(super) retry_after: Option<u64>,
+}
+
+struct Quota {
+    remaining: u64,
+    limit: u64,
+    reset_at_ms: u64,
+}
+
+pub(super) fn note_quota(host: &str, login: Option<&str>, said: &Headers) {
+    if let Some(secs) = said.retry_after {
+        // Proposed: an hour at most, the length of a host's own window.
+        cool(host, Duration::from_secs(secs.min(3600)));
+    }
+    let (Some(remaining), Some(limit), Some(reset), Some(resource)) =
+        (said.remaining, said.limit, said.reset, &said.resource)
+    else {
+        return;
+    };
+    let quota = Quota {
+        remaining,
+        limit,
+        reset_at_ms: reset.saturating_mul(1000),
+    };
+    (QUOTAS.lock().unwrap_or_else(|e| e.into_inner()))
+        .insert(quota_key(host, login, resource), quota);
+}
+
+fn quota_key(host: &str, login: Option<&str>, resource: &str) -> (String, String, String) {
+    (
+        host.to_ascii_lowercase(),
+        login.unwrap_or("").to_string(),
+        resource.to_string(),
+    )
+}
+
+/// Whether what is left of `login`'s `resource` quota is kept for what the user asks for: background
+/// looks wait until it starts over. False until a reply has said how much is left.
+fn quota_reserved(host: &str, login: Option<&str>, resource: &str) -> bool {
+    let quotas = QUOTAS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(quota) = quotas.get(&quota_key(host, login, resource)) else {
+        return false;
+    };
+    // Proposed: what background looks leave of each quota.
+    let floor = match resource {
+        "graphql" => (quota.limit * 15 / 100).max(500),
+        "search" => 5,
+        _ => 100,
+    };
+    quota.reset_at_ms > now_ms() && quota.remaining <= floor
+}
+
+/// Whether a background look at `repo`, read as `account`, waits: its host asked for a pause, or what
+/// is left of the quota is the user's.
+pub(super) fn waits(repo: &super::Repo, account: Option<&str>) -> bool {
+    rate_limited(&repo.host)
+        || repo.kind == super::Kind::GitHub
+            && super::gh(repo, account)
+                .is_some_and(|gh| quota_reserved(&repo.host, gh.login.as_deref(), "graphql"))
+}
+
+/// When `host` answers again: its spent quota's reset, or the cooldown's end.
+fn reset_at(host: &str) -> Option<u64> {
+    let host = host.to_ascii_lowercase();
+    let quotas = QUOTAS.lock().unwrap_or_else(|e| e.into_inner());
+    let spent = (quotas.iter())
+        .filter(|((h, _, _), q)| *h == host && q.remaining == 0 && q.reset_at_ms > now_ms())
+        .map(|(_, q)| q.reset_at_ms)
+        .max();
+    drop(quotas);
+    spent.or_else(|| {
+        let map = RATE_LIMITED.lock().unwrap_or_else(|e| e.into_inner());
+        let left = map.get(&host)?.checked_duration_since(Instant::now())?;
+        Some(now_ms() + u64::try_from(left.as_millis()).ok()?)
+    })
+}
+
+/// The ETag `key` was last read with, unless it is too old to trust for a whole page.
+pub(super) fn etag(key: &str) -> Option<String> {
+    let map = ETAGS.lock().unwrap_or_else(|e| e.into_inner());
+    let (tag, at) = map.get(key)?;
+    (at.elapsed() < ETAG_TTL).then(|| tag.clone())
+}
+
+pub(super) fn keep_etag(key: String, tag: String) {
+    let mut map = ETAGS.lock().unwrap_or_else(|e| e.into_inner());
+    if map.len() >= ETAGS_KEPT {
+        map.retain(|_, (_, at)| at.elapsed() < ETAG_TTL);
+    }
+    if map.len() < ETAGS_KEPT || map.contains_key(&key) {
+        map.insert(key, (tag, Instant::now()));
+    }
+}
+
+/// Remembers where `host` approves single sign-on; only its own pages are taken.
+pub(super) fn note_sso(host: &str, url: &str) {
+    let host = host.to_ascii_lowercase();
+    if url.starts_with(&format!("https://{host}/")) {
+        (SSO_URLS.lock().unwrap_or_else(|e| e.into_inner())).insert(host, url.to_string());
+    }
+}
+
+/// `authIssue`: the first thing the user can do about `error`, a read's words or null. A search of
+/// several accounts names each line's own (`github:<login>: …`, `gitlab:<host>:<login>: …`, or the
+/// host itself); any other line is `host`'s.
+pub(super) fn auth_issue(host: &str, error: &Value) -> Value {
+    let lines = error.as_str().unwrap_or("").lines();
+    let issue = |line: &str| {
+        let key = line.split_once(": ").map_or("", |(key, _)| key);
+        let mut parts = key.split(':');
+        let of = match (parts.next(), parts.next()) {
+            (Some("github"), Some(_)) => "github.com",
+            (Some("bitbucket"), Some(_)) => "bitbucket.org",
+            (Some("gitlab"), Some(of)) => of,
+            (Some(of), None) if of.contains('.') && !of.contains(' ') => of,
+            _ => host,
+        };
+        Some(issue(of, line)).filter(|i| !i.is_null())
+    };
+    lines.map(issue).find_map(|i| i).unwrap_or(Value::Null)
+}
+
+/// What the user can do about `message` in the account at `host`: approve single sign-on, sign in,
+/// or wait. Null when it is none of these.
+fn issue(host: &str, message: &str) -> Value {
+    let lc = message.to_ascii_lowercase();
+    let signed_out = [
+        "isn't signed in",
+        "signed in to an account",
+        "no signed-in",
+        "is signed out",
+        "connect github",
+    ];
+    let (kind, url, reset) = if is_saml_error(message) {
+        let urls = SSO_URLS.lock().unwrap_or_else(|e| e.into_inner());
+        ("sso", urls.get(&host.to_ascii_lowercase()).cloned(), None)
+    } else if is_rate_limit(message) {
+        ("rate_limited", None, reset_at(host))
+    } else if is_unauthorized(message, 0) || signed_out.iter().any(|s| lc.contains(s)) {
+        ("signed_out", None, None)
+    } else {
+        return Value::Null;
+    };
+    json!({"kind": kind, "host": host, "url": url, "message": message, "resetAtMs": reset})
 }
 
 /// Whether `host` is currently in a rate-limit cooldown window.
-pub(super) fn rate_limited(host: &str) -> bool {
+fn rate_limited(host: &str) -> bool {
     let key = host.to_ascii_lowercase();
     let mut map = RATE_LIMITED.lock().unwrap_or_else(|e| e.into_inner());
     match map.get(&key) {
@@ -158,7 +325,9 @@ pub(super) fn is_rate_limit(msg: &str) -> bool {
 
 pub(super) fn is_saml_error(msg: &str) -> bool {
     let lc = msg.to_ascii_lowercase();
-    lc.contains("saml") || lc.contains("single sign-on") || lc.contains("sso")
+    lc.contains("saml")
+        || lc.contains("single sign-on")
+        || lc.split(|c: char| !c.is_alphanumeric()).any(|w| w == "sso")
 }
 
 pub(super) fn is_auth_error(msg: &str, status: u16) -> bool {

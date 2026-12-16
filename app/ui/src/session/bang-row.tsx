@@ -3,7 +3,7 @@ import { useContext, useEffect, useState } from "react";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { ToolRow } from "../components/thread/tool";
-import { ask, useDaemon } from "../daemon";
+import { ask, useRow } from "../daemon";
 import { openTab } from "../shell/tab-store";
 import { typeIn } from "../terminal/terminal";
 import { isStopKey, running as inView } from "./bang";
@@ -18,7 +18,7 @@ import type { Item } from "../thread/item";
 export function BangRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
   const session = useContext(SessionOfThread)?.id;
   const running = item.progress === "running";
-  const row = useDaemon().rows?.find((each) => each.id === session) as ComposerRow | undefined;
+  const row: ComposerRow | undefined = useRow(session);
   const holds = running && row?.queue?.running?.includes(item.cmd);
   const [live, setLive] = useState("");
   useEffect(() => {

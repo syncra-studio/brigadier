@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 
 import { ArrowRotateCw, type IconProps, PauseCircle, ShieldExclamation, Sparkle, Stop } from "../../icons";
-import { useDaemon } from "../../daemon";
+import { useRow } from "../../daemon";
 import type { Item } from "../../thread/item";
 import { lineWords } from "../../../../shared/words";
 import { cx } from "../cx";
@@ -45,7 +45,7 @@ export function InlineStatus({ icon: Glyph, tip, children }: { icon: Icon; tip?:
 
 /** A worker another session ended: that session by its title, or none once it's gone. PROPOSED words [C76]. */
 function StoppedBy({ item }: { item: Extract<Item, { kind: "line"; reason: "stopped" }> }) {
-  const row = useDaemon().rows?.find((each) => each.id === item.from);
+  const row = useRow(item.from ?? undefined);
   return <ThreadLine icon={Stop}>{lineWords(item, row ? row.title : null).words}</ThreadLine>;
 }
 

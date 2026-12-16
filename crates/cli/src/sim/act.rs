@@ -8,6 +8,7 @@ use super::{alert, helper};
 mod aim;
 mod buttons;
 mod fingers;
+pub(super) mod secrets;
 mod typed;
 use aim::{focused, landed, target};
 pub(super) use buttons::read_back;
@@ -271,10 +272,14 @@ pub(super) fn after(
     let changed = before
         .as_ref()
         .map_or("(the screen before it wasn't read)".into(), |b| {
-            screen::diff(b, &now)
+            screen::changes(data, here, d, b, &now)
         });
     let unchanged = changed.starts_with("Nothing");
-    let changed = if w.batch { "" } else { &changed };
+    let changed = if w.batch && changed != screen::PICTURE {
+        ""
+    } else {
+        &changed
+    };
     if now.owner {
         return Ok(format!("Sent: {what}, {OWNER}. {changed}"));
     }

@@ -2,7 +2,8 @@
 //! Device tab's frames (S.4).
 
 use super::BootError;
-use super::android::{adb, exe, running, sdk, shell};
+use super::android::{adb, avd_folder, boot_done, exe, lock_pid, running, sdk};
+use brigadier_frames::procs;
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
@@ -25,10 +26,48 @@ const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
 /// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
 /// software where it has none to give, as in WSL: the software renderer costs cores.
 pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
+    // One already starting it, as Android Studio checks: a second on its folder would fail.
+    if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at)) {
+        return starting(avd, pid);
+    }
     super::sdk::main_keys(data, avd);
     match start(data, avd, "host") {
         Err(e) if e.reason == NO_GPU => start(data, avd, "swiftshader_indirect"),
         done => done,
+    }
+}
+
+/// The emulator `pid` already starting `avd`, waited for till Android has booted. One that ends
+/// first, shut down or crashed, isn't started again behind the owner's back.
+fn starting(avd: &str, pid: i32) -> Result<String, BootError> {
+    let limit = Duration::from_secs(300);
+    let until = Instant::now() + limit;
+    loop {
+        if let Some((serial, _)) = running().into_iter().find(|(_, n)| n == avd)
+            && boot_done(&serial)
+        {
+            let _ = super::droid::grpc(&serial);
+            return Ok(serial);
+        }
+        if !procs::info(pid).is_some_and(|p| !p.zombie) {
+            return Err("The emulator already starting this phone stopped before Android finished starting. Boot it again to start it here.".to_string().into());
+        }
+        if Instant::now() > until {
+            return Err(BootError::timeout(limit, false));
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Seconds of quiet on its gRPC after which an emulator Brigadier started ends itself, so one a
+/// crash left closes; `keep` talks to each while Brigadier runs.
+const IDLE: &str = "300";
+
+/// The daemon's, each minute: running emulator `d`, booted by Brigadier, hears from it.
+pub(super) fn keep(data: &Path, d: &super::simctl::Device) {
+    if let Ok(mut call) = super::droid::target(d) {
+        call["op"] = "battery".into();
+        let _ = super::helper::call(data, &|| true, call, Duration::from_secs(10));
     }
 }
 
@@ -79,11 +118,11 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
         "-port",
         &console,
         "-no-window",
-        "-no-audio",
         "-no-boot-anim",
     ])
     // gRPC never runs without its token.
     .args(["-gpu", gpu, "-grpc", &grpc_port, "-grpc-use-token"])
+    .args(["-idle-grpc-timeout", IDLE])
     .stdin(Stdio::null())
     .stdout(log.try_clone().map_err(|e| e.to_string())?)
     .stderr(log);
@@ -146,8 +185,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
             };
             return Err(format!("The emulator stopped while starting: {}{fix}", why.trim()).into());
         }
-        let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
-        if booted.is_ok_and(|b| b.trim() == "1") {
+        if boot_done(&serial) {
             break;
         }
         // Without a renderer it runs on and never boots.
@@ -181,6 +219,22 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     // Its gRPC token kept now, in case its discovery ini goes while it runs (droid.rs).
     let _ = super::droid::grpc(&serial);
     Ok(serial)
+}
+
+/// An emulator still starting `avd`, before adb lists it: its process ends.
+pub(super) fn end_starting(avd: &str) -> Result<(), String> {
+    let pid = avd_folder(avd).and_then(|at| lock_pid(&at));
+    if let Some(p) = pid.and_then(procs::info) {
+        procs::kill_checked(p.pid, p.start_us);
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    while pid.is_some_and(|pid| procs::info(pid).is_some_and(|p| !p.zombie)) {
+        if Instant::now() > until {
+            return Err("Asked the starting emulator to stop, and it's still running.".into());
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
 }
 
 pub(super) fn shutdown(serial: &str) -> Result<(), String> {

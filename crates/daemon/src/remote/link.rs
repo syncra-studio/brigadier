@@ -10,7 +10,7 @@
 use super::bridge::{self, Bridge};
 use super::devices::{self, Session};
 use super::pair;
-use super::{State, gateway};
+use super::{State, gateway, lock};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use brigadier_frames::wire::Stream as WireStream;
@@ -113,7 +113,10 @@ fn open(s: &mut State, id: u32, peer: &str) {
     let bound = match peer.starts_with("direct:") {
         true => match super::direct::bound(s, ticket) {
             Some(device) => device,
-            None => return gateway::send(s, id, gateway::CLOSE, &[]),
+            None => {
+                gateway::send(s, id, gateway::CLOSE, &[]);
+                return;
+            }
         },
         false => String::new(),
     };
@@ -125,7 +128,8 @@ fn open(s: &mut State, id: u32, peer: &str) {
     let source = source.to_string();
     // A tailnet phone only while Tailscale is on [beat-competitors D128, D11].
     if super::route::tailnet(&source) && !super::relay::tailscale_on(&s.data) {
-        return gateway::send(s, id, gateway::CLOSE, &[]);
+        gateway::send(s, id, gateway::CLOSE, &[]);
+        return;
     }
     let opens = s.opens.entry(source.clone()).or_default();
     opens.retain(|at| at.elapsed() < Duration::from_secs(60));
@@ -137,7 +141,8 @@ fn open(s: &mut State, id: u32, peer: &str) {
     let held = s.ticked.is_some_and(|t| t.elapsed() > FROZEN)
         || s.thawed.is_some_and(|t| t.elapsed() < THAW);
     if (opens.len() >= PER_MINUTE && !held) || unproven >= UNPROVEN {
-        return gateway::send(s, id, gateway::CLOSE, &[]);
+        gateway::send(s, id, gateway::CLOSE, &[]);
+        return;
     }
     if !held {
         opens.push(Instant::now());
@@ -400,7 +405,7 @@ pub(super) fn seal_frame(s: &mut State, id: u32, frame: &Value) -> Result<Sealed
 pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
     let (out, sealed) = seal_frame(s, id, frame)?;
     if let Some(out) = out {
-        let mut out = out.lock().unwrap();
+        let mut out = lock(&out);
         for chunk in sealed {
             gateway::send_out(&mut out, id, gateway::DATA, &chunk);
         }

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { showToast } from "../components/toast";
-import { type Project, useDaemon } from "../daemon";
+import { type Project, useDaemonProjects } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
 import { newProjectId } from "../../../shared/rows";
 
@@ -35,14 +35,14 @@ export function setLeaving(id: string, on: boolean): void {
 
 /** Projects on their way out: this window's Removes and those Rust holds as removing. Their sessions leave the sidebar with them. */
 export function useLeaving(): ReadonlySet<string> {
-  const list = useDaemon().projects;
+  const list = useDaemonProjects();
   const mine = leaving.use();
   return useMemo(() => new Set([...mine, ...(list ?? []).filter((each) => each.removing).map((each) => each.id)]), [list, mine]);
 }
 
 /** The projects in Rust's order (oldest first till dragged), with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
 export function useAllProjects(): Shown[] | undefined {
-  const list = useDaemon().projects;
+  const list = useDaemonProjects();
   const mine = overlay.use();
   const gone = useLeaving();
   if (!list) return undefined;

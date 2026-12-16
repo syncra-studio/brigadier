@@ -73,7 +73,7 @@ export type GitStyle = "repository" | "conventional" | "custom";
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   a2ui: { label: "Interactive replies (A2UI)", description: "Let agents add interactive forms, charts, and other widgets to new replies. Existing widgets stay usable.", section: "Thread" },
-  livePrFolders: { label: "Pull request folders", description: "Show a Pull requests folder in the Inbox and each space while chats there have open pull requests", section: "Sidebar" },
+  livePrFolders: { label: "Pull request folders", description: "Show a live Pull requests folder in the Inbox and each space for open pull requests from your chats and repositories", section: "Sidebar" },
   notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
@@ -281,7 +281,7 @@ export const VAULT_AUTO_LOCK: readonly { value: Settings["vault_auto_lock"]; lab
 export const VAULT_LOCK_MS: Record<Settings["vault_auto_lock"], number> = { "15m": 900_000, "1h": 3_600_000, "1d": 86_400_000, "1w": 604_800_000, never: Infinity };
 
 export const VAULT_AGENT_ACCESS: readonly { value: Settings["vault_agent_access"]; label: string; hint: string }[] = [
-  { value: "grants", label: "Sign in automatically", hint: "Uses saved logins automatically in Full access, or after one 30-day approval per site. Payment cards always ask." },
+  { value: "grants", label: "Sign in automatically", hint: "Uses saved logins automatically in Auto and Full access, or after one 30-day approval per site. Payments and payment cards always ask." },
   { value: "always-ask", label: "Ask every time", hint: "Shows an approval card before filling any saved login." },
   { value: "off", label: "Pause for me", hint: "Always stops at login pages so you sign in yourself (for example, with another password manager or passkeys)." },
 ];

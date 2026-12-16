@@ -3,6 +3,8 @@
 //! for all the agents do, so that process is this, whose bundle's id and path no build changes.
 
 #[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
+#[cfg(unix)]
 use std::process::Command;
 use std::process::exit;
 #[cfg(unix)]
@@ -31,5 +33,11 @@ fn main() -> std::io::Result<()> {
     let mut daemon = Command::new(program).args(args).spawn()?;
     DAEMON.store(daemon.id() as i32, Ordering::Relaxed);
     unsafe { libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t) };
-    exit(daemon.wait()?.code().unwrap_or(0))
+    // launchd starts the job again unless it ended with 0: a crash must not read as that.
+    let ended = daemon.wait()?;
+    exit(match ended.signal() {
+        Some(libc::SIGTERM) => 0,
+        Some(sig) => 128 + sig,
+        None => ended.code().unwrap_or(1),
+    })
 }

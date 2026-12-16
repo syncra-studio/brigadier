@@ -119,6 +119,11 @@ fn ran(
     });
     // Every step has already settled: its last read is the final screen.
     let diff = match screen::before(data, here, me, d, true) {
+        // A step whose picture alone changed has said so: not "nothing changed" over it.
+        Ok(now) if lines.contains(screen::PICTURE) => match screen::diff(&before, &now) {
+            d if d.starts_with("Nothing") => "No element read changed over the run.".into(),
+            d => d,
+        },
         Ok(now) => screen::diff(&before, &now),
         Err(e) => format!("The final screen couldn't be read: {e}"),
     };

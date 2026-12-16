@@ -125,6 +125,7 @@ pub fn works(fold: &Fold, live: &Live) -> bool {
     let quiet_ms = t.map_or(30_000, |t| [t.no_start_ms, t.stall_ms][turn.began as usize]);
     let silence = live.now.saturating_sub(fold.last_out.max(delivered));
     silence < quiet_ms
+        || turn.thinks(silence)
         || !fold.agents.is_empty()
         || fold.pending.wakes()
         || (!turn.tools.is_empty() && live.running_below > 0)
@@ -478,13 +479,12 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ("starting", silence.into())
         };
     }
-    if silence < timing.silent_ms {
+    if silence < timing.silent_ms || turn.thinks(silence) {
         return ("working", Value::Null);
     }
     if (!turn.tools.is_empty() && live.running_below > 0)
         || !fold.agents.is_empty()
         || fold.pending.wakes()
-        || live.jobs > 0
     {
         return (
             "working",

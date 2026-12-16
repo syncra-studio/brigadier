@@ -26,12 +26,26 @@ pub(super) use stop::{owed, stop};
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 14] = [
-    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query", "--edge",
-    "--at", "--in", "--corner", "--model", "--os",
+const VALUED: [&str; 16] = [
+    "--device",
+    "--expect",
+    "--last",
+    "--app",
+    "--grep",
+    "--ms",
+    "--for",
+    "--query",
+    "--edge",
+    "--at",
+    "--in",
+    "--corner",
+    "--model",
+    "--os",
+    "--credential",
+    "--field",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission uninstall terminate status-bar clipboard add-media delete erase";
+const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
 const LEAD_ACTS: [&str; 6] = [
     "boot",
@@ -42,8 +56,9 @@ const LEAD_ACTS: [&str; 6] = [
     "terminate",
 ];
 /// The verbs that only read, list or create.
-const SEES: [&str; 9] = [
+const SEES: [&str; 10] = [
     "list",
+    "credentials",
     "create",
     "snapshot",
     "screenshot",
@@ -168,6 +183,9 @@ fn verb(
     if w.verb == "create" {
         return manage::create(data, w);
     }
+    if w.verb == "credentials" {
+        return act::secrets::credentials(data, w);
+    }
     let fresh = ["list", "boot", "shutdown", "delete", "erase"];
     let mut all = match fresh.contains(&w.verb) {
         true => devices()?,
@@ -178,7 +196,7 @@ fn verb(
         None => !all.iter().any(|x| {
             x.booted
                 && (holder::holder(&x.udid).as_deref() == Some(me)
-                    || holder::active_lease(data, &x.udid).as_deref() == Some(chat.as_str()))
+                    || holder::chat_lease(data, &x.udid).as_deref() == Some(chat.as_str()))
         }),
     };
     if miss && w.verb != "list" {
@@ -187,7 +205,7 @@ fn verb(
     if w.verb == "list" {
         return Ok(list(data, me, &chat, &all, &rows_now));
     }
-    let d = pick::device(data, me, &chat, w, &all)?;
+    let d = pick::device(data, me, &chat, w, &all, &rows_now)?;
     if ["delete", "erase"].contains(&w.verb) {
         return manage::remove(data, me, &chat, &d, w, &rows_now, here);
     }
@@ -206,7 +224,9 @@ fn verb(
                 match (w.verb, other_lease.or(other_drive)) {
                     (_, Some(other)) => Some(other),
                     ("boot" | "install" | "launch", None) => {
-                        holder::take_lease(data, &chat, &d.udid).err()
+                        let taken = holder::take_lease(data, &chat, &d.udid);
+                        holder::busy(&chat);
+                        taken.err()
                     }
                     _ => None,
                 }
@@ -221,10 +241,9 @@ fn verb(
                     d.name
                 ));
             }
-            return Err(format!(
-                "Not sent: {} is in use by {who}. Boot or pick another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
-                d.name
-            ));
+            let free = pick::other_free(data, me, &chat, &d, &all)
+                .unwrap_or("No other is free: wait for that session, or ask the owner.".into());
+            return Err(format!("Not sent: {} is in use by {who}. {free}", d.name));
         }
         asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
         super::live::wait_for_owner(&d.udid)?;
@@ -245,14 +264,23 @@ fn verb(
             .into_iter()
             .find(|each| each.udid == d.udid)
             .ok_or("The device is no longer available.")?;
-        // Booted here or adopted already up: tracked till no live session uses it.
-        records::booted(data, &d.udid);
+        // Started here: Brigadier's to shut down once no live session uses it. One already up
+        // is the owner's and stays up.
+        let mine = !d.booted && !d.booting;
+        if mine {
+            records::booted(data, &d.udid);
+        }
         let _booting = super::create::Booting::start(&d.udid);
         place::on_boot(data, &chat, &d.udid);
         match d.android() {
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
-            false => simctl::boot(&d.udid)?,
+            false => {
+                simctl::up(data, &d.udid, mine)?;
+                let settled = simctl::settle(&d.udid);
+                super::control::enroll(data, &d);
+                settled?;
+            }
         }
         owed(data);
         forget();
@@ -263,14 +291,22 @@ fn verb(
             at.elapsed().as_secs()
         ));
     }
+    // One still starting is up enough to stop.
+    if w.verb == "shutdown" && d.booting {
+        match d.android() {
+            true => emulator::end_starting(&d.udid)?,
+            false => simctl::shutdown(&d.udid)?,
+        }
+        forget();
+        records::unbooted(data, &d.udid);
+        holder::put_down(me, &d.udid);
+        return Ok(format!("Done: {} is shut down.", d.name));
+    }
     if !d.booted {
         return Err(format!(
             "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
             d.name, d.name
         ));
-    }
-    if acts(w.verb) && w.verb != "shutdown" {
-        records::booted(data, &d.udid);
     }
     if d.android() {
         droid::verify(&d)?;
@@ -310,6 +346,9 @@ fn on_device(
     }
     if manage::VERBS.contains(&w.verb) {
         return manage::run(data, here, me, d, w);
+    }
+    if w.verb == "fill" {
+        return act::secrets::fill(data, here, me, d, w);
     }
     if d.android() {
         return droid::verb(data, here, me, d, w);

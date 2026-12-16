@@ -4,7 +4,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { Frame } from "../../../app/shared/client";
 import { applyListFrame, isHelper, type Project, type Row } from "../../../app/shared/rows";
-import { applySpacesFrame, type Folder, type Space } from "../../../app/shared/spaces";
+import { applySpacesFrame, type Folder, type Space, type SpacesHeld } from "../../../app/shared/spaces";
 import { closed } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
@@ -16,7 +16,7 @@ import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]. */
-type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; ready: boolean; name: string; usage?: number };
+type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
@@ -32,7 +32,7 @@ const put = (pk: string, l: Partial<Lists>, save = true) => {
   const was = computers.get()[pk] ?? { rows: [], projects: [], spaces: [], folders: [], ready: false, name: "" };
   const next = { ...was, ...l };
   computers.set({ ...computers.get(), [pk]: next });
-  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, name: next.name });
+  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, pullPrefs: next.pullPrefs, name: next.name });
   if (pk === macNow()) mirror();
 };
 
@@ -142,6 +142,7 @@ export function useSessions(pc: "all" | string) {
         projects: comp ? listedProjects(pk, comp.projects) : [],
         spaces: comp ? listedSpaces(pk, comp.spaces) : [],
         folders: comp ? listedFolders(pk, comp.folders) : [],
+        pullPrefs: { [pk]: comp?.pullPrefs },
       };
     }
     return {
@@ -151,6 +152,7 @@ export function useSessions(pc: "all" | string) {
       projects: keys.flatMap((pk) => (all[pk] ? listedProjects(pk, all[pk]!.projects) : [])),
       spaces: keys.flatMap((pk) => (all[pk] ? listedSpaces(pk, all[pk]!.spaces) : [])),
       folders: keys.flatMap((pk) => (all[pk] ? listedFolders(pk, all[pk]!.folders) : [])),
+      pullPrefs: Object.fromEntries(keys.map((pk) => [pk, all[pk]?.pullPrefs])),
     };
   }, [all, pc]);
 }
@@ -188,7 +190,7 @@ thread.subscribe(() => {
 });
 
 // Each computer's list subscription: the last push's number and the rows and projects held.
-type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; inbox?: Space; folders: Folder[] };
+type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"] };
 const subs = new Map<string, Sub>();
 const subOf = (pk: string) => subs.get(pk) ?? subs.set(pk, { re: 0, rows: new Map(), projects: new Map(), spaces: [], folders: [] }).get(pk)!;
 
@@ -281,8 +283,9 @@ function subscribe(pk: string, partial = true) {
     sub.spaces = sf.spaces;
     sub.inbox = sf.inbox;
     sub.folders = sf.folders;
+    sub.pullPrefs = sf.pullPrefs;
     sub.n = reply.n;
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, ready: true, usage: reply.usage as number | undefined });
+    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: reply.usage as number | undefined });
   });
   sub.re = re;
 }
@@ -369,12 +372,13 @@ function onFrame(pk: string, frame: Frame) {
   if (frame.n !== sub.n + 1) return subscribe(pk);
   // Applied before its number is taken: one that throws leaves the number where it was, so it is asked for again.
   applyListFrame(frame, sub.rows, sub.projects);
-  const sf = applySpacesFrame(frame, { spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders });
+  const sf = applySpacesFrame(frame, { spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs });
   sub.spaces = sf.spaces;
   sub.inbox = sf.inbox;
   sub.folders = sf.folders;
+  sub.pullPrefs = sf.pullPrefs;
   sub.n = frame.n;
-  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, ready: true, usage: frame.usage });
+  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: frame.usage });
 }
 
 function applyThread(frame: Frame) {

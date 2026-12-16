@@ -18,6 +18,8 @@ pub enum Event {
     Reasoning(String),
     /// A piece of its thinking as its CLI writes it; the whole thought follows [D6].
     ReasoningDelta(String),
+    /// A thought its CLI began and doesn't stream: the model works on in silence till its next output.
+    Thinking,
     /// A piece of a running tool's output as its CLI sends it, by the tool's id [D6].
     OutputDelta(String, String),
     ToolStart(Tool),

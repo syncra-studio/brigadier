@@ -13,6 +13,9 @@
 //! reads behind them (`users`, `stack`, `generated`) take that name only [D161, D164–D166], a
 //! session's going as its project's account, with no checkout, as its reads of one named so; a
 //! session's `create`, `attach`/`detach` and `compare` are its branch row's [D168, D169].
+//! `watch` and `update-branch` are in `host/watch.rs`.
+
+mod watch;
 
 use super::arg;
 use brigadier_core::{self as core, host};
@@ -72,6 +75,9 @@ fn pr_run(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(json!({"ok": true, "project": host::project_of(data, arg(args, 3)?)}));
     }
     if let Some(done) = actions(data, id, args)? {
+        return Ok(done);
+    }
+    if let Some(done) = watch::run(data, id, args)? {
         return Ok(done);
     }
     if let Some(done) = writes(data, id, args)? {

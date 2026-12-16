@@ -299,10 +299,20 @@ impl Thread {
         }
         if rebirth {
             self.end_limit();
-            // Sent again after a crash, or drawn at its cut: its divider runs again, never a second one [D54, D203].
-            let again = (t.retry_of.as_ref())
-                .and(self.items.iter().rposition(|i| i["kind"] == "compaction"))
-                .or(self.cutting.take());
+            // Drawn at its cut, or sent again after a crash: its divider runs again, never a second one
+            // [D54, D203]. One that finished, or that a later message followed, is an older cut's.
+            let again = self.cutting.take().or_else(|| {
+                let retry = t.retry_of.as_ref()?;
+                let at = (self.items.iter()).rposition(|i| i["kind"] == "compaction")?;
+                let row = &self.items[at];
+                let own = row["turnId"] == retry.as_str()
+                    || !self
+                        .items
+                        .iter()
+                        .skip(at + 1)
+                        .any(|i| i["kind"] == "message");
+                (row["progress"] != "done" && own).then_some(at)
+            });
             if let Some(at) = again {
                 self.items[at]["progress"] = "running".into();
                 self.changed_items.insert(at);

@@ -31,6 +31,13 @@ export type Space = {
 export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null; live?: Live | null };
 export type Live = { kind: "runs"; schedule: string } | { kind: "pulls" };
 
+/** Which pull requests a folder of them searches for: review waiting on you or your team, yours, any you're in, every open one. */
+export type PullFilter = "review" | "authored" | "involved" | "all";
+/** How one stood when it was dismissed: it shows again once something here is worse or new (live-folders.ts). */
+export type DismissedPr = { atMs: number; head?: string | null; failed: number; conflicts: boolean; unresolved: number };
+/** What a pull requests folder lists; `dismissed` by `host/owner/name#n`. */
+export type PullFolderPrefs = { filter: PullFilter; includeDrafts: boolean; dismissed: Record<string, DismissedPr> };
+
 /** Where a folder goes: `folder add` and `folder move` take it as JSON. */
 export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;
 
@@ -64,6 +71,8 @@ export const newFolderId = () => fresh("f");
  *   ["folder", "edit", id, <{ name?, open? } json>]          ["folder", "move", id, <FolderSpot json>]
  *   ["folder", "delete", id]
  *   ["folder", "put", <folder id> | "--out", <chat id>...]   chats into a folder, or out to its level's list
+ *   ["folder", "pulls", <folder or space id, "all" the Inbox's>, "filter", <PullFilter>] | [.., "drafts", "on" | "off"]
+ *     | [.., "dismiss", <ref>, "--head"?, "--failed"?, "--conflicts"?, "--unresolved"?] | [.., "restore", <ref> | "all"]
  * A chat's order beside its neighbours stays `place` (sessions' own). A new loose chat says where it starts with
  * `start … --space <id>`; without it, or with a space that's gone, it's the first space's.
  */
@@ -73,10 +82,21 @@ export type SpacesReply = { ok: true; rev: number } | { ok: false; error: string
 export const INBOX: Space = { id: "all", name: "Inbox" };
 
 /** What the app holds of them, as the list frames carry it. `inbox`: the Inbox's look; none from an older daemon. */
-export type SpacesHeld = { spaces: Space[]; inbox?: Space; folders: Folder[] };
+export type SpacesHeld = {
+  spaces: Space[];
+  inbox?: Space;
+  folders: Folder[];
+  /** By the kept folder's id, or its space's ("all": the Inbox's) for the one that shows by itself; none kept is the default. */
+  pullPrefs?: Record<string, PullFolderPrefs>;
+};
 
-/** A list frame's `spaces`, `inbox` and `folders` are each whole whenever one changed, the first frame's always. */
+/** A list frame's `spaces`, `inbox`, `folders` and `pull_prefs` are each whole whenever one changed, the first frame's always. */
 export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): SpacesHeld {
-  if (!frame.spaces && !frame.inbox && !frame.folders) return held;
-  return { spaces: (frame.spaces as Space[] | undefined) ?? held.spaces, inbox: (frame.inbox as Space | undefined) ?? held.inbox, folders: (frame.folders as Folder[] | undefined) ?? held.folders };
+  if (!frame.spaces && !frame.inbox && !frame.folders && !frame.pull_prefs) return held;
+  return {
+    spaces: (frame.spaces as Space[] | undefined) ?? held.spaces,
+    inbox: (frame.inbox as Space | undefined) ?? held.inbox,
+    folders: (frame.folders as Folder[] | undefined) ?? held.folders,
+    pullPrefs: (frame.pull_prefs as SpacesHeld["pullPrefs"]) ?? held.pullPrefs,
+  };
 }

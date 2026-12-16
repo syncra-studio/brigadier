@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod pulls;
+pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs};
+
 const FILE: &str = "spaces.json";
 /// Proposed: a name is at most this many characters, as a project's.
 const NAME_CHARS: usize = 80;
@@ -101,6 +104,9 @@ pub struct Saved {
     pub chats: BTreeMap<String, String>,
     /// The folder each chat is in.
     pub within: BTreeMap<String, String>,
+    /// What each pull requests folder lists, by its id or its space's.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pull_prefs: BTreeMap<String, PullFolderPrefs>,
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -370,6 +376,7 @@ fn tidy(data: &Path, saved: &mut Saved) {
             f.parent = None;
         }
     }
+    saved.tidy_pulls();
     if saved.within.is_empty() {
         return;
     }

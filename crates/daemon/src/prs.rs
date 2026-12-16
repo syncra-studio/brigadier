@@ -2,8 +2,12 @@
 //! the host's own CLI on a schedule, as VS Code's PR extension polls: every 30 s while
 //! checks run, 2 min with a PR open or none yet, 5 min otherwise or with no window open (proposed, D1047).
 //! Each read keeps `prs.json` in the session's folder, whose change the index publishes on the
-//! session's row; a folder chat's, with each claimed repo's. It never wakes the agent [D1027]. A session made due (a turn, its card opened,
+//! session's row; a folder chat's, with each claimed repo's. It wakes the agent only
+//! where the user asked for that (`wake`) [D1027]. A session made due (a turn, its card opened,
 //! its branch pushed) is read at once, before the rest [D200].
+
+mod folders;
+mod wake;
 
 use super::Shared;
 use brigadier_core::{host, ids, session_dir};
@@ -92,6 +96,7 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
         let next: Arc<Mutex<HashMap<String, Next>>> = Arc::default();
         let busy: Arc<Mutex<HashSet<String>>> = Arc::default();
         loop {
+            folders::poll(&data, &state);
             // Skip archived sessions upfront (fixing both the 10s `moved_on` git-spawn storm
             // and the `<id>@<repo>` folder-chat archived check).
             let mut ids: Vec<String> = (ids(&data).into_iter())
@@ -174,6 +179,9 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                             Err(_) => host::chat(&data, &id),
                         },
                     };
+                    if let Some(read) = &kept {
+                        wake::check(&data, &state, owner_id, read);
+                    }
                     let at = Instant::now() + every(kept.as_ref(), window);
                     // Under DUE's lock, as the scheduler reads it: a turn noted meanwhile is never lost.
                     let _due = DUE.lock().unwrap_or_else(|e| e.into_inner());

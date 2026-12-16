@@ -83,13 +83,30 @@ pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
     }
 }
 
+/// The step hook's command: `hook` only while the session's queue has something to hand over (its
+/// own mark), else its input is just read, as Claude reports a hook that leaves it unread as failed.
+pub(super) fn step(dir: &Path, hook: &str) -> String {
+    let mark = quote(&dir.join("queue.waiting").display().to_string());
+    format!("test -e {mark} || exec cat >/dev/null; {hook}")
+}
+
 /// The prefix Claude runs each command through: a script in the session's directory, as Claude
 /// takes a lone path, that hands the command to `brigadier hook shell`. A file it can't write
 /// leaves a path that fails every command, never one unguarded.
 fn prefix(dir: &Path, me: &Path) -> String {
     let path = dir.join("claude-shell");
+    // A hook's own command (Claude names its project only there) is checked for nothing but driving
+    // apps (`drives`), so one that can't be that runs at once, with no Brigadier process.
     let body = format!(
-        "#!/bin/sh\nexec {} hook shell \"$1\"\n",
+        r#"#!/bin/sh
+if [ -n "$CLAUDE_PROJECT_DIR" ]; then
+  case "$1" in
+    *[Oo][Ss][Aa][Ss][Cc][Rr][Ii][Pp][Tt]* | *[Cc][Ll][Ii][Cc][Ll][Ii][Cc][Kk]*) ;;
+    *) exec /bin/sh -c "$1" ;;
+  esac
+fi
+exec {} hook shell "$1"
+"#,
         quote(&me.display().to_string())
     );
     if fs::read_to_string(&path).ok().as_deref() != Some(&body) {

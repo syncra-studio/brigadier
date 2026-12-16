@@ -26,6 +26,10 @@ export const SPRINGS = {
   count: [0.4, 0.6],
   /** A row's Pin or Archive pressed (Arc's close button). */
   action: [0.3, 0.6],
+  /** A folder's drawer pulled open: a touch of give as it lands. */
+  drawer: [0.34, 0.86],
+  /** A folder's drawer tucked shut. */
+  tuck: [0.28, 0.94],
 } as const satisfies Record<string, Spring>;
 
 /**
@@ -76,19 +80,26 @@ export function press(el: HTMLElement, how: Spring) {
 
 /** A timed curve for an element's `animate`; none with reduced motion. */
 const curve = (duration: number, easing: string) => ({ easing, duration: still.matches ? 0 : duration });
-/** A folder opening, closing, or closing on the open chat, as a drawer (Arc's, from the owner's recording). */
+/** A folder opening or closing as a spring drawer, or closing on the open chat (Arc's, from the owner's recording). */
 export const FOLDER = {
-  open: () => curve(200, "cubic-bezier(0, 0, 0.58, 1)"),
-  close: () => curve(242, "cubic-bezier(0.25, 0.1, 0.25, 1)"),
+  open: () => spring(SPRINGS.drawer),
+  close: () => spring(SPRINGS.tuck),
   closeOnOpenChat: () => curve(108, "cubic-bezier(0.27, 0.31, 0.31, 0.95)"),
 };
 /** A row moving to its place, coming in or going (Arc's, from the owner's recording). */
 export const rowMove = () => curve(120, "cubic-bezier(0, 0, 0.58, 1)");
+/** A folder made or deleted: the rows below open or close its gap as it fades in or out (Arc's live folder). */
+const gap = () => curve(150, "cubic-bezier(0, 0, 0.58, 1)");
 
 /** How far a folder's rows slide out from under it, and a row coming into one. */
 const SLIDE = 8;
-/** The folders folding now, or fitting what came or went (`fit`), by their box (live.tsx's Drawer): its height's animation, then its list's. */
-const folding = new Map<HTMLElement, { to: "open" | "shut" | "fit"; moves: [Animation, Animation?] }>();
+/** A folder's rows out from under it one after another, `STEP` ms apart, the first `MOST` of them; the rest with the last. */
+const STEP = 20;
+const MOST = 8;
+const TUCKED = { translate: `0px ${-SLIDE}px`, opacity: "0", scale: "0.96" };
+const OUT = { translate: "0px 0px", opacity: "1", scale: "1" };
+/** The folders folding now, or fitting what came or went (`fit`), by their box (live.tsx's Drawer): its height's animation first, then its list's or its rows'. */
+const folding = new Map<HTMLElement, { to: "open" | "shut" | "fit"; moves: Animation[] }>();
 /** How far each fold since the last `glide` takes what's below it; the fold itself moves that. */
 const shifts = new Map<HTMLElement, number>();
 
@@ -109,24 +120,52 @@ export function fold(box: HTMLElement, open: boolean, rest: string | null, shut:
   const full = list.offsetHeight;
   // With the hair over it.
   const small = row ? row.offsetHeight + 1 : 0;
+  // Its rows cascade out from under it and tuck back, but not round the chat that stays.
+  const rows = row ? [] : [...list.querySelectorAll<HTMLElement>(":scope > ul > li")];
   const under = { translate: `0px ${row ? list.getBoundingClientRect().top + 1 - row.getBoundingClientRect().top : -SLIDE}px`, opacity: row ? "1" : "0" };
   const out = { translate: "0px 0px", opacity: "1" };
   const look = getComputedStyle(list);
-  const was = folding.has(box) ? { height: box.getBoundingClientRect().height, translate: look.translate, opacity: look.opacity } : open ? { height: small, ...under } : { height: full, ...out };
+  const turning = folding.has(box);
+  const was = turning ? { height: box.getBoundingClientRect().height, translate: look.translate, opacity: look.opacity } : open ? { height: small, ...under } : { height: full, ...out };
+  // Turned mid-way, each row goes on from where it is.
+  const at = rows.map((each) => (turning ? (({ translate, opacity, scale }) => ({ translate, opacity, scale }))(getComputedStyle(each)) : open ? TUCKED : OUT));
   settle(box);
   shifts.set(box, (shifts.get(box) ?? 0) + (open ? full - small : small - full));
   if (!motion.duration) return open ? undefined : shut();
   const how = { ...motion, fill: open ? "none" : "forwards" } as const;
   const { height, ...from } = was;
   const grow = box.animate([{ height: `${height}px`, overflow: "clip" }, { height: `${open ? full : small}px`, overflow: "clip" }], how);
-  folding.set(box, { to: open ? "open" : "shut", moves: [grow, list.animate([from, open ? out : under], how)] });
+  const lead = Math.min(rows.length, MOST) - 1;
+  // Out top first, back bottom first; each lands as the drawer does, so its end never cuts one short.
+  const cascade = rows.map((each, i) => {
+    const delay = turning ? 0 : Math.max(0, open ? Math.min(i, lead) : lead - i) * STEP;
+    return each.animate([at[i]!, open ? OUT : TUCKED], { easing: motion.easing, delay, duration: Math.max(motion.duration - delay, 1), fill: open ? "backwards" : "forwards" });
+  });
+  // Its list moves as one where its rows don't, or turned mid-way, back from where it was.
+  const whole = !rows.length || turning ? [list.animate([from, open || rows.length ? out : under], how)] : [];
+  folding.set(box, { to: open ? "open" : "shut", moves: [grow, ...cascade, ...whole] });
   grow.onfinish = () => (open ? settle(box) : shut());
+}
+
+/** Each open folder's rows and where they sit in its box, so one that goes fades where it was. */
+const placed = new WeakMap<HTMLElement, [HTMLElement, DOMRect][]>();
+
+/** Notes where `box`'s rows sit now, for `fit`. */
+export function place(box: HTMLElement) {
+  const at = box.getBoundingClientRect();
+  const rows = [...box.querySelectorAll<HTMLElement>(":scope > * > ul > li")];
+  placed.set(box, rows.map((row) => [row, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
 }
 
 /** An open folder's rows came or went: `box` eases from `was` tall to its height now, what's below moving with it. */
 export function fit(box: HTMLElement, was: number) {
   const full = (box.firstElementChild as HTMLElement).offsetHeight;
   const motion = rowMove();
+  const at = box.getBoundingClientRect();
+  // Only rows you can see fade: not in another space's slide or a hidden column, nor scrolled out of its list.
+  const view = !box.closest("[inert]") && box.closest("[data-space-list]")?.getBoundingClientRect();
+  for (const [row, where] of placed.get(box) ?? [])
+    if (!row.isConnected && view && at.y + where.bottom > view.top && at.y + where.top < view.bottom) float(row, new DOMRect(at.x + where.x, at.y + where.y, where.width, where.height), [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }], spring(SPRINGS.tuck));
   if (full === was || !motion.duration) return;
   const from = folding.has(box) ? box.getBoundingClientRect().height : was;
   settle(box);
@@ -136,16 +175,23 @@ export function fit(box: HTMLElement, was: number) {
   grow.onfinish = () => settle(box);
 }
 
-/** The list showing, and where each of its rows was, folds done. */
-let seen: { id: string; list: HTMLElement; tops: Map<string, number> } | null = null;
+/** A folder's row as last drawn: what fades if it goes (a live folder with its rows), where, and the box it was in. */
+type Head = { el: HTMLElement; at: DOMRect; scroll: number; box: Element | null };
+/** The list showing, where each of its rows was, folds done, and its folders' rows. */
+let seen: { id: string; list: HTMLElement; busy: boolean; tops: Map<string, number>; heads: Map<string, Head> } | null = null;
 let due = false;
+/** Every folder ever drawn here: only one never seen before is new, not one a space change or a filter shows again; a folder that shows by itself is new when it says so (`data-new`). */
+const known = new Set<string>();
 
 /** Rows of space `id`'s `list` moving to their place or coming in, less what a fold moves; not as the space changes. */
 export function glide(list: HTMLElement, id: string) {
   due = false;
-  const was = seen?.id === id && seen.tops.size > 0 ? seen.tops : null;
+  // Not as it loads: a list empty once loaded is a list.
+  const was = seen?.id === id && !seen.busy ? seen.tops : null;
   const tops = new Map<string, number>();
-  const motion = rowMove();
+  const heads = new Map<string, Head>();
+  const made: HTMLElement[] = [];
+  let motion = rowMove();
   const topOf = (el: HTMLElement) => {
     let top = 0;
     for (let node: HTMLElement | null = el; node && node !== list; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
@@ -162,6 +208,15 @@ export function glide(list: HTMLElement, id: string) {
     // Under a closing folder: where it'll show if it stays, the folder's first.
     const top = inside?.[1].to === "shut" ? topOf(inside[0]) + 1 : topOf(row);
     tops.set(key, top);
+    const auto = key.startsWith("auto:");
+    if (auto || key.startsWith("f:")) {
+      const li = row.closest("li");
+      const el = auto ? row.closest("section")! : li?.hasAttribute("data-live") ? li : row;
+      heads.set(key, { el, at: el.getBoundingClientRect(), scroll: list.scrollTop, box: el.parentElement!.closest("[data-drawer]") });
+      if (was && (auto ? row.hasAttribute("data-new") : !known.has(key))) made.push(row);
+      row.removeAttribute("data-new");
+      known.add(key);
+    }
     if (!was || (inside && inside[1].to !== "fit")) continue;
     let before = was.get(key);
     if (before === undefined) {
@@ -173,9 +228,53 @@ export function glide(list: HTMLElement, id: string) {
     if (before !== top) moves.push([row, [{ translate: `0 ${before - top}px` }, { translate: "0" }]]);
   }
   for (const { grow, at } of grows) grow.currentTime = at;
+  // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list.
+  const view = list.getBoundingClientRect();
+  const gone = was ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
+  if (made.length || gone.length) motion = gap();
+  for (const [, { el, at, scroll }] of gone) {
+    const where = new DOMRect(at.x, at.y + scroll - list.scrollTop, at.width, at.height);
+    if (where.bottom > view.top && where.top < view.bottom) float(el, where, [{ opacity: 1 }, { opacity: 0 }], motion);
+  }
   for (const [row, frames] of moves) row.animate(frames, motion);
+  for (const row of made) sparkle(row);
   shifts.clear();
-  seen = { id, list, tops };
+  seen = { id, list, busy: Boolean(list.querySelector("[aria-busy]")), tops, heads };
+}
+
+/** Measures text as `el` draws it. */
+const ruler = document.createElement("canvas").getContext("2d")!;
+
+/** A folder just made (Arc's live folder): its name shows left to right as a burst of sparkles trails off its end. */
+function sparkle(head: HTMLElement) {
+  const text = head.querySelector<HTMLElement>("input, .truncate");
+  const motion = curve(280, "cubic-bezier(0.3, 0, 0.4, 1)");
+  if (!text || !motion.duration) return;
+  const look = getComputedStyle(text);
+  ruler.font = look.font;
+  const box = text.getBoundingClientRect();
+  const start = box.left + parseFloat(look.paddingLeft);
+  const w = Math.min(ruler.measureText(text instanceof HTMLInputElement ? text.value : (text.textContent ?? "")).width, box.right - start);
+  // A soft edge 8px wide crosses the name, left to right.
+  const pad = start - box.left;
+  const mask = { maskImage: "linear-gradient(to right, var(--color-foreground) calc(100% - 8px), transparent)", maskRepeat: "no-repeat" };
+  text.animate([{ ...mask, maskSize: `${pad}px 100%` }, { ...mask, maskSize: `${pad + w + 8}px 100%` }], motion);
+  const over = layer();
+  if (!over) return;
+  over.classList.replace("inset-auto", "inset-0");
+  // Each from the edge as it passes, the last few from the end, flying past the name's end and off to the right.
+  const dots = Array.from({ length: 18 }, (_, i) => {
+    const along = Math.min(i / 12, 1);
+    const dot = document.createElement("span");
+    const size = 1.5 + Math.random() * 1.5;
+    dot.className = "absolute rounded-full bg-foreground";
+    const place = { width: `${size}px`, height: `${size}px`, left: `${start + w * along}px`, top: `${box.top + box.height / 2 + (Math.random() - 0.5) * box.height * 0.6}px` };
+    over.append(dot);
+    const dx = w * (1 - along) + 6 + Math.random() * 36;
+    const dy = (Math.random() - 0.5) * 14;
+    return dot.animate([{ opacity: 0, translate: "0 0" }, { opacity: 1, offset: 0.15 }, { opacity: 0, translate: `${dx}px ${dy}px`, scale: 0.4 }].map((each) => ({ ...place, ...each })), { duration: 220 + Math.random() * 60, delay: motion.duration * along * 0.8 + (i > 12 ? Math.random() * 40 : 0), easing: "cubic-bezier(0.1, 0.7, 0.3, 1)", fill: "backwards" });
+  });
+  void Promise.all(dots.map((each) => each.finished)).finally(() => over.remove());
 }
 
 /** After a folder drew, for when the whole sidebar didn't: glides the list before the next paint, once. */
@@ -196,17 +295,24 @@ export const tileMove = () => curve(250, "cubic-bezier(0.25, 0.1, 0.25, 1)");
 
 /** A copy of `el` over everything at `at` while it moves as `frames`, so no list's edge cuts it. */
 function float(el: HTMLElement, at: DOMRect, frames: Keyframe[], motion: { easing: string; duration: number }): HTMLElement | undefined {
+  const over = motion.duration ? layer() : undefined;
+  if (!over) return;
+  over.append(el.cloneNode(true));
+  const place = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
+  over.animate(frames.map((each) => ({ ...place, ...each })), motion).onfinish = () => over.remove();
+  return over;
+}
+
+/** A layer over everything in the sidebar's column, for what moves past a list's edge; the caller removes it. */
+function layer(): HTMLElement | undefined {
   const column = document.querySelector(".sidebar-column");
-  if (!motion.duration || !column) return;
+  if (!column) return;
   const over = document.createElement("div");
   over.popover = "manual";
   over.inert = true;
   over.className = "pointer-events-none fixed inset-auto m-0 list-none overflow-visible border-0 bg-transparent p-0 text-inherit";
-  over.append(el.cloneNode(true));
   column.append(over);
   over.showPopover();
-  const place = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
-  over.animate(frames.map((each) => ({ ...place, ...each })), motion).onfinish = () => over.remove();
   return over;
 }
 

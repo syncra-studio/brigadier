@@ -2,7 +2,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useState, useSyncExtern
 
 import { doingWords, VERBS } from "../components/thread/tool";
 import { ParentName } from "../components/thread/cards";
-import { ask, type Row, useDaemon, useThread, view } from "../daemon";
+import { ask, type Row, useDaemonStatus, useRow, useRows, useThread, view } from "../daemon";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { type BackgroundProcess, useBackgroundStop, watchesOf } from "../panel/background";
 import { CardSection } from "../panel/card";
@@ -76,13 +76,13 @@ const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
 export function useWorkers(parent: string): Worker[] {
-  const rows = useDaemon().rows ?? [];
+  const rows = useRows() ?? [];
   return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).toSorted((a, b) => a.startedAt - b.startedAt);
 }
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
 export function useFamily(id: string): { worker: Worker; row: Row }[] {
-  const rows = useDaemon().rows ?? [];
+  const rows = useRows() ?? [];
   const workers = rows.filter((row): row is Row & { worker: WorkerRow } => Boolean(row.worker));
   const under = new Set([id]);
   // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
@@ -93,7 +93,7 @@ export function useFamily(id: string): { worker: Worker; row: Row }[] {
 
 /** Workers named by id, a gone one as "a worker" that ended: how it went is gone with it. */
 function useNamed(ids: readonly string[]): Worker[] {
-  const rows = useDaemon().rows ?? [];
+  const rows = useRows() ?? [];
   return ids.map((id) => {
     const row = rows.find((each) => each.id === id);
     return row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
@@ -130,7 +130,7 @@ export function Opens({ owner, tab = "workers", children }: { owner: string; tab
  * TaskByNumber.
  */
 export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "worker", id: string) => void }) {
-  const row = (useDaemon().rows ?? []).find((each) => each.id === id);
+  const row = useRow(id);
   return (
     <WorkersPanel.Provider value={{ open: () => onOpen?.("worker", id) }}>
       <WorkerChip worker={row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : null} />
@@ -192,7 +192,7 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
  * from the session and its active workers; a mockup's is its own strip.
  */
 export function SessionWorkersStrip({ id }: { id: string }) {
-  const rows = useDaemon().rows ?? [];
+  const rows = useRows() ?? [];
   const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
   // Active reviewers stay in the strip so a running review isn't invisible while spinning the session.
   const workers = useWorkers(id)
@@ -238,9 +238,9 @@ export function SessionWorkersStrip({ id }: { id: string }) {
  * its target names, else the newest at work, else the newest done. Closing it stops nothing.
  */
 export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind; target?: string }) {
-  const { daemon, rows } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
-  const ownerBackend = rows?.find((each) => each.id === owner)?.backend;
+  const ownerBackend = useRow(owner)?.backend;
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const family = useFamily(owner);
   const agents = useAgents(owner);
@@ -283,11 +283,11 @@ const NO_TURNS: Turn[] = [];
  * started, and its hold, are answered there [D305, D130].
  */
 function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
-  const { rows, daemon } = useDaemon();
-  const row = rows?.find((row) => row.id === worker.id) as ComposerRow | undefined;
+  const { daemon } = useDaemonStatus();
+  const row = useRow(worker.id) as ComposerRow | undefined;
   const updated = row?.updated;
   // Its asks name the session that answers them [D131].
-  const parent = rows?.find((each) => each.id === (row?.worker?.parent ?? owner))?.title || PARENT;
+  const parent = useRow(row?.worker?.parent ?? owner)?.title || PARENT;
   const source = useMemo(() => {
     let session: Session | null = null;
     const listeners = new Set<() => void>();

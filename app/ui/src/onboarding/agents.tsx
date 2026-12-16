@@ -21,6 +21,8 @@ const RANK: Record<State, number> = { ready: 0, noModel: 1, signIn: 1, running: 
 type SetupAction = "install" | "sign-in" | "update";
 /** Each agent whose run was asked for and hasn't answered yet, with which: one window-wide, so a view drawn again (the sidebar collapsed) or another of the same agent still knows. */
 const startingRuns = store<Readonly<Record<string, SetupAction>>>({});
+/** Each agent whose updater ended well and whose new version is still being checked, window-wide as above. */
+const verifyingRuns = store<Readonly<Record<string, boolean>>>({});
 // Window-wide poll & close dedup so dual-mounted `UpdatesRow` + Settings/Onboarding never fire duplicate 2s polls or closes.
 const pollRefs = new Map<string, { refs: number; timer: number }>();
 const closingRuns = new Set<string>();
@@ -31,6 +33,7 @@ const closingRuns = new Set<string>();
  */
 export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
   const starting = startingRuns.use();
+  const verifying = verifyingRuns.use();
   const [failed, setFailed] = useState<Record<string, string>>({});
 
   // While a run goes its agent is checked again (deduped window-wide); one that ended well goes by itself.
@@ -58,21 +61,24 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
   const endedWell = list?.filter((agent) => agent.setup && !agent.setup.running && agent.setup.code === 0);
   const endedKey = endedWell?.map((agent) => `${agent.name}:${agent.setup!.action}`).join(" ");
   useEffect(() => {
-    for (const agent of endedWell ?? []) void close(agent.name);
+    for (const agent of endedWell ?? []) void close(agent.name, agent.setup!.action === "update");
     // endedKey names exactly what endedWell holds.
   }, [endedKey]);
 
-  // Closed, its line goes at once (the run as it is now, read with no probe), then the agent is checked again.
-  const close = (name: string) => {
+  // Closed, then the agent is checked again, live; `verify`: it counts as verifying until that check is in.
+  const close = (name: string, verify = false) => {
     if (closingRuns.has(name)) return Promise.resolve();
     closingRuns.add(name);
+    if (verify) verifyingRuns.set({ ...verifyingRuns.get(), [name]: true });
     return run(["setup", name, "close"])
       .then(
-        () => Promise.all([checkOne(name, true), checkOne(name)]),
+        () => checkOne(name),
         (cause) => setFailed((all) => ({ ...all, [name]: errorText(cause) })),
       )
       .finally(() => {
         closingRuns.delete(name);
+        const { [name]: _, ...rest } = verifyingRuns.get();
+        verifyingRuns.set(rest);
       });
   };
 
@@ -94,7 +100,7 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
     }
   };
 
-  return { starting, failed, begin, close };
+  return { starting, verifying, failed, begin, close };
 }
 
 /**

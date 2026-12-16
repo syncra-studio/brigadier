@@ -118,7 +118,11 @@ pub(super) fn elements(
             let el = El {
                 role: text(e, "role"),
                 label: text(e, "label"),
-                value: text(e, "value"),
+                // A password field's value never reads back, even with "show password" on.
+                value: match e["role"] == "SecureTextField" {
+                    true => "•".repeat(text(e, "value").chars().count()),
+                    false => text(e, "value"),
+                },
                 id: text(e, "id"),
                 alert: e["alert"] == true,
                 frame,

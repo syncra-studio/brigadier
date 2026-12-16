@@ -15,7 +15,7 @@ mod view;
 pub(super) const HELP: &str = include_str!("spaces.txt");
 
 /// The value flags each verb takes; `--chat` and `--project` may repeat.
-const VALUES: [&str; 11] = [
+const VALUES: [&str; 14] = [
     "--icon",
     "--colour",
     "--intensity",
@@ -27,6 +27,9 @@ const VALUES: [&str; 11] = [
     "--live",
     "--chat",
     "--open",
+    "--head",
+    "--failed",
+    "--unresolved",
 ];
 
 /// The words and flags given, past `spaces`.
@@ -65,6 +68,8 @@ fn parse(args: &[String]) -> Result<Args<'_>, Value> {
                     .ok_or_else(|| refuse("--fold needs a project and on or off."))?;
                 out.values.push(("--fold-on", on));
             }
+        } else if a == "--conflicts" {
+            out.values.push((a, ""));
         } else if a == "--json" {
         } else if a.starts_with("--") {
             return Err(refuse(&format!(
@@ -237,6 +242,17 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
             let id = word(2, "folder")?;
             call(&["folder", "delete", id]);
             format!("Deleted folder {id}; its chats and folders went up a level.")
+        }
+        (_, Some("pulls")) => {
+            let id = word(2, "space or folder")?;
+            let mut w = vec!["folder", "pulls"];
+            w.extend(&a.words[2..]);
+            for &(flag, value) in &a.values {
+                w.push(flag);
+                w.extend((flag != "--conflicts").then_some(value));
+            }
+            call(&w);
+            format!("Changed the pull requests {id} lists.")
         }
         (_, Some(put @ ("put" | "remove"))) => {
             let mut w = vec!["folder", "put"];

@@ -68,15 +68,19 @@ declare global {
       /** Opens a web link (http or https) in the browser, with no click needed. */
       openLink(url: string): void;
       /** Device windows (device/views.ts): keeps these open, the rest closed. */
-      deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; session?: string }[]): void;
+      deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]): void;
       /** A device window closed by its own button, or moved or resized; `session` is the layout it's in. */
-      onDeviceWindow(listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }) => void): () => void;
+      onDeviceWindow(listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => void): () => void;
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
       /** From a device's window: the main window comes forward and gets `command` as a menu's. */
       toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
+      /** A device window's own fit: Stay on top, its phone's shape (the window's less `extra`), a PiP's size, presses going through. */
+      deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean }): void;
+      /** Opens a simulator in Device Hub, behind the app. */
+      openDeviceHub?(device: string): void;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
       screens?: {
         /** The port the helpers hand screens to, and the devices whose screen the app already holds; why not, if none. */

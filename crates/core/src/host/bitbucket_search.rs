@@ -1,6 +1,6 @@
 //! Bitbucket Cloud PR search, workspace users, PR stack, default branch, and `.gitattributes` [D1030].
 
-use super::bitbucket::{bb_login, bb_state, bb_view_state};
+use super::bitbucket::{bb_login, bb_review_decision, bb_state, bb_view_state};
 use super::bitbucket_auth::{BbAccount, BbAuth, api_json, api_raw, credential, no_bb};
 use super::query::{self, RepoFilter, Role, State};
 use super::view::{kept_view, parse_gitattributes};
@@ -29,6 +29,8 @@ fn search_node(bb: &Value) -> Value {
         "baseRefName": bb["destination"]["branch"]["name"],
         "createdAt": bb["created_on"],
         "updatedAt": bb["updated_on"],
+        "mergedAt": (state == "MERGED").then(|| bb["updated_on"].clone()),
+        "reviewDecision": bb_review_decision(bb),
         "additions": null,
         "deletions": null,
         "author": {"login": author},

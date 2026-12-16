@@ -126,6 +126,11 @@ fn words(notice: &str) -> String {
     if verification(notice) {
         return "Google needs you to verify this account. Sign in to Antigravity again.".into();
     }
+    // agy 1.5.31's limit on all of a conversation's media in one request; 1.5.32 turns the
+    // older ones into text references by itself.
+    if notice.contains("inline media budget") {
+        return "This conversation holds more images or video than Antigravity sends in one request (24 MB). Antigravity CLI 1.5.32 and newer drop the older ones by themselves: update with `agy update`.".into();
+    }
     let bare = notice.strip_prefix(WARN).unwrap_or(notice).trim();
     let Some((_, rest)) = bare.split_once(", Message: ") else {
         return bare.into();

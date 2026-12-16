@@ -3,6 +3,7 @@
 use super::Words;
 use crate::sim::holder;
 use crate::sim::simctl::{self, Device};
+use serde_json::Value;
 use std::path::Path;
 
 fn names(all: &[&Device]) -> String {
@@ -21,6 +22,7 @@ pub(super) fn device(
     chat: &str,
     w: &Words,
     all: &[Device],
+    rows: &[Value],
 ) -> Result<Device, String> {
     if simctl::NO_IOS && w.verb == "boot" && w.rest.first() == Some(&"ios") {
         return Err(simctl::INTEL.into());
@@ -54,11 +56,8 @@ pub(super) fn device(
         });
     }
     let held = |x: &&Device| holder::holder(&x.udid).as_deref() == Some(me);
-    let leased = |x: &&Device| holder::active_lease(data, &x.udid).as_deref() == Some(chat);
-    let is_free = |x: &&Device| {
-        holder::holder(&x.udid).is_none_or(|h| h == me)
-            && holder::active_lease(data, &x.udid).is_none_or(|c| c == chat)
-    };
+    let leased = |x: &&Device| holder::chat_lease(data, &x.udid).as_deref() == Some(chat);
+    let is_free = |x: &&Device| free(data, me, chat, x);
     // `boot android` or `boot ios`; else an iPhone (an iPad where there's none), else an emulator.
     let kind = w.rest.first().copied().unwrap_or("");
     let phones = all
@@ -95,18 +94,20 @@ pub(super) fn device(
     if let (None, true) = (mine, boot) {
         let up = free.iter().copied().find(fits);
         let down = all.iter().filter(fits).find(|x| !x.booted && is_free(x));
+        let taken: Vec<String> = (all.iter().filter(fits))
+            .filter_map(|x| Some(format!("\"{}\" by {}", x.name, holder_of(data, rows, me, chat, x)?)))
+            .collect();
         return up.or(down).cloned().ok_or(format!(
-            "No free {} to boot: name one with --device (brigadier sim list), or make one with brigadier sim create {}.",
+            "Not sent: no {} is free. In use: {}. Wait for that session, or ask the owner.",
             match kind {
                 "android" => "Android emulator",
                 "ios" => "iPhone simulator",
                 _ if simctl::NO_IOS => "Android emulator",
                 _ => "simulator or emulator",
             },
-            if kind == "android" || simctl::NO_IOS {
-                "android"
-            } else {
-                "ios"
+            match taken.is_empty() {
+                true => "none".to_string(),
+                false => taken.join(", "),
             }
         ));
     }
@@ -119,4 +120,34 @@ pub(super) fn device(
             names(&free)
         )),
     }
+}
+
+/// Whether `x` is free to `me` in `chat`: no other agent drives it, no other working chat holds it.
+fn free(data: &Path, me: &str, chat: &str, x: &Device) -> bool {
+    holder::holder(&x.udid).is_none_or(|h| h == me)
+        && holder::active_lease(data, &x.udid).is_none_or(|c| c == chat)
+}
+
+/// Who keeps `x` from `me`, in words, if anyone.
+fn holder_of(data: &Path, rows: &[Value], me: &str, chat: &str, x: &Device) -> Option<String> {
+    let other = (holder::holder(&x.udid).filter(|h| h != me))
+        .or_else(|| holder::active_lease(data, &x.udid).filter(|c| c != chat))?;
+    Some(super::place::who(data, rows, me, chat, &other))
+}
+
+/// A device of `d`'s platform free to `me`, up ones first: what to offer when `d` is taken.
+pub(super) fn other_free(
+    data: &Path,
+    me: &str,
+    chat: &str,
+    d: &Device,
+    all: &[Device],
+) -> Option<String> {
+    let kin = |x: &&Device| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x);
+    let up = all.iter().filter(kin).find(|x| x.booted);
+    let any = up.or_else(|| all.iter().find(kin))?;
+    Some(format!(
+        "{} is free: brigadier sim boot --device \"{}\".",
+        any.name, any.udid
+    ))
 }

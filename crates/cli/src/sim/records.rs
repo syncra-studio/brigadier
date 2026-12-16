@@ -88,15 +88,6 @@ pub(super) fn booted(data: &Path, device: &str) {
     add(data, &dir(data).join("booted"), device);
 }
 
-/// A device Brigadier boots or a session attaches is tracked, and shut down once no live session
-/// uses it or on quit; an untouched external one is left alone.
-pub(super) fn adopt(data: &Path, session: &str, device: &str) {
-    booted(data, device);
-    if !session.is_empty() {
-        used(data, session, device);
-    }
-}
-
 /// Every device this feature booted, which Remove and the app's quit stop.
 pub(super) fn all_booted(data: &Path) -> Vec<String> {
     lines(&dir(data).join("booted"))

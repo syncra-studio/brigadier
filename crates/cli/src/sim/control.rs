@@ -48,6 +48,17 @@ pub fn control(data: &Path, req: &Value) -> Value {
     if !d.booted {
         if what == "shutdown" {
             stop_for_shutdown(&d.udid);
+            // One still starting is up enough to stop.
+            let done = match d.booting {
+                true if d.android() => emulator::end_starting(&d.udid),
+                true => simctl::shutdown(&d.udid),
+                false => return json!({"ok": true}),
+            };
+            if let Err(e) = done {
+                return json!({"ok": false, "error": e});
+            }
+            super::records::unbooted(data, &d.udid);
+            super::holder::clear_device(&d.udid);
             return json!({"ok": true});
         }
         // If a device went off while recording, still finalize and clean up its recording slot.
@@ -355,6 +366,16 @@ fn droid(
     }
 }
 
+/// A simulator this boot started has Face ID or Touch ID enrolled, so passkeys work: once it has
+/// settled, as BiometricKit clears what's sent while it starts.
+pub(super) fn enroll(data: &Path, d: &simctl::Device) {
+    if !d.booted
+        && let Err(e) = ios::enroll(data, &d.udid)
+    {
+        eprintln!("brigadier: {} has no Face ID enrolled: {e}", d.name);
+    }
+}
+
 /// Boots `device` (optionally attaching its soft lease to `session`), answered once it's up.
 pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let busy = super::holder::one_at_a_time(device);
@@ -369,13 +390,26 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
         super::holder::try_lease(data, session, device);
     }
     let _booting = Booting::start(device);
-    // Booted here or adopted already up: tracked till no live session uses it.
-    super::records::adopt(data, session, &d.udid);
+    // Started here: Brigadier's to shut down. One already up is the owner's and stays up.
+    let mine = !d.booted && !d.booting;
+    if mine {
+        super::records::booted(data, &d.udid);
+    }
+    if !session.is_empty() {
+        super::records::used(data, session, &d.udid);
+    }
     // The helper can stream once bootstatus finishes. Agent commands settle before they run.
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(&d.udid),
+        false => simctl::up(data, &d.udid, mine).inspect(|_| {
+            simctl::sync_clipboard(&d.udid);
+            let (data, d) = (data.to_path_buf(), d.clone());
+            std::thread::spawn(move || {
+                let _ = simctl::settle(&d.udid);
+                enroll(&data, &d);
+            });
+        }),
     };
     match done {
         Ok(()) => json!({"ok": true}),

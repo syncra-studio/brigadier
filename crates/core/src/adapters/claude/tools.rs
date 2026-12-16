@@ -90,6 +90,13 @@ pub fn streamed(v: &Value) -> Vec<Event> {
         // Any block's start ends what a cut turn left at its index.
         ("content_block_start", _) => {
             calls.remove(&at);
+            // Its thinking may come whole at the block's end, minutes later, with nothing between.
+            if matches!(
+                block["type"].as_str(),
+                Some("thinking" | "redacted_thinking")
+            ) {
+                return vec![Event::Thinking];
+            }
             if block["type"] != "tool_use" || !early(s(block, &["name"])) {
                 return vec![];
             }

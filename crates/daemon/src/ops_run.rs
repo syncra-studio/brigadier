@@ -1,29 +1,37 @@
 //! Dispatches daemon `"run"` commands while coordinating `Store` thread locks and active
 //! `git::Watch` handles across parent+worker families and multi-ID archive/delete batches.
 
-use super::Shared;
 use super::git;
 use super::lists::publish;
 use super::store::Store;
+use super::{Shared, lock};
 use brigadier_core::{check_id, session_dir};
 use serde_json::{Value, json};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 
-/// Bounded worker pool for `"run"`, `"git"`, `"mention"`, `"paths"`, and `"search"` so bursts
-/// never spawn hundreds of OS threads.
-pub(super) fn run_op(job: impl FnOnce() + Send + 'static) {
-    type Job = Box<dyn FnOnce() + Send>;
-    static POOL: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
-    let tx = POOL.get_or_init(|| {
+type Job = Box<dyn FnOnce() + Send>;
+
+/// A job, given the request's `re` and where its reply goes.
+pub(super) trait Reply: FnOnce(Value, &Sender<String>) + Send + 'static {}
+impl<T: FnOnce(Value, &Sender<String>) + Send + 'static> Reply for T {}
+
+/// Bounded worker threads, so bursts never spawn hundreds of OS threads. A job sends its own reply;
+/// one that panics is answered for, and its thread takes the next.
+struct Pool(Sender<Job>);
+
+impl Pool {
+    fn new(threads: usize) -> Self {
         let (tx, rx) = mpsc::channel::<Job>();
         let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..24 {
+        for _ in 0..threads {
             let rx = rx.clone();
             thread::spawn(move || {
                 loop {
-                    let job = rx.lock().unwrap().recv();
+                    let job = lock(&rx).recv();
                     match job {
                         Ok(job) => job(),
                         Err(_) => break,
@@ -31,9 +39,40 @@ pub(super) fn run_op(job: impl FnOnce() + Send + 'static) {
                 }
             });
         }
-        tx
-    });
-    let _ = tx.send(Box::new(job));
+        Self(tx)
+    }
+
+    fn run(&self, re: Value, out: &Sender<String>, job: impl Reply) {
+        let out = out.clone();
+        let _ = self.0.send(Box::new(move || {
+            if catch_unwind(AssertUnwindSafe(|| job(re.clone(), &out))).is_err() {
+                let failed = json!({"re": re, "ok": false, "error": "internal error"});
+                let _ = out.send(failed.to_string());
+            }
+        }));
+    }
+}
+
+/// What the user waits on in a chat: never behind a search, a git read or a delete.
+const URGENT: [&str; 23] = [
+    "stop", "send", "answer", "start", "recover", "queue", "level", "seen", "draft", "rename",
+    "pin", "snooze", "place", "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips",
+    "note", "remote",
+];
+
+/// Runs the job of the `"run"` command `cmd`: an urgent one on its own threads.
+pub(super) fn run_command(cmd: &str, re: Value, out: &Sender<String>, job: impl Reply) {
+    static POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(16));
+    match URGENT.contains(&cmd) {
+        true => POOL.run(re, out, job),
+        false => run_op(re, out, job),
+    }
+}
+
+/// Runs any other op's job, answering `re` on `out`.
+pub(super) fn run_op(re: Value, out: &Sender<String>, job: impl Reply) {
+    static POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(24));
+    POOL.run(re, out, job);
 }
 
 /// Collects every non-flag session id argument plus its worker family so `Store` releases all
@@ -92,7 +131,7 @@ pub(super) fn execute(
         }
         // Test screen access reads who holds the computer from the rows [C91].
         Some("computer") if args.get(1).is_some_and(|a| a == "test") => {
-            let rows = || state.lock().unwrap().rows.values().cloned().collect();
+            let rows = || lock(state).rows.values().cloned().collect();
             brigadier::computer::test(data, args, &rows)
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
@@ -102,7 +141,7 @@ pub(super) fn execute(
     };
     // A project's, a space's or a folder's change goes out before its reply, so the app's pending
     // row can leave as the reply lands [D30]. Before the first pass, that pass sends it.
-    let ready = state.lock().unwrap().ready;
+    let ready = lock(state).ready;
     if ready
         && args
             .first()

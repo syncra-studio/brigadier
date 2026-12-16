@@ -1,9 +1,10 @@
 //! What an agent's browser call asks of the page, and the user's yes first where it needs one, on
 //! one "Go ahead in the browser?" card [D503, D518, D533]: Ask asks before every click and typing,
 //! a script and leaving a tab the user gave; Ask and Auto before an action that pays, sends,
-//! deletes, signs in or fills a card, a code or beside a password; Full runs them all [D70, D71].
-//! On a page of the agent's own
-//! preview nothing asks. Password fields stay closed at every level (the page's script).
+//! deletes, signs in or fills a card, a code or beside a password [D70, D71]. The app lets sign-ins,
+//! passwords and codes through at Auto and Full, and everything else at Full but paying and cards,
+//! which always ask. On a page of the agent's own preview nothing asks. Password fields take typing
+//! only at Auto and Full, and never show their value (the page's script).
 
 use super::cards::{self, CARDS, Card, Key};
 use super::keys::{key_of, keys, shown_script, web_address};

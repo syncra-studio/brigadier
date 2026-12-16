@@ -3,13 +3,14 @@
 //! being deleted [D35]. Watches and peeks get a copy to follow, which never saves; the threads
 //! last viewed stay in memory, so going back folds only what's new.
 
+use super::lock;
 use brigadier_core::thread::Saved;
 use brigadier_core::{session, session_dir};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 /// How many threads stay in memory, by when they were last viewed.
 const RECENT: usize = 24;
@@ -17,6 +18,20 @@ const RECENT: usize = 24;
 const WARM_TAIL: usize = 2000;
 
 type Entry = Arc<Mutex<Option<Saved>>>;
+
+/// One a panic left half folded goes from memory: it loads again from disk.
+fn emptied<'a>(
+    entry: &Entry,
+    mut held: MutexGuard<'a, Option<Saved>>,
+) -> MutexGuard<'a, Option<Saved>> {
+    entry.clear_poison();
+    *held = None;
+    held
+}
+
+fn held(entry: &Entry) -> MutexGuard<'_, Option<Saved>> {
+    (entry.lock()).unwrap_or_else(|e| emptied(entry, e.into_inner()))
+}
 
 #[derive(Default)]
 pub(super) struct Store {
@@ -26,14 +41,14 @@ pub(super) struct Store {
 
 impl Store {
     fn entry(&self, id: &str) -> Entry {
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = lock(&self.entries);
         entries.entry(id.into()).or_default().clone()
     }
 
     /// The session's thread, folded to the log's end as a copy to follow without blocking on fsync.
     pub(super) fn copy(&self, data: &Path, id: &str) -> io::Result<Saved> {
         let entry = self.entry(id);
-        let mut held = entry.lock().unwrap();
+        let mut held = held(&entry);
         let copy = advance(&mut held, &session_dir(data, id), false)?.clone();
         drop(held);
         self.viewed(id);
@@ -45,7 +60,7 @@ impl Store {
     /// archive cut short or run without the daemon too).
     pub(super) fn catch_up(&self, data: &Path, id: &str) {
         let entry = self.entry(id);
-        let mut held = entry.lock().unwrap();
+        let mut held = held(&entry);
         let dir = session_dir(data, id);
         if archived(&dir) {
             *held = None;
@@ -55,7 +70,7 @@ impl Store {
         if let Err(e) = advance(&mut held, &dir, true) {
             eprintln!("brigadierd: thread {id}: {e}");
         }
-        if !self.recent.lock().unwrap().iter().any(|r| r == id) {
+        if !lock(&self.recent).iter().any(|r| r == id) {
             *held = None;
         }
     }
@@ -63,7 +78,7 @@ impl Store {
     /// A saved row couldn't be read: what was saved goes, and the next open folds from the log.
     pub(super) fn invalidate(&self, data: &Path, id: &str) {
         let entry = self.entry(id);
-        let mut held = entry.lock().unwrap();
+        let mut held = held(&entry);
         *held = None;
         Saved::fresh(&session_dir(data, id));
     }
@@ -81,7 +96,7 @@ impl Store {
             .iter()
             .map(|id| (id.clone(), self.entry(id)))
             .collect();
-        let mut guards: Vec<_> = entries.iter().map(|(_, e)| e.lock().unwrap()).collect();
+        let mut guards: Vec<_> = entries.iter().map(|(_, e)| held(e)).collect();
         for held in &mut guards {
             **held = None;
         }
@@ -95,8 +110,8 @@ impl Store {
 
     /// Removes `id` from both `entries` and `recent` once deleted (zero RAM leak).
     pub(super) fn evict(&self, id: &str) {
-        self.recent.lock().unwrap().retain(|r| r != id);
-        let mut entries = self.entries.lock().unwrap();
+        lock(&self.recent).retain(|r| r != id);
+        let mut entries = lock(&self.entries);
         // Only remove from the map if no other thread holds a strong reference to the mutex.
         if entries.get(id).is_some_and(|e| Arc::strong_count(e) == 1) {
             entries.remove(id);
@@ -126,16 +141,18 @@ impl Store {
     }
 
     fn viewed(&self, id: &str) {
-        let mut recent = self.recent.lock().unwrap();
+        let mut recent = lock(&self.recent);
         recent.retain(|r| r != id);
         recent.push_front(id.into());
         while recent.len() > RECENT {
             let old = recent.pop_back().unwrap();
             // One in use is let go by its next catch-up instead.
-            if let Some(entry) = self.entries.lock().unwrap().get(&old)
-                && let Ok(mut held) = entry.try_lock()
-            {
-                *held = None;
+            if let Some(entry) = lock(&self.entries).get(&old) {
+                match entry.try_lock() {
+                    Ok(mut held) => *held = None,
+                    Err(TryLockError::Poisoned(e)) => drop(emptied(entry, e.into_inner())),
+                    Err(TryLockError::WouldBlock) => {}
+                }
             }
         }
     }

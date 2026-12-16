@@ -293,6 +293,19 @@ pub(super) fn merge(pr: &Pr, at: &str, number: u64, method: &str, head: &str) ->
     .map(drop)
 }
 
+pub(super) fn update_branch(pr: &Pr, at: &str, number: u64, head: Option<&str>) -> io::Result<()> {
+    let (repo, gh) = on(pr, at)?;
+    let path = format!("repos/{}/pulls/{number}/update-branch", repo.path);
+    let expected = head.map(|h| format!("expected_head_sha={h}"));
+    let mut args = vec!["-X", "PUT", &path];
+    if let Some(expected) = &expected {
+        args.extend(["-f", expected]);
+    }
+    super::gh_api::write(&gh, &repo, &args)
+        .map(drop)
+        .map_err(io::Error::other)
+}
+
 pub(super) fn automerge(pr: &Pr, at: &str, number: u64, method: Option<&str>) -> io::Result<()> {
     match method {
         Some(method) => gh_pr(

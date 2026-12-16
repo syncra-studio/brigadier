@@ -192,7 +192,7 @@ type Shown = Extract<Line, { type: "item" | "group" }>;
 
 /**
  * What it does right now as the thread's last line, when its last row doesn't say it: the turn's latest run (its live
- * step or its own Thinking line), a running or waiting step, thinking, or a reply begun, does.
+ * step or its own Thinking line), a running or waiting step, or thinking, does.
  */
 function thinking(rows: readonly Shown[]): boolean {
   // A reply not yet begun draws nothing: the row above it says what it does.
@@ -200,8 +200,7 @@ function thinking(rows: readonly Shown[]): boolean {
   if (last?.type === "group") return !last.item.run;
   const item = last?.item;
   if ((item?.kind === "tool" || item?.kind === "fileChange" || item?.kind === "childAgent") && (item.progress === "running" || item.progress === "pending")) return false;
-  if (item?.kind === "reasoning" && item.streaming) return false;
-  return !(item?.kind === "message" && item.streaming);
+  return !(item?.kind === "reasoning" && item.streaming);
 }
 
 /**

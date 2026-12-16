@@ -282,6 +282,7 @@ impl Fold {
                 | "resolved"
                 | "reasoning"
                 | "reasoning_delta"
+                | "thinking"
                 | "output_delta"
                 | "compaction"
                 | "retrying"

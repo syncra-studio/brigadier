@@ -1,5 +1,6 @@
 //! Following one session's thread: its snapshot, then what changed, until the client moves on.
 
+use super::lock;
 use super::store::Store;
 use brigadier_core::fold;
 use brigadier_core::mockup::marked;
@@ -103,10 +104,10 @@ pub(super) fn watch(
         tries += 1;
     };
     let shared = Arc::new(Mutex::new(saved));
-    let thread = shared.lock().unwrap();
+    let thread = lock(&shared);
     // Shown before the snapshot goes, so its older pages can be asked for at once.
     if let Some(mine) = mine {
-        let mut shown = shown.lock().unwrap();
+        let mut shown = lock(shown);
         if watching.load(Ordering::SeqCst) == mine {
             *shown = Some((id.to_string(), shared.clone()));
         }
@@ -142,7 +143,7 @@ pub(super) fn watch(
         if watching.load(Ordering::SeqCst) != mine {
             return;
         }
-        let mut saved = shared.lock().unwrap();
+        let mut saved = lock(&shared);
         // Deleted: say so.
         if !dir.join("session.json").exists() {
             let _ = out.send(tag(json!({"error": "not_found"})));

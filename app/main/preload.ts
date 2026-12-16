@@ -17,6 +17,8 @@ ipcRenderer.on("menu", (_event, command) => {
 ipcRenderer.on("full-screen", (_event, on: boolean) => document.documentElement.toggleAttribute("data-fullscreen", on));
 
 // The platform main draws the window for, which a dev flag can stand in for (main.ts).
+/** A device window's own fit (device-windows.ts). */
+type DeviceWindowSet = { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean };
 const platform = process.argv.find((arg) => arg.startsWith("--brigadier-platform="))?.split("=")[1] ?? process.platform;
 
 contextBridge.exposeInMainWorld("brigadier", {
@@ -55,9 +57,9 @@ contextBridge.exposeInMainWorld("brigadier", {
   ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
   // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
-  deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string }[]) => ipcRenderer.send("device-windows", list),
-  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }) => void) => {
-    const heard = (_event: unknown, what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }) => listener(what, device, session, bounds);
+  deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]) => ipcRenderer.send("device-windows", list),
+  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => void) => {
+    const heard = (_event: unknown, what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => listener(what, device, session, bounds, pip);
     ipcRenderer.on("device-window", heard);
     return () => void ipcRenderer.off("device-window", heard);
   },
@@ -66,6 +68,9 @@ contextBridge.exposeInMainWorld("brigadier", {
   // A device's window asks something of the app (main.ts's toMain).
   toMain: (command: string, args?: string[]) => ipcRenderer.send("to-main", command, args),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
+  // A device window's own fit: Stay on top, its phone's shape, a PiP's size, and whether a press there goes through.
+  deviceWindowSet: (set: DeviceWindowSet) => ipcRenderer.send("device-window-set", set),
+  openDeviceHub: (device: string) => ipcRenderer.send("open-device-hub", device),
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
   screens: {
     service: (): Promise<{ service: string; ready: string[] } | { error: string }> => ipcRenderer.invoke("screens-service"),

@@ -103,6 +103,11 @@ fn running_checked() -> Option<Vec<(String, String)>> {
     )
 }
 
+/// Whether Android on `serial` has finished starting: adb lists an emulator long before.
+pub(super) fn boot_done(serial: &str) -> bool {
+    shell(serial, &["getprop", "sys.boot_completed"], 10).is_ok_and(|b| b.trim() == "1")
+}
+
 /// The console requires a credential from the emulator's launch HOME. The guest knows its AVD too.
 pub(super) fn avd_name(serial: &str) -> Option<String> {
     let name = |output: String| {
@@ -130,6 +135,32 @@ pub(super) fn ini(text: &str, key: &str) -> Option<String> {
 /// else `<name>.avd` beside it.
 pub(super) fn avd_dir(home: &Path, name: &str, avd: &str) -> PathBuf {
     ini(avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from)
+}
+
+/// The live emulator holding AVD folder `at`, read as Android Studio does: the lock file it writes
+/// while it runs, a folder holding `pid` on Windows. Seen from its start, before adb lists it.
+pub(super) fn lock_pid(at: &Path) -> Option<i32> {
+    ["hardware-qemu.ini.lock", "userdata-qemu.img.lock"]
+        .iter()
+        .find_map(|f| {
+            let p = at.join(f);
+            let p = if p.is_dir() { p.join("pid") } else { p };
+            let text = fs::read_to_string(&p).ok()?;
+            let pid = (text.split(|c: char| !c.is_ascii_digit())).find(|n| !n.is_empty())?;
+            let pid = pid.parse().ok()?;
+            // Started before it wrote the lock: one a crash left names a pid since reused.
+            let wrote = fs::metadata(&p).ok()?.modified().ok()?;
+            let wrote = wrote.duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64;
+            let p = brigadier_frames::procs::info(pid)?;
+            (!p.zombie && brigadier_frames::procs::wall_us(p.start_us) <= wrote).then_some(pid)
+        })
+}
+
+/// AVD `avd`'s own folder.
+pub(super) fn avd_folder(avd: &str) -> Option<PathBuf> {
+    let home = avd_home()?;
+    let text = fs::read_to_string(home.join(format!("{avd}.ini"))).ok()?;
+    Some(avd_dir(&home, avd, &text))
 }
 
 /// The AVDs, each with its serial while it runs.
@@ -167,12 +198,13 @@ pub(super) fn devices_checked() -> (Vec<Device>, bool) {
                         .map(String::from)
                 });
             let serial = up.iter().find(|(_, n)| *n == name).map(|(s, _)| s.clone());
+            let booted = serial.as_deref().is_some_and(boot_done);
             Some(Device {
                 name: ini(&config, "avd.ini.displayname").unwrap_or(name.replace('_', " ")),
                 udid: name,
                 os: format!("Android {}", level.unwrap_or("?".into())),
-                booted: serial.is_some(),
-                booting: false,
+                booted,
+                booting: !booted && (serial.is_some() || lock_pid(&at).is_some()),
                 serial,
             })
         })
