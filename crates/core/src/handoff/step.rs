@@ -82,3 +82,15 @@ pub(super) fn next(
         _ => "The last message wasn't worked on yet. Do it now.".into(),
     }
 }
+
+/// A fresh conversation that couldn't go on in its very first turn, as the one before it:
+/// another would only end the same, so it stops here, once, with its reason.
+pub(super) fn again(why: &str, last: &Value) -> std::io::Result<()> {
+    if why != "unresumable" || last["switch"]["why"] != "unresumable" {
+        return Ok(());
+    }
+    let said = last["reason"].as_str().unwrap_or("").trim_end_matches('.');
+    Err(std::io::Error::other(format!(
+        "the new conversation stopped the same way at once ({said}), so no other was started. Send a message without what caused it to go on."
+    )))
+}
