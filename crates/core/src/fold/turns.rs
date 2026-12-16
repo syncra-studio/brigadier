@@ -455,6 +455,13 @@ impl Fold {
         }
     }
 
+    /// The app's quit stopped the turn that ended last: it offers Resume when the app opens again.
+    pub(super) fn quit(&mut self) {
+        if let Some(l) = self.last.as_mut().filter(|_| self.turn.is_none()) {
+            l["quit"] = true.into();
+        }
+    }
+
     pub(super) fn close_all(&mut self, outcome: &str, reason: Value, ts: u64) {
         while self.turn.is_some() {
             self.close(outcome, reason.clone(), ts);

@@ -25,7 +25,7 @@ pub use rewind::Boundary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use status::{
-    Owner, RECONNECTS, held, host_died, mark, notice, open_card, quiet, reconnect, resumable,
+    Owner, RECONNECTS, held, host_died, mark, notice, open_card, quiet, quit, reconnect, resumable,
     status, switchable, woke, works,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -438,6 +438,7 @@ impl Fold {
             "unknown" | "unknown_frame" => self.unknown += 1,
             "note" => match item["event"].as_str() {
                 Some("interrupted") => self.close_all("interrupted", item["reason"].clone(), ts),
+                Some("quit") => self.quit(),
                 Some("rebirth_cut") => {
                     (self.cut, self.switched) = (Some(str_of("turn")), item["switch"] == true)
                 }

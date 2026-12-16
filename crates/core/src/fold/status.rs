@@ -48,6 +48,11 @@ pub fn resumable(fold: &Fold, state: &str) -> bool {
         })
 }
 
+/// The last turn was stopped by the app's quit, and Resume carries it on.
+pub fn quit(fold: &Fold, state: &str) -> bool {
+    resumable(fold, state) && fold.last.as_ref().is_some_and(|l| l["quit"] == true)
+}
+
 impl Fold {
     /// Where a turn's agent's own safety check gave no verdict [D455]: "ask" while that turn runs
     /// on Auto, so its next try asks the user; "back" once it ended, however it ended, to the
@@ -181,6 +186,8 @@ pub fn mark(
         }
         "failed" | "interrupted" | "undelivered" | "uncertain" | "unresumable" | "limited"
         | "out_of_credits" | "stalled" | "unresponsive" => Some("amber"),
+        // The app's quit stopped it: amber, in Needs you, till Resume or the next message.
+        "stopped" if quit(fold, state) => Some("amber"),
         // The user's own stop: nothing to tell them, as in the old app.
         "stopped" => None,
         _ if fold.finished > seen => Some("unread"),

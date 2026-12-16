@@ -136,6 +136,9 @@ pub(in crate::workers) fn write_as(
     let word = match how {
         "finished" => "finished",
         "stopped" if l.last["by"] == "user" => "was ended by the user",
+        "stopped" if l.last["by"] == "quit" => &format!(
+            "was ended when Brigadier quit. `brigadier start --retry {wid} \"Brigadier quit while it worked\"` starts it again"
+        ),
         // A parent's Stop reaches the turn as "user" too: only its link tells them apart.
         "stopped" if l.last["by"] != "agent" && of.by.as_deref() == Some("user") => {
             "was stopped by the user"
@@ -417,7 +420,7 @@ pub(in crate::workers) fn write_as(
         }
         .into(),
         // One its parent ended is news the parent has: it too waits for the next input [D303, D328].
-        ended: how == "stopped" && matches!(l.last["by"].as_str(), Some("user" | "agent")),
+        ended: how == "stopped" && matches!(l.last["by"].as_str(), Some("user" | "agent" | "quit")),
         hop: crate::peers::hop_of(data, wid, turn),
         merge,
         going: String::new(),

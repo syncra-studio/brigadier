@@ -275,7 +275,7 @@ pub(crate) fn settle(data: &Path, id: &str) -> io::Result<()> {
         if !core::fold(&spec.dir, true)?.fold.turn.is_none() {
             queue::stop(data, id, "user", None)?;
         }
-        workers::end_all(data, id)?;
+        workers::end_all(data, id, "user")?;
         change(&spec.dir, |o| {
             o.stop = false;
             Ok(())

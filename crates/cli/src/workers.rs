@@ -355,17 +355,17 @@ pub(crate) fn working(data: &Path, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// The user is back mid-night: every worker still at it ends with its session's turn.
-pub(crate) fn end_all(data: &Path, id: &str) -> io::Result<()> {
+/// The user is back mid-night, or the app quits (`by` "quit"): every worker still at it ends with its session's turn.
+pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
     let now = working(data, id);
     let mine: Vec<String> = (records(data, id).into_iter().map(|r| r.wid))
         .filter(|w| now.contains(w) || below(data, w).iter().any(|r| now.contains(&r.wid)))
         .collect();
     for w in &mine {
-        end(data, id, w, "user")?;
+        end(data, id, w, by)?;
     }
     if !mine.is_empty() {
-        ended(data, id, &mine, "user");
+        ended(data, id, &mine, by);
     }
     Ok(())
 }
