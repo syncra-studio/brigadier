@@ -22,7 +22,6 @@ import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
-import { useSections } from "../pull-requests/sections";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
@@ -56,8 +55,6 @@ export function runPinCommand(id: string): boolean {
   return true;
 }
 
-// The Pull requests tile's count: the open PRs waiting on your review, the page's own read.
-const REVIEW = ["is:open user-review-requested:@me"];
 const ADD_SLOT = "add";
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
@@ -93,7 +90,6 @@ const popIn = (el: HTMLElement | null) => void el?.animate([{ opacity: 0, scale:
 function PinTile({
   pin,
   lit,
-  reviews,
   liveIcon,
   lifted,
   hidden,
@@ -102,7 +98,6 @@ function PinTile({
 }: {
   pin: Pin;
   lit: boolean;
-  reviews: number;
   liveIcon: string | null;
   lifted: boolean;
   hidden: boolean;
@@ -123,8 +118,7 @@ function PinTile({
     const info = appPageInfo(pin.page);
     fullLabel = info.label;
     icon = pageIcon(pin.page, PAGE_LOOKS[pin.page].ink);
-    if (pin.page === "pulls") count = reviews;
-    else if (pin.page === "scheduled") count = waiting.length;
+    if (pin.page === "scheduled") count = waiting.length;
   } else if (pin.kind === "web") {
     const host = shownAddress(pin.url, false);
     fullLabel = pin.label && pin.label !== host ? `${pin.label} · ${host}` : host;
@@ -203,7 +197,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   const hash = useHash();
   const devices = useViews();
   const deviceName = useDeviceName(devices.views.active ?? undefined);
-  const reviews = useSections(REVIEW).read?.found[REVIEW[0]!]?.prs.length ?? 0;
   const browserPages = useBrowserPages();
   const homeProject = useHomeDraft().project ?? "";
   const extensions = sheet.use();
@@ -341,7 +334,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           key={pin.id}
           pin={pin}
           lit={isLit(pin)}
-          reviews={reviews}
           liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
           lifted={lift?.id === pin.id}
           hidden={pin === out}
