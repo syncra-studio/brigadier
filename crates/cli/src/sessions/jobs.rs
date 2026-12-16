@@ -217,17 +217,27 @@ pub(crate) fn quit(data: &Path) -> Value {
 }
 
 /// The data folder's daemon, as a newer build replaces it: TERM, then KILL once 2s pass with its
-/// lock held. A packaged app's launchd job has no KeepAlive, so it stays down till the next launch.
+/// lock held. A packaged app's launchd job goes first: it starts a killed daemon again.
 fn stop_daemon(data: &Path) {
     use brigadier_frames::{lock_held, wire};
-    let Ok(stream) = wire::connect_socket(&data.join("daemon.sock")) else {
+    let pid = wire::connect_socket(&data.join("daemon.sock"))
+        .ok()
+        .filter(|stream| wire::same_user(stream).unwrap_or(false))
+        .and_then(|stream| wire::peer_pid(&stream).ok())
+        .filter(|&pid| pid > 0);
+    // Answering or not: one that crashed may be waiting to start again.
+    #[cfg(target_os = "macos")]
+    {
+        // The daemon's `install::label`, never read from the plist: a copied data folder holds another's.
+        let job = owner::unit(data).replacen("brigadier-", "ai.brigadier.daemon.", 1);
+        let job = format!("gui/{}/{job}", unsafe { libc::geteuid() });
+        let _ = std::process::Command::new("/bin/launchctl")
+            .args(["bootout", &job])
+            .output();
+    }
+    let Some(pid) = pid else {
         return;
     };
-    let pid = match (wire::same_user(&stream), wire::peer_pid(&stream)) {
-        (Ok(true), Ok(pid)) if pid > 0 => pid,
-        _ => return,
-    };
-    drop(stream);
     let (lock, start) = (
         data.join("daemon.lock"),
         procs::info(pid).map_or(0, |p| p.start_us),

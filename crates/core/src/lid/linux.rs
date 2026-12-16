@@ -91,6 +91,10 @@ impl Lid {
         }
     }
 
+    pub fn shutdown(&mut self, _data: &Path) {
+        self.held = None;
+    }
+
     pub fn shown(&self, _data: &Path) -> Value {
         json!({"held": self.held.is_some(), "warned": null, "slept": null})
     }
