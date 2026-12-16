@@ -1,12 +1,14 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { NavRow } from "../components/nav";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { spacingPx } from "../components/tooltip";
 import { Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { store } from "../onboarding/api";
-import { countIn, fit, fold, glideSoon, settle } from "./motion";
+import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
 import { stepIn } from "./row";
 import { SpaceMark } from "./space-mark";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
@@ -33,6 +35,7 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
     else if (open && tall.current !== null) fit(box.current!, tall.current);
     // One with folders in it leaves their rows to them.
     tall.current = open && !box.current!.querySelector("[data-drawer]") ? (box.current!.firstElementChild as HTMLElement).offsetHeight : null;
+    if (tall.current !== null) place(box.current!);
     glideSoon();
   });
   useLayoutEffect(() => {
@@ -58,18 +61,20 @@ export function Count({ children }: { children: number }) {
   );
 }
 
-/** Both of a live folder's shapes, one over the other: it eases from closed to open. */
-const SHAPE = "col-start-1 row-start-1 transition-all duration-200 motion-reduce:transition-none";
+/** A folder's icon, its closed and open shapes one over the other: opening, its flap tips open and pops; closing, it tucks back. */
+export const FolderShape = ({ open, className }: { open: boolean; className?: string }) => (
+  <span data-open={open || undefined} className={cx("folder-flap shrink-0 text-muted-foreground", className)}>
+    <FolderIcon />
+    <FolderOpen />
+  </span>
+);
 
 /** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
 export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boolean }) {
   const Mark = live.kind === "runs" ? Clock : PullRequestOpen;
   return (
     <span className="relative flex shrink-0 text-muted-foreground">
-      <span className="live-cut grid">
-        <FolderIcon className={cx(SHAPE, open && "scale-90 opacity-0")} />
-        <FolderOpen className={cx(SHAPE, !open && "scale-90 opacity-0")} />
-      </span>
+      <FolderShape open={open} className="live-cut" />
       <span className="absolute -end-0.5 -bottom-0.5 flex">
         <Mark className="size-2.5" />
       </span>
@@ -123,24 +128,61 @@ export function closedIn(key: string) {
   };
 }
 
-/** A folder no one made, there by itself while `shown`: it can't be moved or renamed. Closed, `mark` rolls up what's in it. */
+/** A closed live folder's rows beside it, on resting on it; a click on one closes it. */
+export function LivePeek({ title, anchor, onOpen, children }: { title: string; anchor: RefObject<HTMLDivElement | null>; onOpen: () => void; children: ReactNode }) {
+  return (
+    <PopoverContent anchor={anchor} side="right" align="center" sideOffset={() => spacingPx() * 4} padded={false} aria-label={title} className="flex max-h-96 w-72 flex-col p-1.5">
+      <ul className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto" onClickCapture={onOpen}>
+        {children}
+      </ul>
+    </PopoverContent>
+  );
+}
+
+/** Whether a closed folder peeks: on resting, not after a click closed it till the pointer leaves and comes back. */
+export function usePeek(open: boolean, onToggle: () => void) {
+  const [peek, setPeek] = useState(false);
+  const quiet = useRef(false);
+  return {
+    peek: peek && !open,
+    onOpenChange: (next: boolean, details: { reason: string; cancel: () => void }) => (next && (details.reason !== "trigger-hover" || open || quiet.current) ? details.cancel() : setPeek(next)),
+    onPointerLeave: () => (quiet.current = false),
+    close: () => setPeek(false),
+    toggle: (event: { stopPropagation: () => void }) => {
+      // Not to the popover: a click there would count as opening it and keep hover from ever doing so.
+      event.stopPropagation();
+      quiet.current = open;
+      setPeek(false);
+      onToggle();
+    },
+  };
+}
+
+/** A folder no one made, there by itself while `shown`: it can't be moved or renamed. Closed, `mark` rolls up what's in it, and resting on it peeks. */
 export function AutoFolder({ kind, title, shown, open, onToggle, count, mark, menu, children }: { kind: Live["kind"]; title: string; shown: boolean; open: boolean; onToggle: () => void; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
+  const head = useRef<HTMLDivElement>(null);
+  const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(open, onToggle);
   return (
     <Drawer open={shown}>
       <section aria-label={title} className="flex flex-col pb-2">
-        <ContextMenu>
-          <ContextMenuTrigger render={<div data-flip={`auto:${kind}`} className="group/row" />}>
-            <NavRow aria-expanded={open} onClick={onToggle}>
-              <LiveIcon live={{ kind }} open={open} />
-              <span className="min-w-0 flex-1 truncate">{title}</span>
-              <span className="me-0.5 flex shrink-0 items-center gap-1">
-                <Count>{count}</Count>
-                {!open && mark}
-              </span>
-            </NavRow>
-          </ContextMenuTrigger>
-          <ContextMenuContent>{menu}</ContextMenuContent>
-        </ContextMenu>
+        <Popover open={peek} onOpenChange={onOpenChange}>
+          <ContextMenu>
+            <ContextMenuTrigger render={<PopoverTrigger openOnHover delay={350} nativeButton={false} render={<div ref={head} data-flip={`auto:${kind}`} onPointerLeave={onPointerLeave} className="group/row" />} />}>
+              <NavRow aria-expanded={open} onClick={toggle}>
+                <LiveIcon live={{ kind }} open={open} />
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+                <span className="me-0.5 flex shrink-0 items-center gap-1">
+                  <Count>{count}</Count>
+                  {!open && mark}
+                </span>
+              </NavRow>
+            </ContextMenuTrigger>
+            <ContextMenuContent>{menu}</ContextMenuContent>
+          </ContextMenu>
+          <LivePeek title={title} anchor={head} onOpen={close}>
+            {peek && children}
+          </LivePeek>
+        </Popover>
         <Drawer open={open} under>
           <ul className="flex flex-col gap-px">{children}</ul>
         </Drawer>
