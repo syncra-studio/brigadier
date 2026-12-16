@@ -1434,6 +1434,10 @@
 @utility device-home {
   box-shadow: inset 0 0 0 attr(data-ring px, 1px) var(--color-device-home);
 }
+/* A mockup's live phone area (mockup/tab.tsx), a size container its page scales to. */
+@utility device-pips {
+  container-type: size;
+}
 /* A note's part of its tab beside its side chat (note/chat.tsx), as a share of the width. */
 @utility note-share {
   flex: 0 0 calc(attr(data-share type(<number>), 1) * 100%);
