@@ -419,7 +419,7 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
       if (!change.to) return { words: change.text };
       if (change.reason === "picked") return { words: `Switched to ${to}` };
       if (change.moved) return { words: change.moved, tip: hit };
-      return refused ? { words: `Continued in a new conversation on ${to}`, tip: hit } : change.automatic ? { words: `${hit} · switched automatically to ${to}` } : { words: `Switched to ${to}`, tip: hit };
+      return refused ? { words: `Continued in a new conversation on ${to}`, tip: change.said ? `${hit}. ${change.said}` : hit } : change.automatic ? { words: `${hit} · switched automatically to ${to}` } : { words: `Switched to ${to}`, tip: hit };
     case "failed":
       // An automatic one keeps the limit's words: nothing was clicked that the line could name.
       if (change.automatic) return { status: hit + back, words: to ? `· couldn’t switch to ${to}` : "· couldn’t switch automatically", tip: change.error ?? "" };

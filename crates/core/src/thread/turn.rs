@@ -60,6 +60,7 @@ impl Thread {
             return false;
         };
         self.items[at]["text"] = item["message"].clone();
+        self.items[at]["said"] = item["message"].clone();
         if let Some(resets) = item["resets"].as_u64() {
             self.items[at]["resets"] = resets.into();
             self.reset_at = Some(resets);
