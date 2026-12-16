@@ -79,7 +79,7 @@ type Result =
   | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit; rank?: number }
   | { kind: "command"; id: string; command: Command; at: [number, number][]; rank: number }
   | { kind: "add"; id: string; candidate: Candidate };
-type Group = { value: "Projects" | "Chats" | "Commands" | "Places" | "In messages" | typeof ADD_WORDS.notAdded; items: Result[] };
+type Group = { value: "Projects" | "Recent chats" | "Chats" | "Commands" | "Go to" | "In messages" | typeof ADD_WORDS.notAdded; items: Result[] };
 
 /** A name typed in full, then one it starts, then one that holds its words, as Arc's bar and Raycast rank theirs. */
 const rankOf = (name: string, query: string) => {
@@ -92,13 +92,21 @@ const bestOf = ({ items: [first] }: Group) => (first && "rank" in first && first
 
 const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
 const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
+/** The owner's own chat: not a worker, reviewer or scheduled run; theirs rank above the others when typed. */
+const isOwn = (row: PaletteRow) => !row.worker && !row.schedule;
+const ownFirst = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(!isOwn(a.row)) - Number(!isOwn(b.row));
+
+/** Empty, the commands listed: what's done most, and the chat in front's own. */
+const MAIN = new Set(["new-chat", "next-waiting", "archive", "rename", "new-schedule", "add-project"]);
+const RECENT = 5;
 
 /**
- * Empty: recent sessions, those needing you first, then the commands and main places [D3109]. Typed: projects,
- * commands, places and sessions by name from memory at once, the group with the best match first; sessions by message
- * text come last as Rust answers, so nothing above moves; archived ones last [D196, D197].
+ * Empty: the owner's few recent chats, the pages and the main commands, as Raycast and Linear open theirs; ⇧⌘P (`only`)
+ * every command and place [D3109]. Typed: projects, commands, places and sessions by name from memory at once, the
+ * group with the best match first, the owner's own chats above workers and runs; sessions by message text come last as
+ * Rust answers, so nothing above moves; archived ones last [D196, D197].
  */
-function results(rows: PaletteRow[], projects: Project[], all: Command[], query: string, hits: Hit[] | undefined): Group[] {
+function results(rows: PaletteRow[], projects: Project[], all: Command[], query: string, hits: Hit[] | undefined, only: boolean): Group[] {
   const found = all.flatMap((command) => {
     if (!query.trim()) return command.typed ? [] : [{ kind: "command" as const, id: command.id, command, at: [], rank: 0 }];
     // Its other words find it too, after those found by name; only the title's are marked.
@@ -107,12 +115,21 @@ function results(rows: PaletteRow[], projects: Project[], all: Command[], query:
     return at ? [{ kind: "command" as const, id: command.id, command, at, rank: at.length < words!.length ? 3 : rankOf(command.title, query) }] : [];
   }).toSorted(byRank);
   const commands: Group = { value: "Commands", items: found.filter(({ command }) => !command.place) };
-  const places: Group = { value: "Places", items: found.filter(({ command }) => command.place).slice(0, MAX) };
+  const places: Group = { value: "Go to", items: found.filter(({ command }) => command.place).slice(0, MAX) };
   if (!query.trim()) {
-    const needs = (each: { row: PaletteRow }) => Number(each.row.mark === "needs");
-    const recent = rows.map((row) => ({ kind: "session" as const, id: row.id, row }));
-    const sessions: Group = { value: "Chats", items: recent.toSorted((a, b) => archivedLast(a, b) || needs(b) - needs(a) || byLastSend(a, b)).slice(0, MAX) };
-    return [sessions, commands, places].filter((group) => group.items.length > 0);
+    if (only) return [commands, places].filter((group) => group.items.length > 0);
+    const recent = rows
+      .filter((row) => isOwn(row) && !row.archived && row.state !== "stopped" && !(row as { noteChat?: boolean }).noteChat)
+      .toSorted((a, b) => (b.updated ?? b.sent) - (a.updated ?? a.sent))
+      .slice(0, RECENT)
+      .map((row) => ({ kind: "session" as const, id: row.id, row }));
+    const pages = found.filter(({ command }) => command.place === "Page" || command.id === "settings:general");
+    const main = found.filter(({ command }) => !command.place && MAIN.has(command.id));
+    return [
+      { value: "Recent chats" as const, items: recent },
+      { value: "Go to" as const, items: pages },
+      { value: "Commands" as const, items: main },
+    ].filter((group) => group.items.length > 0);
   }
   const named = projects
     .flatMap((project) => {
@@ -126,7 +143,7 @@ function results(rows: PaletteRow[], projects: Project[], all: Command[], query:
       const at = wordStarts(row.title, query);
       return at ? [{ kind: "session" as const, id: row.id, row, at, rank: rankOf(row.title, query) }] : [];
     })
-    .toSorted((a, b) => archivedLast(a, b) || byRank(a, b) || byLastSend(a, b));
+    .toSorted((a, b) => archivedLast(a, b) || ownFirst(a, b) || byRank(a, b) || byLastSend(a, b));
   const shown = new Set(titled.map((each) => each.id));
   const byId = new Map(rows.map((row) => [row.id, row]));
   const texted = (hits ?? []).flatMap((hit) => {
@@ -139,7 +156,7 @@ function results(rows: PaletteRow[], projects: Project[], all: Command[], query:
     places,
     { value: "Chats", items: titled.slice(0, MAX) },
   ];
-  const texts: Group = { value: "In messages", items: texted.toSorted(archivedLast).slice(0, MAX) };
+  const texts: Group = { value: "In messages", items: texted.toSorted((a, b) => archivedLast(a, b) || ownFirst(a, b)).slice(0, MAX) };
   return [...groups.filter((group) => group.items.length > 0).toSorted((a, b) => bestOf(a) - bestOf(b)), ...(texts.items.length > 0 ? [texts] : [])];
 }
 
@@ -189,7 +206,7 @@ const end = (detail: ReactNode, verb = "Open") => (
   </>
 );
 
-function ResultRow({ result, projects }: { result: Result; projects: Map<string, Project> }) {
+function ResultRow({ result, projects, rows }: { result: Result; projects: Map<string, Project>; rows: Map<string, PaletteRow> }) {
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") {
     const { command, at } = result;
@@ -202,11 +219,13 @@ function ResultRow({ result, projects }: { result: Result; projects: Map<string,
   const { row, at, hit } = result;
   const words = statusWords(row);
   const project = row.project === null ? undefined : projects.get(row.project);
+  // A worker says whose it is: its lead's name.
+  const lead = row.worker && rows.get(row.worker.parent)?.title;
   const detail = (
     <>
       {!!row.archived && <Badge variant="secondary">Archived</Badge>}
       {row.mark && <RowMark mark={row.mark} label={words ?? ""} />}
-      {project?.name}
+      {lead || project?.name}
     </>
   );
   const title = at ? <Marked text={row.title} at={at} /> : row.title;
@@ -253,8 +272,9 @@ function PaletteBody({ rows: every, projects, offline, search, onOpenSession, on
   // Typed, the projects not added yet by that name come last.
   const more = useCandidates(onAdd && !only ? query : "", false).order.slice(0, 5);
   const adds: Group[] = onAdd && !only && query && more.length > 0 ? [{ value: ADD_WORDS.notAdded, items: more.map((candidate) => ({ kind: "add", id: candidate.key, candidate })) }] : [];
-  const groups = rows ? [...results(rows, projects, commands, q, text.hits).filter((group) => !only || group.value === "Commands" || group.value === "Places"), ...adds] : [];
+  const groups = rows ? [...results(rows, projects, commands, q, text.hits, only).filter((group) => !only || group.value === "Commands" || group.value === "Go to"), ...adds] : [];
   const projectOf = new Map(projects.map((project) => [project.id, project]));
+  const rowOf = new Map((every ?? []).map((row) => [row.id, row]));
   const choose = (result: Result) =>
     result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand(result.command) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
   return (
@@ -289,7 +309,7 @@ function PaletteBody({ rows: every, projects, offline, search, onOpenSession, on
                 <Autocomplete.Collection>
                   {(result: Result) => (
                     <Autocomplete.Item key={`${result.kind}:${result.id}`} value={result} onClick={() => choose(result)} className={ROW}>
-                      <ResultRow result={result} projects={projectOf} />
+                      <ResultRow result={result} projects={projectOf} rows={rowOf} />
                     </Autocomplete.Item>
                   )}
                 </Autocomplete.Collection>
