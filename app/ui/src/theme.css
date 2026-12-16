@@ -1329,11 +1329,6 @@
   left: attr(data-left px, 0px);
   top: attr(data-top px, 0px);
 }
-/* An Android model's device art in its own finish (Pixel 10's is blue), shown graphite like the drawn bodies' rim, so
-   no phone's colour competes with the driving project's (owner, 7 Dec). Its side buttons are still read from the art. */
-@utility device-skin {
-  filter: grayscale(1) brightness(0.7);
-}
 @utility device-size {
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
@@ -1439,26 +1434,9 @@
 @utility device-home {
   box-shadow: inset 0 0 0 attr(data-ring px, 1px) var(--color-device-home);
 }
-/* Pictures in picture (device/places.tsx): their area a size container, each at its corner, as wide as asked, never
-   taller than the chat less a 12px gap each end and the 36px bar above the phone, by its phone's own height to width
-   (data-ratio), nor wider than the chat less its gaps, so a short or narrow window can't lose an edge (D75). */
+/* A mockup's live phone area (mockup/tab.tsx), a size container its page scales to. */
 @utility device-pips {
   container-type: size;
-}
-@utility device-pip {
-  left: attr(data-left px, auto);
-  right: attr(data-right px, auto);
-  top: attr(data-top px, auto);
-  bottom: attr(data-bottom px, auto);
-  width: attr(data-width px, auto);
-  max-width: min(calc((100cqh - 60px) / attr(data-ratio type(<number>), 2.111)), calc(100cqw - 24px));
-}
-/* Where a moving PiP would snap (places.tsx), in the window's pixels. */
-@utility device-spot {
-  left: attr(data-left px, 0px);
-  top: attr(data-top px, 0px);
-  width: attr(data-width px, 0px);
-  height: attr(data-height px, 0px);
 }
 /* A note's part of its tab beside its side chat (note/chat.tsx), as a share of the width. */
 @utility note-share {

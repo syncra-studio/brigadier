@@ -199,6 +199,9 @@ export function useDevicePoint(
     plane.addEventListener("wheel", step, { passive: false });
     return () => plane.removeEventListener("wheel", step);
   }, [plane, pointing, cursor, count]);
+  // The picking pill's breadcrumb: what's under the pointer from the one shown outwards, outermost first, the last four.
+  const stack = spot ? layers(spot) : [];
+  const trail = stack.slice(Math.min(depth, stack.length - 1)).reverse().map(({ el }) => el.role).slice(-4);
   const at = (event: { currentTarget: HTMLDivElement; clientX: number; clientY: number }) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: clamp((event.clientX - box.left) / box.width), y: clamp((event.clientY - box.top) / box.height) };
@@ -326,5 +329,5 @@ export function useDevicePoint(
   );
 
   // `chat`: the button stays in the pill while the device isn't live yet, greyed, so the pill keeps its width.
-  return { available, chat: Boolean(owner && owner !== HOME_DRAFT), pointing, overlay, count: visiblePins.length, toggle: () => pointing ? stop() : setEnabled(true), stop };
+  return { available, chat: Boolean(owner && owner !== HOME_DRAFT), pointing, overlay, count: visiblePins.length, trail, toggle: () => pointing ? stop() : setEnabled(true), stop };
 }

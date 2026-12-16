@@ -18,10 +18,10 @@ import { useTwoFingers } from "./fingers";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./tab";
 import { useZoom } from "./zoom";
 import { useBootFrom } from "./add";
-import { askClose } from "./close";
+import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useLease, useShownTimes, useViews, type Where } from "./views";
+import { around, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLease, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -106,7 +106,6 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !leasedElsewhere && !elsewhere);
   const point = useDevicePoint(owner, device?.id, watching && Boolean(shown.current.picture) && place === "panel" && (state.kind === "live" || state.kind === "paused"), canvas, shown, native);
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
-  const driven = useHeld(device?.id);
   const holds = useHolder(device?.id);
   const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds, state.kind === "paused");
   useEffect(() => setTap(undefined), [driving?.session]);
@@ -470,7 +469,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       device={device}
       place={place}
       driving={driving}
-      driven={driven}
+      owner={owner}
       apps={apps.list}
       app={apps.app}
       state={shownState}
@@ -551,8 +550,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         fits,
         move,
         expand: onExpand,
-        // The panel's × closes it; anywhere else, home to the panel (D77).
-        close: () => (place === "panel" ? askClose(device.id, device.name) : toPanel(device.id)),
+        // The picker's Close takes it out of the panel, running on, without asking; anywhere else, home to the panel (D77).
+        close: () => (place === "panel" ? closeDevice(device.id) : toPanel(device.id)),
         app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
