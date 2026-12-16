@@ -15,7 +15,7 @@ import { useFileRead } from "../panel/git";
 import { ago } from "../panel/words";
 import { useDaemonProjects, useRow } from "../daemon";
 import { useNoteRun } from "../note/run";
-import { BrowserPins, BrowserRecents, LocalServers, useBrowserNewTab } from "../browser/new-tab";
+import { BrowserPins, BrowserRecents, LocalServers, NewTabSearch, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
@@ -36,17 +36,24 @@ import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
 
-/** The New tab, under the browser's toolbar: square pins, live local servers, recent sites, and notes [D361, D388, D244, D508]. */
+/**
+ * The New tab, under the browser's toolbar, laid out as the browsers' own: one centred column in the page's upper middle, a
+ * search box, then the pinned sites' shortcuts; below, quieter, what they lack: live local servers, recent sites and notes
+ * [D361, D388, D244, D508].
+ */
 function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
   const { data, pinSite, unpinSite } = useBrowserNewTab(owner, tab, active);
   return (
-    <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 py-8 text-label text-foreground">
-      <div className="mx-auto flex w-full max-w-192 flex-col gap-6">
+    <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 pt-16 pb-10 text-label text-foreground @new-tab:pt-28">
+      <div className="mx-auto flex w-full max-w-140 flex-col gap-6">
+        <NewTabSearch />
         <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-        <LocalServers owner={owner} active={active} onOpen={openUrl} />
-        <BrowserRecents data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-        <NoteList owner={owner} active={active} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
+        <div className="mt-6 flex flex-col gap-6">
+          <LocalServers owner={owner} active={active} onOpen={openUrl} />
+          <BrowserRecents data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
+          <NoteList owner={owner} active={active} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
+        </div>
       </div>
     </div>
   );

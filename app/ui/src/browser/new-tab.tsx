@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { StateDot } from "../components/state-dot";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRow } from "../daemon";
-import { ArrowUpRight, Globe, Pin, Plus, Unpin, X } from "../icons";
+import { ArrowUpRight, Globe, Pin, Plus, Search, Unpin, X } from "../icons";
 import { run } from "../onboarding/api";
 import { ago } from "../panel/words";
 import { HOME, type Tab } from "../shell/tab-store";
@@ -178,7 +178,29 @@ export function LocalServers({ owner, active, onOpen }: { owner: string; active:
   );
 }
 
-/** One square pinned site tile: monogram icon + short label, with hover/context unpin. */
+/**
+ * The page's search box, as Chrome's and Firefox's: it hands off to the toolbar's address field, which is focused when
+ * the tab opens and does the going and searching, so there is one field, one way to read an address, one set of suggestions.
+ */
+export function NewTabSearch() {
+  const toAddress = (from: Element) =>
+    from.closest('[data-pane="browser"]')?.querySelector<HTMLInputElement>('[data-slot="browser-address"] input')?.focus();
+  return (
+    <button
+      type="button"
+      data-slot="new-tab-search"
+      // The address field keeps what's typed in it.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => toAddress(event.currentTarget)}
+      className="flex h-12 w-full cursor-text items-center gap-3 rounded-capsule bg-control px-4 text-start text-sm text-muted-foreground ring-1 ring-glass-stroke ring-inset transition-colors hover:bg-fill focus-visible:focus-ring"
+    >
+      <Search aria-hidden className="size-icon-md shrink-0" />
+      Search or enter a URL
+    </button>
+  );
+}
+
+/** One pinned site's shortcut, as the browsers' new tab draws them: its icon above a short label, with hover/context unpin. */
 function SiteSquare({
   site,
   onOpen,
@@ -195,17 +217,17 @@ function SiteSquare({
     <ContextMenu>
       <ContextMenuTrigger
         render={
-          <div data-slot="new-tab-pin" data-pinned className="group/pin relative aspect-square">
+          <div data-slot="new-tab-pin" data-pinned className="group/pin relative w-22">
             <button
               type="button"
               onClick={() => onOpen(site.url)}
               title={`${site.title || host}\n${site.url}`}
-              className="flex size-full cursor-pointer flex-col items-center justify-center gap-2 rounded-session-tab bg-fill-faint p-2.5 text-center transition-colors hover:bg-fill focus-visible:focus-ring"
+              className="flex w-full cursor-pointer flex-col items-center gap-2 rounded-session-tab px-1.5 pt-3 pb-2 text-center transition-colors hover:bg-fill-faint focus-visible:focus-ring"
             >
-              <span aria-hidden className={cx("flex size-9 shrink-0 items-center justify-center rounded-control text-sm font-semibold text-background", bg)}>
+              <span aria-hidden className={cx("flex size-12 shrink-0 items-center justify-center rounded-capsule text-lg font-semibold text-background", bg)}>
                 {letter}
               </span>
-              <span className="w-full truncate text-xs font-medium text-foreground">{label}</span>
+              <span className="w-full truncate text-xs text-foreground">{label}</span>
             </button>
             <button
               type="button"
@@ -215,7 +237,7 @@ function SiteSquare({
                 event.stopPropagation();
                 onUnpin(site.url);
               }}
-              className="absolute top-1.5 end-1.5 flex size-5 cursor-pointer items-center justify-center rounded-capsule bg-popover text-muted-foreground opacity-0 transition-opacity group-hover/pin:opacity-100 hover:bg-fill-hover hover:text-foreground focus-visible:opacity-100 focus-visible:focus-ring"
+              className="absolute top-1 end-1 flex size-5 cursor-pointer items-center justify-center rounded-capsule bg-popover text-muted-foreground opacity-0 transition-opacity group-hover/pin:opacity-100 hover:bg-fill-hover hover:text-foreground focus-visible:opacity-100 focus-visible:focus-ring"
             >
               <X className="size-icon-xs" />
             </button>
@@ -233,7 +255,7 @@ function SiteSquare({
   );
 }
 
-/** The dashed `+` square tile: opens a popover to pin any URL or pick from recent sites and bookmarks. */
+/** The `+` shortcut, last: opens a popover to pin any URL or pick from recent sites and bookmarks. */
 function AddPinTile({
   suggestions,
   pinnedUrls,
@@ -270,18 +292,20 @@ function AddPinTile({
                   type="button"
                   data-slot="new-tab-pin-add"
                   aria-label="Pin a site"
-                  className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 rounded-session-tab border border-dashed border-border text-muted-foreground transition-colors hover:border-input hover:bg-fill-faint hover:text-foreground focus-visible:focus-ring"
+                  className="group/add flex w-22 cursor-pointer flex-col items-center gap-2 rounded-session-tab px-1.5 pt-3 pb-2 text-muted-foreground transition-colors hover:bg-fill-faint hover:text-foreground focus-visible:focus-ring"
                 />
               }
             >
-              <Plus aria-hidden className="size-icon-md" />
+              <span aria-hidden className="flex size-12 items-center justify-center rounded-capsule bg-fill-faint transition-colors group-hover/add:bg-fill">
+                <Plus className="size-icon-md" />
+              </span>
               <span className="text-xs">Pin</span>
             </PopoverTrigger>
           }
         />
         <TooltipContent side="bottom">Pin any site to your new tab</TooltipContent>
       </Tooltip>
-      <PopoverContent align="start" className="w-72 rounded-menu p-3">
+      <PopoverContent align="center" className="w-72 rounded-menu p-3">
         <form onSubmit={submit} className="flex flex-col gap-2">
           <span className="text-xs font-medium text-foreground">Pin a site</span>
           <Input
@@ -336,7 +360,7 @@ function AddPinTile({
   );
 }
 
-/** Square pins row on the New Tab page: profile's pinned sites + dashed `+ Pin` square. */
+/** The pinned sites' shortcuts on the New Tab page, centred under its search box, the `+ Pin` one last; no heading, as the browsers have none. */
 export function BrowserPins({
   data,
   onOpen,
@@ -360,17 +384,11 @@ export function BrowserPins({
   const pinnedUrls = new Set(data.pins.map((p) => p.url));
 
   return (
-    <section aria-label="Pinned sites" data-slot="new-tab-pins" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-medium text-muted-foreground">Pinned</h2>
-        {data.pins.length === 0 && <span className="text-xs text-quiet-foreground">Pin sites here, or from Recent below</span>}
-      </div>
-      <div className="grid grid-cols-4 gap-2.5 @new-tab:grid-cols-7">
-        {data.pins.map((site) => (
-          <SiteSquare key={site.url} site={site} onOpen={onOpen} onUnpin={onUnpin} />
-        ))}
-        <AddPinTile suggestions={suggestions} pinnedUrls={pinnedUrls} onPin={onPin} />
-      </div>
+    <section aria-label="Pinned sites" data-slot="new-tab-pins" className="flex flex-wrap justify-center gap-1">
+      {data.pins.map((site) => (
+        <SiteSquare key={site.url} site={site} onOpen={onOpen} onUnpin={onUnpin} />
+      ))}
+      <AddPinTile suggestions={suggestions} pinnedUrls={pinnedUrls} onPin={onPin} />
     </section>
   );
 }
