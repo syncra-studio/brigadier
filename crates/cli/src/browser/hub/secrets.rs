@@ -352,6 +352,7 @@ fn fill_credential(
         "value": item.secret,
         "expectedSite": site,
         "submit": w.flags.contains("--submit"),
+        "level": level,
     });
     let result = held(&owner_session, me, &agent_name, &op, here);
     if result["result"] == "failed" {

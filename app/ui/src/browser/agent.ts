@@ -39,7 +39,8 @@ export function installBrowserAgent(): void {
       return;
     }
     const before = ending.get(call.driver) ?? Promise.resolve();
-    setLevel(call.driver, call.op.op === "gone" ? undefined : call.op.level);
+    if (call.op.op === "gone") setLevel(call.driver);
+    else if (typeof call.op.level === "string") setLevel(call.driver, call.op.level);
     if (call.op.op === "gone") {
       ending.delete(call.driver);
       begun.delete(call.driver);
