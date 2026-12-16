@@ -17,8 +17,8 @@ webpki-roots = "=1.0.12"
 
 # Direct (direct.rs): QUIC on a hole-punched UDP path, its certificate made at start.
 quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
-rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "crypto"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["ring", "crypto"] }
 ring = "=0.17.14"
 
 # Its own confinement: Landlock and seccomp through raw system calls.
@@ -27,4 +27,4 @@ libc.workspace = true
 
 # Its listener, which takes IPv4 too only once told (std can't).
 [target.'cfg(windows)'.dependencies]
-socket2 = "=0.6.5"
+socket2 = "=0.6.7"
