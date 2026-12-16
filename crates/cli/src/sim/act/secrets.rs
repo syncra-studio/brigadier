@@ -9,7 +9,7 @@ use super::super::screen::{self, El, OWNER, Screen};
 use super::super::simctl::{self, Device};
 use super::super::verbs::Words;
 use super::super::{asks, lock};
-use super::{focused, send};
+use super::{focused, send, target};
 use crate::browser::vault;
 use brigadier_core::adapters;
 use serde_json::{Value, json};
@@ -66,7 +66,7 @@ pub(in crate::sim) fn credentials(data: &Path, w: &Words) -> Result<String, Stri
         })
         .collect();
     Ok(format!(
-        "Saved credentials (secrets stay private; tap the field, then brigadier sim fill --credential <id>):\n{}",
+        "Saved credentials (secrets stay private; brigadier sim fill <field ref|x,y> --credential <id>):\n{}",
         lines.join("\n")
     ))
 }
@@ -117,12 +117,13 @@ fn place(d: &Device, s: &Screen) -> Result<(bool, String), String> {
         vault::site_of(&e.value.replace('\u{200e}', ""))
     });
     match site.is_empty() {
-        true => Err("Not sent: the page's address can't be read, so its site can't be checked against the login's. Show the address bar, then fill.".into()),
+        true => Err("Not sent: the page's address can't be read, so its site can't be checked against the login's. Let the keyboard down and name the field, as brigadier sim fill <ref|x,y> --credential <id>.".into()),
         false => Ok((true, site)),
     }
 }
 
-/// `brigadier sim fill --credential <id> [--field password|username|both]`, into the focused field.
+/// `brigadier sim fill [<field>] --credential <id> [--field password|username|both]`: into that
+/// field (tapped first), else the focused one.
 pub(in crate::sim) fn fill(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -145,20 +146,42 @@ pub(in crate::sim) fn fill(
         Ok(None) => return Err(format!("Not sent: no saved credential `{cred}`.")),
         Err(e) => return Err(format!("Could not open Brigadier's credential store: {e}")),
     };
-    let now = screen::read(data, here, me, d)?;
+    let mut now = screen::read(data, here, me, d)?;
     if now.owner {
         return Err(format!("Not sent: {OWNER}."));
+    }
+    // The page's site is read before a tap: the keyboard hides Safari's address bar.
+    let (web, on) = place(d, &now)?;
+    let site = vault::site_of(&item.origin);
+    if web && !site.is_empty() && !vault::same_site(&on, &site) {
+        return Err(format!(
+            "Not sent: `{}` is for {site}, and this page is on {on}.",
+            item.label
+        ));
+    }
+    if let Some(arg) = w.rest.first() {
+        let (_, (x, y)) = target(data, here, me, d, &mut now, arg, true)?;
+        let size = now.size;
+        send(
+            data,
+            here,
+            d,
+            json!({"op": "touch", "udid": d.udid, "points": [[x, y]], "screen": [size.0, size.1]}),
+            Duration::from_secs(15),
+        )?;
+        let focus = |s: &Screen| s.keyboard || focused(s).is_some();
+        now = screen::wait_for(data, here, me, d, Duration::from_secs(3), &focus)?;
     }
     // A web page's fields may not be read: with the keyboard up, the keys still go to its focus.
     let at = focused(&now).and_then(|n| now.get(n).map(|e| (n, e)));
     match at {
         None if !now.keyboard => {
-            return Err("Not sent: no field has the focus: tap the field, then fill.".into());
+            return Err("Not sent: no field has the focus: name it, as brigadier sim fill <ref|x,y> --credential <id>.".into());
         }
         Some((n, e)) if (field == "password") != secret(e) => {
             let kind = if secret(e) { "a password" } else { "a plain" };
             return Err(format!(
-                "Not sent: {} (e{n}) is {kind} field; tap the {} field, then fill.",
+                "Not sent: {} (e{n}) is {kind} field; name the {} field: brigadier sim fill <ref> --credential <id>.",
                 e.line(),
                 if field == "password" {
                     "password"
@@ -168,17 +191,9 @@ pub(in crate::sim) fn fill(
             ));
         }
         None if field == "both" => {
-            return Err("Not sent: the fields here can't be read, so fill the username and the password one at a time, tapping each first.".into());
+            return Err("Not sent: the fields here can't be read, so fill the username and the password one at a time, naming each.".into());
         }
         _ => {}
-    }
-    let (web, on) = place(d, &now)?;
-    let site = vault::site_of(&item.origin);
-    if web && !site.is_empty() && !vault::same_site(&on, &site) {
-        return Err(format!(
-            "Not sent: `{}` is for {site}, and this page is on {on}.",
-            item.label
-        ));
     }
     let agent = crate::browser::who(data, me);
     let key = (me.to_string(), item.id.clone(), on.clone());

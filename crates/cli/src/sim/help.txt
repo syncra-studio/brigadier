@@ -31,7 +31,7 @@ Reading and driving:
   brigadier sim tap <ref|x,y|id:<identifier>|"words"> [--expect "<words>"]   always --expect on a tap that should open a screen
   brigadier sim type [<ref>|id:<identifier>|"words"] "<text>"   into that field (tapped first), else the focused one
   brigadier sim credentials [<site>]          the Vault's saved logins: ids and labels, never a secret
-  brigadier sim fill --credential <id> [--field password|username|both]   types it into the focused field privately; you see only a receipt
+  brigadier sim fill [<ref>|x,y] --credential <id> [--field password|username|both]   types it into that field (tapped first), else the focused one, privately; you see only a receipt
   brigadier sim key <return|escape|delete|tab|up|down|left|right|cmd+a…|home|switcher|lock|volume-up|volume-down|shake>   back on Android; action and siri on iOS
   brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down; iOS: --edge bottom|left|right|top
   brigadier sim pinch <in|out|<scale>> [--at x,y]   ·   twist <degrees> [--at x,y]
