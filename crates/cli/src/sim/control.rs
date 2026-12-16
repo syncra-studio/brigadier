@@ -369,8 +369,13 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
         super::holder::try_lease(data, session, device);
     }
     let _booting = Booting::start(device);
-    // Booted here or adopted already up: tracked till no live session uses it.
-    super::records::adopt(data, session, &d.udid);
+    // Started here: Brigadier's to shut down. One already up is the owner's and stays up.
+    if !d.booted && !d.booting {
+        super::records::booted(data, &d.udid);
+    }
+    if !session.is_empty() {
+        super::records::used(data, session, &d.udid);
+    }
     // The helper can stream once bootstatus finishes. Agent commands settle before they run.
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
