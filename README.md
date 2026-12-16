@@ -33,10 +33,10 @@ It is a desktop app for Mac, Windows and Linux, with a free iPhone and iPad app.
 - **A chat that never hits a context wall.** When context fills up, the chat renews between turns from its own log. Your rules, corrections and answers stay word for word.
 - **Agents that outlive the app.** Every session runs in its own process. Quit, update or crash, and your agents keep working.
 - **Usage limits that don't stop the work.** Add several accounts for each agent and see their live usage. At a limit, a chat carries on with your next account or agent, or waits for the reset.
-- **A browser already signed in as you.** Cookies and saved passwords come over from Safari, Firefox and Chromium browsers while they stay open. Agents sign in from an encrypted vault without ever seeing the password.
+- **A browser already signed in as you.** Cookies and saved passwords come over from Safari, Firefox and Chromium browsers while they stay open. Agents sign in from an encrypted vault without ever seeing the password, and it keeps your passkeys too.
 - **Computer use that leaves your pointer alone.** Agents drive your Mac and Windows apps in the background.
 - **Real devices.** Agents boot iOS Simulators and Android emulators, then tap, type and read the screen while you watch.
-- **Overnight.** It asks its questions up front, then works through the night. You wake up to what is done, with proof.
+- **Overnight.** It asks its questions up front, then works through the night. You wake up to a plain reply: what works, with pictures, and what is left.
 - **An iPhone app that is not a remote.** Answer, approve, comment on diffs and merge pull requests from your phone, end-to-end encrypted.
 - **Spaces and one Library.** Group projects into spaces, each with its own colour. Add a skill or an MCP server once, and every agent has it.
 - **Git built in.** Pull requests from GitHub, GitLab and Bitbucket in one inbox. Nothing commits on its own.

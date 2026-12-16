@@ -74,7 +74,7 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Swipe between colour-tinted **Spaces** with your projects, chats and nested folders, and read Overnight **Morning summaries** straight from your phone. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
+- Swipe between colour-tinted **Spaces** with your projects, chats and nested folders. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
   model sheet; type, paste clipboard images, or dictate on-device with Apple Speech, and follow workers
   live.
@@ -93,7 +93,7 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 - Rich encrypted push notifications with project name and question, approval or reply previews when a
   session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
   A Live Activity's chat title and short status line on the Lock Screen go through the relay to Apple: Apple gives no way to seal them.
-- Run the night from your phone: start Overnight, see how far it is, and say you're back. Pause, resume
+- Run the night from your phone: start Overnight, see how far it is, say you're back, and read what it did in the chat. Pause, resume
   or end a worker, or all of them at once. Change a session's permission level; Full access asks first.
 - Set up from the phone: install, update and sign in to agents on the computer, with the one-time code
   shown on the phone, and add, switch, rename or remove accounts. Add a project or clone a repository by
@@ -102,7 +102,7 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
   Permissions, Git, Computer use, Browser, Vault). See the computer's usage and switch Keep awake.
 - Pair with a QR code or a 16-character code. On your Wi-Fi it connects directly; away from home, through
   the free relay or your own Tailscale, end-to-end encrypted. The relay holds no session keys. It carries 150 MB a month per computer free, then
-  pauses until the next month; Wi-Fi and Tailscale go on. Brigadier Unlimited, a monthly subscription bought in the
+  pauses until the next month; Wi-Fi and Tailscale go on. Brigadier Unlimited, a monthly subscription coming to the
   iPhone app, lifts that limit for up to 3 computers paired with that iPhone.
 - The phone's own key authenticates it and signs every risky command, such as a shell command or Full
   access. Face ID can lock the app, and revoking the phone takes it all away. Pair several computers and switch between them.
@@ -164,13 +164,19 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by
-  macOS Keychain, Windows DPAPI or Linux Secret Service, with Touch ID, TOTP 2FA codes, in-page autofill,
-  and CSV/JSON import from Apple Passwords, 1Password, Bitwarden, Proton Pass, NordPass, Dashlane, LastPass
+  macOS Keychain, Windows DPAPI or Linux Secret Service, with Touch ID, in-page autofill, one-time codes
+  filled into the page, and CSV/JSON import from Apple Passwords, 1Password, Bitwarden, Proton Pass, NordPass, Dashlane, LastPass
   and generic CSV.
+- **Saves as you sign in.** Once your own sign-in works, Brigadier offers to save the password, or update the
+  one it has.
+- **Passkeys.** Create one or sign in with one: kept in the Vault, on your phone or tablet, or on a USB
+  security key. On Windows, Windows Hello can hold it too. Only you can use a passkey, never an agent.
+- **Profiles switch in place.** Pick another profile and the tab reopens there at the same address, even
+  while an agent drives it.
 - **Zero-leak agent sign-in.** Agents fill saved Vault credentials by reference without ever seeing
   plaintext passwords, controlled by **Sign in automatically**, **Ask every time**, or **Pause for me**.
   Payment cards, CAPTCHAs, OAuth popups and plain password typing stay safely gated at every level.
-- **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, live narration with **Take over**
+- **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, **Take over** whenever you like
   and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
   silent in-place handoff lines in the thread.
 - Agents read a page as text with every control named, so they rarely need a screenshot.
@@ -222,7 +228,8 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
   the element's label, role and frame.
 - Each device in the panel, picture in picture over the chat, or a window of its own, in its real model's
   body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate (⇧⌘1)
-  and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can place a
+  and Pixel accurate (⇧⌘2) and Logs in every view, with Home, Rotate, Screenshot and Record in a dock under
+  the device (and Back on Android); agents can place a
   view themselves, and booted devices appear in the Devices panel automatically.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
@@ -238,14 +245,14 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 ## Mockups
 
 Quick visual options when you want them—no ceremony for everyday UI work. Ask for mockups or type
-`/mockup` (or answer a one-line question on big greenfield redesigns) to compare 1 to 6 fast,
-self-contained HTML pages, live localhost preview URLs or static image stills right inside your chat
-thread, posted as each set is ready.
+`/mockup` (or answer a one-line question on big greenfield redesigns) to compare up to 6
+options right inside your chat. The agent builds them from your app's own components and theme and shows them
+as live pages; a brand new look can be plain HTML or images. A broken or blank page is refused.
 [Mockups](https://brigadier.sh/docs/mockups)
 
 - Click any thumbnail in the thread to open a live, interactive Mockup tab, or click **Build** right under
   an option to send it straight to your agent.
-- Use **Annotate** on any mockup to drop numbered pins with comments (sent together with live crops to your
+- Use **Annotate** on any mockup to drop numbered pins that stay on what you pinned (sent together with live crops to your
   agent, routing into an open question card's **Other** field without dropping standing answers), and use
   **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and Svelte component &
   `file:line` detection) when refining the built UI.
@@ -270,10 +277,15 @@ which you can change. [Overnight](https://brigadier.sh/docs/overnight)
 
 ## Scheduled
 
-Save a New chat with a time: once, every hour, every day, on weekdays or on the days you pick. At its
-time it starts an ordinary new session from that chat, on any agent, while Brigadier is open or in the
-menu bar, with the window closed too. It never takes you away from what you're doing.
+Save a chat with a time, with **Schedule** in the message box or in **Library › Scheduled**: once, every
+hour, every day, on weekdays or on the days you pick. Each run starts a new chat or goes on in the same one,
+on any agent, while Brigadier is open or in the menu bar, with the window closed too. It never takes you
+away from what you're doing.
 
+- Start from six ready-made schedules, such as a morning summary or a weekly report. Work in a new copy of a
+  branch each time, or in no checkout at all.
+- **Runs** lists every run: how it ended, what it said and how long it took. A run that needs you says so in
+  the sidebar.
 - Times follow your computer's clock, right across clock changes.
 - A run that's still working when the next is due skips that one and says so.
 - Missed while Brigadier was closed or the computer slept, it runs once when it's back, and says why
@@ -297,7 +309,7 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 - New worktrees start fresh by fast-forwarding a clean behind local base (or branching from
   `origin/<base>` when the checkout is dirty or busy, with an optional **Include uncommitted changes**
   switch), get the env files you pick, and run your setup script before the first turn in trusted
-  projects. Switch your local checkout's branch directly from its branch pill on desktop or iPhone, and
+  projects. Switch your local checkout's branch as you start a chat, on desktop or iPhone, and
   archived session branches tuck cleanly into `refs/brigadier/freed/` out of the default branch picker.
 - Commit and pull request messages are written by the session's own agent on its cheapest model, in the
   repository's style, with no AI co-author lines unless you turn them on.
@@ -337,10 +349,11 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 ## Spaces, windows and many repos
 
 - **Spaces.** A space holds your projects, each with its chats and folders, and loose chats too. You see
-  one space at a time: swipe the sidebar, or press Ctrl+1 to 9 (Alt on Windows and Linux). Folders nest,
-  and a live folder fills itself with the space's pull requests or a schedule's runs.
+  one space at a time: swipe the sidebar, pick one from the name at its top, or press Ctrl+1 to 9 (Alt on Windows and Linux).
+  Drag spaces into your order. Folders nest, and a live folder fills itself with the space's pull requests or a schedule's runs.
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
-  image) and one of ten colours, and the colour tints the whole window as strongly as you set. Work and
+  image) and one of ten colours, and the colour tints the whole window as strongly as you set. The Inbox
+  has a look of its own too. Work and
   side projects look different at a glance.
 - **Many windows.** New window (Shift+Cmd+N) opens another window on the space you are in, and any chat
   opens in a window of its own. Every window shows a change at once.
@@ -350,7 +363,8 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   under its name, and rewind and fork carry every repo the chat touched.
   [Git](https://brigadier.sh/docs/git)
 - **An Inbox you can clear.** Snooze a chat for an hour, until tonight, tomorrow or Monday, and it comes
-  back sooner if it needs you. U marks a chat unread, E archives it and opens the next.
+  back sooner if it needs you. With the keyboard in the sidebar, U marks a chat unread,
+  and E archives it and opens the next.
 - **Storage.** Settings › Storage shows what each chat takes on disk, and Free up space takes only what
   can be made again, never unmerged work or a chat. Archive, restore, delete and rewind finish or roll
   back cleanly after a crash.
@@ -380,10 +394,11 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
 - **Search, pin, archive & status marks.** ⌘K (Ctrl+K) searches every session's titles and messages,
-  archived ones too. Unified status marks on sidebar rows and the Chat tab show a spinner while the
-  chat, workers, subagents or mockups are working, a blue ring when it needs you, an amber ring when it
-  failed, a blue dot when something new happened, and a grey dot when background processes or watches are running. **Settings › Archived**
-  lists only sessions you started (workers and reviews go with their session).
+  archived ones too, and goes to any page, setting, project, space, note or open tab. ⇧⌘P (Ctrl+Shift+P)
+  lists every command. A row's mark in the sidebar and on the Chat tab says what it is at: a spinner while the
+  chat or its workers work, a question mark for a question, a raised hand for an approval, a red exclamation
+  mark when it failed, a grey clock at a usage limit, a blue dot for a new reply and a grey dot for background
+  processes. **Settings › Archived** and the Library's **Archive** list only sessions you started (workers and reviews go with their session).
 - **Background sessions.** Start a task in the background with ⌘⌥Enter (Ctrl+Alt+Enter) and stay where
   you are.
 - **Notifications.** A question, an approval, done, an error or a usage limit, with a
