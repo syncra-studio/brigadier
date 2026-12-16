@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
@@ -34,6 +34,15 @@ function hostOf(url: string): string {
     return new URL(url).hostname.replace(/^www\./i, "") || url;
   } catch {
     return url.replace(/^https?:\/\/(www\.)?/i, "").split("/")[0] || url;
+  }
+}
+
+/** A site's key for its kept icon, as Rust's `host_of`: the host with its port, without `www.`. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./i, "");
+  } catch {
+    return url;
   }
 }
 
@@ -89,22 +98,27 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
   }, [owner, active, profile.id]);
 
   // A pinned site never visited has no icon kept: ask the site itself for its /favicon.ico, as a tab would.
+  const shown = useRef({ profile: profile.id, pins: data.pins });
+  shown.current = { profile: profile.id, pins: data.pins };
   useEffect(() => {
     if (!active) return;
+    const id = profile.id;
     for (const pin of data.pins) {
-      const host = hostOf(pin.url);
-      const key = `${profile.id} ${host}`;
+      const site = siteOf(pin.url);
+      const key = `${id} ${site}`;
       if (pin.icon || iconAsked.has(key)) continue;
       iconAsked.add(key);
       void readFavicon(
         async () => new URL("/favicon.ico", pin.url).href,
-        (href) => window.brigadierShell.siteFavicon(profile.id, href),
+        (href) => window.brigadierShell.siteFavicon(id, href),
       ).then((icon) => {
-        if (!icon) return;
-        void run(["browser", owner, "history", "icon", pin.url, icon, "--profile", profile.id]).catch(() => {});
+        // Not if the tab moved to another profile, or the pin came back from Rust with its kept page icon.
+        const now = shown.current;
+        if (!icon || now.profile !== id || now.pins.some((p) => siteOf(p.url) === site && p.icon)) return;
+        void run(["browser", owner, "history", "icon", pin.url, icon, "--profile", id]).catch(() => {});
         setData((cur) => {
-          const next = { ...cur, pins: cur.pins.map((p) => (hostOf(p.url) === host ? { ...p, icon } : p)) };
-          topCache.set(profile.id, next);
+          const next = { ...cur, pins: cur.pins.map((p) => (siteOf(p.url) === site ? { ...p, icon } : p)) };
+          topCache.set(id, next);
           return next;
         });
       });
