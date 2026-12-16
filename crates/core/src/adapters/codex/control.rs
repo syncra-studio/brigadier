@@ -335,14 +335,11 @@ fn configs(
     files.into_iter().filter_map(move |f| config(data, &f))
 }
 
-fn config(data: &Path, file: &Path) -> Option<toml_edit::DocumentMut> {
+fn config(_data: &Path, file: &Path) -> Option<toml_edit::DocumentMut> {
     #[cfg(windows)]
-    let text = crate::trust::linked::read(data, file).ok()?;
+    let text = crate::trust::linked::read(_data, file).ok()?;
     #[cfg(not(windows))]
-    let text = {
-        let _ = data;
-        std::fs::read_to_string(file).ok()?
-    };
+    let text = std::fs::read_to_string(file).ok()?;
     text.parse().ok()
 }
 
@@ -495,8 +492,5 @@ fn answers(cli: &Value, msg: &Value) -> Value {
 /// A reload ahead of the message when the session's proxy couldn't connect Codex to a server: it
 /// never dials a failed one again itself, and a reload dials them all.
 pub fn redial(spec: &Spec) -> &'static str {
-    match crate::library::unreached(spec).is_empty() {
-        true => "",
-        false => "{\"redial\":true}\n",
-    }
+    if crate::library::unreached(spec).is_empty() { "" } else { "{\"redial\":true}\n" }
 }
