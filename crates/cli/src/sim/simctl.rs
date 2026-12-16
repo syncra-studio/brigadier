@@ -50,9 +50,10 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
         false => {
             let err = String::from_utf8_lossy(&o.stderr);
             // CoreSimulator puts its reason ("current state: Shutdown") on the second line.
+            // `simctl io` notes what it detected and chose first; those aren't the reason.
             let lines: Vec<&str> = (err.lines())
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
+                .filter(|l| !l.is_empty() && !l.starts_with("Detected file type") && !l.starts_with("Note:"))
                 .take(2)
                 .collect();
             let line = if lines.is_empty() {
