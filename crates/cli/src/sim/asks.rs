@@ -147,6 +147,11 @@ fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
     owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
 }
 
+/// Whether `me` is at Ask now.
+pub(super) fn asks(data: &Path, me: &str) -> bool {
+    level(data, me).0
+}
+
 /// `me`'s running turn, if one runs.
 pub(super) fn turn(data: &Path, me: &str) -> Option<String> {
     level(data, me).1
@@ -176,6 +181,9 @@ pub(super) fn ended(session: &str, keep: Option<&str>) {
 /// The answer on card `request` of session `id`: a yes holds for its turn on that device, a no
 /// for its turn too; with no call waiting, its session hears it as a message.
 pub fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Result<Value> {
+    if super::act::secrets::ours(request) {
+        return super::act::secrets::answered(data, id, request, control);
+    }
     let allow = match control["decision"].as_str() {
         Some("allow") => true,
         Some("deny") => false,

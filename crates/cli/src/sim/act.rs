@@ -8,6 +8,7 @@ use super::{alert, helper};
 mod aim;
 mod buttons;
 mod fingers;
+pub(super) mod secrets;
 mod typed;
 use aim::{focused, landed, target};
 pub(super) use buttons::read_back;

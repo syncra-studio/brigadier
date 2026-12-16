@@ -26,12 +26,26 @@ pub(super) use stop::{owed, stop};
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 14] = [
-    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query", "--edge",
-    "--at", "--in", "--corner", "--model", "--os",
+const VALUED: [&str; 16] = [
+    "--device",
+    "--expect",
+    "--last",
+    "--app",
+    "--grep",
+    "--ms",
+    "--for",
+    "--query",
+    "--edge",
+    "--at",
+    "--in",
+    "--corner",
+    "--model",
+    "--os",
+    "--credential",
+    "--field",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert permission uninstall terminate status-bar clipboard add-media delete erase";
+const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
 const LEAD_ACTS: [&str; 6] = [
     "boot",
@@ -42,8 +56,9 @@ const LEAD_ACTS: [&str; 6] = [
     "terminate",
 ];
 /// The verbs that only read, list or create.
-const SEES: [&str; 9] = [
+const SEES: [&str; 10] = [
     "list",
+    "credentials",
     "create",
     "snapshot",
     "screenshot",
@@ -167,6 +182,9 @@ fn verb(
         |x: &Device, n: &str| x.udid.eq_ignore_ascii_case(n) || x.name.eq_ignore_ascii_case(n);
     if w.verb == "create" {
         return manage::create(data, w);
+    }
+    if w.verb == "credentials" {
+        return act::secrets::credentials(data, w);
     }
     let fresh = ["list", "boot", "shutdown", "delete", "erase"];
     let mut all = match fresh.contains(&w.verb) {
@@ -310,6 +328,9 @@ fn on_device(
     }
     if manage::VERBS.contains(&w.verb) {
         return manage::run(data, here, me, d, w);
+    }
+    if w.verb == "fill" {
+        return act::secrets::fill(data, here, me, d, w);
     }
     if d.android() {
         return droid::verb(data, here, me, d, w);
