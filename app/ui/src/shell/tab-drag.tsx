@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { bringTab, giveTabToChat, takeBackTab } from "../browser/give";
 import { browserPage } from "../browser/pages";
 import { SLIDE } from "./tab-group";
+import { stripOf } from "../terminal/dock";
 import { groupOf, moveGroup, moveTab, type Tab, type TabGroup, tabsOf, type useTabs } from "./tab-store";
 
 /*
@@ -80,7 +81,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
   const follow = (settling: boolean) => {
     const [list, now] = [strip.current, grip.current];
     if (!list || !now?.since) return;
-    const { groups, tabs } = tabsOf(owner);
+    const { groups, tabs } = stripOf(tabsOf(owner));
     const items = listed({ groups, tabs, active: "" });
     const tab = tabs.find((each) => each.id === now.held.id);
     const web = tab?.kind === "browser" && /^https?:/i.test(browserPage(tab.id)?.url || tab.target || "");
@@ -115,7 +116,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
   };
 
   const drop = ({ held: { id, at, into }, x, y }: Grip) => {
-    const { tabs, groups } = tabsOf(owner);
+    const { tabs, groups } = stripOf(tabsOf(owner));
     const rest = listed({ tabs, groups, active: "" }).filter((item) => !isHeld({ id, at }, item));
     const to = rest.slice(0, at).filter((item) => !isChip(item)).length;
     if (id.startsWith(CHIP)) {
@@ -142,7 +143,7 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
     stop.current?.();
     const { pointerId, clientX, clientY } = event;
     const id = idOf(element);
-    const items = listed(tabsOf(owner));
+    const items = listed(stripOf(tabsOf(owner)));
     const at = items.findIndex((item) => item.id === id);
     if (at < 0) return;
     const now: Grip = { held: { id, at, into: keyOf(items[at]) }, x: clientX, y: clientY, from: 0, grab: clientX - element.getBoundingClientRect().left, since: 0, last: 0 };

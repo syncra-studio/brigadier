@@ -17,6 +17,7 @@ import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./ch
 import { OtherTab } from "./other-tab";
 import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
 import { useTabKeys } from "./tab-keys";
+import { stripOf } from "../terminal/dock";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
@@ -168,7 +169,9 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 export function TabBar({ owner, row, offline, title, under }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string; under?: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
-  const now = useTabs(owner);
+  // Terminals show in their panel, not here.
+  const all = useTabs(owner);
+  const now = useMemo(() => stripOf(all), [all]);
   const { tabs, active } = now;
   useTabsFromRust(owner);
   const archived = Boolean(row?.archived);

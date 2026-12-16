@@ -46,7 +46,7 @@
   { "id": "previous-tab", "keys": ["CmdOrCtrl+Shift+[", "CmdOrCtrl+Alt+Left", "Ctrl+Shift+Tab"], "name": "Previous tab", "line": "Show the tab to the left; on Pull requests and Notes, go forward through the chats you visited" },
   { "id": "next-tab", "keys": ["CmdOrCtrl+Shift+]", "CmdOrCtrl+Alt+Right", "Ctrl+Tab"], "name": "Next tab", "line": "Show the tab to the right; on Pull requests and Notes, go back to the chat you were in last" },
   { "id": "switch-profile", "keys": ["CmdOrCtrl+Alt+1–9"], "name": "Switch browser profile", "line": "Put the tab in front and new tabs on profile 1 to 9" },
-  { "id": "terminal", "keys": ["CmdOrCtrl+J", "Ctrl+`"], "name": "Terminal", "line": "Open a terminal tab" },
+  { "id": "terminal", "keys": ["CmdOrCtrl+J", "Ctrl+`"], "name": "Terminal", "line": "Show or hide the terminal panel; with no terminal yet, start one" },
   { "id": "right-panel", "keys": ["CmdOrCtrl+Alt+B"], "name": "Toggle side", "line": "Show or hide the side: the summary, files or the device" },
   { "id": "show-files", "keys": ["CmdOrCtrl+Shift+E"], "name": "Files", "line": "Show or hide the chat's files at the side" },
 

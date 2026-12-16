@@ -423,8 +423,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "close-others" => {
             let tab = arg(args, 3)?;
             if now.exists(tab) {
+                // Terminals stay: the app shows them in a panel, not among the tabs.
                 for at in (0..now.tabs.len()).rev() {
-                    if now.tabs[at].id != tab {
+                    if now.tabs[at].id != tab && now.tabs[at].kind != TERMINAL {
                         now.remove(at);
                     }
                 }

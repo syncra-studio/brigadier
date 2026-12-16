@@ -14,13 +14,15 @@ export const px = (name: string) => {
  * width goes on `holder`'s data-width while dragged. Dragged under `hideBelow` it closes; with `onOpen` the drag goes on,
  * and coming back over it opens again, a tap on the trackpad each way (no closer than half a second apart). Near `rest`
  * it holds there with a tap, at any speed, so the default is felt in passing [Arc's distance; the owner's ask].
+ * `vertical`: a panel's top edge instead (the terminal panel's), its height on data-height, at most the window's.
  */
 
 /** The least time (ms) between two taps as the drag closes and opens it. */
 const TAP_REST = 500;
-export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, onOpen, onReset, hideBelow, rest, end = false, min = "--spacing-sidebar-min", max = "--spacing-sidebar-max", holder = (handle) => handle.parentElement }: {
+export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, onOpen, onReset, hideBelow, rest, end = false, vertical = false, min = "--spacing-sidebar-min", max = "--spacing-sidebar-max", holder = (handle) => handle.parentElement }: {
   label: string;
   end?: boolean;
+  vertical?: boolean;
   /** The width it closes under, a theme length; half its least by default. */
   hideBelow?: string;
   /** Its default width, a theme length: dragged within `--spacing-left-sidebar-snap` of it, it holds there. */
@@ -39,6 +41,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
 }) {
   const start = useRef<{ x: number; width: number; closed: boolean; snapped: boolean; tapped: number } | null>(null);
   const latest = useRef<number | null>(null);
+  const size = vertical ? "data-height" : "data-width";
 
   const stop = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!start.current) return;
@@ -51,7 +54,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
   return (
     <div
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={vertical ? "horizontal" : "vertical"}
       aria-label={label}
       data-resizing={resizing || undefined}
       onPointerDown={(event) => {
@@ -60,7 +63,8 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         if (!panel) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        start.current = { x: event.clientX, width: panel.getBoundingClientRect().width, closed: false, snapped: false, tapped: -Infinity };
+        const box = panel.getBoundingClientRect();
+        start.current = { x: vertical ? event.clientY : event.clientX, width: vertical ? box.height : box.width, closed: false, snapped: false, tapped: -Infinity };
         latest.current = null;
         setResizing(true);
       }}
@@ -69,7 +73,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         // A release that never reached the handle still ends the drag, so the width is kept app-wide [D1033].
         if (!(event.buttons & 1)) return stop(event);
         const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
-        const wanted = start.current.width + (event.clientX - start.current.x) * (rtl !== end ? 1 : -1);
+        const wanted = start.current.width + ((vertical ? event.clientY : event.clientX) - start.current.x) * (vertical ? -1 : rtl !== end ? 1 : -1);
         const least = px(min);
         const drag = start.current;
         const tap = () => {
@@ -81,7 +85,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
           if (start.current.closed) return;
           // Closed by the drag, it keeps the width it had when the drag began, for when it opens again.
           latest.current = Math.round(start.current.width);
-          holder(event.currentTarget)?.setAttribute("data-width", String(latest.current));
+          holder(event.currentTarget)?.setAttribute(size, String(latest.current));
           start.current.closed = true;
           tap();
           if (!onOpen) stop(event);
@@ -97,21 +101,25 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
         if (snapped && !drag.snapped) window.brigadier?.haptic("generic");
         drag.snapped = snapped;
         const held = snapped ? px(rest!) : wanted;
-        latest.current = Math.round(Math.min(Math.max(held, least), px(max)));
+        latest.current = Math.round(Math.min(Math.max(held, least), vertical ? innerHeight : px(max)));
         // Follows the pointer without a render; the width is kept when the drag ends.
-        holder(event.currentTarget)?.setAttribute("data-width", String(latest.current));
+        holder(event.currentTarget)?.setAttribute(size, String(latest.current));
       }}
       onDoubleClick={onReset}
       onPointerUp={stop}
       onPointerCancel={stop}
       onLostPointerCapture={stop}
       className={cx(
-        "group/resize absolute bottom-0 z-10 flex cursor-col-resize",
-        end ? "app-no-drag end-0 top-0 w-2 translate-x-full rtl:-translate-x-full" : "start-0 top-0 w-resize-handle -translate-x-1/2 justify-center rtl:translate-x-1/2",
+        "group/resize absolute z-10 flex",
+        vertical
+          ? "inset-x-0 top-0 h-resize-handle -translate-y-1/2 cursor-row-resize flex-col justify-center"
+          : end
+            ? "app-no-drag end-0 top-0 bottom-0 w-2 translate-x-full cursor-col-resize rtl:-translate-x-full"
+            : "start-0 top-0 bottom-0 w-resize-handle -translate-x-1/2 cursor-col-resize justify-center rtl:translate-x-1/2",
       )}
     >
       {/* The left sidebar's shows no line, as Arc's: the cursor alone says it resizes. */}
-      {!end && <span className="w-px bg-resize-line opacity-0 group-hover/resize:opacity-100 group-data-resizing/resize:opacity-100" />}
+      {!end && <span className={cx(vertical ? "h-px" : "w-px", "bg-resize-line opacity-0 group-hover/resize:opacity-100 group-data-resizing/resize:opacity-100")} />}
     </div>
   );
 }

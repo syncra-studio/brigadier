@@ -4,6 +4,7 @@ import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
 import { newId } from "../session/store";
 import { tabsBlocked } from "./titlebar";
+import { dockOf, onStrip, setDock } from "../terminal/dock";
 import { closeOthers, openTab, reopenTab, stepTab, tabsOf } from "./tab-store";
 
 /** The old app's tab keys, for the kinds that exist so far. ⌘W comes through the File menu (main.ts), so it isn't here. */
@@ -13,8 +14,15 @@ export function useTabKeys(owner: string, archived: boolean): void {
       if (event.defaultPrevented || tabsBlocked()) return;
       const is = (id: string) => matches(event, id);
       let run: (() => void) | undefined;
-      // ⌘J and ⌃` open a Terminal tab, on Home, in a chat and in a session [D428]; there is no bottom panel [D360].
-      if (is("terminal")) run = () => !archived && openTab(owner, "terminal");
+      // ⌘J and ⌃` show or hide the terminal panel, on Home, in a chat and in a session, as VS Code's; with no terminal yet,
+      // they start one [D428].
+      if (is("terminal"))
+        run = () => {
+          const dock = dockOf(owner);
+          const some = tabsOf(owner).tabs.some((tab) => !onStrip(tab));
+          if (some) setDock(owner, { ...dock, open: !dock.open, keys: !dock.open });
+          else if (!archived) openTab(owner, "terminal");
+        };
       else if (is("previous-tab") || is("next-tab")) run = () => stepTab(owner, is("previous-tab") ? -1 : 1);
       else if (is("close-others")) run = () => closeOthers(owner, tabsOf(owner).active);
       else if (is("reopen")) run = () => reopenTab(owner);

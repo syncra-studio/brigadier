@@ -1,14 +1,12 @@
-import { type ComponentType, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Compare, Dock, Document, FileDocument, Globe, Grid, ImageSquare, PlayCircle, StickyNote } from "../icons";
-import { TeamGlyph } from "../icons/worker-glyphs";
-import { Clock, PullRequestOpen } from "../landing/icons";
-import { TERMINAL_WORDS } from "../../../shared/terminal";
-import { MOCKUPS_WORDS } from "../../../shared/mockup";
-import { HOME_DRAFT } from "../session/draft";
 import { newId } from "../session/store";
+import { dockOf, onStrip, setDock } from "../terminal/dock";
+import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
+
+export * from "./tab-kinds";
 
 /*
  * The open chat's or session's tabs [D360, D361]. Rust owns them (crates/cli/src/tabs.rs); this shows each change at
@@ -16,42 +14,6 @@ import { newId } from "../session/store";
  * proves nothing either way, so the state read on reconnect decides, and a change still out is sent again: Rust
  * ignores one it already has [D71]. `reopen` is the one that can't go twice, so a lost one is left to that read.
  */
-
-export const CHAT = "chat";
-export const HOME = HOME_DRAFT;
-/** Each kind's name and icon, shared by the tab bar and the page under it: a new kind adds one line. */
-export const TAB_KINDS = {
-  new: { name: "New tab", icon: Globe },
-  terminal: { name: TERMINAL_WORDS.name, icon: Dock },
-  file: { name: "File", icon: Document },
-  pr: { name: "Pull request", icon: PullRequestOpen },
-  review: { name: "Review", icon: Compare },
-  attachment: { name: "Attachment", icon: FileDocument },
-  background: { name: "Background history", icon: Clock },
-  note: { name: "Note", icon: StickyNote },
-  actions: { name: "Actions", icon: PlayCircle },
-  browser: { name: "Browser", icon: Globe },
-  mockup: { name: "Mockup", icon: ImageSquare },
-  mockups: { name: MOCKUPS_WORDS.name, icon: Grid },
-  // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
-  workers: { name: "Agents", icon: TeamGlyph },
-  subagents: { name: "Agents", icon: TeamGlyph },
-} satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
-export type TabKind = keyof typeof TAB_KINDS;
-/**
- * `target`: a file tab's path, a PR tab's number [D1014], the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a browser tab's page. A file tab also has the line last asked for, and whether it's
- * the preview the next file takes; a browser tab its profile, none for the default one.
- */
-export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };
-/** The tab group a browser tab is in: its agent's own [D793]. */
-export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
-/** A PR named in full, the same from any project. */
-export const isRef = (target?: string) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.test(target ?? "");
-/** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
-export type TabGroup = { color: string; folded?: boolean };
-type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
-/** Whether `tab` is in a group folded to its chip. */
-export const isFolded = (now: Tabs, tab: Tab | undefined): boolean => now.groups[groupOf(tab) ?? ""]?.folded === true;
 
 type Action = { args: string[]; change: (now: Tabs) => Tabs; once?: boolean; out?: boolean; run?: () => void; after?: () => void };
 type Slot = { rev: number | null; rust: Tabs; pending: Action[]; shown: Tabs };
@@ -63,6 +25,7 @@ const listeners = new Set<() => void>();
 let homeKey = HOME;
 let homeAt: string | null = null;
 export const own = (owner: string) => (owner === HOME ? homeKey : owner);
+export const notify = (): void => listeners.forEach((listener) => listener());
 /** `key`: tabs of a draft in no project kept apart from Chats', a PR's review chat's [D162]. */
 export function setHomeTabs(project: string | null, key?: string): void {
   homeAt = project;
@@ -104,19 +67,27 @@ function draw(slot: Slot): void {
 }
 
 // Only a newer word counts: an answer overtaken by a later one never takes the view back.
-function land(slot: Slot, reply: Record<string, any>): void {
+function land(key: string, slot: Slot, reply: Record<string, any>): void {
   if (slot.rev === null || reply.rev > slot.rev) {
     slot.rev = reply.rev;
     // Only kinds this build draws: a daemon from another build may still keep a kind this one dropped (worker tabs).
     const tabs = (reply.tabs as Tab[]).filter((tab) => tab.kind in TAB_KINDS);
     slot.rust = { tabs, active: tabs.some((tab) => tab.id === reply.active) ? reply.active : CHAT, groups: reply.groups ?? {} };
+    // A terminal in front (an agent's `brigadier terminal open`, the phone's pick, a reopen) shows in the panel, and
+    // the front goes back to the tab it was opened from.
+    const front = tabs.find((tab) => tab.id === slot.rust.active);
+    if (front && !onStrip(front)) {
+      setDock(key, { open: true, front: front.id });
+      const back = tabs.some((tab) => tab.id === front.opener && onStrip(tab)) ? front.opener : CHAT;
+      return push(key, { args: ["select", back], change: (now) => (has(now, back) ? { ...now, active: back } : now) });
+    }
   }
   draw(slot);
 }
 
 function read(owner: string): void {
   ask({ op: "run", args: ["tabs", owner] }, (reply) => {
-    if (reply.ok) land(slotOf(owner), reply);
+    if (reply.ok) land(owner, slotOf(owner), reply);
   });
 }
 
@@ -142,7 +113,7 @@ function pump(owner: string): void {
       return;
     }
     slot.pending.shift();
-    if (reply.ok) land(slot, reply);
+    if (reply.ok) land(owner, slot, reply);
     else {
       draw(slot);
       showToast(String(reply.error), { tone: "error" });
@@ -161,7 +132,7 @@ function push(key: string, action: Action): void {
   pump(key);
 }
 
-const subscribe = (listener: () => void) => {
+export const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
@@ -210,7 +181,7 @@ export function tabsRead(owner: string, fresh = false): Promise<Tabs> {
   const slot = slotOf(own(owner));
   if (!fresh && slot.rev !== null) return Promise.resolve(slot.shown);
   return new Promise((resolve) => ask({ op: "run", args: ["tabs", own(owner)] }, (reply) => {
-    if (reply.ok) land(slot, reply);
+    if (reply.ok) land(own(owner), slot, reply);
     resolve(slot.shown);
   }));
 }
@@ -237,8 +208,9 @@ export function takeTabs(from: string, to: string, ids: readonly string[]): void
   left.rust = { ...left.rust, tabs, active: tabs.some((tab) => tab.id === left.rust.active) ? left.rust.active : CHAT };
   draw(left);
 }
-/** Chat first, then the rest. */
-export const tabOrder = ({ tabs }: Tabs): string[] => [CHAT, ...tabs.map((tab) => tab.id)];
+/** Chat first, then the rest, as the strip has them. */
+export const tabOrder = ({ tabs }: Tabs): string[] => [CHAT, ...tabs.filter(onStrip).map((tab) => tab.id)];
+
 /** True once, for a tab just opened: it grows into its slot; one already open at a switch doesn't. */
 export const justOpened = (id: string): boolean => opened.delete(id);
 
@@ -260,9 +232,14 @@ function beside(now: { tabs: readonly Tab[]; active: string }): number {
   return at;
 }
 
-/** Returns the new tab's id. */
+/** Returns the new tab's id. A terminal opens behind, in the panel. */
 export function openTab(owner: string, kind: TabKind, target?: string): string {
   const id = `t-${newId()}`;
+  if (kind === "terminal") {
+    setDock(owner, { open: true, front: id, keys: true });
+    act(owner, { args: ["open", id, kind, "--behind"], change: (now) => (has(now, id) ? now : { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active }) }) });
+    return id;
+  }
   // A file or PR already open, or the one tab of its kind, comes to the front as Rust does, so no tab of this id ever shows.
   if (!tabsOf(owner).tabs.some((tab) => isSame(tab, kind, target))) opened.add(id);
   act(owner, {
@@ -408,6 +385,7 @@ export function tabAnywhere(id: string): { owner: string; tab: Tab } | null {
 }
 
 export function selectTab(owner: string, id: string): void {
+  if (tabsOf(owner).tabs.some((tab) => tab.id === id && !onStrip(tab))) return setDock(owner, { open: true, front: id, keys: true });
   act(owner, { args: ["select", id], change: (now) => (has(now, id) ? { ...now, active: id } : now) });
 }
 
@@ -421,13 +399,13 @@ export function closeTab(owner: string, id: string): void {
       const tabs = now.tabs.toSpliced(at, 1);
       if (now.active !== id) return { ...now, tabs };
       const back = gone.opener === CHAT || tabs.some((tab) => tab.id === gone.opener);
-      return { ...now, tabs, active: back ? gone.opener : (tabs[at]?.id ?? tabs[at - 1]?.id ?? CHAT) };
+      return { ...now, tabs, active: back ? gone.opener : ((tabs.slice(at).find(onStrip) ?? tabs.slice(0, at).findLast(onStrip))?.id ?? CHAT) };
     },
   });
 }
 
 export function closeOthers(owner: string, id: string): void {
-  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...now, tabs: now.tabs.filter((tab) => tab.id === id), active: id } : now) });
+  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { ...now, tabs: now.tabs.filter((tab) => tab.id === id || !onStrip(tab)), active: id } : now) });
 }
 
 export function closeRight(owner: string, id: string): void {
@@ -435,13 +413,21 @@ export function closeRight(owner: string, id: string): void {
     args: ["close-right", id],
     change: (now) => {
       if (!has(now, id)) return now;
-      const tabs = now.tabs.slice(0, now.tabs.findIndex((tab) => tab.id === id) + 1);
+      const at = now.tabs.findIndex((tab) => tab.id === id) + 1;
+      const tabs = [...now.tabs.slice(0, at), ...now.tabs.slice(at).filter((tab) => !onStrip(tab))];
       return { ...now, tabs, active: has({ ...now, tabs }, now.active) ? now.active : id };
     },
   });
 }
 
-export function moveTab(owner: string, id: string, to: number): void {
+/** `to`, a place among the strip's tabs with `moving` out, as a place among them all: terminals aren't on the strip. */
+function placeOf(owner: string, moving: (tab: Tab) => boolean, to: number): number {
+  const rest = tabsOf(owner).tabs.filter((tab) => !moving(tab));
+  return ((at) => (at ? rest.indexOf(at) : rest.length))(rest.filter(onStrip)[to]);
+}
+
+export function moveTab(owner: string, id: string, place: number): void {
+  const to = placeOf(owner, (tab) => tab.id === id, place);
   act(owner, {
     args: ["move", id, String(to)],
     change: (now) => {
@@ -452,7 +438,8 @@ export function moveTab(owner: string, id: string, to: number): void {
 }
 
 /** `driver`'s whole group to `to` among the other tabs, as its chip dragged; inside another group, past it (tabs/group.rs). */
-export function moveGroup(owner: string, driver: string, to: number): void {
+export function moveGroup(owner: string, driver: string, place: number): void {
+  const to = placeOf(owner, (tab) => groupOf(tab) === driver, place);
   act(owner, {
     args: ["move-group", driver, String(to)],
     change: (now) => {
@@ -481,6 +468,7 @@ export function stepTab(owner: string, step: 1 | -1): void {
 export function carryHome(to: string, start: () => void): void {
   const home = slotOf(homeKey);
   slots.set(to, { rev: 0, rust: home.shown, pending: [], shown: home.shown });
+  (setDock(to, dockOf(HOME)), setDock(HOME, { open: false }));
   act(HOME, {
     args: [],
     change: () => NONE,
@@ -492,7 +480,7 @@ export function carryHome(to: string, start: () => void): void {
 }
 
 /** A session Rust gave back is gone, its tabs with it: they're Home's again, read there [D30]. */
-export const dropTabs = (owner: string): void => void (slots.delete(owner), listeners.forEach((listener) => listener()));
+export const dropTabs = (owner: string): void => void (slots.delete(owner), notify());
 export const pruneTabs = (live: ReadonlySet<string>): void => { for (const k of [...slots.keys()]) if (!k.startsWith("@") && !live.has(k)) slots.delete(k); };
 export function rereadTabs(key: string): void { slotOf(key).rev = null; read(key); }
 

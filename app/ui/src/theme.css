@@ -2500,6 +2500,15 @@
 @utility right-panel-width {
   width: var(--right-panel-shown);
 }
+/* The terminal panel's height (terminal/panel.tsx): where it was dragged (data-height) or the side's least width, at
+   least a ! command's output box, and leaving the main card above it the thread's least room. */
+@utility bottom-panel-height {
+  height: clamp(
+    var(--spacing-shell-output),
+    attr(data-height px, var(--spacing-sidebar-min)),
+    max(var(--spacing-shell-output), 100% - var(--spacing-sidebar-thread-min))
+  );
+}
 /* The side making or giving room as the sidebar folds moves on the fold's own spring (components/sidebar.tsx). */
 /* The side beside the main card: cut past its gap, so the gap and the side's round corners are there from the slide's
    first frame, not only once it has opened. */
