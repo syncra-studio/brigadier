@@ -3,6 +3,15 @@ name: Release
 # puts them all on one draft release, which the owner publishes (proposed). Signing and notarizing run
 # only where their secrets are set; a draft needs GPG-signed checksums and both Mac packages signed and
 # notarized. Windows ships unsigned [D39].
+#
+# Cutting a release:
+# 1. A big change: use it with `pnpm dev-app` before merging it.
+# 2. Set the version to X.Y.Z-beta.N in package.json and in Cargo.toml's [workspace.package]
+#    (scripts/limits fails if they differ), run cargo check so Cargo.lock follows, and merge.
+# 3. Tag the merge vX.Y.Z-beta.N and push the tag; wait for this workflow's draft release.
+# 4. Write the notes: what changed for users, in plain words. Publish it as a pre-release.
+# 5. Install it once over the daily app and use it for a day or two.
+# 6. Then X.Y.Z the same way, published as the latest release.
 on:
   push:
     tags: ["v*"]
