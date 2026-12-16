@@ -60,9 +60,9 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
 
 /**
  * Under the phone, one line in the bar's glass: who has the device and what it does now, then the hand-over. A chat's
- * colour dot (its name in the tip), the spinner while its agent works, Stop, Take over; paused, your turn and Resume
- * with Stop still there; recording, the red dot, its time and Stop; else you. Take over and Resume only where this
- * view watches the device, so a press reaches it.
+ * colour dot (its name in the tip), the spinner while its agent works, Stop, Take over; paused, your turn and Resume;
+ * recording, the red dot, its time and Stop; else you. Take over and Resume only where this view watches the device, so
+ * a press reaches it.
  */
 export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onStopRecording }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onStopRecording?: () => void }) {
   const shell = (lead: ReactNode, line: ReactNode, end?: ReactNode) => (
@@ -97,12 +97,7 @@ export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop,
         <span className="text-warning">{W.yourTurn}</span>
         <span className="text-muted-foreground">{W.agentPaused}</span>
       </>,
-      (stop || onContinue) && (
-        <>
-          {stop}
-          {onContinue && <Button size="xs" onClick={onContinue}>{W.resume}</Button>}
-        </>
-      ),
+      onContinue && <Button size="xs" onClick={onContinue}>{W.resume}</Button>,
     );
   if (driving)
     return shell(

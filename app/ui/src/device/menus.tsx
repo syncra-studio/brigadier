@@ -9,7 +9,7 @@ import { cx } from "../components/cx";
 import { useDaemon } from "../daemon";
 import { openSettings } from "../settings/shell";
 import { pressOf } from "../shortcuts";
-import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton, shortList } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
 import { useViews, type Where } from "./views";
 import { PermissionsMenu } from "./permissions";
@@ -116,8 +116,6 @@ const item = (title: string, onClick?: () => void, keys?: string) => (
   </DropdownMenuItem>
 );
 
-const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
-
 type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null; used?: string | null };
 
 /** A running device's row in the pickers: the phone, its name over its runtime and state, a mark at the end. */
@@ -136,19 +134,12 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
 }
 
 /**
- * The device picker, which is also the switcher, one click opens a device (booting it first). Short, as Xcode's run
- * destinations: running ones, then the 5 iOS ones booted last and every Android one, the rest under More devices;
- * flat when there are 6 or fewer.
+ * The device picker, which is also the switcher, one click opens a device (booting it first), short as `shortList`.
  */
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
   const { rows } = useDaemon();
   const { session } = useViews();
-  const running = (each: Shown) => Boolean(each.booted || each.booting);
-  // Running first, then the rest by name, newest runtime first.
-  const sorted = [...devices].sort((a, b) => Number(running(b)) - Number(running(a)) || newestFirst(a.os, b.os) || a.name.localeCompare(b.name));
-  const recent = sorted.filter((each) => !running(each) && each.platform === "ios" && each.used).sort((a, b) => b.used!.localeCompare(a.used!)).slice(0, 5);
-  const top = devices.length <= 6 ? sorted : [...sorted.filter(running), ...recent, ...sorted.filter((each) => !running(each) && each.platform === "android")];
-  const more = sorted.filter((each) => !top.includes(each)).sort((a, b) => a.name.localeCompare(b.name));
+  const { top, more } = shortList(devices);
   const ipads = more.filter((each) => each.name.startsWith("iPad"));
   const iphones = more.filter((each) => !ipads.includes(each));
   const sessionTitle = (id: string) => rows?.find((each) => each.id === id)?.title || W.agent;

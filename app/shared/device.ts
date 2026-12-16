@@ -107,6 +107,22 @@ export type DeviceButton = "home" | "back" | "rotate" | "rotate-left" | "lock" |
 /** What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`) and the session holding its sticky lease (`lease`). */
 export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null; /** When an iOS simulator was last booted (ISO), none if never. */ used?: string | null };
 
+type Pickable = Device & { booted?: boolean; booting?: unknown; used?: string | null };
+const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+
+/**
+ * The device lists' short form, as Xcode's run destinations: running ones, then the 5 iOS ones booted last and every
+ * Android one; the rest, by name, under More devices. All of them when there are 6 or fewer.
+ */
+export function shortList<T extends Pickable>(devices: T[]): { top: T[]; more: T[] } {
+  const running = (each: T) => Boolean(each.booted || each.booting);
+  // Running first, then the rest by name, newest runtime first.
+  const sorted = [...devices].sort((a, b) => Number(running(b)) - Number(running(a)) || newestFirst(a.os, b.os) || a.name.localeCompare(b.name));
+  const recent = sorted.filter((each) => !running(each) && each.platform === "ios" && each.used).sort((a, b) => b.used!.localeCompare(a.used!)).slice(0, 5);
+  const top = devices.length <= 6 ? sorted : [...sorted.filter(running), ...recent, ...sorted.filter((each) => !running(each) && each.platform === "android")];
+  return { top, more: sorted.filter((each) => !top.includes(each)).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
 /** One download or install: being checked, not there, going (done of size), failed with its words, or there. */

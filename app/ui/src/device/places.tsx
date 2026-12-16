@@ -1,12 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { useDaemon, useRows } from "../daemon";
-import { Phone, Spinner } from "../icons";
-import { DEVICE_WORDS as W, type Listed } from "../../../shared/device";
+import { ChevronDown, Phone, Spinner } from "../icons";
+import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { MenusShown } from "./menus";
@@ -45,17 +45,34 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
 }
 
 /**
- * The panel with no device in it: the ones away in a window or PiP, each with Bring back, then the user's devices,
- * running first; one click opens one, starting it if it's off.
+ * The panel with no device in it: the ones away in a window or PiP, each with Bring back, then the user's devices short
+ * as the picker's (`shortList`), the rest under More devices; one click opens one, starting it if it's off.
  */
 function Empty({ active }: { active: boolean }) {
   const { views } = useViews();
   const [listed] = useDevices(active);
   const all = Array.isArray(listed) ? listed : [];
   const running = (each: Listed) => Boolean(each.booted || each.booting);
-  const sorted = [...all].sort((a, b) => Number(running(b)) - Number(running(a)));
+  const { top, more } = shortList(all);
+  const [showMore, setShowMore] = useState(false);
   const away = [...views.windows.map((each) => [each.device, "window"] as const), ...views.pips.map((each) => [each.device, "pip"] as const)];
   const open = (each: Listed) => (running(each) || bootOnShow.add(each.id), toPanel(each.id));
+  const row = (each: Listed) => (
+    <li key={each.id}>
+      <button type="button" onClick={() => open(each)} className="group/row flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2 py-2 text-start hover:bg-fill-subtle">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-muted-foreground">
+          {each.booting ? <Spinning className="size-icon-md" /> : <Phone className={cx("size-icon-md", /iPad|Tablet/.test(each.name) && "scale-x-125")} />}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-label">{each.name}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            {each.os}{each.booting ? ` · ${W.bootingNow}` : each.booted && <> · <span className="text-success">{W.running}</span></>}
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-link opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100">{running(each) ? W.open : W.start}</span>
+      </button>
+    </li>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto py-4">
       <div className="m-auto flex w-full max-w-80 flex-col gap-2 px-4">
@@ -77,22 +94,16 @@ function Empty({ active }: { active: boolean }) {
           <>
             <span className={cx("px-2 text-xs font-medium text-muted-foreground", away.length > 0 && "pt-2")}>{W.yourDevices}</span>
             <ul className="flex flex-col gap-0.5">
-              {sorted.map((each) => (
-                <li key={each.id}>
-                  <button type="button" onClick={() => open(each)} className="group/row flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2 py-2 text-start hover:bg-fill-subtle">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-muted-foreground">
-                      {each.booting ? <Spinning className="size-icon-md" /> : <Phone className={cx("size-icon-md", /iPad|Tablet/.test(each.name) && "scale-x-125")} />}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-label">{each.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {each.os} · {each.booting ? W.bootingNow : each.booted ? <span className="text-success">{W.running}</span> : W.off}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs text-link opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100">{running(each) ? W.open : W.start}</span>
+              {top.map(row)}
+              {more.length > 0 && (
+                <li>
+                  <button type="button" aria-expanded={showMore} onClick={() => setShowMore(!showMore)} className="flex w-full cursor-pointer items-center gap-1 rounded-control px-2 py-1.5 text-xs text-muted-foreground hover:bg-fill-subtle">
+                    {W.moreDevices}
+                    <ChevronDown className={cx("size-icon-xs", !showMore && "-rotate-90")} />
                   </button>
                 </li>
-              ))}
+              )}
+              {showMore && more.map(row)}
             </ul>
           </>
         )}
