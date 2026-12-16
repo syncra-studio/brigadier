@@ -160,7 +160,7 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
         let (Some(sid), Some(turn)) = (&run.session, &run.turn) else {
             continue;
         };
-        if run.how.as_deref() == Some("done") {
+        if matches!(run.how.as_deref(), Some("done" | "limit")) {
             continue;
         }
         let Ok(f) = core::fold(&core::session_dir(data, sid), true) else {
@@ -190,11 +190,14 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
         };
         // Stopped at its time limit, as `limits` stops one.
         let limited = end.how == "stopped" && end.by.as_deref() == Some("limit");
-        let said = match (limited, limit.unwrap_or_default()) {
-            (true, 1) => Some("It worked 1 minute, its time limit, so it was stopped.".into()),
-            (true, n) => Some(format!(
+        let said = match (limited, limit) {
+            (true, Some(1)) => {
+                Some("It worked 1 minute, its time limit, so it was stopped.".into())
+            }
+            (true, Some(n)) => Some(format!(
                 "It worked {n} minutes, its time limit, so it was stopped."
             )),
+            (true, None) => Some("It reached its time limit, so it was stopped.".into()),
             (false, _) => said,
         };
         let now = Run {
@@ -238,8 +241,7 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         }
         *last = Some(Instant::now());
     }
-    let working =
-        (rows.iter()).filter(|(_, r)| r["schedule"].is_string() && r["mark"] == "working");
+    let working = (rows.iter()).filter(|(_, r)| r["schedule"].is_string() && r["running"] == true);
     let mut working = working.peekable();
     if working.peek().is_none() {
         return;
