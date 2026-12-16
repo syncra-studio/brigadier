@@ -93,8 +93,9 @@ export function useDropZones(all: SessionRow[]): DropZone {
         : rows.map((each) => ({ id: each.id, key: pinning ? each.pinned! : placeOf(each) }));
     const folderAt = (id: string | undefined) => level?.entries.find((each) => each.folder?.id === id)?.folder;
     // What's held, if this list takes it: a chat; among a space's pinned, a project or folder; on the groups, a pinned
-    // one, or a folder in another; among folders or in one, a folder of the same space and not this one's own. One tied
-    // to a project takes only that project's, as any other's chats would fall out of it.
+    // one, or a folder in another; among folders or in one, a folder of the same space and not this one's own. Folders
+    // only nest inside folders with the same project scope, so project-bound folders keep their project and loose chats
+    // never fall out.
     const taken = (event: DragEvent<HTMLElement>) => {
       const types = event.dataTransfer.types;
       if (types.includes(ROW_DRAG)) {
@@ -104,7 +105,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;
       if (types.includes(FOLDER_DRAG) && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
       const inside = event.currentTarget.closest(`[data-folder-id="${CSS.escape(heldFolder.id)}"]`);
-      const fits = level?.parent ? level.parent.project === null || level.parent.project === heldFolder.project : zone === "folders";
+      const fits = level?.parent ? level.parent.project === heldFolder.project : zone === "folders";
       return level && fits && types.includes(FOLDER_DRAG) && heldFolder.space === level.space && !inside ? heldFolder.id : null;
     };
     return {
@@ -123,7 +124,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
         const head = (event.target as Element).closest<HTMLElement>("[data-folder-head]");
         const folder = head?.parentElement;
         const into = folder?.parentElement === event.currentTarget && folder.dataset.live === undefined ? folderAt(folder.dataset.folderId) : undefined;
-        if (head && into && into.id !== id && (into.project === null || into.project === (row ?? heldFolder).project)) {
+        if (head && into && into.id !== id && (row ? into.project === null || into.project === row.project : heldFolder.project === into.project)) {
           const box = head.getBoundingClientRect();
           const at = (event.clientY - box.top) / box.height;
           if (among || (at > INTO[0] && (at < INTO[1] || head.querySelector("[aria-expanded=true]")))) {
