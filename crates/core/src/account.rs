@@ -46,17 +46,45 @@ pub(crate) fn require_available(spec: &Spec) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Drops from a session's fold the accounts that were removed, for the session folder `dir`.
+/// Drops from a session's fold the accounts that were removed, for the session folder `dir`. A chat
+/// on a computer's login Remove took goes on with an added account of that agent [#1056].
 pub fn drop_gone(dir: &Path, f: &mut Fold) {
     if let Some(data) = dir.parent().and_then(Path::parent) {
         f.drop_accounts(|id| gone(data, id));
         // A login picked for the next turn that Remove took: the pick goes, the chat stays on its own [D226, C40].
-        if (f.picked.as_ref())
-            .is_some_and(|p| p.account.as_deref().is_some_and(|id| gone(data, id)))
-        {
+        if (f.picked.as_ref()).is_some_and(|p| {
+            p.account
+                .as_deref()
+                .is_some_and(|id| gone(data, id) || (id.is_empty() && login_off(data, &p.backend)))
+        }) {
             f.picked = None;
         }
+        let b = f.backend.clone();
+        if !b.is_empty()
+            && !f.accounts.contains_key(&b)
+            && let Some(to) = login_off(data, &b).then(|| stand_in(data, &b)).flatten()
+        {
+            f.move_login(&b, &to);
+        }
     }
+}
+
+/// Whether the user removed agent `agent`'s computer login from Brigadier: it is not listed, not
+/// checked and runs nothing till added back [#1056].
+pub fn login_off(data: &Path, agent: &str) -> bool {
+    !store(data)["logins_off"][agent].is_null()
+}
+
+/// The added account work on a removed login goes on with: the agent's Use pick, else its first.
+pub fn stand_in(data: &Path, agent: &str) -> Option<String> {
+    let v = store(data);
+    let ids: Vec<&str> = (v["accounts"].as_array().into_iter().flatten())
+        .filter(|e| e["agent"] == agent && !marked(e))
+        .filter_map(|e| e["id"].as_str())
+        .filter(|id| check_id(id).is_ok() && !gone(data, id))
+        .collect();
+    let pick = v["use"][agent].as_str().filter(|u| ids.contains(u));
+    pick.or(ids.first().copied()).map(String::from)
 }
 
 /// When each removed account went, by id, for the session folder `dir`: from then its chats are on
@@ -241,6 +269,11 @@ pub fn as_run(spec: &Spec, f: &Fold, backend: &str, account: Option<&str>) -> Sp
     // A session saved as "pty" launches as chat like any other [D293, D295].
     run.mode = "pipe".into();
     let id = account.or_else(|| f.accounts.get(backend).map(String::as_str));
+    // A login Remove took never runs: its work goes on with an added account [#1056].
+    let moved = (id.is_none_or(str::is_empty) && login_off(&data_of(spec), backend))
+        .then(|| stand_in(&data_of(spec), backend))
+        .flatten();
+    let id = moved.as_deref().or(id);
     let var = adapters::get(backend)
         .and_then(|a| a.accounts())
         .map(|a| a.var);
@@ -295,12 +328,20 @@ pub(crate) fn first_run(
             && on(id)
             && (f.cids.is_empty() || retry_of.is_some_and(|id| f.first_inputs.contains(id)))
     });
+    // On a login Remove took, with no added account to go on with: nothing runs [#1056].
+    let on_login = account.or(f.accounts.get(backend).map(String::as_str));
+    if on_login.is_none_or(str::is_empty)
+        && login_off(&data_of(spec), backend)
+        && stand_in(&data_of(spec), backend).is_none()
+    {
+        return None;
+    }
     let run = as_run(spec, f, backend, account);
     let Some(id) = account else { return Some(run) };
     let a = adapters::get(backend)?;
     let data = data_of(spec);
     let present = || {
-        id.is_empty()
+        (id.is_empty() && !login_off(&data, backend))
             || (run.account.is_some()
                 && !gone(&data, id)
                 && (store(&data)["accounts"].as_array().into_iter().flatten())

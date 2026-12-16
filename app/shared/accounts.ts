@@ -138,8 +138,8 @@ export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
-  /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
-  accounts: { vendor: string; home?: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null } | null;
+  /** `note`: what Rust's last settle of a sign-in said, for 10 min [D221]; `login_removed`: its computer's login taken out of Brigadier. */
+  accounts: { vendor: string; home?: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null; login_removed?: boolean } | null;
   /** Single-login agent usage limits, when its adapter reports them. */
   usage?: Limit[] | null;
 };
@@ -393,8 +393,10 @@ export const SWITCH_ASKS = {
   agents: (targets: string[]) =>
     `When an agent's accounts are all at their limit, the conversation goes to another vendor's agent${targets.length ? ` (${listNames(targets)})` : ""}, and that agent sees the whole thread, including what it read. You turn it on at your own risk.`,
   removeTitle: (name: string) => `Remove ${name}?`,
-  remove: (label: string, keptApart: boolean | undefined, chats: number | null | undefined, external?: boolean) =>
-    `${external ? "Brigadier disconnects this profile. Its folder and sign-in stay in place." : keptApart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${chats === null ? " Chats on this account will go on with this computer's login." : chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on this account will go on with this computer's login.` : ""}`,
+  remove: (label: string, keptApart: boolean | undefined, chats: number | null | undefined, external?: boolean, loginRemoved?: boolean, to = loginRemoved ? "another account" : "this computer's login") =>
+    `${external ? "Brigadier disconnects this profile. Its folder and sign-in stay in place." : keptApart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${chats === null ? ` Chats on this account will go on with ${to}.` : chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on this account will go on with ${to}.` : ""}`,
+  removeLogin: (label: string, chats: number | null | undefined) =>
+    `Brigadier stops using this login. ${label} stays signed in on this computer, and you can add it back here.${chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on it will go on with another account.` : ""}`,
 } as const;
 
 /** What an agent switched off means, on its page's line. */
@@ -402,6 +404,7 @@ const OFF_NOTE = "Off: its models are hidden from the model picker, and it gets 
 
 /** The computer's own login, as an account row names it. */
 export const OWN_LOGIN = "Default CLI login";
+export const ADD_LOGIN = `Add back ${OWN_LOGIN}`;
 
 export const PROFILE_UNAVAILABLE = "Linked profile folder unavailable";
 

@@ -178,6 +178,7 @@ fn sent(
     let login = picked.and_then(|p| p.account.as_deref());
     let run = match login {
         Some(id) if !id.is_empty() && crate::gone(&crate::data_of(spec), id) => None,
+        Some("") if crate::account::login_off(&crate::data_of(spec), &b) => None,
         Some(id) => Some(crate::as_run(spec, f, &b, Some(id))),
         None => crate::account::first_run(spec, f, &b, retry_of),
     };

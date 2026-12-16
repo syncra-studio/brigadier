@@ -249,12 +249,25 @@ export async function closeSignIn(agent: string, id: string, cancel = false): Pr
   await (reply.removed === true ? changing(without(id), async () => {}) : readAccounts());
 }
 
+/** The computer's login ("") is named by its agent. */
+const removing = (id: string, agent: string) => ["accounts", "remove", id, ...(id ? [] : ["--agent", agent])];
+
+/** `agent`'s computer login taken out of Brigadier, or back once Rust lists it again. */
+const loginGone = (agent: string, gone: boolean) => (seen: Seen) => ({
+  ...seen,
+  ...(seen.agents && changed(agent, (accounts) => ({ ...accounts, login_removed: gone, list: accounts.list.filter((each) => !gone || each.id !== "") }))(seen.agents)),
+});
+
 /** How many chats ran on an account, which go on with this computer's login once it's removed [C40]. */
-export const accountChats = (id: string) => run(["accounts", "remove", id, "--check"]).then((reply) => (reply.chats as number) ?? 0);
+export const accountChats = (id: string, agent: string) => run([...removing(id, agent), "--check"]).then((reply) => (reply.chats as number) ?? 0);
 
 /** Removes an account, gone at once; Rust refuses while a chat on it is working and says why, and it comes back. */
-export const removeAccount = (id: string) =>
-  changing(without(id), () => run(["accounts", "remove", id])).then(() => {});
+export const removeAccount = (id: string, agent: string) =>
+  changing(id ? without(id) : loginGone(agent, true), () => run(removing(id, agent))).then(() => (id ? undefined : checkOne(agent)));
+
+/** Brings back `agent`'s computer login Remove took, checked again. */
+export const addLogin = (agent: string) =>
+  changing(loginGone(agent, false), () => run(["accounts", "add", agent, "--login"])).then(() => refreshProviders(agent));
 
 /**
  * Switches a session at its limit to `account` ("" is the computer's login); no account: a new conversation with a

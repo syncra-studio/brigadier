@@ -128,6 +128,12 @@ pub(crate) fn written_in(
     let a = adapters::get(&backend).ok_or_else(|| format!("no agent {backend}"))?;
     let account = f.accounts.get(&backend).cloned().unwrap_or_default();
     // Never on a login Providers doesn't show [C36]; a writer has no thread to say it fell back to it.
+    if account.is_empty() && core::account::login_off(data, &backend) {
+        return Err(format!(
+            "{} has no account signed in. Add one in Providers.",
+            a.label()
+        ));
+    }
     if account.is_empty() && !crate::accounts::login_ok(data, a) {
         return Err(format!(
             "this computer's login ({}) is signed out. Sign in to it in Providers.",

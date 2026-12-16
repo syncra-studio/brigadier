@@ -269,6 +269,15 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             agent(f.get("--agent").ok_or(REFUSED)?)?;
             write()
         }
+        // The computer's login, taken out of Brigadier or added back, by agent [#1056].
+        ("accounts", 5 | 6) if a(1)? == "remove" && a(2)?.is_empty() => {
+            let f = Flags::parse(rest(3), &[("--agent", true), ("--check", false)])?;
+            agent(f.get("--agent").ok_or(REFUSED)?)?;
+            if f.has("--check") { Ok(None) } else { write() }
+        }
+        ("accounts", 4) if a(1)? == "add" && a(3)? == "--login" => {
+            agent(a(2)?).and_then(|_| write())
+        }
         ("accounts", 4) if a(1)? == "remove" && a(3)? == "--check" => plain(a(2)?).map(|_| None),
         ("accounts", 3) if a(1)? == "remove" => plain(a(2)?).and_then(|_| write()),
         ("accounts", 4) if a(1)? == "use" => {

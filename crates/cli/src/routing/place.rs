@@ -46,9 +46,12 @@ pub(super) fn fell_back(
     }
     // Its Use pick usable since `place` chose the login: nothing to tell, but the login it runs on
     // must still be one Providers shows [C36].
-    match adapters::get(agent).is_none_or(|a| accounts::login_ok(data, a)) {
-        true => Ok(None),
-        false => Err("This computer's login is signed out. Sign in to start this worker.".into()),
+    match adapters::get(agent) {
+        Some(a) if core::account::login_off(data, agent) => Err(accounts::no_account(a, "worker")),
+        Some(a) if !accounts::login_ok(data, a) => {
+            Err("This computer's login is signed out. Sign in to start this worker.".into())
+        }
+        _ => Ok(None),
     }
 }
 
