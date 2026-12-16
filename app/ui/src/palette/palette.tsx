@@ -425,7 +425,7 @@ export function GlobalSearch() {
       event.preventDefault();
       const now = opened.get();
       // On Home, its composer on screen (no tab, sheet, Library or devices over it), ⌘T goes to it as ⌘N does.
-      const covered = (now ? "" : "[data-slot=dialog-content], ") + "[data-library-open][data-state=expanded], [data-slot=page-surface].hidden";
+      const covered = (now ? "" : "[data-slot=dialog-content]:not([data-closed]), ") + "[data-library-open][data-state=expanded], [data-slot=page-surface].hidden";
       if (to === "new" && window.location.hash === "" && tabsOf(HOME).active === CHAT && !document.querySelector(covered)) return (opened.set(false), newChat());
       // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns search to the commands; ⌘K or ⌘T turns the other to its own.
       opened.set(now === to || (now === "commands" && to === "search") ? false : to);
