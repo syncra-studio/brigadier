@@ -84,6 +84,7 @@ export function useDevicePoint(
   // How many layers out from the smallest under the pointer the wheel has stepped; a move starts again at the smallest.
   const [depth, setDepth] = useState(0);
   const wheel = useRef(0);
+  const [plane, setPlane] = useState<HTMLDivElement | null>(null);
   // Right-click: the point it was at, its layers listed to pick from.
   const [menu, setMenu] = useState<Point>();
   // Each Point session and device asks anew: a reply or queued point from the one before is dropped.
@@ -182,6 +183,22 @@ export function useDevicePoint(
   const hover = spot && found(spot);
   const count = spot ? layers(spot).length : 0;
   const above = hover && hover.box.y >= 0.08;
+  // The wheel steps out to the parents of what's under the pointer, and back in; not scrolling a zoomed device under it,
+  // which React's passive wheel can't stop.
+  useEffect(() => {
+    if (!plane || !pointing || !cursor) return;
+    const step = (event: WheelEvent) => {
+      if (start.current) return;
+      event.preventDefault();
+      wheel.current += event.deltaY;
+      if (Math.abs(wheel.current) < 40) return;
+      const out = wheel.current < 0;
+      wheel.current = 0;
+      setDepth((d) => Math.max(0, Math.min(count - 1, Math.min(d, count - 1) + (out ? 1 : -1))));
+    };
+    plane.addEventListener("wheel", step, { passive: false });
+    return () => plane.removeEventListener("wheel", step);
+  }, [plane, pointing, cursor, count]);
   const at = (event: { currentTarget: HTMLDivElement; clientX: number; clientY: number }) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: clamp((event.clientX - box.left) / box.width), y: clamp((event.clientY - box.top) / box.height) };
@@ -240,6 +257,7 @@ export function useDevicePoint(
   const overlay = available && width > 0 && height > 0 && (pointing || visiblePins.length > 0) && (
     <ContextMenu onOpenChange={(open) => !open && setMenu(undefined)}>
       <ContextMenuTrigger render={<div
+        ref={setPlane}
         data-slot="device-point-screen"
         data-ratio={width / height}
         className={cx("device-point-plane absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2", pointing ? "touch-none cursor-crosshair select-none" : "pointer-events-none")}
@@ -260,17 +278,12 @@ export function useDevicePoint(
         onPointerUp={pick}
         onLostPointerCapture={() => start.current && reset()}
         onPointerLeave={() => !start.current && setCursor(undefined)}
-        // The wheel steps out to the parents of what's under the pointer, and back in.
-        onWheel={(event) => {
-          if (!pointing || !cursor || start.current) return;
-          wheel.current += event.deltaY;
-          if (Math.abs(wheel.current) < 40) return;
-          const out = wheel.current < 0;
-          wheel.current = 0;
-          setDepth((d) => Math.max(0, Math.min(count - 1, Math.min(d, count - 1) + (out ? 1 : -1))));
-        }}
         onContextMenu={(event) => {
-          if (pointing && !start.current) setMenu(at(event));
+          if (!pointing || start.current) return;
+          // Its own live read: the pointer may not have moved since Point came on.
+          const p = at(event);
+          setMenu(p);
+          inspect(p);
         }}
       />}>
         {visiblePins.map((pin) => (
