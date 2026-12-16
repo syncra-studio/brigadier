@@ -330,6 +330,14 @@ pub fn build(
     ahead: bool,
 ) -> io::Result<String> {
     let id = spec.id.as_str();
+    // A fresh conversation that couldn't go on in its very first turn, as the one before it:
+    // another would only end the same, so it stops here, once, with its reason.
+    if why == "unresumable" && last["switch"]["why"] == "unresumable" {
+        let said = last["reason"].as_str().unwrap_or("").trim_end_matches('.');
+        return Err(io::Error::other(format!(
+            "the new conversation stopped the same way at once ({said}), so no other was started. Send a message without what caused it to go on."
+        )));
+    }
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
     let was =

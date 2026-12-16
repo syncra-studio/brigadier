@@ -33,6 +33,13 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         respond_perm(st, rid, deny_id);
         return;
     }
+    // A read of a file past agy's 24 MB inline media budget per request would end this
+    // conversation and every later turn of it: refused before it runs, whatever the level.
+    if too_big(tc) {
+        emit("brigadier.denied", json!({}));
+        respond_perm(st, rid, deny_id);
+        return;
+    }
     // Computer-use (osascript/cliclick) and raw agent CLI spawn guards.
     let cmd = tc["rawInput"]["CommandLine"]
         .as_str()
@@ -95,6 +102,17 @@ pub(super) fn cancel(st: &mut State) {
         );
         emit("brigadier.resolved", json!({"id": id}));
     }
+}
+
+/// Whether this asks to read a file bigger than agy's inline media budget (25165824 bytes).
+fn too_big(tc: &Value) -> bool {
+    let read = tc["kind"] == "read" || matches!(s(tc, &["name"]), "read_file" | "view_file");
+    let raw = &tc["rawInput"];
+    let path = ["Path", "AbsolutePath", "path", "file_path"]
+        .iter()
+        .find_map(|k| raw[k].as_str())
+        .or_else(|| tc["locations"][0]["path"].as_str());
+    read && path.is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 25_165_824))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {
