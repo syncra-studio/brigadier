@@ -11,9 +11,8 @@ import { useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { ChatCompose, DotsHorizontal, Folder as FolderIcon, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
-import { LiveIcon, useLive } from "./live";
+import { Count, Drawer, LiveIcon, useLive } from "./live";
 import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
-import { FOLDER, nextMove } from "./motion";
 import { PinMenuItem } from "./pin-menu";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, putInFolder } from "./spaces";
@@ -113,7 +112,6 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
   const quiet = useRef(false);
   const head = useRef<HTMLDivElement>(null);
   const toggle = () => {
-    nextMove.how = folder.open ? (rows.some((each) => each.id === active) ? FOLDER.closeOnOpenChat() : FOLDER.close()) : FOLDER.open();
     quiet.current = folder.open;
     setPeek(false);
     void editFolder(folder.id, { open: !folder.open });
@@ -121,9 +119,10 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
   const live = useLive(folder, rows, props.row, depth + 1);
   const menu = <FolderMenuItems folder={folder} entry={entry} live={live} />;
   const icon = folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : folder.open ? <FolderOpen className="text-muted-foreground" /> : <FolderIcon className="text-muted-foreground" />;
-  const closedRow = !folder.open && rows.find((each) => each.id === active);
+  // The open chat shows under its folder closed too.
+  const kept = rows.find((each) => each.id === active);
   return (
-    <li data-folder-id={folder.id} data-live={live ? "" : undefined} className="flex flex-col gap-px">
+    <li data-folder-id={folder.id} data-live={live ? "" : undefined} className="flex flex-col">
       <Popover open={peek && !folder.open && !live} onOpenChange={(next, details) => (next && (details.reason !== "trigger-hover" || folder.open || quiet.current) ? details.cancel() : setPeek(next))}>
         <ContextMenu>
           <ContextMenuTrigger
@@ -171,7 +170,7 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
                   <span className="min-w-0 flex-1 truncate">{folder.name}</span>
                   {(!folder.open || Boolean(live?.count)) && (
                     <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
-                      {Boolean(live?.count) && <span className="text-2xs text-faint-foreground">{live!.count}</span>}
+                      {Boolean(live?.count) && <Count>{live!.count}</Count>}
                       {!folder.open && <Rolled rows={rows} active={active} />}
                     </span>
                   )}
@@ -197,13 +196,9 @@ export function FolderItem({ entry, depth, ...props }: LevelProps & { entry: Fol
         </ContextMenu>
         <Peek folder={folder} rows={rows} anchor={head} row={props.row} onOpen={() => setPeek(false)} />
       </Popover>
-      {folder.open && live ? (
-        <ul className="flex flex-col gap-px">{live.items}</ul>
-      ) : folder.open ? (
-        <Level entries={entry.entries} parent={folder} depth={depth + 1} {...props} />
-      ) : (
-        closedRow && <ul className="flex flex-col gap-px">{props.row(closedRow, false, depth + 1)}</ul>
-      )}
+      <Drawer open={folder.open} under rest={kept && { id: kept.id, list: <ul className="flex flex-col gap-px">{props.row(kept, false, depth + 1)}</ul> }}>
+        {live ? <ul className="flex flex-col gap-px">{live.items}</ul> : <Level entries={entry.entries} parent={folder} depth={depth + 1} {...props} />}
+      </Drawer>
     </li>
   );
 }

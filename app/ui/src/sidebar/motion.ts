@@ -84,8 +84,98 @@ export const FOLDER = {
 };
 /** A row moving to its place, coming in or going (Arc's, from the owner's recording). */
 export const rowMove = () => curve(120, "cubic-bezier(0, 0, 0.58, 1)");
-/** How the rows move at the next layout, once, in place of `rowMove`: a folder's. */
-export const nextMove: { how?: { easing: string; duration: number } } = {};
+
+/** How far a folder's rows slide out from under it, and a row coming into one. */
+const SLIDE = 8;
+/** The folders folding now, by their box (live.tsx's Drawer): its height's animation, then its list's. */
+const folding = new Map<HTMLElement, { open: boolean; moves: [Animation, Animation] }>();
+/** How far each fold since the last `glide` takes what's below it; the fold itself moves that. */
+const shifts = new Map<HTMLElement, number>();
+
+/** A fold is over, or its box gone: the box is its own height again. */
+export function settle(box: HTMLElement) {
+  for (const each of folding.get(box)?.moves ?? []) each.cancel();
+  folding.delete(box);
+}
+
+/**
+ * Folds `box` open or shut from how it looks now, what's below moving with its height. A chat that shows while it's shut
+ * too (`rest`) slides to the top as the others go under. `shut` once it's closed: its list goes then, and `settle`.
+ */
+export function fold(box: HTMLElement, open: boolean, rest: string | null, shut: () => void) {
+  const list = box.firstElementChild as HTMLElement;
+  const row = rest && list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(rest)}"]`);
+  const motion = open ? FOLDER.open() : row ? FOLDER.closeOnOpenChat() : FOLDER.close();
+  const full = list.offsetHeight;
+  // With the hair over it.
+  const small = row ? row.offsetHeight + 1 : 0;
+  const under = { translate: `0px ${row ? list.getBoundingClientRect().top + 1 - row.getBoundingClientRect().top : -SLIDE}px`, opacity: row ? "1" : "0" };
+  const out = { translate: "0px 0px", opacity: "1" };
+  const look = getComputedStyle(list);
+  const was = folding.has(box) ? { height: box.getBoundingClientRect().height, translate: look.translate, opacity: look.opacity } : open ? { height: small, ...under } : { height: full, ...out };
+  settle(box);
+  shifts.set(box, (shifts.get(box) ?? 0) + (open ? full - small : small - full));
+  if (!motion.duration) return open ? undefined : shut();
+  const how = { ...motion, fill: open ? "none" : "forwards" } as const;
+  const { height, ...from } = was;
+  const grow = box.animate([{ height: `${height}px`, overflow: "clip" }, { height: `${open ? full : small}px`, overflow: "clip" }], how);
+  folding.set(box, { open, moves: [grow, list.animate([from, open ? out : under], how)] });
+  grow.onfinish = () => (open ? settle(box) : shut());
+}
+
+/** The list showing, and where each of its rows was, folds done. */
+let seen: { id: string; list: HTMLElement; tops: Map<string, number> } | null = null;
+let due = false;
+
+/** Rows of space `id`'s `list` moving to their place or coming in, less what a fold moves; not as the space changes. */
+export function glide(list: HTMLElement, id: string) {
+  due = false;
+  const was = seen?.id === id && seen.tops.size > 0 ? seen.tops : null;
+  const tops = new Map<string, number>();
+  const motion = rowMove();
+  const topOf = (el: HTMLElement) => {
+    let top = 0;
+    for (let node: HTMLElement | null = el; node && node !== list; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+    return top;
+  };
+  // Measured as the folds end, so one halfway is never taken for a move.
+  const grows = [...folding.values()].map((each) => ({ grow: each.moves[0], at: each.moves[0].currentTime }));
+  for (const { grow } of grows) grow.currentTime = Number(grow.effect!.getComputedTiming().endTime) - 0.01;
+  const moves: [HTMLElement, Keyframe[]][] = [];
+  // Each row, and each folder's and group's own row.
+  for (const row of list.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
+    const key = row.dataset.rowId ?? row.dataset.flip!;
+    const inside = [...folding].find(([box]) => box.contains(row));
+    // Under a closing folder: where it'll show if it stays, the folder's first.
+    const top = inside && !inside[1].open ? topOf(inside[0]) + 1 : topOf(row);
+    tops.set(key, top);
+    if (!was || inside) continue;
+    let before = was.get(key);
+    if (before === undefined) {
+      moves.push([row, [{ opacity: 0, translate: `0px ${row.closest("[data-drawer]") ? -SLIDE : 0}px` }, { opacity: 1, translate: "0px 0px" }]]);
+      continue;
+    }
+    for (const [box, by] of shifts) if (box.compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING) before += by;
+    if (before !== top) moves.push([row, [{ translate: `0 ${before - top}px` }, { translate: "0" }]]);
+  }
+  for (const { grow, at } of grows) grow.currentTime = at;
+  for (const [row, frames] of moves) row.animate(frames, motion);
+  shifts.clear();
+  seen = { id, list, tops };
+}
+
+/** After a folder drew, for when the whole sidebar didn't: glides the list before the next paint, once. */
+export function glideSoon() {
+  if (due) return;
+  due = true;
+  queueMicrotask(() => {
+    if (due && seen?.list.isConnected) glide(seen.list, seen.id);
+    due = false;
+  });
+}
+
+/** A count that changed, or came in, drops into place. */
+export const countIn = (el: HTMLElement) => void el.animate([{ opacity: 0, translate: `0px ${-SLIDE / 2}px` }, { opacity: 1, translate: "0px 0px" }], spring(SPRINGS.quick));
 
 /** A tile moving to its slot and size, coming in or going (Arc's favourites': AppKit's own). */
 export const tileMove = () => curve(250, "cubic-bezier(0.25, 0.1, 0.25, 1)");

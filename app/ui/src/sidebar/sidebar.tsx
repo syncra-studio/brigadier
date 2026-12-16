@@ -29,7 +29,7 @@ import { ALL, finished, type Space, TopPill } from "./space";
 import { spaceTint } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
-import { nextMove, press, rowMove, SPRINGS } from "./motion";
+import { glide, press, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
@@ -215,27 +215,9 @@ export function AppSidebar({
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
   // Rows moving to their place or coming in inside the active space; not as the space changes.
-  const spots = useRef<{ id: string; tops: Map<string, number> } | null>(null);
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
-    if (!el) return;
-    const was = spots.current?.id === current.id && spots.current.tops.size > 0 ? spots.current.tops : null;
-    const tops = new Map<string, number>();
-    // A folder opening or closing moves them its own way, once.
-    const motion = nextMove.how ?? rowMove();
-    nextMove.how = undefined;
-    // Each row, and each folder's and group's own row.
-    for (const row of el.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
-      const id = row.dataset.rowId ?? row.dataset.flip!;
-      let top = 0;
-      for (let node: HTMLElement | null = row; node && node !== el; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
-      tops.set(id, top);
-      const before = was?.get(id);
-      if (!was || before === top) continue;
-      if (before === undefined) row.animate([{ opacity: 0 }, { opacity: 1 }], motion);
-      else row.animate([{ translate: `0 ${before - top}px` }, { translate: "0" }], motion);
-    }
-    spots.current = { id: current.id, tops };
+    if (el) glide(el, current.id);
   });
 
   const { setOpen, setLibrary } = useSidebar();
