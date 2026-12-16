@@ -9,6 +9,7 @@ import { Stop } from "../icons/thread";
 import { useDaemon } from "../daemon";
 import { TAGS } from "../sidebar/row";
 import { Elapsed } from "./capture";
+import { SURFACE } from "./menus";
 import { hueOf } from "../sidebar/words";
 import { DEVICE_WORDS as W } from "../../../shared/device";
 
@@ -65,7 +66,7 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
  */
 export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onStopRecording }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onStopRecording?: () => void }) {
   const shell = (lead: ReactNode, line: ReactNode, end?: ReactNode) => (
-    <div data-slot="device-status" className="glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs">
+    <div data-slot="device-status" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
       {lead}
       <span className="min-w-0 truncate">{line}</span>
       {end ? <span className="flex shrink-0 items-center gap-0.5">{end}</span> : <span className="pe-2.5" />}

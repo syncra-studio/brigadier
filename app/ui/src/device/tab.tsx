@@ -16,7 +16,7 @@ import { useDeviceDrop } from "./drop";
 import { DeviceLogs } from "./logs";
 import { MenuDevice } from "./permissions";
 import { type BodyButton, DeviceFrame, PLAIN, type Shape } from "./frame";
-import { KEYS, type KeyName, MAC, SHOWN } from "./menus";
+import { KEYS, type KeyName, MAC, SHOWN, SURFACE } from "./menus";
 import { useDensity } from "./picture";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
@@ -186,7 +186,7 @@ export function DeviceTab({
   const pill = point?.pointing ? (
     // Picking: what's picked and Send to chat take the pill's place.
     <>
-      <span data-slot="device-picking" className="glass flex h-control-md w-full max-w-96 shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs">
+      <span data-slot="device-picking" className={cx("glass flex h-control-md w-full max-w-96 shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
         <span aria-live="polite" className={cx("min-w-0 flex-1 truncate", point.count === 0 && "text-muted-foreground")}>{point.count > 0 ? W.picked(point.count) : W.pickHint}</span>
         <Button size="xs" onClick={point.stop}>
           <Chat />
@@ -231,7 +231,7 @@ export function DeviceTab({
           <div className={cx("flex justify-center", reveal)}>{bar("top")}</div>
           <div data-width={pipWidth} className="device-wide relative flex justify-center app-drag">
             {phone(width ? undefined : "w-full")}
-            <TooltipIconButton tooltip={W.backToPanel} shortcut={SHOWN.pip} side="top" size="icon-round" onClick={() => on.move?.("panel")} className={cx("glass app-no-drag absolute -start-1 -top-1", reveal)}>
+            <TooltipIconButton tooltip={W.backToPanel} shortcut={SHOWN.pip} side="top" size="icon-round" onClick={() => on.move?.("panel")} className={cx("glass app-no-drag absolute -start-1 -top-1", SURFACE, reveal)}>
               <X />
             </TooltipIconButton>
             {driving && (

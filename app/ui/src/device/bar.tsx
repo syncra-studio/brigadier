@@ -16,7 +16,7 @@ import { Pin, SettingsSlider } from "../icons/sidebar";
 import { RecordCircle, Stop, Terminal } from "../icons/thread";
 import { DEVICE_WORDS as W, type Device, type Toggles } from "../../../shared/device";
 import { DEVICE_TOOL_WORDS as T } from "../../../shared/device-tools";
-import { MoreMenu, OpenIn, Picker, SHOWN, type KeyName } from "./menus";
+import { MoreMenu, OpenIn, Picker, SHOWN, SURFACE, type KeyName } from "./menus";
 import type { DeviceActions, Flags, Place } from "./tab";
 
 /** Rotate: a phone with a curved arrow over it ("Bare phone, v3"), never a bare circular arrow. */
@@ -66,7 +66,7 @@ export function DeviceBar({ devices, device, place, live, flags, apps, app, acti
   const ios = device.platform === "ios";
   const grey = !live && "pointer-events-none opacity-disabled";
   return (
-    <div data-slot="device-bar" className="glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5">
+    <div data-slot="device-bar" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5", SURFACE)}>
       {place !== "pip" && (
         <>
           <Picker devices={devices} device={device} place={place} on={on} />
@@ -172,7 +172,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
       <PopoverTrigger render={<TooltipIconButton tooltip={W.controls} side={side} size="icon-md" pressed={open} className={cx("rounded-capsule", open && "bg-fill")} />}>
         <SettingsSlider />
       </PopoverTrigger>
-      <PopoverContent side={side} align="end" padded={false} className="max-h-available w-76 overflow-y-auto">
+      <PopoverContent side={side} align="end" padded={false} className={cx("max-h-available w-76 overflow-y-auto", SURFACE)}>
         <div className="flex flex-col divide-y divide-divider">
           <section className="flex flex-col gap-1.5 p-3">
             <div className={ROW}>

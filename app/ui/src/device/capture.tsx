@@ -117,6 +117,7 @@ function Thumb({ capture, owner, depth, onMenu, gone }: { capture: Capture; owne
     <div
       className={cx(
         "group/capture glass relative col-start-1 row-start-1 flex w-56 items-center gap-2.5 self-end justify-self-end rounded-surface p-2 shadow-overlay transition duration-300 ease-enter starting:translate-x-8 starting:opacity-0",
+        SURFACE,
         // Older ones peek out above the newest.
         PEEK[depth],
         capture.leaving && "translate-x-8 opacity-0",
