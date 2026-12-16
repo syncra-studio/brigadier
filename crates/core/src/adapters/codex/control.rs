@@ -3,6 +3,7 @@
 use super::super::{Delivery, s};
 use crate::Spec;
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 /// A level as Codex's approval policy, reviewer and sandbox [D175, D187], set per thread and turn,
 /// never in its config [D215]. Ask asks before every edit and command [D153]; Auto asks only to
@@ -36,11 +37,7 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     use crate::standing::rules;
     let home = |f: &str| super::super::cli_home(spec, ".codex", f);
     let (cwd, native) = rules::home(spec);
-    // Its folder's settings first, then its home's.
-    let files = [cwd.join(".codex/config.toml"), home("config.toml")];
-    let docs: Vec<_> = (files.iter())
-        .filter_map(|f| config(&crate::data_of(spec), f))
-        .collect();
+    let docs: Vec<_> = configs(&crate::data_of(spec), &home(""), &cwd).collect();
     let key = |k: &str| docs.iter().find_map(|d| d.get(k).cloned());
     let mut fallbacks: Vec<String> = (key("project_doc_fallback_filenames"))
         .and_then(|v| v.as_array().cloned())
@@ -78,7 +75,7 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     (text, fallbacks, cap)
 }
 
-fn global_rules(home: &dyn Fn(&str) -> std::path::PathBuf) -> Option<std::path::PathBuf> {
+fn global_rules(home: &dyn Fn(&str) -> PathBuf) -> Option<PathBuf> {
     [home("AGENTS.override.md"), home("AGENTS.md")]
         .into_iter()
         .find(|p| p.is_file())
@@ -209,7 +206,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
         super::super::cli_home(spec, ".codex", ""),
-        std::path::Path::new(&spec.cwd),
+        Path::new(&spec.cwd),
     );
     let kit = crate::library::kit(spec, &[], false);
     let names = kit.as_ref().map_or(vec![], |k| k.names.clone());
@@ -248,13 +245,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
 /// Its own skills that go off for this thread: a library skill's namesake [D407], and one the
 /// library holds off here. Only by its app-server's own launch flag: a thread's config doesn't
 /// reach its list.
-fn skills_off(
-    spec: &Spec,
-    open: &mut Value,
-    names: &[String],
-    home: &std::path::Path,
-    cwd: &std::path::Path,
-) {
+fn skills_off(spec: &Spec, open: &mut Value, names: &[String], home: &Path, cwd: &Path) {
     let hidden = crate::library::hidden(&crate::data_of(spec), crate::library::scope(spec));
     let own = super::super::Adapter::fixed_commands(&super::Codex, Some(cwd), Some(spec));
     // One found where it's kept is linked there itself: off, the library's would go with it.
@@ -282,15 +273,9 @@ fn skills_off(
 }
 
 /// The user's own `[[skills.config]]` entries, the folder's then its home's, as inline tables.
-fn skills_config(
-    data: &std::path::Path,
-    home: &std::path::Path,
-    folder: &std::path::Path,
-) -> Vec<String> {
-    let files = [folder.join(".codex/config.toml"), home.join("config.toml")];
-    let docs = files.iter().filter_map(|f| config(data, f));
+fn skills_config(data: &Path, home: &Path, folder: &Path) -> Vec<String> {
     let mut all = vec![];
-    for doc in docs {
+    for doc in configs(data, home, folder) {
         let entries = doc.get("skills").and_then(|s| s.get("config"));
         let entries = entries
             .and_then(|c| c.as_array_of_tables())
@@ -309,17 +294,13 @@ pub(super) use mcp::skills;
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.
 pub fn servers(spec: &Spec) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
-    mcp::read(
-        &crate::data_of(spec),
-        &home,
-        Some(std::path::Path::new(&spec.cwd)),
-    )
+    mcp::read(&crate::data_of(spec), &home, Some(Path::new(&spec.cwd)))
 }
 
 /// Its servers but those that work only inside Codex, not shared with other agents: its bundled
 /// plugins' (codex_app, cua_repl) and the ChatGPT app's (node_repl) [D722].
 /// Without a folder, the home's only.
-pub fn shared(spec: &Spec, folder: Option<&std::path::Path>) -> Vec<Value> {
+pub fn shared(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
     let home = super::super::cli_home(spec, ".codex", "");
     let mut all = mcp::read(&crate::data_of(spec), &home, folder);
     let app = |c: &str| c.contains("/ChatGPT.app/") || c.contains("/Codex.app/");
@@ -330,14 +311,35 @@ pub fn shared(spec: &Spec, folder: Option<&std::path::Path>) -> Vec<Value> {
     all
 }
 
-fn config(data: &std::path::Path, file: &std::path::Path) -> Option<toml_edit::DocumentMut> {
+/// The effort a session with none picked runs at: its config's, its folder's first, else its
+/// model's own. A turn that names none would keep the last one's.
+fn own_effort(spec: &Spec) -> Option<String> {
+    let (data, cwd) = (crate::data_of(spec), Path::new(&spec.cwd));
+    let set = configs(&data, &super::super::cli_home(spec, ".codex", ""), cwd)
+        .find_map(|d| d.get("model_reasoning_effort")?.as_str().map(String::from));
+    set.or_else(|| {
+        let check = crate::checked::kept(&data, "codex", cwd)?;
+        let mut models = check["models"].as_array()?.iter();
+        let model = models.find(|m| m["id"].as_str() == spec.model.as_deref())?;
+        model["default_effort"].as_str().map(String::from)
+    })
+}
+
+/// Its settings files, the folder's then its home's.
+fn configs(
+    data: &Path,
+    home: &Path,
+    folder: &Path,
+) -> impl Iterator<Item = toml_edit::DocumentMut> {
+    let files = [folder.join(".codex/config.toml"), home.join("config.toml")];
+    files.into_iter().filter_map(move |f| config(data, &f))
+}
+
+fn config(_data: &Path, file: &Path) -> Option<toml_edit::DocumentMut> {
     #[cfg(windows)]
-    let text = crate::trust::linked::read(data, file).ok()?;
+    let text = crate::trust::linked::read(_data, file).ok()?;
     #[cfg(not(windows))]
-    let text = {
-        let _ = data;
-        std::fs::read_to_string(file).ok()?
-    };
+    let text = std::fs::read_to_string(file).ok()?;
     text.parse().ok()
 }
 
@@ -415,8 +417,8 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
     if let Some(model) = &spec.model {
         turn["model"] = model.as_str().into();
     }
-    if let Some(effort) = &spec.effort {
-        turn["effort"] = effort.as_str().into();
+    if let Some(effort) = spec.effort.clone().or_else(|| own_effort(spec)) {
+        turn["effort"] = effort.into();
     }
     // Always named, so the thread never keeps a tier the session didn't pick; "default" is its
     // standard speed.
@@ -490,8 +492,9 @@ fn answers(cli: &Value, msg: &Value) -> Value {
 /// A reload ahead of the message when the session's proxy couldn't connect Codex to a server: it
 /// never dials a failed one again itself, and a reload dials them all.
 pub fn redial(spec: &Spec) -> &'static str {
-    match crate::library::unreached(spec).is_empty() {
-        true => "",
-        false => "{\"redial\":true}\n",
+    if crate::library::unreached(spec).is_empty() {
+        ""
+    } else {
+        "{\"redial\":true}\n"
     }
 }

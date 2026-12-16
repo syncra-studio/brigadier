@@ -258,7 +258,11 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     const line = chosenAccount !== undefined && !back
       ? { op, from: loginName(login), to: named, agent: loginName(chosenAccount, choice.provider), backend: choice.provider, effort: choice.effort }
       : pickLine(groups, back && row ? { ...row, picked: null } : row, choice, op);
-    if (line) pick(id, line);
+    // The same model on the same login, only its effort or Fast changed: no line, and one still on its way stays.
+    const target = allAccounts?.find((each) => each.name === choice.provider && each.accounts);
+    const sameLogin = chosenAccount === undefined || accountId(target, chosenAccount) === accountId(target, pending?.account ?? picked?.account ?? row?.account ?? "");
+    const sameModel = sameLogin && real?.provider === choice.provider && real.model === choice.model;
+    if (line && !sameModel) pick(id, line);
     trackSet(id, run(setArgs(id, choice, op, chosenAccount)).then(() => settle(id, op), (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));

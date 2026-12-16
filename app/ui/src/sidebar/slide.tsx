@@ -8,8 +8,8 @@ import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { needsYou } from "../../../shared/rows";
 import { byLastSend, byPin, type DropZone } from "./drop";
-import { type Entry, FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
-import { ScheduledFolder } from "./live";
+import { FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
+import { ScheduledFolder, SessionPullsFolder } from "./live";
 import { Groups, type Laid, LaidGroup, layGroup, NewChatRow } from "./groups";
 import { ClearLine, SectionLabel, type Space } from "./space";
 import { ALL } from "./here";
@@ -20,13 +20,13 @@ import type { SessionRow } from "./words";
 /*
  * One slide of the sidebar's track: the Inbox, the pinned and New chat, then every chat by what needs you, each badged with
  * its space; or one of the
- * user's spaces, the Groups layout (the pinned over the Clear line: chats, whole projects and folders; New chat with Add project at its end; Chats while
- * it has any, each project a group), or while it holds nothing, New chat alone.
+ * user's spaces, the Groups layout (the pinned over the Clear line: chats, whole projects and folders; New chat with Add project at its end; its
+ * folders; Chats while it has any outside them, each project a group), or while it holds nothing, New chat alone.
  */
 
 /** One of a space's pinned, by its pin's order (`key`, high first). */
 export type Pinned = { id: string; key: number } & ({ row: SessionRow } | { group: Laid } | { folder: FolderEntry });
-export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; groups: Laid[]; order: SessionRow[]; snoozed: SessionRow[] };
+export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; folders: FolderEntry[]; groups: Laid[]; order: SessionRow[]; snoozed: SessionRow[] };
 
 /** The Inbox's Snoozed open, in this window; folded till opened. */
 export const snoozedOpen = store(false);
@@ -50,27 +50,27 @@ export function lay(each: Space, active: string | null, more: string[], seen: Sp
       ["Working", working],
       ["Quiet", quiet],
     ];
-    return { sections, snoozed, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), groups: [], order: [...chats, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
+    return { sections, snoozed, pinned: chats.map((row) => ({ id: row.id, key: row.pinned!, row })), folders: [], groups: [], order: [...chats, ...needs, ...working, ...quiet, ...(open ? snoozed : [])] };
   }
   const rest = sorted.filter((row) => !row.pinned && (!row.schedule || seen.within(row)));
-  // A pinned folder leaves its list, however deep, its chats with it.
-  const folders: FolderEntry[] = [];
-  const nested = (project: string | null) => pluck(nest(rest.filter((row) => row.project === project), seen.folders, seen.within, each.id, project), folders);
-  const away = () => new Set(folders.flatMap((folder) => folder.rows));
-  const group = (key: string, project: Project | null, entries: Entry[], open: boolean) => {
-    const gone = away();
-    return layGroup(key, project, rest.filter((row) => row.project === (project?.id ?? null) && !gone.has(row)), entries, open, active, more);
-  };
-  const loose = nested(null);
-  const projects = (each.projects ?? []).map((project) => group(project.id, project, nested(project.id), !seen.folded(project)));
-  const groups = [...(loose.length > 0 ? [group(`chats:${each.id}`, null, loose, !each.space?.folded)] : []), ...projects.filter((laid) => !laid.project!.pinned)];
+  // Every folder stands at the space's top, a pinned one, however deep, among the pinned; the groups have the chats in
+  // none. One tied to a project out of the sidebar stays out with it.
+  const own = seen.folders.filter((folder) => folder.space === each.id && (!folder.project || each.projects?.some((project) => project.id === folder.project)));
+  const pinnedFolders: FolderEntry[] = [];
+  const top = pluck(nest(rest, own, seen.within), pinnedFolders);
+  const folders = top.flatMap((entry) => (entry.row ? [] : [entry]));
+  const outside = top.flatMap((entry) => (entry.row ? [entry.row] : []));
+  const group = (key: string, project: Project | null, open: boolean) => layGroup(key, project, outside.filter((row) => row.project === (project?.id ?? null)), open, active, more);
+  const loose = group(`chats:${each.id}`, null, !each.space.folded);
+  const projects = (each.projects ?? []).map((project) => group(project.id, project, !seen.folded(project)));
+  const groups = [...(loose.rows.length > 0 ? [loose] : []), ...projects.filter((laid) => !laid.project!.pinned)];
   const pinned: Pinned[] = [
     ...chats.map((row) => ({ id: row.id, key: row.pinned!, row })),
     ...projects.filter((laid) => laid.project!.pinned).map((laid) => ({ id: laid.key, key: laid.project!.pinned!, group: laid })),
-    ...folders.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder })),
+    ...pinnedFolders.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder })),
   ].sort((a, b) => b.key - a.key);
-  const top = pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)));
-  return { sections: [], snoozed: [], pinned, groups, order: [...top, ...groups.flatMap((laid) => laid.shown)] };
+  const first = pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)));
+  return { sections: [], snoozed: [], pinned, folders, groups, order: [...first, ...visible(folders, active), ...groups.flatMap((laid) => laid.shown)] };
 }
 
 export function Slide({ each, laid, here, slides, active, loading, row, zone }: {
@@ -84,7 +84,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
   row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
   zone: DropZone;
 }) {
-  const { pinned, sections, groups, snoozed } = laid;
+  const { pinned, sections, folders, groups, snoozed } = laid;
   const snoozeOpen = snoozedOpen.use();
   const space = each.space;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
@@ -111,6 +111,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
             <NewChatRow />
             {each.rows.length === 0 && <p role="status" className="px-2 pt-1.5 text-2xs text-faint-foreground">Every chat from all your spaces shows up here. The ones that need you come first.</p>}
             <ScheduledFolder space={ALL} />
+            <SessionPullsFolder space={ALL} rows={each.rows} />
             {sections.map(([title, items]) => items.length > 0 && (
               <section key={title}>
                 <SectionLabel>{title}</SectionLabel>
@@ -138,7 +139,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
           <>
             <SpacesHint only={only} name={space.name} />
             {/* A space holding nothing has no line to clear: New chat alone. */}
-            {(each.rows.length > 0 || groups.length > 0 || pinned.length > 0) && (
+            {(each.rows.length > 0 || folders.length > 0 || groups.length > 0 || pinned.length > 0) && (
               <>
                 <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "min-h-2")}>
                   {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
@@ -148,7 +149,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
                     ) : "group" in item ? (
                       <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} space={space.id} active={active} row={row} drop={drop} />
                     ) : (
-                      <FolderItem key={item.id} entry={item.folder} depth={0} space={space.id} project={item.folder.folder.project} active={active} row={row} drop={drop} zone={`f:${item.id}`} />
+                      <FolderItem key={item.id} entry={item.folder} depth={0} space={space.id} active={active} row={row} drop={drop} />
                     ),
                   )}
                 </ul>
@@ -157,9 +158,15 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
             )}
             <NewChatRow space={space.id} />
             <ScheduledFolder space={space.id} />
+            <SessionPullsFolder space={space.id} rows={each.rows} />
+            {folders.length > 0 && (
+              <ul {...drop("folders", [], false, () => true, { parent: null, entries: folders, space: space.id })} className="sidebar-drop flex shrink-0 flex-col gap-px pb-2">
+                {folders.map((entry) => (
+                  <FolderItem key={entry.folder.id} entry={entry} depth={0} space={space.id} active={active} row={row} drop={drop} />
+                ))}
+              </ul>
+            )}
             <Groups groups={groups} space={space.id} active={active} row={row} drop={drop} under={(project) => <AddStrip project={project} />} />
-            {/* Room below to right-click for the space's menu. */}
-            <div aria-hidden className="min-h-8 flex-1" />
           </>
         )}
       </div>

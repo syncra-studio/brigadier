@@ -10,15 +10,21 @@ type NoteChange = { note: string; project: string | null; owner: string };
 const listeners = new Set<(change: NoteChange, from: unknown) => void>();
 const CHANGES = new Set(["write", "rename", "pin", "delete"]);
 
+/** Calls `listener` for every change to a note, whoever makes it, until what it returns is called. */
+export function onNoteChange(listener: (change: NoteChange, from: unknown) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 /** Calls `onChange` for each change to a note made by anyone but `self`, with its affected project/owner scope. */
 export function useNoteChanges(onChange: (note: string, project: string | null, owner: string) => void, self?: unknown): void {
-  useEffect(() => {
-    const listener = (change: NoteChange, from: unknown) => {
-      if (from !== self) onChange(change.note, change.project, change.owner);
-    };
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  }, [onChange, self]);
+  useEffect(
+    () =>
+      onNoteChange((change, from) => {
+        if (from !== self) onChange(change.note, change.project, change.owner);
+      }),
+    [onChange, self],
+  );
 }
 
 /** On the Notes page: the open note's project ("" for projectless notes), the model its chat starts on, and whether models are still loading. */

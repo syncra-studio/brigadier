@@ -1,8 +1,9 @@
 //! Live routing CRUD sync to running and idle lead sessions:
 //! - `stamp()` detects `routing.json` updates for daemon live-push and cross-window UI refresh.
-//! - `jobs-told.json` per lead session tracks `{ told, sent }` reconciled against the folded log so
-//!   failed sends or rewinds never drop a job update.
-//! - `pass()` steers concise diffs into active mid-turn leads via `control::steer_turn(..., "next")`.
+//! - `jobs-told.json` per lead session tracks `{ told, rules, sent }` (the jobs and rules it knows)
+//!   reconciled against the folded log so failed sends or rewinds never drop an update.
+//! - `pass()` steers concise diffs into active mid-turn leads via `control::steer_turn(..., "next")`,
+//!   and gives every running turn, a worker's too, the rules' effort caps at once.
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,8 @@ use std::thread;
 static SYNCING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 /// Last `routing.json` stamp observed per session id in this daemon process.
 static CHECKED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
+/// The same for the effort caps, kept apart so a steer that has to wait never asks for them again.
+static CAPPED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 
 /// Change stamp for `routing.json` (mtime + len), mirroring `usage::stamp`.
 pub fn stamp(data: &Path) -> u64 {
@@ -31,6 +34,19 @@ pub(super) fn snapshot(all: &[Value]) -> Vec<Value> {
     jobs::startable(all)
         .map(|j| json!({"id": str_of(j, "id"), "name": str_of(j, "name"), "for": str_of(j, "for")}))
         .collect()
+}
+
+/// What a lead has to know: its startable jobs, and the rules in words.
+fn known(data: &Path, all: &[Value]) -> Value {
+    json!({"told": snapshot(all), "rules": rules::lines(data)})
+}
+
+/// Whether `state` (or its `sent`) already holds `now`; one from before rules knew of none.
+fn knows(state: &Value, now: &Value) -> bool {
+    let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+    ["told", "rules"]
+        .iter()
+        .all(|k| list(state, k) == list(now, k))
 }
 
 fn path_of(data: &Path, sid: &str) -> std::path::PathBuf {
@@ -58,12 +74,12 @@ fn save_state(path: &Path, state: &Value) {
     let _ = core::write_atomic(path, state.to_string().as_bytes());
 }
 
-/// Records the startable jobs only if `jobs-told.json` does not exist yet (warm/first launch).
+/// Records the startable jobs and rules only if `jobs-told.json` does not exist yet (warm/first launch).
 pub(super) fn seed_told(data: &Path, sid: &str, all: &[Value]) {
     let dir = core::session_dir(data, sid);
     let path = dir.join("jobs-told.json");
     if dir.is_dir() && !path.exists() {
-        save_state(&path, &json!({"told": snapshot(all)}));
+        save_state(&path, &known(data, all));
     }
 }
 
@@ -82,7 +98,7 @@ pub(crate) fn record_launch(data: &Path, sid: &str) {
     }
     let t = super::current(data);
     let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    save_state(&dir.join("jobs-told.json"), &json!({"told": snapshot(all)}));
+    save_state(&dir.join("jobs-told.json"), &known(data, all));
 }
 
 /// Reconciles an in-flight `sent` record against the session's active log: promotes `sent` to
@@ -103,14 +119,46 @@ fn reconcile(data: &Path, sid: &str, state: &mut Value) -> bool {
         .get(&cid)
         .is_some_and(|r| r["error"].is_string() && r["how"].is_null());
     if f.fold.cids.contains_key(&cid) && !refused {
-        state["told"] = state["sent"]["jobs"].clone();
+        // One sent before this kept its jobs as `jobs`, and no rules.
+        let sent = state["sent"].clone();
+        let jobs = if sent["told"].is_array() {
+            "told"
+        } else {
+            "jobs"
+        };
+        state["told"] = sent[jobs].clone();
+        if sent["rules"].is_array() {
+            state["rules"] = sent["rules"].clone();
+        }
     }
     state.as_object_mut().map(|o| o.remove("sent"));
     false
 }
 
+/// What changed since `was`, in words: the jobs, the rules, or both.
+fn diff_note(was: &Value, now: &Value, all: &[Value]) -> String {
+    let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+    let (had, jobs) = (list(was, "told"), list(now, "told"));
+    let mut parts = vec![];
+    if had != jobs {
+        parts.push(jobs_note(&had, &jobs, all));
+    }
+    let rules = list(now, "rules");
+    if list(was, "rules") != rules {
+        let lines: Vec<&str> = rules.iter().filter_map(Value::as_str).collect();
+        parts.push(match lines.is_empty() {
+            true => "The user removed all their rules in Settings › Routing: none apply now.".into(),
+            false => format!(
+                "The user changed their rules in Settings › Routing. Follow these from now on, in this turn too; they replace any earlier list:\n  {}",
+                lines.join("\n  ")
+            ),
+        });
+    }
+    parts.join("\n\n")
+}
+
 /// Formats a concise CRUD diff plus the current startable job list.
-fn diff_note(was: &[Value], now: &[Value], all: &[Value]) -> String {
+fn jobs_note(was: &[Value], now: &[Value], all: &[Value]) -> String {
     let key = |j: &Value| {
         let id = str_of(j, "id");
         if id.is_empty() {
@@ -152,8 +200,8 @@ fn diff_note(was: &[Value], now: &[Value], all: &[Value]) -> String {
     )
 }
 
-/// Appended to a running lead's next input (`told::with`) when startable jobs changed since last
-/// settled. Records `sent: { cid, jobs }` so failed sends or rewinds never lose the update.
+/// Appended to a running lead's next input (`told::with`) when startable jobs or rules changed since
+/// last settled. Records `sent: { cid, told, rules }` so failed sends or rewinds never lose the update.
 pub(crate) fn updated(data: &Path, sid: &str, cid: &str) -> String {
     let Ok(spec) = core::load(data, sid) else {
         return String::new();
@@ -164,25 +212,25 @@ pub(crate) fn updated(data: &Path, sid: &str, cid: &str) -> String {
     let path = path_of(data, sid);
     let t = super::current(data);
     let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let now = snapshot(all);
+    let now = known(data, all);
     let Some(mut state) = load_state(&path) else {
         if core::session_dir(data, sid).is_dir() {
-            save_state(&path, &json!({"told": now}));
+            save_state(&path, &now);
         }
         return String::new();
     };
     let in_flight = reconcile(data, sid, &mut state);
-    if in_flight && state["sent"]["jobs"].as_array().is_some_and(|s| *s == now) {
+    if in_flight && knows(&state["sent"], &now) {
         return String::new();
     }
-    let was = state["told"].as_array().cloned().unwrap_or_default();
-    if was == now {
+    if knows(&state, &now) {
         save_state(&path, &state);
         return String::new();
     }
-    state["sent"] = json!({"cid": cid, "jobs": now});
+    let note = diff_note(&state, &now, all);
+    state["sent"] = json!({"cid": cid, "told": now["told"], "rules": now["rules"]});
     save_state(&path, &state);
-    format!("\n\n{}", diff_note(&was, &now, all))
+    format!("\n\n{note}")
 }
 
 /// Safety net on `brigadier start`: if the calling lead's `jobs-told.json` is behind live
@@ -198,21 +246,21 @@ pub(crate) fn on_start_note(data: &Path, sid: &str) -> String {
     let path = path_of(data, sid);
     let t = super::current(data);
     let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let now = snapshot(all);
+    let now = known(data, all);
     let Some(mut state) = load_state(&path) else {
         return String::new();
     };
     let _ = reconcile(data, sid, &mut state);
-    let was = state["told"].as_array().cloned().unwrap_or_default();
-    if was == now {
+    if knows(&state, &now) {
         return String::new();
     }
-    save_state(&path, &json!({"told": now}));
-    format!("\n\n{}", diff_note(&was, &now, all))
+    save_state(&path, &now);
+    format!("\n\n{}", diff_note(&state, &now, all))
 }
 
-/// Daemon pass: whenever `routing.json` changed, steers a concise CRUD update into any currently
-/// running lead session's open turn (`priority: "next"` / `turn/steer` / `/synthetic`).
+/// Daemon pass: whenever `routing.json` changed, gives each running turn the effort caps, and steers
+/// a concise CRUD update into any currently running lead session's open turn (`priority: "next"` /
+/// `turn/steer` / `/synthetic`).
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     let cur = stamp(data);
     if cur == 0 {
@@ -223,18 +271,21 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let mut seen = CHECKED.lock().unwrap();
         let map = seen.get_or_insert_with(BTreeMap::new);
         map.retain(|id, _| rows.contains_key(id));
+        if let Some(capped) = CAPPED.lock().unwrap().as_mut() {
+            capped.retain(|id, _| rows.contains_key(id));
+        }
         for (id, row) in rows {
             let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
-            if archived || !row["worker"].is_null() || row["state"] != "working" {
+            if archived || row["state"] != "working" {
                 continue;
             }
             if map.get(id).copied() == Some(cur) {
                 continue;
             }
-            targets.push(id.clone());
+            targets.push((id.clone(), row["worker"].is_null()));
         }
     }
-    for sid in targets {
+    for (sid, lead) in targets {
         {
             let mut syncing = SYNCING.lock().unwrap();
             if !syncing
@@ -246,8 +297,15 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         }
         let data = data.to_path_buf();
         thread::spawn(move || {
-            let done = steer_one(&data, &sid);
-            if done {
+            let had = (CAPPED.lock().unwrap().as_ref()).and_then(|m| m.get(&sid).copied());
+            let capped = had == Some(cur) || recap(&data, &sid);
+            if capped {
+                let mut seen = CAPPED.lock().unwrap();
+                seen.get_or_insert_with(BTreeMap::new)
+                    .insert(sid.clone(), cur);
+            }
+            let told = !lead || steer_one(&data, &sid);
+            if capped && told {
                 let mut seen = CHECKED.lock().unwrap();
                 seen.get_or_insert_with(BTreeMap::new)
                     .insert(sid.clone(), cur);
@@ -255,6 +313,53 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
             SYNCING.lock().unwrap().as_mut().map(|s| s.remove(&sid));
         });
     }
+}
+
+/// Gives `sid`'s running turn the rules' effort caps now, or its own effort back once a cap is
+/// removed, its work going on: as `control::level` gives it a level. True once asked, or where there
+/// is nothing to ask; a barred model is refused at its next turn start, as is all an agent can't
+/// change mid-turn.
+fn recap(data: &Path, sid: &str) -> bool {
+    let dir = core::session_dir(data, sid);
+    let Ok(_one) = crate::control::held_level(&dir) else {
+        return true;
+    };
+    let Ok(mut spec) = core::load(data, sid) else {
+        return true;
+    };
+    let Ok(mut f) = core::fold(&dir, true) else {
+        return false;
+    };
+    let Some(backend) = f.fold.turn.as_ref().map(|t| t.backend.clone()) else {
+        return true;
+    };
+    // Still launching: asked again once its child is there.
+    let Some(given) = f.fold.given.as_ref() else {
+        return false;
+    };
+    let Ok(ping) = owner::call(data, sid, json!({"op": "ping"})) else {
+        return false;
+    };
+    if !ping["child"].is_number() {
+        return false;
+    }
+    // Only the caps change: it stays on the level it runs with.
+    if let Some(level) = given["level"].as_str() {
+        spec.level = Some(level.into());
+    }
+    spec.rules = Some(launch);
+    // With nothing picked since, the effort it started with is its own: `relevel` reads only a pick's.
+    let run = core::as_run(&spec, &f.fold, &backend, None);
+    if let (Some(model), Some(effort)) = (run.model, run.effort) {
+        f.fold.models.insert(backend.clone(), model);
+        f.fold.efforts.insert(backend, effort);
+    }
+    let child = Some(ping["spawn"].as_u64().unwrap_or(0));
+    let call = |req| owner::call(data, sid, req);
+    let cid = format!("rt-{}", &adapters::uuid()[..8]);
+    // Not taken, the next message restarts it on them.
+    let _ = core::relevel(&spec, &f.fold, child, &call, &cid);
+    true
 }
 
 /// Attempts a single non-interrupting mid-turn steer for `sid`. Returns true when `sid` is now up
@@ -297,22 +402,21 @@ fn steer_one(data: &Path, sid: &str) -> bool {
             .cloned()
             .unwrap_or_default(),
     };
-    let now = snapshot(&all);
-    if in_flight && state["sent"]["jobs"].as_array().is_some_and(|s| *s == now) {
+    let now = known(data, &all);
+    if in_flight && knows(&state["sent"], &now) {
         return true;
     }
-    let was = state["told"].as_array().cloned().unwrap_or_default();
-    if was == now {
+    if knows(&state, &now) {
         save_state(&path, &state);
         return true;
     }
     let cid = format!("rt-{}", &adapters::uuid()[..8]);
-    let note = diff_note(&was, &now, &all);
+    let note = diff_note(&state, &now, &all);
     let reply =
         crate::control::steer_turn(data, &spec, &note, &Value::Null, &cid, "system", "next");
     match reply {
         Ok(v) if v["ok"] == true => {
-            state["sent"] = json!({"cid": cid, "jobs": now});
+            state["sent"] = json!({"cid": cid, "told": now["told"], "rules": now["rules"]});
             save_state(&path, &state);
             true
         }

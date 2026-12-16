@@ -32,10 +32,10 @@ export const sendOp = (id: string, text: string, cid: string, how: { parts?: str
 
 /**
  * One Mac's sends [D58]. `connection`: the connection now, the one a message goes on (only a later one hands it to Rust
- * again); `sendFailed`: a send refused, or queued by Rust, so the thread gives up the space it kept for it; `told`, where
+ * again); `sendFailed`: a send refused, or (`queued`) queued by Rust, so the thread gives up the space it kept for it; `told`, where
  * the app has toasts: another CLI's own command refused, said there, not under the field [D175, D388].
  */
-export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed, told }: { connection: () => unknown; sendFailed: (cid: string) => void; told?: (why: string) => void }) {
+export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed, told }: { connection: () => unknown; sendFailed: (cid: string, queued?: boolean) => void; told?: (why: string) => void }) {
   const { forget, keepGoing, keptOf, markGoing, tellDrops, keptChipsBack } = uncertain;
   const { resyncDraft, takeBack } = drafts;
   // The connection each message went on, or was last handed over on: only a later one hands it to Rust again.
@@ -78,7 +78,7 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     // a pending question card (`question`), leaves no user bubble of its own: its pending bubble goes at once [D30].
     // An edited one sent or deleted from another client meanwhile (`gone`) isn't sent: its bubble goes too.
     if (entry.kind === "send" && reply.ok && (reply.result === "queued" || reply.gone || reply.question)) {
-      sendFailed(entry.cid);
+      sendFailed(entry.cid, reply.result === "queued");
       return void forget(id, entry.cid);
     }
     markGoing(id, entry.cid, { booked: entry.booked || went || reply.unsettled === true, reached: reply.unsettled ? true : entry.reached, stuck: went ? undefined : failure(reply) });

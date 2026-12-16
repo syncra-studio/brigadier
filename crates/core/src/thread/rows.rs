@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 impl Thread {
     /// A tool's row by id: in this turn, or a subagent still running from an earlier one.
     pub(super) fn row_of(&self, turn: &str, id: &str) -> Option<usize> {
-        let found = (self.keys).get(&(super::work::root(turn).to_string(), id.to_string()));
+        let found = self.keys.get(&(turn.to_string(), id.to_string()));
         found.or_else(|| self.children.get(id)).copied()
     }
 
@@ -49,16 +49,12 @@ impl Thread {
             "text" | "text_delta" | "reasoning" | "tool" | "tool_done" | "compaction" | "unknown"
         ) {
             self.end_wait(ts);
-            // Its question withdrawn or steered past: what it does next is a block of its own.
-            if kind != "tool_done" {
-                self.reopen(None, ts);
-            }
         }
         let Some(turn) = self.turn_id() else {
             return;
         };
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
-        let key = |id: String| (super::work::root(&turn).to_string(), id);
+        let key = |id: String| (turn.clone(), id);
         // A step after the cut: the carry-on's text is a reply of its own.
         if let (Some(o), "tool" | "compaction") = (self.open.as_mut(), kind) {
             o.joins = None;
@@ -231,7 +227,6 @@ impl Thread {
                 }
                 self.unwait(&str_of("id"));
                 self.end_wait(ts);
-                self.reopen(None, ts);
             }
             // A process gone ends its background subagents with it, and no wake can come for them.
             "exited" => {

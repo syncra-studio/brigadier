@@ -155,8 +155,8 @@
   --color-fill-faint: rgb(255 255 255 / 2.9%);
   /* A shade under the page: a hovered row of the Workers and Subagents lists [D80]. */
   --color-surface-under: #141414;
-  /* Behind an open dialog: the page, dimmed a little, so the glass over it reads as glass (the owner's pick). */
-  --color-dialog-backdrop: rgb(0 0 0 / 16%);
+  /* Behind an open dialog: the page, dimmed lightly and blurred (backdrop-motion), so a white page stays soft under glass (the owner's pick). */
+  --color-dialog-backdrop: rgb(0 0 0 / 22%);
   /* The image viewer's backdrop: near-black, so the image reads as itself. */
   --color-image-viewer: oklch(0 0 0 / 90%);
   /* The folder drop's veil and its dashed edge, the old app's FolderDropZone values. */
@@ -166,8 +166,9 @@
   --color-destructive-border: color-mix(in oklab, var(--color-destructive) 30%, transparent);
   /* Words that act inside a toast, hovered. */
   --color-action-hover: color-mix(in oklab, var(--color-foreground) 80%, transparent);
-  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): the popover at 62%, over `glass`'s blur. */
-  --color-material: color-mix(in oklab, var(--color-popover) 62%, transparent);
+  /* The glass of dialogs, ⌘K, menus, popovers and tips (the owner's pick): luminous frosted glass, the popover at 74% over `glass`'s 38px blur,
+     so it feels glassy while staying readable over a white page. */
+  --color-material: color-mix(in oklab, var(--color-popover) 74%, transparent);
   /* A row's grey second line, a note, an empty list's words. */
   --color-quiet-foreground: color-mix(in oklab, var(--color-foreground) 65%, transparent);
   /* First launch, from the old theme: its hints and counts (muted-foreground/70), and its raised
@@ -399,6 +400,8 @@
   --container-reading: 46rem;
   /* A scrollbar's width, held on both sides of the thread (scroll-gutter-both) and so beside the composer too [D208]. */
   --spacing-scrollbar: calc(var(--spacing) * 2.5);
+  /* How far the reading column moves aside for the pinned summary card, keeping its width [D135]. */
+  --spacing-summary-room: calc(var(--spacing) * 38.5);
   /* A Settings page's column (the old app's). */
   --container-settings: 60rem;
   /* Find in the conversation: its bar (24rem, at most 70% of the window, a row 2.75rem tall), over the thread's top
@@ -581,9 +584,9 @@
   --shadow-mockup-pin: 0 0 0 1px oklch(1 0 0);
   /* The image viewer's round buttons: the old app's black 5% ring over Tailwind's shadow-md. */
   --shadow-image-viewer-button: 0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  /* The glass's edges (a light top edge inside, dark outside) and deep shadow (the owner's pick). */
+  /* The glass's edges (a crisp light top edge inside, dark outside) and clean elevation shadow without a wide halo. */
   --shadow-material:
-    inset 0 0.5px 0 0.5px oklch(1 0 0 / 16%), 0 0 0 0.5px oklch(0 0 0 / 55%), 0 24px 70px oklch(0 0 0 / 45%), 0 4px 14px oklch(0 0 0 / 25%);
+    inset 0 0.5px 0 0.5px oklch(1 0 0 / 18%), 0 0 0 0.5px oklch(0 0 0 / 40%), 0 12px 32px -4px oklch(0 0 0 / 28%), 0 2px 8px oklch(0 0 0 / 16%);
 
   --ease-enter: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -1093,6 +1096,12 @@
 @custom-variant in-button (:where([data-slot="button"]) &);
 @custom-variant in-tooltip (:where([data-slot="tooltip"]) &);
 @custom-variant has-kbd (&:has([data-slot="kbd"]));
+/* The chat's reading column inside an element: its rows and the composer (the old app's thread-column). */
+@custom-variant reading-column (& .max-w-reading);
+/* The thread's pane as its own width lays the summary card out, set the moment it's measured (summary-pane.tsx, the
+   old app's data-summary): the card pinned with the column moved aside for it, or the card in a pane that floats it. */
+@custom-variant summary-shift (&[data-pinned][data-summary="shift"]);
+@custom-variant summary-floats (:where([data-summary="float"]) &);
 /* The Windows window, and Linux's, which has the same layout (main sets data-platform on the root from window.brigadier.platform) [new-design]. */
 
 @custom-variant win (:where([data-platform="win32"], [data-platform="linux"]) &);
@@ -1211,6 +1220,7 @@
   }
 }
 @utility backdrop-motion {
+  backdrop-filter: blur(10px);
   transition-property: opacity;
   transition-duration: var(--duration-popup-fast);
   transition-timing-function: var(--ease-popup);
@@ -1223,14 +1233,18 @@
 /* The one glass: dialogs, ⌘K, menus, popovers and tips. */
 @utility glass {
   background-color: var(--color-material);
-  backdrop-filter: blur(var(--blur-material)) saturate(170%);
+  backdrop-filter: blur(var(--blur-material)) saturate(165%);
   box-shadow: var(--shadow-material);
   /* The composer's card lies on the page, it doesn't float over it: its own quiet edge and no lift. */
   &:where([data-slot="composer-card"]) {
     box-shadow: var(--shadow-composer);
   }
-  /* Glass on glass stacks into a dark slab: a composer's card in a dialog is a field of the dialog's, its glass showing through. */
-  :where(.glass) &:where([data-slot="composer-card"]) {
+  /* The PR page's floating review dock: crisp edge and subtle lift without a wide dark halo. */
+  &:where([data-dock]) {
+    box-shadow: var(--shadow-overlay);
+  }
+  /* Glass on glass stacks into a dark slab: a composer's card in a dialog, or in a schedule's form, is a field of it, what's under showing through. */
+  :where(.glass, [data-slot="schedule-form"]) &:where([data-slot="composer-card"]) {
     background-color: var(--color-fill);
     backdrop-filter: none;
   }
@@ -3240,11 +3254,14 @@
     min-height: 0;
     padding-block: calc(var(--spacing) * 0.5);
   }
-  /* In the schedule's form it's the prompt's page, not a bar: room for a few lines, two once Advanced needs the height. */
-  [data-slot="dialog-content"] & [data-slot="composer-field"] [contenteditable] {
+  /* In the schedule's form it's the prompt's page, not a bar: as wide as the rows under it, room for a few lines, two once Advanced needs the height. */
+  [data-slot="schedule-form"] & {
+    --container-reading: none;
+  }
+  [data-slot="schedule-form"] & [data-slot="composer-field"] [contenteditable] {
     min-height: calc(var(--spacing) * 22);
   }
-  [data-slot="dialog-content"]:has([data-panel-open]) & [data-slot="composer-field"] [contenteditable] {
+  [data-slot="schedule-form"]:has([data-panel-open]) & [data-slot="composer-field"] [contenteditable] {
     min-height: calc(var(--spacing) * 13);
   }
 }
@@ -3280,6 +3297,44 @@
   transition-property: width;
   transition-timing-function: var(--default-transition-timing-function);
   transition-duration: var(--duration-bar);
+}
+
+/* The summary card sliding in from the right and fading, a 0.3s spring [D137]: visible until it has gone. */
+@utility summary-card-motion {
+  transition-property: opacity, translate, visibility;
+  transition-duration: var(--duration-fold);
+  transition-timing-function: var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* The card's room in the thread's pane, which the reading column leaves free (summary-column): the room itself eases,
+   not the column's move and width, so a fold that narrows the pane as it switches the card's layout moves both the
+   column's edges one way, never out and back [D68]. */
+@property --summary-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@utility summary-room {
+  --summary-room: var(--spacing-summary-room);
+}
+/* The reading column moved aside by the card's room, keeping its width where the pane has it [D135];
+   with no room, as it was. */
+@utility summary-column {
+  translate: calc(var(--summary-room) * -1) 0;
+  max-width: min(var(--container-reading), 100% - var(--summary-room) * 2);
+}
+
+/* The card's room easing in and out: with the card, and with a fold when a panel's width is what makes it [D45, D49]. */
+@utility summary-shift-motion {
+  transition-property: --summary-room;
+  transition-duration: var(--duration-fold);
+  transition-timing-function: var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
 /* A side column easing between its widths; still while it is dragged. */

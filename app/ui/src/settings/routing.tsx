@@ -12,6 +12,7 @@ import { errorText, run } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { SettingsPage } from "./parts";
 import { Jobs } from "./routing-jobs";
+import { Rules } from "./routing-rules";
 
 export type { Entry, Job, Now } from "../../../shared/routing";
 export { ROUTING_ROWS } from "../../../shared/routing";
@@ -24,8 +25,11 @@ const readModels = () => run(["models", "--all"]).then((models) => (kept.groups 
 /** At launch: the table and the models the page names, kept for its first paint [D321]. */
 export const preloadRouting = () => void Promise.all([readRouting(), readModels()]).catch(() => {});
 
+/** The other windows' model pickers list again at once, without what a rule now bars or caps: as a model hidden in Providers does. */
+const relist = (groups: ModelGroup[]) => groups[0] && localStorage.setItem("agentChanged", `${groups[0].provider} ${Date.now()}`);
+
 /**
- * Settings › Routing: Work jobs and System jobs (Adversarial review + Images).
+ * Settings › Routing: Work jobs, System jobs (Adversarial review + Images) and Rules.
  * Pure props for routing state; optimistic edits settle on Rust's reply or roll back with inline errors [D30].
  */
 function RoutingPage({
@@ -106,6 +110,12 @@ function RoutingPage({
             }}
             onSave={(jobs, target, optimistic = true) => change({ ...shown, jobs }, target, optimistic)}
             onReview={(on) => change({ ...shown, review: on }, "review")}
+          />
+          <Rules
+            rules={shown.rules}
+            groups={groups}
+            error={failed?.target === "rules" ? failed.text : null}
+            onSave={(rules) => change({ ...shown, rules }, "rules").then((ok) => (ok && relist(groups), ok))}
           />
         </div>
       )}

@@ -250,7 +250,14 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             let login = project.as_ref().and_then(|p| p.github_account.clone());
             fs::write(dir.join(core::WARM), login.unwrap_or_default())?;
         }
-        let spec = core::create(data, &spec)?;
+        // A loose chat's space goes first, so its row never shows in another: `--space`'s, else the
+        // first (spaces.ts). Never holds up its start.
+        if spec.project.is_none() {
+            let _ = core::spaces::begin(data, id, flag(args, "--space"));
+        }
+        let spec = core::create(data, &spec).inspect_err(|_| {
+            let _ = core::spaces::drop_session(data, id);
+        })?;
         if warmed {
             let _ = fs::remove_file(dir.join(core::CLAIMED));
         }
@@ -261,8 +268,8 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // Its record is written, so Remove project counts it from here: the lock goes before its
     // worktree's git and copy, which would hold up every other add, pin and start.
     drop(projects_lock);
-    // A loose chat's space: `--space`'s, else the first (spaces.ts). Never holds up its start.
-    if spec.project.is_none() {
+    // One made already, started again: its space as it says now.
+    if !fresh && spec.project.is_none() {
         let _ = core::spaces::begin(data, id, flag(args, "--space"));
     }
     // Before its first message, which tells its agent.

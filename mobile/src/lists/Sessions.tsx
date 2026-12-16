@@ -4,7 +4,7 @@ import Reanimated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from "r
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
-import { listedIn, needsYou } from "../../../app/shared/rows";
+import { begun, listedIn, needsYou } from "../../../app/shared/rows";
 import { deleteAsk, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -22,6 +22,7 @@ import { type Status, useNames, useStanding } from "../macs/Macs";
 import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
+import { starts } from "../start/starting";
 import { color, opacity, space } from "../theme";
 import { actionsOf, archiveRows, askDelete, deleteFailedAlert, deleting, labelsInUse, type Opens, projectChoices } from "./actions";
 import { Folders } from "./Folders";
@@ -88,6 +89,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const [overlayRev, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const offs = pcs.flatMap((each) => [actionsOf(each.pk).queues.subscribe(redraw), forMac(each.pk).uncertain.subscribe(redraw)]);
+    offs.push(starts.subscribe(redraw));
     return () => offs.forEach((off) => off());
   }, [connected]);
   useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
@@ -104,7 +106,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       const pending = actionsOf(pk).queues.get();
       const laid = laidOver(list, pending) ?? list;
       const { moving } = forMac(pk);
-      for (const row of laid) out.push(moving.of(row));
+      for (const row of laid) {
+        // A chat just started works from its first row, before its message is in Rust's log.
+        const start = starts.get().get(row.id);
+        out.push(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row));
+      }
     }
     return out;
   }, [every.rows, overlayRev]);

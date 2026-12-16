@@ -38,19 +38,15 @@ impl Thread {
         let question = self.items[at]["kind"] == "question";
         if question {
             self.retain_reply(true, at);
-            self.close_phase(at, ts);
         }
-        let turn = self.items[at]["turnId"].as_str().unwrap_or("");
+        let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
         // Or the turn held for the subagent that asks: it waits on the user as a running one [D128].
-        let held = (self.held_key(turn))
-            .and_then(|k| self.held.get_mut(&k))
-            .map(|(o, _)| o);
+        let held = self.held.get_mut(&turn).map(|(o, _)| o);
         if let Some(o) = self.open.as_mut().or(held) {
             if question {
                 o.kept.push(at as u64 + 1);
             }
-            // A block its question closed waits no more: its answer starts the next.
-            if o.wait.is_none() && !o.phase_closed {
+            if o.wait.is_none() {
                 o.wait = Some(ts);
                 self.turns[o.at]["waitingSince"] = ts.into();
                 self.changed_turns.insert(o.at);
@@ -61,8 +57,7 @@ impl Thread {
     /// A worker of the running or newest held block waits on the user: the block waits from `ts`.
     pub(super) fn worker_waits(&mut self, ts: u64) {
         let held = self.held.values_mut().map(|(o, _)| o).max_by_key(|o| o.at);
-        let open = self.open.as_mut().filter(|o| !o.phase_closed);
-        if let Some(o) = open.or(held).filter(|o| o.wait.is_none()) {
+        if let Some(o) = self.open.as_mut().or(held).filter(|o| o.wait.is_none()) {
             o.wait = Some(ts);
             self.turns[o.at]["waitingSince"] = ts.into();
             self.changed_turns.insert(o.at);
@@ -255,7 +250,6 @@ impl Thread {
             c["at"] = ts.into();
             self.claims.insert(cid, (at, c));
             self.end_wait(ts);
-            self.reopen(Some(at), ts);
         }
     }
 
@@ -366,8 +360,10 @@ impl Thread {
         else {
             return;
         };
-        let turn = super::work::root(row["turnId"].as_str().unwrap_or(""));
-        let key = (turn.to_string(), tool.to_string());
+        let key = (
+            row["turnId"].as_str().unwrap_or("").to_string(),
+            tool.to_string(),
+        );
         let Some(&tool) = self.keys.get(&key) else {
             return;
         };

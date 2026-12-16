@@ -16,8 +16,6 @@ export type ScrollWheelSample = {
 };
 
 export type ScrollAddon = {
-  trackpadScroll?: () => boolean;
-  scrollLifts?: () => number;
   windowNumber?: (handle: Buffer) => number;
   onScrollWheel?: (
     cb: (
@@ -37,16 +35,18 @@ export type ScrollAddon = {
 let addon: ScrollAddon = {};
 let wired = false;
 const windows = new Set<BrowserWindow>();
-const liftListeners = new Set<() => void>();
+const fingerListeners = new Set<{ begin(): void; lift(): void }>();
+let fingers = false;
 
 export function useScrollAddon(loaded: ScrollAddon): void {
   addon = loaded;
   if (wired || !addon.onScrollWheel) return;
   wired = true;
   addon.onScrollWheel((phase, momentumPhase, dx, dy, precise, timestamp, x, y, windowNumber) => {
-    // NSEventPhaseEnded (8) or Cancelled (16) with no momentum: fingers lifted off the trackpad.
-    if ((phase & (8 | 16)) !== 0 && momentumPhase === 0) {
-      for (const notify of liftListeners) notify();
+    // With no momentum, NSEventPhaseBegan (1): fingers scroll on the trackpad; Ended (8) or Cancelled (16): they lifted.
+    if (momentumPhase === 0 && (phase & (1 | 8 | 16)) !== 0) {
+      fingers = (phase & 1) !== 0;
+      for (const on of fingerListeners) fingers ? on.begin() : on.lift();
     }
     if (windowNumber <= 0) return;
     for (const win of windows) {
@@ -69,25 +69,14 @@ export function forwardScrollWheel(window: BrowserWindow): void {
   window.once("closed", () => windows.delete(window));
 }
 
-/** `begin` as a scroll starts, `lift` as its fingers lift (before any momentum), `end` as it ends, lifted or not. */
-export function watchScrolls(contents: WebContents, on: { begin(trackpad: boolean): void; lift(): void; end(lifted: boolean): void }): void {
-  let active = false;
-  let lifted = false;
-  const onLift = () => {
-    if (!active || lifted) return;
-    lifted = true;
-    on.lift();
-  };
-  liftListeners.add(onLift);
+/** `begin` as fingers start to scroll, over `contents` or not, `lift` as they lift (before any momentum), `end` as a scroll
+ * of `contents` ends with none down. Over another site's iframe Chromium ends it with the fingers still down, so theirs
+ * come from macOS; without the addon a scroll's own start is `begin` and there's no `lift`. */
+export function watchScrolls(contents: WebContents, on: { begin(): void; lift(): void; end(): void }): void {
+  fingerListeners.add(on);
   contents.on("input-event", (_event, input) => {
-    if (input.type === "gestureScrollBegin") {
-      active = true;
-      lifted = false;
-      on.begin(addon.trackpadScroll?.() ?? true);
-    } else if (input.type === "gestureScrollEnd") {
-      active = false;
-      on.end(lifted);
-    }
+    if (input.type === "gestureScrollBegin" && !wired) on.begin();
+    else if (input.type === "gestureScrollEnd" && !fingers) on.end();
   });
-  contents.once("destroyed", () => liftListeners.delete(onLift));
+  contents.once("destroyed", () => fingerListeners.delete(on));
 }

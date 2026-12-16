@@ -204,7 +204,12 @@ impl Index {
             }
             let f = e.ahead.as_ref().unwrap_or(&e.done);
             let all = all.get_or_insert_with(procs::all);
-            let live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
+            let mut live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
+            // Its agent started after this pass's snapshot: read again with one that has it.
+            if (live.child).is_some_and(|c| !all.iter().any(|p| p.pid == c.pid)) {
+                *all = procs::all();
+                live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
+            }
             let status = fold::status(&f.fold, &live);
             let (state, reason) = match &e.error {
                 Some(_) => ("error".into(), Value::Null),
@@ -226,8 +231,16 @@ impl Index {
             });
             let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
             let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
-            // A worker's mark says working as its row does.
-            let held = holds || worker["kind"] == "working";
+            // A worker's mark says working as its row does, and one between turns whose queue sends
+            // next stays there, never quiet for a moment.
+            let held = holds
+                || worker["kind"] == "working"
+                || !e.marks.queue.is_null()
+                    && crate::queue::will_go(
+                        &self.data,
+                        id,
+                        &json!({"holding": holds, "dealt": f.fold.dealt, "state": state}),
+                    );
             let shell_bg = crate::tabs::terminal::shell::backgrounded(
                 &self.data,
                 id,

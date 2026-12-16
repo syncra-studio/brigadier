@@ -1,7 +1,7 @@
 // Pure layout builder matching desktop redesign (app/ui/src/sidebar/slide.tsx + groups.tsx) 1:1:
 // - Inbox: pinned chats on top (no heading), Needs you, Working, Quiet, collapsible Snoozed, collapsible Archived, + New chat.
 // - Space: quiet + New chat row (with Add project), pinned chats/folders/projects on top (no PINNED heading), subtle hairline divider,
-//   then loose "Chats" group (when any) and each Project directly as a top-level collapsible group (no PROJECTS heading, no "No chats" clutter, no Archived clutter).
+//   then the space's folders, then loose "Chats" group (when any are outside folders) and each Project directly as a top-level collapsible group (no PROJECTS heading, no "No chats" clutter, no Archived clutter).
 import { isHelper, listedIn, needsYou } from "../../../app/shared/rows";
 import { archivedOf, deleting } from "../../../app/shared/session/actions";
 import type { Space } from "../../../app/shared/spaces";
@@ -208,41 +208,44 @@ export function buildSlideSections(
   // --- SPACE SLIDE (exact desktop slide.tsx:161-188 + groups.tsx — NO PINNED/PROJECTS headers, NO "No chats", NO Archived) ---
   const inSpaceRows = active.filter((r) => listedIn("space", r) && meta.spaceKeyOfRow(r) === slideKey);
   const inSpaceProjects = projects.filter((p) => !v.hidden.includes(`${p.mac}:${p.id}`) && meta.spaceKeyOfProject(p) === slideKey);
-  const inSpaceFolders = folders.filter((f) => f.mac === slideSpace.mac && f.space === slideSpace.id);
+  // One tied to a project that isn't showing stays out with it.
+  const inSpaceFolders = folders
+    .filter((f) => f.mac === slideSpace.mac && f.space === slideSpace.id && (!f.project || inSpaceProjects.some((p) => p.id === f.project)))
+    .sort((a, b) => b.place - a.place);
 
   const pinnedChats = inSpaceRows.filter((r) => r.pinned).sort(byPin);
   const pinnedFolders = inSpaceFolders.filter((f) => f.pinned).sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
-  const pinnedFolderIds = new Set(pinnedFolders.map((f) => f.id));
-  const unpinnedRows = inSpaceRows.filter((r) => !r.pinned && !(r.within && pinnedFolderIds.has(r.within)));
+  const folderIds = new Set(inSpaceFolders.map((f) => f.id));
+  // The chats in no folder: the groups' own.
+  const unpinnedRows = inSpaceRows.filter((r) => !r.pinned && !(r.within && folderIds.has(r.within)));
+
+  const foldersIn = (id: string | null) => inSpaceFolders.filter((f) => f.parent === id && !f.pinned);
+  const rowsIn = (id: string) => inSpaceRows.filter((r) => r.within === id && !r.pinned).sort(byTime);
+  const countIn = (id: string): number => foldersIn(id).reduce((n, f) => n + countIn(f.id), rowsIn(id).length);
+  const buildFolderLines = (folder: ListedFolder, indent: number): Line[] => {
+    const open = isOpen(`folder:${folder.mac}:${folder.id}`);
+    const out: Line[] = [{ kind: "folder", folder, open, count: countIn(folder.id), indent }];
+    if (!open) return out;
+    for (const inner of foldersIn(folder.id)) out.push(...buildFolderLines(inner, indent + 1));
+    for (const row of rowsIn(folder.id)) out.push({ kind: "row", row, indent: indent + 1, badged: folder.project === null });
+    return out;
+  };
 
   const buildProjectLines = (project: ListedProject): Line[] => {
     const pKey = `project:${project.mac}:${project.id}`;
     const pOpen = isOpen(pKey);
     const pRows = unpinnedRows.filter((r) => r.project === project.id && r.mac === project.mac).sort(byTime);
-    const pFolders = inSpaceFolders.filter((f) => f.project === project.id && !f.parent && !f.pinned);
     const dot = !pOpen && pRows.some((r) => needsYou(r) || r.mark === "working");
     const out: Line[] = [{ kind: "project", project, open: pOpen, count: pRows.length, dot }];
     if (!pOpen) return out;
-    const inF = new Set(pFolders.map((f) => f.id));
-    for (const folder of pFolders) {
-      const fKey = `folder:${folder.mac}:${folder.id}`;
-      const fOpen = isOpen(fKey);
-      const fRows = pRows.filter((r) => r.within === folder.id);
-      out.push({ kind: "folder", folder, open: fOpen, count: fRows.length, indent: 1 });
-      if (fOpen) fRows.forEach((row) => out.push({ kind: "row", row, indent: 2, badged: false }));
-    }
-    const direct = pRows.filter((r) => !r.within || !inF.has(r.within));
-    const expanded = expandedGroups.includes(pKey);
-    const shownDirect = expanded || direct.length <= GROUP_CAP ? direct : direct.slice(0, GROUP_CAP);
-    shownDirect.forEach((row) => out.push({ kind: "row", row, indent: 1, badged: false }));
-    if (direct.length > shownDirect.length) out.push({ kind: "more", groupKey: pKey, count: direct.length - shownDirect.length });
+    const shownRows = expandedGroups.includes(pKey) ? pRows : pRows.slice(0, GROUP_CAP);
+    shownRows.forEach((row) => out.push({ kind: "row", row, indent: 1, badged: false }));
+    if (pRows.length > shownRows.length) out.push({ kind: "more", groupKey: pKey, count: pRows.length - shownRows.length });
     return out;
   };
 
   const pinnedProjects = inSpaceProjects.filter((p) => p.pinned).sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
   const regularProjects = inSpaceProjects.filter((p) => !p.pinned);
-  const looseFolders = inSpaceFolders.filter((f) => !f.project && !f.parent && !f.pinned);
-  const looseFolderIds = new Set(looseFolders.map((f) => f.id));
   const loose = unpinnedRows.filter((r) => !r.project).sort(byTime);
 
   const isEmptySpace = ready && inSpaceRows.length === 0 && inSpaceProjects.length === 0 && inSpaceFolders.length === 0;
@@ -257,34 +260,19 @@ export function buildSlideSections(
   // Pinned items directly below New chat — NO "PINNED" label (desktop slide.tsx:169-180)
   const pinnedLines: Line[] = [];
   for (const row of pinnedChats) pinnedLines.push({ kind: "row", row, indent: 0, badged: true });
-  for (const folder of pinnedFolders) {
-    const fKey = `folder:${folder.mac}:${folder.id}`;
-    const fOpen = isOpen(fKey);
-    const fRows = inSpaceRows.filter((r) => r.within === folder.id && !r.pinned).sort(byTime);
-    pinnedLines.push({ kind: "folder", folder, open: fOpen, count: fRows.length, indent: 0 });
-    if (fOpen) fRows.forEach((row) => pinnedLines.push({ kind: "row", row, indent: 1, badged: true }));
-  }
+  for (const folder of pinnedFolders) pinnedLines.push(...buildFolderLines(folder, 0));
   for (const project of pinnedProjects) pinnedLines.push(...buildProjectLines(project));
 
-  // Unpinned groups: loose "Chats" group (only if any) + each Project directly (NO "PROJECTS" header!)
-  const groupLines: Line[] = [];
-  if (!v.hideChats && (loose.length || looseFolders.length)) {
+  // Unpinned: the folders, loose "Chats" group (only if any) + each Project directly (NO "PROJECTS" header!)
+  const groupLines: Line[] = foldersIn(null).flatMap((folder) => buildFolderLines(folder, 0));
+  if (loose.length) {
     const cKey = `chats:${slideKey}`;
     const cOpen = isOpen(cKey);
     groupLines.push({ kind: "chats-head", spaceKey: slideKey, open: cOpen, count: loose.length });
     if (cOpen) {
-      for (const folder of looseFolders) {
-        const fKey = `folder:${folder.mac}:${folder.id}`;
-        const fOpen = isOpen(fKey);
-        const fRows = loose.filter((r) => r.within === folder.id);
-        groupLines.push({ kind: "folder", folder, open: fOpen, count: fRows.length, indent: 1 });
-        if (fOpen) fRows.forEach((row) => groupLines.push({ kind: "row", row, indent: 2, badged: false }));
-      }
-      const topLoose = loose.filter((r) => !r.within || !looseFolderIds.has(r.within));
-      const expanded = expandedGroups.includes(cKey);
-      const shownLoose = expanded || topLoose.length <= GROUP_CAP ? topLoose : topLoose.slice(0, GROUP_CAP);
+      const shownLoose = expandedGroups.includes(cKey) ? loose : loose.slice(0, GROUP_CAP);
       shownLoose.forEach((row) => groupLines.push({ kind: "row", row, indent: 1, badged: false }));
-      if (topLoose.length > shownLoose.length) groupLines.push({ kind: "more", groupKey: cKey, count: topLoose.length - shownLoose.length });
+      if (loose.length > shownLoose.length) groupLines.push({ kind: "more", groupKey: cKey, count: loose.length - shownLoose.length });
     }
   }
 

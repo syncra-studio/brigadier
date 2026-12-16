@@ -14,15 +14,15 @@ import type { Project } from "../projects/projects";
 import { pinProject } from "../projects/projects";
 import { type DropZone, heldProject, PROJECT_DRAG } from "./drop";
 import { ProjectMenuItems } from "./project-row";
-import { type Entry, holds, Level, type LevelProps, Rolled, visible } from "./folders";
+import { Level, type LevelProps, Rolled } from "./folders";
 import { HIDE_ON_HOVER, PinAction, ProjectBadge, stepIn } from "./row";
 import { editSpace, foldProject } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
- * Inside a space (the Groups layout): the pinned over the Clear line, New chat under it, then Chats (the loose chats and
- * their folders) and each project as a group (badge, name, count, + and a project's menu; N more where some are left
- * out; closed, only the open chat and what's hidden rolled into one mark), every group's rows a step in, then Add project.
+ * Inside a space (the Groups layout): the pinned over the Clear line, New chat under it, the folders, then Chats (the
+ * loose chats) and each project as a group of its chats in no folder (badge, name, count, + and a project's menu; N more
+ * where some are left out; closed, only the open chat and what's hidden rolled into one mark), every group's rows a step in.
  */
 
 /** How many of a group's chats show before "N more". */
@@ -31,16 +31,12 @@ const FIRST = 5;
 export const expanded = store<string[]>([]);
 
 /** A group: a project's, or (`project` null) the space's Chats; `key` its own, as "N more" and FLIP know it. */
-export type Laid = { key: string; project: Project | null; rows: SessionRow[]; entries: Entry[]; shown: SessionRow[]; more: number; open: boolean };
+export type Laid = { key: string; project: Project | null; rows: SessionRow[]; shown: SessionRow[]; more: number; open: boolean };
 
-/** A group's chats and folders showing: open, the first five (and what holds the open chat) unless "N more" was pressed; closed, the open chat only. */
-export function layGroup(key: string, project: Project | null, rows: SessionRow[], entries: Entry[], open: boolean, active: string | null, more: string[]): Laid {
-  if (!open) {
-    const shown = rows.filter((each) => each.id === active);
-    return { key, project, rows, open, entries: shown.map((row) => ({ row })), shown, more: 0 };
-  }
-  const kept = more.includes(key) ? entries : entries.filter((each, at) => at < FIRST || holds(each, active));
-  return { key, project, rows, open, entries: kept, shown: visible(kept, active), more: entries.length - kept.length };
+/** A group's chats showing: open, the first five (and the open one) unless "N more" was pressed; closed, the open chat only. */
+export function layGroup(key: string, project: Project | null, rows: SessionRow[], open: boolean, active: string | null, more: string[]): Laid {
+  const shown = rows.filter((each, at) => each.id === active || (open && (at < FIRST || more.includes(key))));
+  return { key, project, rows, open, shown, more: open ? rows.length - shown.length : 0 };
 }
 
 /** Pointed at, a group's chevron: down open, right closed. */
@@ -122,7 +118,7 @@ export function Group({ laid, space, active, under, className, children }: { lai
         <ContextMenuContent>{menu}</ContextMenuContent>
       </ContextMenu>
       {under}
-      {laid.entries.length > 0 && children}
+      {laid.shown.length > 0 && children}
       {more > 0 && (
         <NavRow className="text-xs text-faint-foreground hover:text-foreground" {...stepIn(1)} onClick={() => expanded.set([...expanded.get(), key])}>
           {more} more
@@ -132,19 +128,20 @@ export function Group({ laid, space, active, under, className, children }: { lai
   );
 }
 
-/** A group with its chats and folders, a step in: below the Clear line, or pinned. */
+/** A group with its chats, a step in: below the Clear line, or pinned. */
 export function LaidGroup({ laid, under, className, ...level }: Omit<LevelProps, "project" | "zone"> & { laid: Laid; under?: ReactNode; className?: string }) {
   return (
     <Group laid={laid} space={level.space} active={level.active} under={under} className={className}>
-      <Level entries={laid.entries} parent={null} depth={1} project={laid.project?.id ?? null} zone={laid.project ? `g:${laid.project.id}` : "loose"} {...level} />
+      <Level entries={laid.shown.map((row) => ({ row }))} parent={null} depth={1} project={laid.project?.id ?? null} zone={laid.project ? `g:${laid.project.id}` : "loose"} {...level} />
     </Group>
   );
 }
 
-/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add). A pinned project let go here is unpinned. */
+/** The space's groups, Chats first, each with what's `under` a project's header (a new one's add), and the room below, to right-click for the space's menu.
+ * Anything pinned let go here is unpinned; a chat or folder in a folder comes out of it. */
 export function Groups({ groups, under, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; drop: DropZone }) {
   return (
-    <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned))} className="sidebar-drop flex flex-col gap-2 pb-2">
+    <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned || row.within))} className="sidebar-drop flex flex-1 flex-col gap-2 pb-10">
       {groups.map((laid) => (
         <LaidGroup key={laid.key} laid={laid} under={laid.project && under(laid.project)} {...level} />
       ))}

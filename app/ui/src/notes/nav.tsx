@@ -16,7 +16,7 @@ import { showToast } from "../components/toast";
 import { DotsHorizontal, Folder, Plus } from "../icons";
 import { StickyNote } from "../icons/tab";
 import { useDaemon } from "../daemon";
-import { runNote, useNoteChanges } from "../note/run";
+import { onNoteChange, runNote, useNoteChanges } from "../note/run";
 import { copyNote, DeletedLine, downloadNote, NoteFileItems } from "../note/top-bar";
 import { useProjects, type Shown } from "../projects/projects";
 import { daemonRun, failure } from "../session/composer";
@@ -233,12 +233,9 @@ function listArgs(project: string, words: string): string[] {
   return ["note", HOME, "list", ...(project ? ["--project", project] : []), ...(words ? ["--q", words] : [])];
 }
 
-function fetchProject(project: string, force = false): void {
-  if (!force && (buckets.has(project) || inFlight.has(project))) return;
-  if (inFlight.has(project)) {
-    if (force) pendingRefetch.add(project);
-    return;
-  }
+/** Reads `project`'s list, again after the read under way if there is one; its old rows stay meanwhile. */
+function fetchProject(project: string): void {
+  if (inFlight.has(project)) return void pendingRefetch.add(project);
   const work = daemonRun(listArgs(project, ""))
     .then((reply) => {
       buckets.set(project, {
@@ -249,10 +246,19 @@ function fetchProject(project: string, force = false): void {
     })
     .finally(() => {
       inFlight.delete(project);
-      if (pendingRefetch.delete(project)) fetchProject(project, true);
+      if (pendingRefetch.delete(project)) fetchProject(project);
     });
   inFlight.set(project, work);
 }
+
+// For the app's lifetime, lists on screen or not: a note changed on Home is its project's, one changed in a session may
+// be any's. A list showing (or being read) is read again; one that isn't is forgotten, so it never comes back stale.
+onNoteChange(({ project, owner }) => {
+  for (const each of owner === HOME ? [project ?? NONE] : new Set([...buckets.keys(), ...inFlight.keys()])) {
+    if (storeListeners.size > 0 || inFlight.has(each)) fetchProject(each);
+    else buckets.delete(each);
+  }
+});
 
 /** `projects`' notes, Rust's `note list` of each, matching `query`; shared across sidebar & main area, with scoped refreshes. */
 export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
@@ -263,23 +269,11 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
   const [search, setSearch] = useState<{ key: string; rows: NoteRow[] | null; error: string | null }>({ key: "", rows: null, error: null });
   const [searchVersion, setSearchVersion] = useState(0);
 
-  // Scoped refresh: when a single project changes on Home, only refresh that bucket instead of all projects.
-  useNoteChanges(
-    useCallback(
-      (_note: string, changedProject: string | null, owner: string) => {
-        if (owner === HOME) {
-          fetchProject(changedProject ?? NONE, true);
-        } else {
-          for (const p of projects) fetchProject(p, true);
-        }
-        if (words) setSearchVersion((n) => n + 1);
-      },
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      [key, words],
-    ),
-  );
+  // A search looks again; the lists themselves are kept fresh above.
+  useNoteChanges(useCallback(() => void (words && setSearchVersion((n) => n + 1)), [words]));
 
-  // Fetch missing buckets (deduplicated across NotesNav and NoNote), and refresh all on daemon reconnect.
+  // Each list is read again as it shows (once for NotesNav and NoNote), as an agent or the CLI may have written a note;
+  // the rows kept stay meanwhile, but not across a daemon reconnect.
   useEffect(() => {
     const reconnected = daemon !== lastDaemon;
     if (reconnected) {
@@ -288,7 +282,7 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
       notifyBuckets();
     }
     if (!words) {
-      for (const p of projects) fetchProject(p, reconnected);
+      for (const p of projects) if (reconnected || !inFlight.has(p)) fetchProject(p);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, words, daemon]);

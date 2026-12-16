@@ -20,8 +20,8 @@ export type Space = {
 };
 
 /**
- * A folder of chats. `project`: the project group it sits in, null in the space's loose list on top. `parent`: the
- * folder it is inside, null at the top of that list. `place` sorts it among the chats beside it (a key as a row's
+ * A folder of chats. `project`: the one project whose chats it takes, null: any of its space's. `parent`: the folder it
+ * is inside, null at the top of its space. `place` sorts it among the folders and chats beside it (a key as a row's
  * `placed ?? sent`); it only changes by a drag. `open` is the same in every window.
  */
 /**
@@ -44,7 +44,7 @@ export const newFolderId = () => fresh("f");
 //
 // Rust's rules, the app never works these out:
 // - A project is in one space. Its chats follow it; only a loose chat moves between spaces alone.
-// - A loose-list folder takes its space's loose chats; one in a project's group takes that project's chats only.
+// - A folder takes any chat of its space, loose or in a project; one tied to a project takes that project's chats only.
 // - A chat that leaves its folder's reach (its project or itself moved to another space, or joined another project)
 //   leaves the folder. A project's folders move with it.
 // - Deleting a folder moves its chats and folders up a level. Deleting a space moves all it holds to the space before

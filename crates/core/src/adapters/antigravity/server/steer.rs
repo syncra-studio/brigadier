@@ -109,6 +109,13 @@ fn refuse(st: &mut State, why: &str) {
     }
 }
 
+/// Before the turn's end is said: with a switch picked, its unread go back to wait for that.
+pub(super) fn yielded(st: &mut State) {
+    if !st.steers.is_empty() && crate::send::setup::switching(&st.session_dir) {
+        refuse(st, "Antigravity didn't read it before the switch.");
+    }
+}
+
 /// The turn ended with steers unread: cleanly, they go on now as a turn's prompt; failed, they're
 /// refused back to the queue.
 pub(super) fn carry(st: &mut State, clean: bool) {
