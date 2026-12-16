@@ -41,9 +41,10 @@ function SfSymbol({ name, scale = 1, fallback }: { name: string; scale?: number;
 }
 
 /** A recording's running time, "0:03", from when Rust started it; an hour on, "1:00:03". */
-function Timer({ since }: { since: number }) {
+function Timer({ since, active }: { since: number; active: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (!active) return;
     // On each whole second of the recording, so the digits turn as the system's do.
     let timer = 0;
     const tick = () => {
@@ -52,7 +53,7 @@ function Timer({ since }: { since: number }) {
     };
     tick();
     return () => clearTimeout(timer);
-  }, [since]);
+  }, [since, active]);
   const all = Math.max(0, Math.floor((now - since) / 1000));
   const [h, m, s] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60];
   const two = (n: number) => String(n).padStart(2, "0");
@@ -75,13 +76,14 @@ export function RecordButton({ recording, onClick }: { recording: number | null;
   const [since, setSince] = useState(recording);
   useEffect(() => void (recording && setSince(recording)), [recording]);
   const on = recording !== null;
+  const shown = recording ?? since;
   return (
     <span data-recording={on || undefined} className="capture-record">
       <Button variant="ghost" size="icon-md" className={cx(BUTTON, "capture-swap", on && "capture-gone")} title={W.record} aria-label={W.record} tabIndex={on ? -1 : undefined} onClick={onClick}>
         <SfSymbol name="record.circle" fallback={<RecordCircle />} />
       </Button>
       <span className={cx("capture-swap flex items-center gap-3 ps-1.5", !on && "capture-gone")}>
-        {since !== null && <Timer since={since} />}
+        {shown !== null && <Timer since={shown} active={on} />}
         <button type="button" className="flex size-control-sm shrink-0 items-center justify-center rounded-capsule bg-record-stop-fill text-record-stop" title={W.stopRecording} aria-label={W.stopRecording} tabIndex={on ? undefined : -1} onClick={onClick}>
           <SfSymbol name="stop.fill" scale={2 / 3} fallback={<Stop className="size-2" />} />
         </button>
