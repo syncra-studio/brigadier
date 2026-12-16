@@ -10,7 +10,7 @@ import { viewImage } from "../components/image-viewer";
 import { copyImage } from "../components/image-save";
 import { DropdownMenuShortcut } from "../components/menu";
 import { showToast } from "../components/toast";
-import { ArrowUpRight, Copy, Download, FolderOpen, Play, X } from "../icons";
+import { ArrowUpRight, Copy, Download, FolderOpen, Play, Warning, X } from "../icons";
 import { Chat, Trash } from "../icons/thread";
 import { attachInto } from "../session/files";
 import { MAC, SURFACE } from "./menus";
@@ -22,8 +22,8 @@ import { MAC, SURFACE } from "./menus";
  * and Delete (to the Trash). The file is saved before it shows.
  */
 
-/** A capture saved from a device; `seconds` is a recording's length. */
-type Capture = { id: number; device: string; name: string; url: string; seconds?: number; leaving?: boolean };
+/** A capture saved from a device; `seconds` is a recording's length; `error`, why it wasn't saved. */
+type Capture = { id: number; device: string; name: string; url: string; seconds?: number; leaving?: boolean; error?: string };
 const captures = store<Capture[]>([]);
 let last = 0;
 const SHOWN_MS = 5000;
@@ -34,6 +34,11 @@ const LEAVE_MS = 200;
 export function captured(device: string, path: string, seconds?: number): void {
   const name = path.split(/[/\\]/).pop() ?? path;
   captures.set([...captures.get(), { id: ++last, device, name, url: `/capture/${encodeURIComponent(name)}`, seconds }]);
+}
+
+/** A screenshot or recording that wasn't saved, with Rust's reason, in the same place the card would be. */
+export function captureFailed(device: string, video: boolean, why: unknown): void {
+  captures.set([...captures.get(), { id: ++last, device, name: "", url: "", seconds: video ? 0 : undefined, error: String(why) }]);
 }
 
 const drop = (id: number) => captures.set(captures.get().filter((each) => each.id !== id));
@@ -68,9 +73,13 @@ export function Captures({ device, owner, className = "end-3 bottom-3" }: { devi
       onPointerOver={(event) => setHover(event.currentTarget.contains(event.target as Node))}
       onPointerOut={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setHover(false)}
     >
-      {shown.map((each, at) => (
-        <Thumb key={each.id} capture={each} owner={owner} depth={shown.length - 1 - at} onMenu={setMenu} gone={() => setHover(false)} />
-      ))}
+      {shown.map((each, at) =>
+        each.error === undefined ? (
+          <Thumb key={each.id} capture={each} owner={owner} depth={shown.length - 1 - at} onMenu={setMenu} gone={() => setHover(false)} />
+        ) : (
+          <Failed key={each.id} capture={each} depth={shown.length - 1 - at} />
+        ),
+      )}
     </div>
   );
 }
@@ -114,15 +123,7 @@ function Thumb({ capture, owner, depth, onMenu, gone }: { capture: Capture; owne
   }
 
   return (
-    <div
-      className={cx(
-        "group/capture glass relative col-start-1 row-start-1 flex w-56 items-center gap-2.5 self-end justify-self-end rounded-surface p-2 shadow-overlay transition duration-300 ease-enter starting:translate-x-8 starting:opacity-0",
-        SURFACE,
-        // Older ones peek out above the newest.
-        PEEK[depth],
-        capture.leaving && "translate-x-8 opacity-0",
-      )}
-    >
+    <div className={card(capture, depth)}>
       <ContextMenu onOpenChange={onMenu}>
         <ContextMenuTrigger
           render={
@@ -188,17 +189,44 @@ function Thumb({ capture, owner, depth, onMenu, gone }: { capture: Capture; owne
         {owner && action(<Chat />, W.sendToChat, send)}
         {action(<FolderOpen />, showIn, reveal)}
       </div>
-      <button
-        type="button"
-        aria-label={W.dismiss}
-        onClick={() => leave(capture.id)}
-        className="absolute -start-2 -top-2 flex size-5 cursor-pointer items-center justify-center rounded-capsule bg-popover text-foreground opacity-0 shadow-overlay transition-opacity group-hover/capture:opacity-100 focus-visible:opacity-100"
-      >
-        <X className="size-3" />
-      </button>
+      {dismiss(capture)}
     </div>
   );
 }
+
+/** Why a screenshot or recording wasn't saved, where its card would have been. */
+function Failed({ capture, depth }: { capture: Capture; depth: number }) {
+  return (
+    <div className={card(capture, depth)}>
+      <Warning className="size-icon-md shrink-0 self-start text-destructive" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+        <span className="font-medium">{W.notSaved(capture.seconds !== undefined)}</span>
+        <span className="line-clamp-4 break-words text-muted-foreground">{capture.error}</span>
+      </div>
+      {dismiss(capture)}
+    </div>
+  );
+}
+
+const card = (capture: Capture, depth: number) =>
+  cx(
+    "group/capture glass relative col-start-1 row-start-1 flex w-56 items-center gap-2.5 self-end justify-self-end rounded-surface p-2 shadow-overlay transition duration-300 ease-enter starting:translate-x-8 starting:opacity-0",
+    SURFACE,
+    // Older ones peek out above the newest.
+    PEEK[depth],
+    capture.leaving && "translate-x-8 opacity-0",
+  );
+
+const dismiss = (capture: Capture) => (
+  <button
+    type="button"
+    aria-label={W.dismiss}
+    onClick={() => leave(capture.id)}
+    className="absolute -start-2 -top-2 flex size-5 cursor-pointer items-center justify-center rounded-capsule bg-popover text-foreground opacity-0 shadow-overlay transition-opacity group-hover/capture:opacity-100 focus-visible:opacity-100"
+  >
+    <X className="size-3" />
+  </button>
+);
 
 const action = (glyph: ReactNode, label: string, onClick: () => void) => (
   <Button size="xs" variant="ghost" className="justify-start text-muted-foreground hover:text-foreground" onClick={onClick}>

@@ -338,6 +338,7 @@ export const DEVICE_WORDS = {
   running: "Running",
   start: "Start",
   saved: (video: boolean) => (video ? "Recording saved" : "Screenshot saved"),
+  notSaved: (video: boolean) => (video ? "Recording not saved" : "Screenshot not saved"),
 };
 
 export const SIMULATOR_WORDS = {

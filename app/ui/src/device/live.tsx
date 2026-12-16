@@ -12,7 +12,7 @@ import { own } from "../shell/tab-store";
 import { edgeOf, h264Frames, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
 import type { Shape } from "./frame";
-import { captured } from "./capture";
+import { captured, captureFailed } from "./capture";
 import { useDevicePoint } from "./point";
 import { useScreenInput } from "./input";
 import { useTwoFingers } from "./fingers";
@@ -121,7 +121,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   // If a device shuts down unexpectedly while recording, finalize once from the active view.
   const cut = Boolean(active && device?.recording && !device.booted && !elsewhere);
   useEffect(() => {
-    if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : failed(reply.error), list()));
+    if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : captureFailed(device.id, true, reply.error), list()));
   }, [cut, device?.id, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
@@ -366,7 +366,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
   const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
-    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error), after?.()));
+    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : capturing(each) ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
+  const capturing = (each: Control) => each.control === "screenshot" || (each.control === "record" && !each.value);
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
   const move = (to: Where) => {
@@ -446,7 +447,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
           control(
             each,
             (reply) => {
-              if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
+              if (capturing(each)) saved(reply);
               if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
               // The volume as the device reads it after the press (control.rs).
               if (each.control === "button") showToast(String(reply.text));
