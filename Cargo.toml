@@ -2,6 +2,10 @@
 members = ["crates/daemon", "crates/frames", "crates/core", "crates/cli", "crates/fake", "crates/host", "crates/panel", "crates/browser-data", "crates/computer", "crates/remote-gateway", "crates/procs", "crates/sim-android", "crates/voice"]
 resolver = "3"
 
+# The version, set here and in package.json only: scripts/limits fails when they differ.
+[workspace.package]
+version = "1.1.0"
+
 [workspace.dependencies]
 libc = "=0.2.191"
 windows-sys = "=0.61.2"
