@@ -273,6 +273,17 @@ fn verb(
             at.elapsed().as_secs()
         ));
     }
+    // One still starting is up enough to stop.
+    if w.verb == "shutdown" && d.booting {
+        match d.android() {
+            true => emulator::end_starting(&d.udid)?,
+            false => simctl::shutdown(&d.udid)?,
+        }
+        forget();
+        records::unbooted(data, &d.udid);
+        holder::put_down(me, &d.udid);
+        return Ok(format!("Done: {} is shut down.", d.name));
+    }
     if !d.booted {
         return Err(format!(
             "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
