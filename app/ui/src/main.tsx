@@ -15,7 +15,7 @@ import { prInPane, prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
 import { ScheduleWaiting } from "./scheduled/bar";
-import { useScheduledFromRust } from "./scheduled/store";
+import { useScheduled, useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -236,7 +236,9 @@ function App() {
   if (waiting !== null) {
     return (
       <Shell hash={hash} active={null} sheet={sheet}>
-        <ScheduleWaiting id={waiting} />
+        <TabbedMain owner={HOME} archived={false}>
+          <ScheduleWaiting id={waiting} />
+        </TabbedMain>
       </Shell>
     );
   }
@@ -361,11 +363,13 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const titled = useShown(rows)?.find((each) => each.id === active);
-  useWindowShows(active, name, active === null ? "New chat" : titled?.title || "Untitled");
+  const wait = waitingOf(hash);
+  const waitName = useScheduled().schedules?.find((each) => each.id === wait)?.name;
+  useWindowShows(active, name, active === null ? (waitName ?? "New chat") : titled?.title || "Untitled");
   const inPane = prInPane.use();
   return (
     <>
-      <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} under={isSheet(hash) || Boolean(inPane)} />
+      <TabBar owner={active ?? HOME} row={active ? titled : undefined} title={waitName} offline={offline} under={isSheet(hash) || Boolean(inPane)} />
       <TitlebarNav hash={hash} rows={rows} />
     </>
   );

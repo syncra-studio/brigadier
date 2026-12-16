@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { errorText, run } from "../onboarding/api";
 import { leaveIfOpen } from "../sessions/archive";
 import { deleteRows } from "../sessions/archived";
-import { archive, restore } from "./actions";
+import { archive, keptUnread, restore } from "./actions";
 import { RowMenuItems } from "./menu";
 import { Clock } from "../icons/source";
 import { HoverCard } from "../pull-requests/hover-card";
@@ -198,6 +198,10 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
   const project = projects?.find((each) => each.id === flagValue(schedule.start, "--project"));
   const space = project && list.find((each) => each.id === ofProject(project));
   const chats = chatsOf(schedule, rows);
+  // Every chat it started, past the runs Rust keeps and archived ones too: Archive and Delete take them all.
+  const all = rows.filter((each) => each.schedule === schedule.id);
+  const live = all.filter((each) => !each.archived);
+  const keptId = keptUnread.use();
   const opens = run ?? chats[0]?.row;
   const here = opens ? active === opens.id : waiting === schedule.id;
   const kept = folders.some((each) => each.live?.kind === "runs" && each.live.schedule === schedule.id);
@@ -220,13 +224,13 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
       <span className={SLOT}>
         <StandMark stand={stand} />
       </span>
-    ) : chats[0]?.row.mark === "unread" && !here ? (
+    ) : chats[0]?.row.mark === "unread" && (!here || keptId === chats[0].row.id) ? (
       <SidebarMark mark="unread" label="Unread" />
     ) : (
       <span className={cx(SLOT, "pe-0.5 text-xs text-faint-foreground tabular-nums")}>{schedule.on && schedule.next ? soonWords(schedule.next, now) : SCHEDULE_WORDS.paused}</span>
     );
   const archiveItem = (
-    <DropdownMenuItem onClick={() => archiveSchedule(schedule, chats.map((each) => each.row))}>
+    <DropdownMenuItem onClick={() => archiveSchedule(schedule, live)}>
       <Archive />
       Archive
     </DropdownMenuItem>
@@ -301,9 +305,9 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">{items}</DropdownMenuContent>
             </DropdownMenu>
-            {going === null && (
+            {going === null && live.length > 0 && (
               <Tooltip>
-                <TooltipTrigger render={<RowAction thread aria-label="Archive" onClick={() => archiveSchedule(schedule, chats.map((each) => each.row))} />}>
+                <TooltipTrigger render={<RowAction thread aria-label="Archive" onClick={() => archiveSchedule(schedule, live)} />}>
                   <Archive />
                 </TooltipTrigger>
                 <TooltipContent side="bottom">Archive</TooltipContent>
@@ -323,14 +327,14 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
         open={deleting}
         onOpenChange={setDeleting}
         title={SCHEDULE_WORDS.deleteTitle}
-        description={`“${title}” ${SCHEDULE_WORDS.deletedWithRuns(chats.length)}`}
+        description={`“${title}” ${SCHEDULE_WORDS.deletedWithRuns(all.length)}`}
         confirm={SCHEDULE_WORDS.delete}
         destructive
         onConfirm={() => {
           setDeleting(false);
           if (waitingOf(window.location.hash) === schedule.id) window.location.hash = "";
           deleteSchedule(schedule.id);
-          deleteRows(chats.map((each) => each.row));
+          deleteRows(all);
         }}
       />
     </li>
