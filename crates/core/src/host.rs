@@ -58,14 +58,14 @@ pub use prs::kept;
 pub(crate) use repo::Kind;
 pub use repo::{Repo, pr_ref, project_of, repo};
 use repo::{hosted_slug, slug, split_pr_url};
-pub use search::{kept_key, kept_search};
+pub use search::{kept_key, kept_search, search_waits};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 pub use view::{kept_files, kept_view, tabbed};
-pub use write::{REVIEW, Verdict, actions_for, named, qualified};
+pub use write::{REVIEW, Verdict, actions_for, named, qualified, ref_of};
 
 /// Proposed: gh gets this long for a look, and a create this long.
 const GH_SECS: u64 = 20;

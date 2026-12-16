@@ -43,6 +43,17 @@ pub fn kept_search(dir: &Path, query: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// Whether a search nobody is waiting for waits: an account the page reads as has little left to spend.
+pub fn search_waits() -> bool {
+    let home = Repo {
+        kind: Kind::GitHub,
+        host: "github.com".into(),
+        path: String::new(),
+    };
+    (accounts::logins(&accounts::GH, &home.host).iter())
+        .any(|login| super::cache::waits(&home, Some(login)))
+}
+
 impl Pr {
     /// The session repository's PRs that each query (GitHub's search words) finds, the last
     /// changed first unless it sorts, all in one read [D207]; each kept, with why when the read

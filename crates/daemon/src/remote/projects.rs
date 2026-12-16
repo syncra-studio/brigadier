@@ -176,6 +176,43 @@ pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
             plain(a(2)?)?;
             safe_json(a(3)?)?;
         }
+        // A pull requests folder's filter and the rows put away from it.
+        ("folder", "pulls") if n >= 5 => {
+            plain(a(2)?)?;
+            let named = || {
+                brigadier_core::host::qualified(a(4)?)
+                    .map(drop)
+                    .ok_or(REFUSED)
+            };
+            match a(3)? {
+                "filter" if n == 5 => {
+                    let known = matches!(a(4)?, "review" | "authored" | "involved" | "all");
+                    known.then_some(()).ok_or(REFUSED)?;
+                }
+                "drafts" if n == 5 && matches!(a(4)?, "on" | "off") => {}
+                "restore" if n == 5 && a(4)? == "all" => {}
+                "restore" if n == 5 => named()?,
+                "dismiss" => {
+                    named()?;
+                    let f = super::allow::Flags::parse(
+                        rest(5),
+                        &[
+                            ("--head", true),
+                            ("--failed", true),
+                            ("--conflicts", false),
+                            ("--unresolved", true),
+                        ],
+                    )?;
+                    let hex = |h: &str| h.len() <= 64 && h.bytes().all(|b| b.is_ascii_hexdigit());
+                    let count = |flag| f.get(flag).is_none_or(|n| n.parse::<u64>().is_ok());
+                    let ok = f.get("--head").is_none_or(hex)
+                        && count("--failed")
+                        && count("--unresolved");
+                    ok.then_some(()).ok_or(REFUSED)?;
+                }
+                _ => return Err(REFUSED),
+            }
+        }
         ("folder", "delete") if n == 3 => plain(a(2)?)?,
         ("folder", "put") if n >= 4 => {
             if a(2)? != "--out" {

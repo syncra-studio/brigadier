@@ -17,6 +17,16 @@ pub fn qualified(target: &str) -> Option<(String, u64)> {
     repo.filter(|r| super::hosted_slug(r)).map(|r| (r, n))
 }
 
+/// The name `qualified` takes, from a PR's own page on its host.
+pub fn ref_of(url: &str) -> Option<String> {
+    let (_, page) = url.split_once("://")?;
+    let (at, n) = ["/-/merge_requests/", "/pull-requests/", "/pull/"]
+        .iter()
+        .find_map(|cut| page.split_once(cut))?;
+    let (at, n) = qualified(&format!("{at}#{}", n.split(['/', '?', '#']).next()?))?;
+    Some(format!("{at}#{n}"))
+}
+
 /// The Code Review page's Pr: no session, project or checkout.
 pub(super) fn page(data: &Path) -> Pr {
     let dir = super::dir(data, REVIEW);
