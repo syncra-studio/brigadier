@@ -9,7 +9,7 @@ use super::super::screen::{self, El, OWNER, Screen};
 use super::super::simctl::{self, Device};
 use super::super::verbs::Words;
 use super::super::{asks, lock};
-use super::{focused, send, target};
+use super::{focused, landed, send, target};
 use crate::browser::vault;
 use brigadier_core::adapters;
 use serde_json::{Value, json};
@@ -109,10 +109,12 @@ fn place(d: &Device, s: &Screen) -> Result<(bool, String), String> {
     if !["com.apple.mobilesafari", "com.android.chrome"].contains(&id.as_str()) {
         return Ok((false, id));
     }
-    let address = (s.items.iter()).find(|(_, e)| {
-        e.field()
-            && (["TabBarItemTitle", "url_bar"].contains(&e.id.as_str()) || e.label == "Address")
-    });
+    // Chrome reads a page's fields too, so only its own bar's id is its address.
+    let bar = |e: &El| match d.android() {
+        true => e.id == "url_bar",
+        false => e.id == "TabBarItemTitle" || e.label == "Address",
+    };
+    let address = (s.items.iter()).find(|(_, e)| e.field() && bar(e));
     let site = address.map_or(String::new(), |(_, e)| {
         vault::site_of(&e.value.replace('\u{200e}', ""))
     });
@@ -159,41 +161,15 @@ pub(in crate::sim) fn fill(
             item.label
         ));
     }
-    if let Some(arg) = w.rest.first() {
-        let (_, (x, y)) = target(data, here, me, d, &mut now, arg, true)?;
-        let size = now.size;
-        send(
-            data,
-            here,
-            d,
-            json!({"op": "touch", "udid": d.udid, "points": [[x, y]], "screen": [size.0, size.1]}),
-            Duration::from_secs(15),
-        )?;
-        let focus = |s: &Screen| s.keyboard || focused(s).is_some();
-        now = screen::wait_for(data, here, me, d, Duration::from_secs(3), &focus)?;
-    }
-    // A web page's fields may not be read: with the keyboard up, the keys still go to its focus.
-    let at = focused(&now).and_then(|n| now.get(n).map(|e| (n, e)));
-    match at {
-        None if !now.keyboard => {
-            return Err("Not sent: no field has the focus: name it, as brigadier sim fill <ref|x,y> --credential <id>.".into());
-        }
-        Some((n, e)) if (field == "password") != secret(e) => {
-            let kind = if secret(e) { "a password" } else { "a plain" };
-            return Err(format!(
-                "Not sent: {} (e{n}) is {kind} field; name the {} field: brigadier sim fill <ref> --credential <id>.",
-                e.line(),
-                if field == "password" {
-                    "password"
-                } else {
-                    "username"
-                }
-            ));
-        }
-        None if field == "both" => {
-            return Err("Not sent: the fields here can't be read, so fill the username and the password one at a time, naming each.".into());
-        }
-        _ => {}
+    let aimed = match w.rest.first() {
+        Some(arg) => Some(target(data, here, me, d, &mut now, arg, true)?),
+        None => None,
+    };
+    // The named field, else the focused one, is checked before any card or tap.
+    match aimed {
+        Some((Some(n), _)) => now.get(n).map_or(Ok(()), |e| kind(n, e, field))?,
+        Some(_) => {}
+        None => check(&now, field)?,
     }
     let agent = crate::browser::who(data, me);
     let key = (me.to_string(), item.id.clone(), on.clone());
@@ -250,6 +226,35 @@ pub(in crate::sim) fn fill(
             std::thread::sleep(Duration::from_millis(500));
         }
     }
+    if let Some((n, (x, y))) = aimed {
+        let was = n.and_then(|n| now.get(n).cloned());
+        let size = now.size;
+        send(
+            data,
+            here,
+            d,
+            json!({"op": "touch", "udid": d.udid, "points": [[x, y]], "screen": [size.0, size.1]}),
+            Duration::from_secs(15),
+        )?;
+        // A web page's fields may not be read: with the keyboard up, the keys still go to its focus.
+        let on_it = |s: &Screen| {
+            landed(s, n, was.as_ref(), (x, y)).is_some() || (s.keyboard && focused(s).is_none())
+        };
+        now = screen::wait_for(data, here, me, d, Duration::from_secs(3), &on_it)?;
+        if now.owner {
+            return Err(format!(
+                "Sent: tapped the field, {OWNER}; nothing was filled."
+            ));
+        }
+        if let (false, Some(other)) = (on_it(&now), focused(&now)) {
+            let e = now.get(other).expect("read here");
+            return Err(format!(
+                "Not sent: tapped the field, but {} (e{other}) has the focus, so nothing was filled.",
+                e.line()
+            ));
+        }
+        check(&now, field)?;
+    }
     let keys = |text: &str| {
         let most = Duration::from_millis(15_000 + 50 * text.chars().count() as u64);
         send(
@@ -297,6 +302,33 @@ pub(in crate::sim) fn fill(
     Ok(format!(
         "Done: filled `{}` ({field}) privately on {on}. Snapshot to see the screen.",
         item.label
+    ))
+}
+
+/// Whether the focused field is one `field` fills; with the keyboard up and none read, it may be.
+fn check(now: &Screen, field: &str) -> Result<(), String> {
+    match focused(now).and_then(|n| now.get(n).map(|e| (n, e))) {
+        None if !now.keyboard => Err("Not sent: no field has the focus: name it, as brigadier sim fill <ref|x,y> --credential <id>.".into()),
+        None if field == "both" => Err("Not sent: the fields here can't be read, so fill the username and the password one at a time, naming each.".into()),
+        Some((n, e)) => kind(n, e, field),
+        None => Ok(()),
+    }
+}
+
+/// Whether field `e` is the kind `field` fills first.
+fn kind(n: u32, e: &El, field: &str) -> Result<(), String> {
+    if (field == "password") == secret(e) {
+        return Ok(());
+    }
+    let kind = if secret(e) { "a password" } else { "a plain" };
+    let want = if field == "password" {
+        "password"
+    } else {
+        "username"
+    };
+    Err(format!(
+        "Not sent: {} (e{n}) is {kind} field; name the {want} field: brigadier sim fill <ref> --credential <id>.",
+        e.line()
     ))
 }
 
