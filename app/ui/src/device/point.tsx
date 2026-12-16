@@ -165,7 +165,7 @@ export function useDevicePoint(
     const snap = hit(p);
     if (!under?.el || !under.box || under.turn !== shown.current.turn || shown.current.turn % 4 !== 0 || !holds(under.box, p)) return snap;
     const live = { el: under.el, box: under.box };
-    return (under.at.x === p.x && under.at.y === p.y) || !snap || area(live.box) <= area(snap.box) ? live : snap;
+    return !snap || area(live.box) <= area(snap.box) ? live : snap;
   };
   const hover = cursor && !start.current ? found(cursor) : undefined;
   const above = hover && hover.box.y >= 0.08;
