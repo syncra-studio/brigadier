@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Draft } from "../components/composer/draft";
 import type { SlashCommand } from "../components/composer/menus";
 import { StartedLine } from "../components/thread/started";
-import { holdRuns, releaseRuns, threadSource, useDaemon } from "../daemon";
+import { holdRuns, releaseRuns, threadSource, useDaemonStatus, useRow } from "../daemon";
 import { sessionId } from "../home/start";
 import type { Item } from "../thread/item";
 import { type Pending, sideState, type Swap } from "../../../shared/session/side";
@@ -74,7 +74,7 @@ export const useSidePending = (source: string): boolean => useMine(source).lengt
 
 /** The lines from here under the thread's last row, until Rust's row stands in for each. */
 export function PendingSideLines({ source }: { source: string }) {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const mine = useMine(source);
   useEffect(() => {
     if (daemon) side.rerun(sideRun, mine);
@@ -101,7 +101,8 @@ type Started = Extract<Item, { kind: "started" }>;
  * (a crash in between) is asked again once per app run for Send as new, while this thread is open.
  */
 export function SideLine({ item }: { item: Started }) {
-  const { daemon, rows } = useDaemon();
+  const { daemon } = useDaemonStatus();
+  const row = useRow(item.session);
   const source = useSyncExternalStore(threadSource.subscribe, threadSource.get)?.id;
   const local = usePending().get(item.session);
   const busy = local?.asking;
@@ -112,7 +113,6 @@ export function SideLine({ item }: { item: Started }) {
   if (item.state === "failed") {
     return <StartedLine title={item.title ?? ""} error={startError(item)} onPutBack={source && item.text ? () => putBack(source, item.text!) : undefined} />;
   }
-  const row = rows?.find((each) => each.id === item.session);
   // PROPOSED: any mark but working, needs and amber reads Done, or Stopped once the user stopped it [C99]; no row
   // (deleted) shows no status [D204].
   const status = item.state === "started" && row ? startedStatus(row) : undefined;

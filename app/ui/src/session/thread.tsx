@@ -6,6 +6,7 @@ import { DrawBoundary } from "../components/thread/error-state";
 import { ParentName } from "../components/thread/cards";
 import { PARENT } from "../../../shared/cards";
 import { retryWords } from "../../../shared/rows";
+import { STATUS_LINES } from "../../../shared/session/turn";
 import { openThread, type Row, useDaemonStatus, useRow, useThread } from "../daemon";
 import { StartingBubble, StartingLine, StartingSetup } from "../home/home";
 import { useStart } from "../home/start";
@@ -49,11 +50,9 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
   const full = useSettings().value?.thread_width === "full";
   const arriving = useArriving(id, answeringSource);
   const picking = useModelPick(id);
-  const line =
-    row?.state === "stalled" ? <WorkingLine state="stalled">Stalled · no output from the agent for a while</WorkingLine> :
-    // The agent's own retry and safety hold, in its words' place (D487).
-    row?.state === "retrying" ? <WorkingLine state="live">{retryWords(row.reason)}</WorkingLine> :
-    row?.state === "checking" && <WorkingLine state="live">Running extra safety checks · this can take a little longer</WorkingLine>;
+  // The agent's own retry, stall or safety hold, in its words' place (D487).
+  const status = row?.state === "retrying" ? { words: retryWords(row.reason), live: true } : STATUS_LINES[row?.state ?? ""];
+  const line = status && <WorkingLine state={status.live ? "live" : "stalled"}>{status.words}</WorkingLine>;
   // Started from Home and not made yet: "not found" means "not yet" [D30].
   const starting = useStart(id);
   const missing = state?.status === "missing" && !starting;

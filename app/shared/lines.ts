@@ -67,7 +67,6 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
   if (running(item)) return true;
   if (item.kind === "reasoning") return item.streaming;
-  if (item.kind === "message") return item.role === "assistant" && item.streaming && item.text.trim() !== "";
   if (item.kind === "approval") return item.decision === null;
   if (item.kind === "question") return item.answer === null && !item.withdrawn;
   if (item.kind === "switch") return item.state === "switching";
@@ -77,9 +76,10 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   return false;
 }
 
-/** Show activity until a step, reply or the session's own status takes over. */
-export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; reconnect?: { turn: string } | null }) {
-  if (after != null || last?.status !== "running" || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;
+/** Show activity until a step or the session's own status takes over, under a streaming reply too, and while an answered turn is held open. */
+export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; reconnect?: { turn: string } | null }) {
+  const working = last?.status === "running" || (last?.held === true && row?.holding === true);
+  if (after != null || !working || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;
   return liveLine(row?.state);
 }
 

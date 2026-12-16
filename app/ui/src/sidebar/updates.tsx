@@ -33,7 +33,7 @@ type UpdateItem = {
   latest: string;
   action: { type: "run" } | { type: "download" } | { type: "restart"; waiting: boolean };
   /** Brigadier's download counts its bytes; an agent's own updater doesn't say. */
-  progress: { type: "available" } | { type: "updating"; percent?: number; transferred?: number; total?: number; speed?: number; line?: string } | { type: "updated" } | { type: "failed"; error: string };
+  progress: { type: "available"; /** Its updater ended well, yet the CLI in use is still the older one. */ note?: string } | { type: "updating"; /** Its updater ended well; the new version is being checked. */ verifying?: boolean; percent?: number; transferred?: number; total?: number; speed?: number; line?: string } | { type: "updated" } | { type: "failed"; error: string };
   /** Bytes to download, where known. */
   size?: number;
   /** The release notes' points, where they came with it (Brigadier's own). */
@@ -97,14 +97,23 @@ const RELEASES = "https://github.com/syncra-studio/brigadier/releases/tag";
 const UPDATED_MS = 2000;
 
 /** An agent's update as a row: one newer than it, its run while it goes, its check a moment once it went through, or why it failed until tried again or closed. */
-function itemOf(agent: Agent, skipped: readonly string[], failed: string | undefined, starting: boolean, done: boolean): UpdateItem | null {
+function itemOf(agent: Agent, skipped: readonly string[], failed: string | undefined, starting: boolean, verifying: boolean, done: boolean, unchanged: boolean): UpdateItem | null {
   const run = agent.setup?.action === "update" ? agent.setup : null;
   // Updating from the click, not only once Rust's run shows: that comes after the run starts and the agent is checked again.
-  const updating = starting || Boolean(run?.running);
+  // Ended well, it still updates until the live check says which version is in use: the card holds the old one till then.
+  const checking = !starting && (verifying || (run !== null && !run.running && run.code === 0 && failed === undefined));
+  const updating = starting || checking || Boolean(run?.running);
   const error = runFailure(run, agent.label) ?? (agent.outdated ? failed : undefined);
   const updated = done && !agent.outdated;
   if (!updating && !error && !updated && (!agent.outdated || skipped.includes(`${agent.name}@${agent.latest}`))) return null;
-  const progress = updating ? ({ type: "updating", line: run?.reason ?? undefined } as const) : error ? ({ type: "failed", error } as const) : ({ type: updated ? "updated" : "available" } as const);
+  const note = unchanged ? `Updated, but the active CLI${agent.path ? ` at ${agent.path}` : ""} is still on ${versionText(agent) ?? "the older version"}. Check its Location in Settings › Providers.` : undefined;
+  const progress = updating
+    ? ({ type: "updating", verifying: checking, line: checking ? "Checking updated version…" : (run?.reason ?? undefined) } as const)
+    : error
+      ? ({ type: "failed", error } as const)
+      : updated
+        ? ({ type: "updated" } as const)
+        : ({ type: "available", note } as const);
   return {
     target: agent.name,
     name: agent.label,
@@ -274,6 +283,7 @@ function UpdatePane({ item, onUpdate, onCancel, onSkip }: { item: UpdateItem; on
           <ErrorLine error={progress.error} />
         </div>
       )}
+      {progress.type === "available" && progress.note && <span className="text-xs wrap-anywhere text-muted-foreground">{progress.note}</span>}
       {/* A restart that failed still says why its Try again waits. */}
       {action.type === "restart" && action.waiting && <span className="text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>}
       {action.type === "restart" && !action.waiting && progress.type !== "failed" && (
@@ -345,35 +355,22 @@ export function UpdatesRow() {
     };
   }, [online]);
   const [updated, setUpdated] = useState<readonly string[]>([]);
-  const [unchanged, setUnchanged] = useState<Readonly<Record<string, string>>>({});
-  const items = [...(app ? [app] : []), ...(list ?? []).flatMap((agent) => itemOf(agent, skipped, setup.failed[agent.name] ?? unchanged[agent.name], setup.starting[agent.name] === "update", updated.includes(agent.name)) ?? [])];
+  // The version each agent's updater ended well for while the CLI in use stayed on an older one.
+  const [unchanged, setUnchanged] = useState<Readonly<Record<string, string | null | undefined>>>({});
+  const items = [...(app ? [app] : []), ...(list ?? []).flatMap((agent) => itemOf(agent, skipped, setup.failed[agent.name], setup.starting[agent.name] === "update", Boolean(setup.verifying[agent.name]), updated.includes(agent.name), Boolean(agent.latest) && unchanged[agent.name] === agent.latest) ?? [])];
   // One that was updating and is now neither there nor outdated went through. Before paint, so the pill never starts to leave first.
-  const updating = items.filter((item) => item.progress.type === "updating").map((item) => item.target).join(" ");
-  const before = useRef(updating);
-  const cancelledRef = useRef<Set<string>>(new Set());
+  const before = useRef(items);
   useLayoutEffect(() => {
-    const prev = before.current.split(" ").filter(Boolean);
-    const done = prev.filter((name) => !items.some((item) => item.target === name) && list?.some((agent) => agent.name === name && agent.outdated === false));
-    // Updater exited 0 but the resolved binary is still on the older version (e.g. another install on PATH or custom path).
-    const stuck = prev.filter((name) => {
-      if (name === "app" || cancelledRef.current.has(name)) return false;
-      const now = items.find((item) => item.target === name);
-      return now?.progress.type === "available";
-    });
-    for (const name of prev) if (!items.some((item) => item.target === name && item.progress.type === "updating")) cancelledRef.current.delete(name);
-    before.current = updating;
-    if (stuck.length) {
-      setUnchanged((all) => {
-        const next = { ...all };
-        for (const name of stuck) next[name] = "The updater finished, but the active CLI is still on the older version. Check its Location in Settings › Providers.";
-        return next;
-      });
-    }
+    const prev = before.current.filter((item) => item.progress.type === "updating");
+    before.current = items;
+    const done = prev.map((item) => item.target).filter((name) => !items.some((item) => item.target === name) && list?.some((agent) => agent.name === name && agent.outdated === false));
+    // Its updater ended well but the CLI in use is still the older one (another install on PATH, or a custom path).
+    const stuck = prev.filter((was) => was.progress.type === "updating" && was.progress.verifying && items.some((item) => item.target === was.target && item.progress.type === "available"));
+    if (stuck.length) setUnchanged((all) => ({ ...all, ...Object.fromEntries(stuck.map(({ target }) => [target, list?.find((agent) => agent.name === target)?.latest])) }));
     if (!done.length) return;
     setUpdated((all) => [...all, ...done]);
     setTimeout(() => setUpdated((all) => all.filter((name) => !done.includes(name))), UPDATED_MS);
-    // updating changes when a run starts or ends.
-  }, [updating]);
+  });
   const update = (item: UpdateItem): Promise<boolean> => {
     if (item.target === "app") {
       if (item.action.type === "download") window.brigadier?.downloadUpdate();
@@ -389,7 +386,6 @@ export function UpdatesRow() {
       window.brigadier?.cancelUpdateDownload();
       return;
     }
-    cancelledRef.current.add(item.target);
     void setup.close(item.target);
   };
   const skip = (item: UpdateItem) => {
