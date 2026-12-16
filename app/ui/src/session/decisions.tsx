@@ -148,15 +148,17 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
 
 /**
  * Sends an answer through Rust (`brigadier answer`); the promise fails with a refusal's words, after the card was already
- * hidden. With `onStale`, one the card closed before it could take goes there instead, and the card stays gone.
+ * hidden. With `onStale`, one the card closed before it could take goes there instead, and the card stays gone; not
+ * after a try that failed, which may be what closed it: the same words would go twice.
  */
 function send(run: Runner, session: string, answer: Answer, onStale?: () => void): Promise<void> {
   const { request, decision, reason, answers } = answer;
+  const retry = answering.get(session)?.get(request.id)?.error !== undefined;
   setAnswer(session, request.id, answer);
   const args = answers ? ["--answers", JSON.stringify(answers)] : [decision!, ...(reason ? ["--reason", reason] : [])];
   return run(["answer", session, request.id, ...args]).then((reply) => {
     if (reply.ok) return setAnswer(session, request.id, { ...answer, state: reply.result === "delivered" ? "delivered" : "logged" });
-    if (onStale && ((reply.error === "not_pending" && reply.why !== "uncertain") || reply.error === "not_running")) {
+    if (onStale && !retry && ((reply.error === "not_pending" && reply.why !== "uncertain") || reply.error === "not_running")) {
       setAnswer(session, request.id, undefined);
       return onStale();
     }

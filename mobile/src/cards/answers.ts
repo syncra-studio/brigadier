@@ -23,8 +23,8 @@ function put(session: string, request: string, answer: Answer | undefined) {
 function refusal(reply: Frame): string {
   // The phone's allowlist refuses an answer to a request that no longer waits before the answer is read.
   if (reply.error === "Not from the phone") return "Nothing is waiting for this answer";
-  // The stream ended before the Mac's reply: it may have been taken. Check before answering again.
-  if (reply.error === "closed") return `Your answer may not have reached your computer`;
+  // No reply from the Mac, its stream ended or its wait over: it may have been taken. Check before answering again.
+  if (reply.error === "closed" || reply.error === "timeout") return `Your answer may not have reached your computer`;
   return refusalWords(reply);
 }
 
@@ -47,11 +47,15 @@ export function settle(session: string, card: Card, reply: Frame) {
 /** Nothing took the answer, as its card closed first. A reply lost on the way isn't this: the answer may have been taken. */
 const closedFirst = (reply: Frame) => reply.error === "Not from the phone" || reply.error === "not_running" || (reply.error === "not_pending" && reply.why !== "uncertain");
 
-/** A one-time answer, straight through (`brigadier answer`). With `onStale`, one whose card closed first goes there instead. */
+/**
+ * A one-time answer, straight through (`brigadier answer`). With `onStale`, one whose card closed first goes there
+ * instead; not after a try that failed, which may be what closed it: the same words would go twice.
+ */
 export async function send(session: string, card: Card, args: string[], onStale?: () => void) {
+  const retry = answering.get().get(session)?.get(card.id)?.error !== undefined;
   begin(session, card);
   const reply: Frame = await ask({ op: "run", args }).catch(() => ({ ok: false, error: "closed" }));
-  if (!onStale || !closedFirst(reply)) return settle(session, card, reply);
+  if (!onStale || retry || !closedFirst(reply)) return settle(session, card, reply);
   forget(session, card.id);
   onStale();
 }

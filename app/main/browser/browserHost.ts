@@ -9,6 +9,7 @@ import { watchProfileCookies } from "./browserClearData";
 import { installBrowserAgent, watchGuest, watchNetwork } from "./browserAgent";
 import { installBrowserAudit } from "./browserAudit";
 import { installMockupCheck } from "./mockupCheck";
+import { installMockupPins } from "./mockupPins";
 import { watchDownloads } from "./browserDownloads";
 import { installBrowserImport } from "./browserImport";
 import { installBrowserLogins, installGuestLogins } from "./browserLogins";
@@ -54,6 +55,7 @@ export function installBrowserHost(origin: string): void {
   installBrowserAgent();
   installBrowserAudit();
   installMockupCheck();
+  installMockupPins();
   installBrowserImport();
   installBrowserLogins();
   installBrowserPasskeys();

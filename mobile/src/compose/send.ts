@@ -119,6 +119,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   /** The field and the chips leave at once, the message kept first, so nothing is lost [D30, D363]. */
   const goes = (parts: Draft["parts"], sent: readonly PanelChip[], send: (pulled: Pulled, sub: Sub) => void) => {
     const sub: Sub = { draft: { parts, attachmentIds: readyNow() }, rev: drafts.revOf(id), chips: sent };
+    // Why the last one didn't go; this one brings its own if it's refused.
+    setError(null);
     send(editing.get(), sub);
     fileStore.sent(id);
     take();

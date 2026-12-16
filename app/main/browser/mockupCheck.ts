@@ -27,7 +27,7 @@ const SIZES: Record<Viewport, { width: number; height: number }> = {
 const heard = new Map<number, Heard>();
 
 /** A page on this computer: localhost, 127.0.0.1 or [::1], by http or https. */
-function loopback(url: string): boolean {
+export function loopback(url: string): boolean {
   try {
     const { protocol: scheme, hostname } = new URL(url);
     return (scheme === "http:" || scheme === "https:") && ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
