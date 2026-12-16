@@ -70,7 +70,7 @@ impl BootError {
     fn timeout(limit: Duration, stopped: bool) -> Self {
         let minutes = limit.as_secs() / 60;
         let stopped = if stopped {
-            " The emulator was stopped."
+            " Brigadier shut it down."
         } else {
             ""
         };

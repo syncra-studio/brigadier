@@ -109,8 +109,9 @@ fn os_of(runtime: &str) -> Option<String> {
 static SETTLED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
-/// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
-pub(super) fn up(udid: &str) -> Result<(), BootError> {
+/// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once). One that
+/// doesn't finish is shut down if Brigadier started it (`mine`), else left booting.
+pub(super) fn up(data: &std::path::Path, udid: &str, mine: bool) -> Result<(), BootError> {
     lock(&SETTLED).get_or_insert_default().remove(udid);
     if NO_IOS {
         return Err(INTEL.into());
@@ -170,7 +171,11 @@ pub(super) fn up(udid: &str) -> Result<(), BootError> {
             Ok(None) if Instant::now() > until => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
-                return Err(BootError::timeout(limit, false));
+                let stopped = mine && shutdown(udid).is_ok();
+                if stopped {
+                    super::records::unbooted(data, udid);
+                }
+                return Err(BootError::timeout(limit, stopped));
             }
             Ok(None) => thread::sleep(Duration::from_millis(250)),
         }

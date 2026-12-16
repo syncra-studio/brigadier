@@ -248,7 +248,8 @@ fn verb(
             .ok_or("The device is no longer available.")?;
         // Started here: Brigadier's to shut down once no live session uses it. One already up
         // is the owner's and stays up.
-        if !d.booted && !d.booting {
+        let mine = !d.booted && !d.booting;
+        if mine {
             records::booted(data, &d.udid);
         }
         let _booting = super::create::Booting::start(&d.udid);
@@ -257,7 +258,7 @@ fn verb(
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
             false => {
-                simctl::up(&d.udid)?;
+                simctl::up(data, &d.udid, mine)?;
                 let settled = simctl::settle(&d.udid);
                 super::control::enroll(data, &d);
                 settled?;
