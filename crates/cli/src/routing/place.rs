@@ -164,14 +164,12 @@ pub(super) fn place_in(
 ) -> Result<String, Option<u64>> {
     let name = a.name();
     let auto = spreads(&snap.accounts, a);
-    let ids: Vec<String> = match auto {
-        true => (accounts_of(&snap.accounts, name)
-            .into_iter()
-            .map(|(id, _)| id))
+    // `base` alone unless work spreads, while it's listed and usable: never a removed login [#1056].
+    let ids: Vec<String> = (accounts_of(&snap.accounts, name).into_iter())
+        .map(|(id, _)| id)
+        .filter(|id| auto || id == base)
         .filter(|id| usage::usable_in(&snap.usage, name, id).unwrap_or(true))
-        .collect(),
-        false => vec![base.to_string()],
-    };
+        .collect();
     let mut soonest: Option<u64> = None;
     let mut with_room = vec![];
     for id in ids {

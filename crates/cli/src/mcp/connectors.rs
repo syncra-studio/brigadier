@@ -81,6 +81,10 @@ pub(super) fn listed(data: &Path, me: &str, on: On) -> Vec<Value> {
     let mut all = vec![];
     for a in helpers() {
         let run = runs.iter().skip(1).find(|r| r.backend == a.name());
+        // Not a login Remove took, whose own config this reads with no account [#1056].
+        if run.is_none_or(|r| r.account.is_none()) && core::account::login_off(data, a.name()) {
+            continue;
+        }
         let by = a.label();
         for name in a.reach().map(|r| r.connectors(run)).unwrap_or_default() {
             all.push(json!({"name": name, "agent": by, "via": a.name(), "command": format!("its connector, called through {by}"), "connector": true}));

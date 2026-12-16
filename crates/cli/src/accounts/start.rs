@@ -90,10 +90,10 @@ pub(crate) fn writing(data: &Path, spec: Spec) -> Result<Spec, String> {
 pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     let v = load(data);
     let id = v["use"][&spec.backend].as_str().unwrap_or("").to_string();
-    // A removed login is no fallback: its Use pick, else its first added account [#1056].
+    // A removed login is no fallback: the base placement starts from, as every screen names it [#1056].
     let id = match v["logins_off"][&spec.backend].is_null() {
         true => id,
-        false => brigadier_core::account::stand_in(data, &spec.backend).unwrap_or_default(),
+        false => base(data, &v, &spec.backend),
     };
     let id = id.as_str();
     let home = adapters::home_path("").display().to_string();

@@ -278,8 +278,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("accounts", 4) if a(1)? == "add" && a(3)? == "--login" => {
             agent(a(2)?).and_then(|_| write())
         }
-        ("accounts", 4) if a(1)? == "remove" && a(3)? == "--check" => plain(a(2)?).map(|_| None),
-        ("accounts", 3) if a(1)? == "remove" => plain(a(2)?).and_then(|_| write()),
+        // An added account; `--login` takes the computer's login merged into its row too [#1056].
+        ("accounts", 3..=5) if a(1)? == "remove" => {
+            plain(a(2)?)?;
+            let f = Flags::parse(rest(3), &[("--login", false), ("--check", false)])?;
+            if f.has("--check") { Ok(None) } else { write() }
+        }
         ("accounts", 4) if a(1)? == "use" => {
             agent(a(2)?)?;
             account(a(3)?)?;
