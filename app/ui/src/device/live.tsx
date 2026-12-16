@@ -366,7 +366,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
   const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
-    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : capturing(each) ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
+    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : each.control === "screenshot" || each.control === "record" ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
   const capturing = (each: Control) => each.control === "screenshot" || (each.control === "record" && !each.value);
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");

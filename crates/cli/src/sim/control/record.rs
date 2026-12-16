@@ -203,7 +203,8 @@ fn spawn_ready(
         });
     }
     let deadline = Instant::now() + timeout;
-    let mut seen = Vec::new();
+    // The recorder's last line says why it stopped ("A recording is already in progress").
+    let mut last = String::new();
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match rx.recv_timeout(left) {
             Ok(line) => {
@@ -212,9 +213,9 @@ fn spawn_ready(
                     std::thread::spawn(move || while rx.recv().is_ok() {});
                     return Ok(child);
                 }
-                let trimmed = line.trim();
-                if !trimmed.is_empty() && seen.len() < 4 {
-                    seen.push(trimmed.to_string());
+                let trimmed = line.trim().trim_end_matches('.');
+                if !trimmed.is_empty() {
+                    last = trimmed.to_string();
                 }
             }
             Err(_) => break,
@@ -222,12 +223,11 @@ fn spawn_ready(
     }
     let _ = child.kill();
     let _ = child.wait();
-    let detail = if seen.is_empty() {
-        "Recorder didn't start in time.".into()
+    Err(if last.is_empty() {
+        "The recorder didn't start in time.".into()
     } else {
-        seen.join(" ")
-    };
-    Err(detail)
+        format!("The recording didn't start: {last}.")
+    })
 }
 
 /// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`.
