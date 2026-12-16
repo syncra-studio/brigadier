@@ -27,10 +27,12 @@ const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
 /// software where it has none to give, as in WSL: the software renderer costs cores.
 pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
     // One already starting it, as Android Studio checks: a second on its folder would fail.
-    if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at))
-        && let Some(serial) = starting(avd, pid)?
-    {
-        return Ok(serial);
+    if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at)) {
+        match starting(avd, pid)? {
+            Some(serial) => return Ok(serial),
+            // It ended first: the one started next is Brigadier's.
+            None => super::records::booted(data, avd),
+        }
     }
     super::sdk::main_keys(data, avd);
     match start(data, avd, "host") {
