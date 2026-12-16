@@ -60,7 +60,7 @@ pub(super) fn typed(
     let changed = if w.batch {
         String::new()
     } else {
-        screen::diff(before, &now)
+        screen::changes(data, here, d, before, &now)
     };
     let shown = if now_field(&now).and_then(|n| now.get(n)).is_some_and(secure) {
         "the text".to_string()

@@ -271,7 +271,7 @@ pub(super) fn after(
     let changed = before
         .as_ref()
         .map_or("(the screen before it wasn't read)".into(), |b| {
-            screen::diff(b, &now)
+            screen::changes(data, here, d, b, &now)
         });
     let unchanged = changed.starts_with("Nothing");
     let changed = if w.batch { "" } else { &changed };
