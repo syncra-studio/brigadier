@@ -1,4 +1,4 @@
-use super::takeover::{pause, set_paused};
+use super::takeover::{pause, set_paused, still_using};
 use super::{
     LAST, NATIVE, SIZING, WATCHES, helper, holder, lag, lock, push, reshared, resized, shared, side,
 };
@@ -65,6 +65,8 @@ pub fn input(conn: u64, req: &Value) -> Value {
         req["press"]["phase"] == "down" || key || two || (b.is_object() && b["phase"] != "up");
     if owners && holder::holder(&udid).is_some() {
         pause(&udid);
+    } else if req["keyframe"] != true {
+        still_using(&udid);
     }
     let input = [("press", &req["press"]), ("button", b)]
         .into_iter()
