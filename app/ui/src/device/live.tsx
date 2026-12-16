@@ -26,6 +26,10 @@ import { around, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
+/** How far outside the screen a press still starts there, at its edge: a swipe in from the bezel (CSS pixels). */
+const BEZEL = 24;
+/** Chromium's EditContext (no types yet): the screen takes text as a text field does, input methods and dead keys too. */
+type EditContext = EventTarget & { text: string; updateText(start: number, end: number, text: string): void; updateSelection(start: number, end: number): void };
 
 /** Devices picked or added shut down in the panel, to boot once their card shows. */
 export const bootOnShow = new Set<string>();
@@ -255,6 +259,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     if (!id || (reconnecting && !("side" in input))) return;
     return ask({ op: "sim_input", watch: id, ...input, confirm: again.current === "input" }, (reply) => {
       if (reply.ok || watch.current !== id || "side" in input || "keyframe" in input || "paused" in input) return;
+      // A key or text the device couldn't take is said, not a lost connection.
+      if ("key" in input || "text" in input) return failed(reply.error);
       watch.current = null;
       lost("input", String(reply.error));
     });
@@ -279,8 +285,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   // The stroke's edge, picked at its press and kept to its lift; each contact maps through the turn shown then.
   const edge = useRef<ReturnType<typeof edgeOf>>(undefined);
   const two = useTwoFingers(send, () => shown.current.rot);
-  function press(phase: "down" | "move" | "up", event: PointerEvent<HTMLCanvasElement>) {
-    const at = placed(event.currentTarget);
+  function press(phase: "down" | "move" | "up", event: { clientX: number; clientY: number }) {
+    if (!canvas.current) return;
+    const at = placed(canvas.current);
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
     const [u, v] = [clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height)];
     if (phase === "down") edge.current = device?.platform === "ios" ? edgeOf(u, v, shown.current.rot) : undefined;
@@ -289,12 +296,100 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   }
 
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
-    // ⌘ combinations stay the app's (close, switch tabs), the card's own go to it; composing waits for its text.
+    // ⌘ combinations stay the app's (quit, close, switch tabs), the card's own go to it; composing waits for its text.
     if (event.nativeEvent.isComposing || event.metaKey || MODIFIERS.has(event.key) || cardKey(event.nativeEvent)) return;
+    // A character comes as the screen's text (below), as the Mac's keyboard layout makes it; ⌃ with one is a key.
+    if ([...event.key].length === 1 && !event.ctrlKey) return;
     event.preventDefault();
     const mods = (["shift", "ctrl", "alt"] as const).filter((mod) => event[`${mod}Key`]);
     send({ key: { key: event.key, mods } });
   }
+
+  // The screen's own listeners: text, the wheel and presses from just outside it call what this render has.
+  const latest = useRef({ send, press, pointing: false });
+  latest.current = { send, press, pointing: point.pointing };
+  const screenRef = useCallback((box: HTMLDivElement | null) => {
+    const view = box?.querySelector("canvas");
+    if (!box || !view) return;
+    const Edit = (window as unknown as { EditContext?: new () => EditContext }).EditContext;
+    let composing = false;
+    const edit = Edit && new Edit();
+    const typed = (text: string) => {
+      edit!.updateText(0, edit!.text.length, "");
+      edit!.updateSelection(0, 0);
+      if (text) latest.current.send({ text });
+    };
+    if (edit) {
+      (view as unknown as { editContext: EditContext }).editContext = edit;
+      edit.addEventListener("textupdate", (event) => composing || typed((event as unknown as { text: string }).text));
+      edit.addEventListener("compositionstart", () => (composing = true));
+      edit.addEventListener("compositionend", () => ((composing = false), typed(edit.text)));
+    }
+    // The wheel and two-finger scrolls drag a finger from the pointer, as Device Hub's and the emulator's windows do;
+    // the Mac's own momentum carries it on, and it lifts as the scroll stops.
+    // A notch's whole jump in one move reads as no drag at all, so the finger glides there over a few frames.
+    let stroke: { u: number; v: number; to: [number, number]; at: number; tick: number } | undefined;
+    const touch = (phase: "down" | "move" | "up", u: number, v: number) => {
+      const [x, y] = unturn(u, v, shown.current.rot);
+      latest.current.send({ press: { phase, x, y } });
+    };
+    const lift = () => {
+      if (!stroke) return;
+      clearInterval(stroke.tick);
+      touch("up", stroke.u, stroke.v);
+      stroke = undefined;
+    };
+    const glide = () => {
+      if (!stroke) return;
+      const [u, v] = stroke.to;
+      const near = Math.abs(u - stroke.u) < 0.002 && Math.abs(v - stroke.v) < 0.002;
+      if (!near || stroke.u !== u || stroke.v !== v) {
+        [stroke.u, stroke.v] = near ? [u, v] : [stroke.u + (u - stroke.u) / 2, stroke.v + (v - stroke.v) / 2];
+        touch("move", stroke.u, stroke.v);
+      }
+      // At the screen's edge the finger lifts, and the scroll goes on from the pointer again; else as the scroll stops.
+      const edge = u <= 0.02 || u >= 0.98 || v <= 0.02 || v >= 0.98;
+      if (near && (edge || Date.now() - stroke.at > 100)) lift();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (latest.current.pointing || event.ctrlKey || event.buttons) return;
+      event.preventDefault();
+      const at = placed(view);
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? at.height : 1;
+      const inner = (n: number) => Math.min(0.85, Math.max(0.15, n));
+      if (!stroke) {
+        const [u, v] = [inner((event.clientX - at.left) / at.width), inner((event.clientY - at.top) / at.height)];
+        stroke = { u, v, to: [u, v], at: 0, tick: window.setInterval(glide, 16) };
+        touch("down", u, v);
+      }
+      const keep = (n: number) => Math.min(0.98, Math.max(0.02, n));
+      stroke.to = [keep(stroke.to[0] - (event.deltaX * unit) / at.width), keep(stroke.to[1] - (event.deltaY * unit) / at.height)];
+      stroke.at = Date.now();
+    };
+    // A press just outside the screen starts at its edge, so a swipe in from the bezel is the device's edge swipe.
+    const outside = (event: globalThis.PointerEvent) => {
+      if (event.button !== 0 || event.target === view || latest.current.pointing || !watch.current) return;
+      if (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [role]")) return;
+      const at = placed(view);
+      if (!at.width || !at.height) return;
+      const near = (n: number, from: number, size: number) => n > from - BEZEL && n < from + size + BEZEL;
+      if (!near(event.clientX, at.left, at.width) || !near(event.clientY, at.top, at.height)) return;
+      event.preventDefault();
+      lift();
+      view.setPointerCapture(event.pointerId);
+      view.focus({ preventScroll: true });
+      latest.current.press("down", event);
+    };
+    box.addEventListener("wheel", wheel, { passive: false });
+    view.addEventListener("pointerdown", lift);
+    document.addEventListener("pointerdown", outside, true);
+    return () => {
+      lift();
+      box.removeEventListener("wheel", wheel);
+      view.removeEventListener("pointerdown", lift);
+      document.removeEventListener("pointerdown", outside, true);
+    };
+  }, []);
 
   const boot = (which = device?.id) => {
     if (!which) return;
@@ -388,7 +483,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       flags={{ ...flags, recording: device.recording ?? null }}
       point={place === "panel" && point.chat ? point : undefined}
       screen={
-        <div className="device-screen relative h-full w-full" data-native={native || undefined}>
+        <div ref={screenRef} className="device-screen relative h-full w-full" data-native={native || undefined}>
           <video ref={videoRef} muted playsInline disablePictureInPicture aria-hidden className="device-video" />
           <canvas
             ref={canvasRef}
@@ -427,7 +522,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         paste: () => {
           const chord = () => send({ key: { key: "v", mods: [device.platform === "ios" ? "meta" : "ctrl"] } });
           if (!flags.macClipboard) return chord();
-          void clipboard().then((text) => control({ control: "setClipboard", text }, chord));
+          // Typed as the keyboard's text: iOS refuses a ⌘V of what the Mac put on its pasteboard.
+          void clipboard().then((text) => (text ? send({ text }) : chord()));
         },
         control: (each: Control, then?: () => void) =>
           control(

@@ -376,7 +376,10 @@ async fn handle(req: &Value) -> Result<Value, String> {
             };
             rest.await.map_err(partly)?;
         }
-        "keys" if req["text"].is_string() => text(&e, req["text"].as_str().unwrap_or("")).await?,
+        // The owner's text goes on their live stream, in order with their keys and touches.
+        "keys" if req["text"].is_string() => {
+            text(&e, req["text"].as_str().unwrap_or(""), req["owner"] == true).await?
+        }
         "keys" => {
             let combo_ = req["combo"].as_str().unwrap_or("");
             let keys: Option<Vec<String>> = combo_.split('+').map(keys::w3c).collect();

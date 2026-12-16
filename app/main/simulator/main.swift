@@ -132,9 +132,10 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
       "ArrowDown": "down", "ArrowLeft": "left", "ArrowRight": "right", " ": "space"]
     let name = names[key] ?? (key.count == 1 ? key : "")
     guard !name.isEmpty else { return [:] }
-    let hid = try HID.connection(device)
-    let strokes = mods.isEmpty && key.count == 1 ? try Keyboard.strokes(key) : [try Keyboard.combo((mods + [name]).joined(separator: "+"))]
-    try hid.keys(strokes, wait: false)
+    // A key the device's keyboard has no place for does nothing, as on a real one; text comes as `keys`.
+    let one = mods.isEmpty && key.count == 1 ? Keyboard.stroke(Character(key)) : nil
+    guard let stroke = one ?? (try? Keyboard.combo((mods + [name]).joined(separator: "+"))) else { return [:] }
+    try HID.connection(device).keys([stroke], wait: false)
     return [:]
   case "elements":
     return try Elements.read(device)
@@ -154,7 +155,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).
     let hid = try HID.connection(device)
     if let text = req["text"] as? String {
-      try hid.keys(try Keyboard.strokes(text), wait: false)
+      try hid.type(text, udid: (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? "")
     } else if let combo = req["combo"] as? String {
       try hid.keys([try Keyboard.combo(combo)], wait: false)
     } else {

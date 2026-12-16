@@ -4,7 +4,7 @@ use super::{
 };
 use serde_json::{Value, json};
 
-/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`; `paused: true` is Take over, from this connection's view.
+/// `{"op": "sim_input", "watch", "press" | "key" | "text" | "button" | "paused" | "keyframe"}`; `paused: true` is Take over, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
     let id = req["watch"].as_str().unwrap_or("");
     let (udid, target, stream, full) = match lock(&WATCHES).get_or_insert_default().get(id) {
@@ -55,7 +55,10 @@ pub fn input(conn: u64, req: &Value) -> Value {
         };
     }
     // The owner's first touch, key or button while an agent holds the device is the take-over.
-    let (b, key) = (&req["button"], req.get("key").is_some());
+    let (b, key) = (
+        &req["button"],
+        req.get("key").is_some() || req["text"].is_string(),
+    );
     // Two fingers (Option-drag) as one: a finger down is the take-over.
     let two = (req["touches"].as_array().into_iter().flatten()).any(|p| p["down"] == true);
     let owners =
@@ -91,6 +94,10 @@ pub fn input(conn: u64, req: &Value) -> Value {
         call["op"] = "key".into();
         call["key"] = k["key"].clone();
         call["mods"] = k["mods"].clone();
+    } else if let Some(t) = req["text"].as_str() {
+        // Typed text, as the Mac's keyboard made it (dead keys, input methods, emoji): the helper types or pastes it.
+        call["op"] = "keys".into();
+        call["text"] = t.into();
     } else if let Some(t) = req.get("touches") {
         call["op"] = "touches".into();
         call["points"] = t.clone();

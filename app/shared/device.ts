@@ -60,6 +60,8 @@ export type Edge = "top" | "left" | "bottom" | "right";
 export type SimInput =
   | { press: { phase: "down" | "move" | "up"; x: number; y: number; edge?: Edge } }
   | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
+  /** Text the Mac's keyboard made: typed letters, dead keys, an input method's or the emoji viewer's. */
+  | { text: string }
   /** A button by name (home, back, rotate); a body's (the device frame) down at the press and up at the lift, by HID usage on iOS. */
   | { button: { name: string; page?: number; usage?: number; phase?: "down" | "up" } }
   /** The owner's two fingers (Option-drag), 0–1 of the screen as `press`; a finger down takes the device over as a touch does. */

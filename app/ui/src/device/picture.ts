@@ -30,10 +30,10 @@ export function unturn(u: number, v: number, rot: number): [number, number] {
 
 /**
  * The system edge a press at `u`, `v` of the screen as shown starts from: the home indicator's band at the bottom,
- * a sliver at each side; as the unturned screen's edge, which is the one the device takes. None elsewhere.
+ * the status bar's top and a sliver at each side; as the unturned screen's edge, which is the one the device takes. None elsewhere.
  */
 export function edgeOf(u: number, v: number, rot: number): Edge | undefined {
-  const side = v >= 0.96 ? [0.5, 1] : u <= 0.02 ? [0, 0.5] : u >= 0.98 ? [1, 0.5] : undefined;
+  const side = v >= 0.96 ? [0.5, 1] : v <= 0.03 ? [0.5, 0] : u <= 0.02 ? [0, 0.5] : u >= 0.98 ? [1, 0.5] : undefined;
   if (!side) return undefined;
   const [x, y] = unturn(side[0]!, side[1]!, rot);
   return y === 0 ? "top" : y === 1 ? "bottom" : x === 0 ? "left" : "right";
