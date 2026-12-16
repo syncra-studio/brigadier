@@ -16,11 +16,11 @@ const DISMISSED: usize = 200;
 #[serde(rename_all = "lowercase")]
 pub enum PullFilter {
     /// Its review waits on you or your team.
-    #[default]
     Review,
     /// You opened it.
     Authored,
     /// You opened it, were asked, named or wrote on it.
+    #[default]
     Involved,
     /// Every open one.
     All,
@@ -49,7 +49,7 @@ pub struct PullFolderPrefs {
 impl Default for PullFolderPrefs {
     fn default() -> Self {
         Self {
-            filter: PullFilter::Review,
+            filter: PullFilter::Involved,
             include_drafts: true,
             dismissed: BTreeMap::new(),
         }

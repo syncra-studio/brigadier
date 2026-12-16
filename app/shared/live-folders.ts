@@ -12,7 +12,7 @@ import { hhmm } from "./words";
  * keeps each folder's filter and dismissed ones, and runs the schedules; this only merges and ranks what it says.
  */
 
-export const PULL_PREFS: PullFolderPrefs = { filter: "review", includeDrafts: true, dismissed: {} };
+export const PULL_PREFS: PullFolderPrefs = { filter: "involved", includeDrafts: true, dismissed: {} };
 export const PULL_FILTERS: { value: PullFilter; label: string }[] = [
   { value: "review", label: "Waiting on me" },
   { value: "authored", label: "Authored by me" },
