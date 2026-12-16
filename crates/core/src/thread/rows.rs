@@ -361,20 +361,12 @@ impl Thread {
                 let id = format!("side:{}", str_of("session"));
                 let at = match self.named.get(&id).copied() {
                     Some(at) => at,
-                    None => {
-                        self.break_group();
-                        let at = self.add_as(
-                            json!({"kind": "started", "session": item["session"],
-                            "state": "starting", "text": item["text"], "title": item["title"],
-                            "replay": item["cid"].as_str().is_some_and(|cid| !cid.is_empty())}),
-                            Some(id),
-                        );
-                        // Out of the turn's work fold, like the user's own words [D99].
-                        if let Some(o) = self.open.as_mut() {
-                            o.kept.push(at as u64 + 1);
-                        }
-                        at
-                    }
+                    None => self.kept_as(
+                        json!({"kind": "started", "session": item["session"],
+                        "state": "starting", "text": item["text"], "title": item["title"],
+                        "replay": item["cid"].as_str().is_some_and(|cid| !cid.is_empty())}),
+                        Some(id),
+                    ),
                 };
                 if item["phase"] != "intent" {
                     let row = &mut self.items[at];

@@ -39,9 +39,22 @@ impl Thread {
         id: &str,
         first: u64,
         last: u64,
-        kept: Vec<u64>,
+        mut kept: Vec<u64>,
         denied: usize,
     ) -> Value {
+        for n in first..=last {
+            if let Some(r) = self.items.get(n as usize - 1)
+                && r["hidden"] != true
+                && matches!(
+                    r["kind"].as_str(),
+                    Some("mockup" | "a2ui" | "image" | "browser_handoff" | "shell" | "overnight")
+                )
+                && !kept.contains(&n)
+            {
+                kept.push(n);
+            }
+        }
+        kept.sort_unstable();
         let real = (first..=last)
             .filter(|n| !kept.contains(n))
             .filter_map(|n| self.items.get(n as usize - 1))

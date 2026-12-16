@@ -78,13 +78,22 @@ impl Thread {
         self.kept_as(row, None)
     }
 
-    fn kept_as(&mut self, row: Value, id: Option<String>) -> usize {
+    pub(super) fn kept_as(&mut self, row: Value, id: Option<String>) -> usize {
         self.break_group();
         let at = self.add_as(row, id);
-        if self.items[at]["hidden"] != true
-            && let Some(o) = self.open.as_mut()
-        {
-            o.kept.push(at as u64 + 1);
+        if self.items[at]["hidden"] != true {
+            let n = at as u64 + 1;
+            // Keep out of the running turn and any held or just-ended block a later wake may carry on.
+            let blocks = self
+                .open
+                .iter_mut()
+                .chain(self.held.values_mut().map(|(o, _)| o))
+                .chain(self.ended.iter_mut());
+            for o in blocks {
+                if !o.kept.contains(&n) {
+                    o.kept.push(n);
+                }
+            }
         }
         at
     }
@@ -207,11 +216,7 @@ impl Thread {
                         self.changed_items.insert(at);
                     }
                     None => {
-                        let at = self.kept_as(row, Some(id)) as u64 + 1;
-                        // Out of the block its workers hold too, which its result carries on [D59].
-                        if self.open.is_none() {
-                            self.held.values_mut().for_each(|(o, _)| o.kept.push(at));
-                        }
+                        self.kept_as(row, Some(id));
                     }
                 }
             }
@@ -342,11 +347,7 @@ impl Thread {
             self.changed_items.insert(at);
             return;
         }
-        self.break_group();
-        let at = self.add_as(row, Some(id));
-        if let Some(o) = self.open.as_mut() {
-            o.kept.push(at as u64 + 1);
-        }
+        self.kept_as(row, Some(id));
     }
 }
 
@@ -357,15 +358,10 @@ impl Thread {
         let id = format!("shell:{}", item["id"].as_str().unwrap_or(""));
         let at = match self.named.get(&id).copied() {
             Some(at) => at,
-            None => {
-                self.break_group();
-                let row = json!({"kind": "shell", "cmd": item["id"], "command": item["command"], "progress": "running", "output": "", "exitCode": null});
-                let at = self.add_as(row, Some(id));
-                if let Some(o) = self.open.as_mut() {
-                    o.kept.push(at as u64 + 1);
-                }
-                at
-            }
+            None => self.kept_as(
+                json!({"kind": "shell", "cmd": item["id"], "command": item["command"], "progress": "running", "output": "", "exitCode": null}),
+                Some(id),
+            ),
         };
         if item["phase"] == "end" {
             for k in ["progress", "exitCode", "output", "ms", "error"] {
