@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
@@ -17,23 +17,25 @@ import { Plan } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
+import { SummaryPane, SURFACE, useHasSummary } from "./summary-pane";
 import { openAttachment } from "./tab-store";
 
 /** Renders the plan card once the session has steps, matching the sidebar and Chat tab's working mark. */
-function PlanBody({ owner, row, card, className }: { owner: string; row: Row; card: string; className?: string }) {
+function PlanBody({ owner, row }: { owner: string; row: Row }) {
   const working = useMark(row, true) === "working";
   return (
-    <section aria-label="Plan" className={cx("flex min-h-0 shrink-0 flex-col rounded-content-card p-3", card, className)}>
+    <section aria-label="Plan" className={cx(SURFACE, "min-h-13")}>
       <Plan owner={owner} plan={row.plan!} working={working} />
     </section>
   );
 }
 
-/** The plan's own card at the side (pen ZaIZ3), on with the summary; nothing while the session has no plan. */
-export function PlanCard({ owner, card, className }: { owner: string; card: string; className?: string }) {
+/** The plan's own card under the summary; nothing while the session has no plan. Short of room, the summary scrolls
+ *  first, down to its one title row, then the plan's list does. */
+export function PlanCard({ owner }: { owner: string }) {
   const row = useRow(owner);
   if (!row?.plan?.length) return null;
-  return <PlanBody owner={owner} row={row} card={card} className={className} />;
+  return <PlanBody owner={owner} row={row} />;
 }
 
 /** `owner`'s checkout as the card's Changes row shows it, and what its branch menu acts with: the card's and the
@@ -64,11 +66,12 @@ export function useCardBranch(owner: string) {
 
 const sentFiles = new Map<string, CardFile[]>();
 
-/** The summary of a session, at the side [D132]; `card` its cards' surface. In no project it has no changes nor PRs.
- *  Mounted while hidden too, drawing nothing, so ⌘K's PR commands know the branch [D170]. Short of room, it scrolls. */
-export function Summary({ owner, card, visible, className }: { owner: string; card: string; visible: boolean; className?: string }) {
+/** The chat with its summary and plan cards beside or over it: every session's, the summary in no project with no
+ *  changes nor PRs. */
+export function SummarySlot({ owner, children }: { owner: string; children: ReactNode }) {
   const { daemon } = useDaemon();
   const { row, data: shown, ops, projectId, project, folderChat, kept, prs } = useCardBranch(owner);
+  const has = useHasSummary(owner);
   const loose = projectId === null;
   const updated = row?.updated;
   // Each session's last read, so a switch shows its own files at once rather than the last session's.
@@ -76,6 +79,7 @@ export function Summary({ owner, card, visible, className }: { owner: string; ca
   const files = sentFiles.get(owner) ?? [];
   // Read again as the session's folder changes, which is when a message's files have become the session's.
   useEffect(() => {
+    if (!has) return;
     let live = true;
     void daemonRun(["attach", owner, "list"]).then((reply) => {
       const sent = (reply.files ?? []).filter((file: { sent: boolean; name: string }) => file.sent && !isNotePicture(file.name));
@@ -85,7 +89,7 @@ export function Summary({ owner, card, visible, className }: { owner: string; ca
     return () => {
       live = false;
     };
-  }, [owner, updated]);
+  }, [owner, has, updated]);
   const picked = useRepoPick(owner);
   const [touched, setTouched] = useState<TouchedRepo[] | null>(null);
   // Read again after a branch move on one of its repos, and on focus, as a terminal may have moved one [D341].
@@ -97,7 +101,7 @@ export function Summary({ owner, card, visible, className }: { owner: string; ca
     return () => removeEventListener("focus", again);
   }, [folderChat]);
   useEffect(() => {
-    if (!folderChat) return;
+    if (!has || !folderChat) return;
     let live = true;
     void daemonRun(["source", owner, "repos"]).then((reply) => {
       if (!live || !reply.ok) return;
@@ -109,7 +113,7 @@ export function Summary({ owner, card, visible, className }: { owner: string; ca
     return () => {
       live = false;
     };
-  }, [owner, folderChat, updated, picked, moves, daemon]);
+  }, [owner, has, folderChat, updated, picked, moves, daemon]);
   // ⌘K's PR commands act on this card's branch [D170].
   const source = shown.source;
   useEffect(() => {
@@ -118,33 +122,36 @@ export function Summary({ owner, card, visible, className }: { owner: string; ca
     frontBranch.current = { owner, repo: project, branch: source.branch, changed: source.staged.length + source.changes.length > 0, remote: Boolean(source.remote), open };
   }, [folderChat, source, prs, owner, project]);
   // Not drawn until its data is in: no skeleton first. In this order [D128].
-  const ready = loose || (folderChat ? touched !== null : summaryReady(shown));
-  if (!visible) return null;
+  const ready = has && (loose || (folderChat ? touched !== null : summaryReady(shown)));
+  const card = ready ? (
+    <>
+      <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>
+        {loose ? null : folderChat ? (
+          <FolderChanges
+            repos={touched ?? []}
+            project={projectId ?? ""}
+            agentWorking={isWorking(row)}
+            offline={!daemon}
+            onReview={(repo) => (pickRepo(owner, repo), openReview(owner))}
+            onMoved={() => setMoves((n) => n + 1)}
+          />
+        ) : (
+          <ChangesCard data={shown} project={project} ops={ops} nowMs={Date.now()} onReview={() => openReview(owner)} owner={owner} prs={prs} onViewPr={(pr) => openPr(owner, pr)} />
+        )}
+        {!loose && <PrsCard owner={owner} prs={prs} kept={kept} nowMs={Date.now()} offline={shown.offline} />}
+        <AgentsCard owner={owner} />
+        <BackgroundCard owner={owner} />
+        <SourcesCard key={`sources-${owner}`} owner={owner} />
+        <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
+        {/* Drawn only while every card above draws nothing; with a plan, its card stands alone. */}
+        {!row?.plan?.length && <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="m-auto hidden only:flex" />}
+      </div>
+      <PlanCard owner={owner} />
+    </>
+  ) : null;
   return (
-    <div className={cx("flex min-h-0 flex-col overflow-y-auto hide-scrollbar rounded-content-card p-3", card, className)}>
-      {!ready ? null : loose ? null : folderChat ? (
-        <FolderChanges
-          repos={touched ?? []}
-          project={projectId ?? ""}
-          agentWorking={isWorking(row)}
-          offline={!daemon}
-          onReview={(repo) => (pickRepo(owner, repo), openReview(owner))}
-          onMoved={() => setMoves((n) => n + 1)}
-        />
-      ) : (
-        <ChangesCard data={shown} project={project} ops={ops} nowMs={Date.now()} onReview={() => openReview(owner)} owner={owner} prs={prs} onViewPr={(pr) => openPr(owner, pr)} />
-      )}
-      {ready && !loose && <PrsCard owner={owner} prs={prs} kept={kept} nowMs={Date.now()} offline={shown.offline} />}
-      {ready && (
-        <>
-          <AgentsCard owner={owner} />
-          <BackgroundCard owner={owner} />
-          <SourcesCard key={`sources-${owner}`} owner={owner} />
-          <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
-        </>
-      )}
-      {/* Drawn only while every card above draws nothing. */}
-      {ready && <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="m-auto hidden only:flex" />}
-    </div>
+    <SummaryPane owner={owner} card={card} room={has}>
+      {children}
+    </SummaryPane>
   );
 }

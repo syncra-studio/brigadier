@@ -14,6 +14,7 @@ import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { newSchedule } from "../scheduled/route";
 import { toggleSide, useSide } from "../shell/right-panel";
+import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-store";
 import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
@@ -82,6 +83,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
           press("reopen", "Reopen closed tab", <Undo />, "undo"),
           press("next-tab", "Next tab", <ArrowRight />),
           press("previous-tab", "Previous tab", <ArrowLeft />),
+          ...(thread && front === CHAT && !archived ? [{ id: "summary", title: "Toggle summary", also: "show hide plan", icon: <VIEW_ICONS.summary />, run: toggleSummary }] : []),
           ...side.views.map((view): Command => {
             const Icon = VIEW_ICONS[view];
             const title = `Toggle ${VIEW_NAMES[view].toLowerCase()}`;
