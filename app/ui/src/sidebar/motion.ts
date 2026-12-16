@@ -160,8 +160,10 @@ export function fit(box: HTMLElement, was: number) {
   const full = (box.firstElementChild as HTMLElement).offsetHeight;
   const motion = rowMove();
   const at = box.getBoundingClientRect();
+  // Only rows you can see fade: not in another space's slide or a hidden column, nor scrolled out of its list.
+  const view = !box.closest("[inert]") && box.closest("[data-space-list]")?.getBoundingClientRect();
   for (const [row, where] of placed.get(box) ?? [])
-    if (!row.isConnected) float(row, new DOMRect(at.x + where.x, at.y + where.y, where.width, where.height), [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }], spring(SPRINGS.tuck));
+    if (!row.isConnected && view && at.y + where.bottom > view.top && at.y + where.top < view.bottom) float(row, new DOMRect(at.x + where.x, at.y + where.y, where.width, where.height), [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }], spring(SPRINGS.tuck));
   if (full === was || !motion.duration) return;
   const from = folding.has(box) ? box.getBoundingClientRect().height : was;
   settle(box);
