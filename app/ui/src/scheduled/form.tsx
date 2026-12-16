@@ -14,7 +14,7 @@ import { dropTiles } from "../session/files";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import type { Schedule, When } from "../../../shared/schedules";
 import { flagValue, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
-import { Advanced } from "./advanced";
+import { Advanced, Away } from "./advanced";
 import { addSchedule, editSchedule } from "./store";
 import { ready, usePicking, WhenRows, whenOf } from "./when";
 
@@ -79,6 +79,10 @@ export function ScheduleForm({ seed, onClose, onMade }: { seed: Seed; onClose: (
   const words = useRef<Draft | undefined>(editing ? wordsOf(editing.start) : seed.prompt ? { parts: [seed.prompt], attachmentIds: [] } : undefined);
   const [picked, setPicked] = usePicking(editing?.when ?? seed.when ?? { kind: "daily", time: "10:00" });
   const [same, setSame] = useState(editing?.same ?? seed.same ?? false);
+  const [limit, setLimit] = useState(editing?.limit ?? 0);
+  // A new one decides itself after 10 minutes, so a run never hangs on a question while you're away.
+  const [deciding, setDeciding] = useState(editing ? Boolean(editing.decide) : true);
+  const [decide, setDecide] = useState(String(editing?.decide || 10));
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = useRef<(() => void) | null>(null);
@@ -89,7 +93,7 @@ export function ScheduleForm({ seed, onClose, onMade }: { seed: Seed; onClose: (
   const onStart = (start: string[]) => {
     const when = whenOf(picked);
     if (!when || !ready(picked)) return;
-    const given = { name: name.trim(), when, start, same };
+    const given = { name: name.trim(), when, start, same, limit, decide: deciding ? Math.min(Math.max(Number(decide) || 10, 1), 1440) : 0 };
     if (editing) editSchedule(editing.id, given);
     else addSchedule(given, (made) => made && onMade(made.id));
     onClose();
@@ -144,6 +148,7 @@ export function ScheduleForm({ seed, onClose, onMade }: { seed: Seed; onClose: (
               <>
                 <WhenRows value={picked} onChange={setPicked} />
                 {when && <p className="text-sm text-quiet-foreground">{readBack(when, !!editing?.runs.length)}</p>}
+                <Away limit={limit} onLimit={setLimit} deciding={deciding} onDeciding={setDeciding} decide={decide} onDecide={setDecide} />
                 <Collapsible open={open} onOpenChange={setOpen}>
                   <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 rounded-control text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring">
                     {W.advanced}

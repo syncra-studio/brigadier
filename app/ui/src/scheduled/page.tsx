@@ -59,9 +59,11 @@ export function ScheduledPage({ picked, here = true }: { picked: string; here?: 
   };
   useEffect(() => {
     if (!asked || !here) return;
+    const editing = typeof asked === "string" && schedules?.find((each) => each.id === asked);
+    if (typeof asked === "string" && !editing) return;
     formAsked.set(false);
-    setForm({});
-  }, [asked, here]);
+    setForm(editing ? { schedule: editing } : {});
+  }, [asked, here, schedules]);
   const typed = query.trim().toLowerCase();
   const found = schedules?.filter((each) => `${each.name} ${flagValue(each.start, "--text") ?? ""}`.toLowerCase().includes(typed)) ?? [];
   // Opened on one from outside: its row shows, whatever was searched.

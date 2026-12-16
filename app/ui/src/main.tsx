@@ -13,7 +13,8 @@ import { HomeDraft } from "./home/home";
 import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { prInPane, prPageOf, reviewChats } from "./pull-requests/route";
 import { notesPageOf } from "./notes/route";
-import { openScheduled, scheduledPageOf } from "./scheduled/route";
+import { openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
+import { ScheduleWaiting } from "./scheduled/bar";
 import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { Sheet } from "./components/dialog";
@@ -228,6 +229,14 @@ function App() {
     return (
       <Shell hash={hash} active={open} sheet={sheet}>
         <ThreadUnder id={open} pr={onSheet ? prs : inPane} />
+      </Shell>
+    );
+  }
+  const waiting = waitingOf(onSheet ? appPlace() : hash);
+  if (waiting !== null) {
+    return (
+      <Shell hash={hash} active={null} sheet={sheet}>
+        <ScheduleWaiting id={waiting} />
       </Shell>
     );
   }

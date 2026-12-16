@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 
 import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
@@ -34,7 +34,7 @@ import { fileManager } from "../../../shared/files";
 import { snoozeTimes } from "../../../shared/snooze";
 
 /** A row's actions, in its ⋯ menu and its right-click menu alike, as the old app worded and grouped them [D185]; with `project`, its settings too, where no row of the project's own has them. */
-export function RowMenuItems({ row, project, canPin = true, onRename, onFork, onNewFolder }: { row: SessionRow; project?: Project; canPin?: boolean; onRename: () => void; onFork?: () => void; onNewFolder?: () => void }) {
+export function RowMenuItems({ row, project, canPin = true, onRename, onFork, onNewFolder, end }: { row: SessionRow; project?: Project; canPin?: boolean; onRename: () => void; onFork?: () => void; onNewFolder?: () => void; /** In place of Archive and Delete: a schedule's, on all its runs. */ end?: ReactNode }) {
   const pinned = Boolean(row.pinned);
   const folder = useFolderChat(row.id);
   const copies: [string, string | null | undefined][] = [
@@ -131,8 +131,12 @@ export function RowMenuItems({ row, project, canPin = true, onRename, onFork, on
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
-      <ArchiveMenuItem row={row} />
-      <DeleteMenuItem row={row} />
+      {end ?? (
+        <>
+          <ArchiveMenuItem row={row} />
+          <DeleteMenuItem row={row} />
+        </>
+      )}
     </>
   );
 }
