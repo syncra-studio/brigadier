@@ -219,22 +219,23 @@ static NSString *text(napi_env env, napi_value value) {
 }
 
 /// `screenShow(window, id, device, x, y, w, h, clipX, clipY, clipW, clipH, radius, turn, red, green, blue, baseRed,
-/// baseGreen, baseBlue, order)`: view `id` shows `device`'s screen at the rect, in points from the page's top left, cut to the
+/// baseGreen, baseBlue, baseAlpha, order)`: view `id` shows `device`'s screen at the rect, in points from the page's top left, cut to the
 /// clip rect, its corners rounded by `radius`, turned `turn` quarter turns left, with the page's colour behind its
-/// rounded corners; the window shows the base colour wherever else the page is cleared. True once shown.
+/// rounded corners; the window shows the base colour wherever else the page is cleared (none on a clear page, a bare
+/// phone). True once shown.
 static napi_value screen_show(napi_env env, napi_callback_info info) {
-  size_t argc = 20;
-  napi_value argv[20], result;
+  size_t argc = 21;
+  napi_value argv[21], result;
   napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
   void *data = NULL;
   size_t length = 0;
-  NSString *key = argc == 20 ? text(env, argv[1]) : nil, *device = key ? text(env, argv[2]) : nil;
+  NSString *key = argc == 21 ? text(env, argv[1]) : nil, *device = key ? text(env, argv[2]) : nil;
   if (!device || napi_get_buffer_info(env, argv[0], &data, &length) != 0 || length < sizeof(void *) || !views) {
     napi_get_null(env, &result);
     return result;
   }
-  double n[17];
-  for (int i = 0; i < 17; i++) n[i] = number(env, argv[i + 3]);
+  double n[18];
+  for (int i = 0; i < 18; i++) n[i] = number(env, argv[i + 3]);
   NSView *content = (__bridge NSView *)(*(void **)data);
   NSView *page = web(content.window.contentView);
   if (!page) {
@@ -247,7 +248,7 @@ static napi_value screen_show(napi_env env, napi_callback_info info) {
   BrigadierScreen *view = views[key];
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  CGColorRef base = CGColorCreateSRGB(n[13] / 255, n[14] / 255, n[15] / 255, 1);
+  CGColorRef base = CGColorCreateSRGB(n[13] / 255, n[14] / 255, n[15] / 255, n[16] / 255);
   under.layer.backgroundColor = base;
   CGColorRelease(base);
   if (!view || view.clip.superlayer != under.layer) {
@@ -263,7 +264,7 @@ static napi_value screen_show(napi_env env, napi_callback_info info) {
     views[key] = view;
   }
   view.device = device;
-  view.clip.zPosition = n[16];
+  view.clip.zPosition = n[17];
   view.clip.frame = CGRectMake(origin.x + n[4], origin.y + n[5], n[6], n[7]);
   CGColorRef behind = CGColorCreateSRGB(n[10] / 255, n[11] / 255, n[12] / 255, 1);
   view.clip.backgroundColor = behind;

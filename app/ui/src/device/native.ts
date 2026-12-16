@@ -315,7 +315,7 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
         cut = found;
       }
       if (key !== last) {
-        to.show({ id, device, rect: [rect.x, rect.y, rect.w, rect.h], clip: [clip.x, clip.y, clip.w, clip.h], radius, turn: turn.current.turn, colour, base: channels(base), order });
+        to.show({ id, device, rect: [rect.x, rect.y, rect.w, rect.h], clip: [clip.x, clip.y, clip.w, clip.h], radius, turn: turn.current.turn, colour, base: [...channels(base), clear(base) ? 0 : 255], order });
         last = key;
       }
       return true;
