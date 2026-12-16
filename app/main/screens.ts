@@ -15,7 +15,7 @@ export type ScreensAddon = {
 };
 /**
  * Where a view's screen is, in the page's CSS pixels: its rect, the part of it not cut away, its corners and turn; the
- * colour behind its corners, and the page's own (with its alpha), which the window shows where the page is cleared for it.
+ * colour behind its corners and the page's own, each with its alpha, which the window shows where the page is cleared for it.
  */
 type Shown = { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number };
 
@@ -86,9 +86,9 @@ export function serveScreens(addon: () => ScreensAddon | undefined, clear: strin
     const zoom = page.getZoomFactor();
     const [x, y, w, h] = shown.rect.map((n) => n * zoom);
     const [cx, cy, cw, ch] = shown.clip.map((n) => n * zoom);
-    const [r, g, b] = shown.colour;
+    const [r, g, b, a] = shown.colour;
     const [br, bg, bb, ba] = shown.base;
-    const mounted = show(window.getNativeWindowHandle(), `${page.id}:${shown.id}`, shown.device, x!, y!, w!, h!, cx!, cy!, cw!, ch!, shown.radius * zoom, shown.turn, r!, g!, b!, br!, bg!, bb!, ba ?? 255, shown.order);
+    const mounted = show(window.getNativeWindowHandle(), `${page.id}:${shown.id}`, shown.device, x!, y!, w!, h!, cx!, cy!, cw!, ch!, shown.radius * zoom, shown.turn, r!, g!, b!, a ?? 255, br!, bg!, bb!, ba ?? 255, shown.order);
     if (mounted === null) {
       page.send("screen-failed", shown.id, "The app couldn't mount the device screen.");
       return;

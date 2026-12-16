@@ -218,24 +218,24 @@ static NSString *text(napi_env env, napi_value value) {
   return [[NSString alloc] initWithBytes:buffer length:length encoding:NSUTF8StringEncoding];
 }
 
-/// `screenShow(window, id, device, x, y, w, h, clipX, clipY, clipW, clipH, radius, turn, red, green, blue, baseRed,
-/// baseGreen, baseBlue, baseAlpha, order)`: view `id` shows `device`'s screen at the rect, in points from the page's top left, cut to the
+/// `screenShow(window, id, device, x, y, w, h, clipX, clipY, clipW, clipH, radius, turn, red, green, blue, alpha,
+/// baseRed, baseGreen, baseBlue, baseAlpha, order)`: view `id` shows `device`'s screen at the rect, in points from the page's top left, cut to the
 /// clip rect, its corners rounded by `radius`, turned `turn` quarter turns left, with the page's colour behind its
-/// rounded corners; the window shows the base colour wherever else the page is cleared (none on a clear page, a bare
+/// rounded corners (none where the page is clear); the window shows the base colour wherever else the page is cleared (none on a clear page, a bare
 /// phone). True once shown.
 static napi_value screen_show(napi_env env, napi_callback_info info) {
-  size_t argc = 21;
-  napi_value argv[21], result;
+  size_t argc = 22;
+  napi_value argv[22], result;
   napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
   void *data = NULL;
   size_t length = 0;
-  NSString *key = argc == 21 ? text(env, argv[1]) : nil, *device = key ? text(env, argv[2]) : nil;
+  NSString *key = argc == 22 ? text(env, argv[1]) : nil, *device = key ? text(env, argv[2]) : nil;
   if (!device || napi_get_buffer_info(env, argv[0], &data, &length) != 0 || length < sizeof(void *) || !views) {
     napi_get_null(env, &result);
     return result;
   }
-  double n[18];
-  for (int i = 0; i < 18; i++) n[i] = number(env, argv[i + 3]);
+  double n[19];
+  for (int i = 0; i < 19; i++) n[i] = number(env, argv[i + 3]);
   NSView *content = (__bridge NSView *)(*(void **)data);
   NSView *page = web(content.window.contentView);
   if (!page) {
@@ -248,7 +248,7 @@ static napi_value screen_show(napi_env env, napi_callback_info info) {
   BrigadierScreen *view = views[key];
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  CGColorRef base = CGColorCreateSRGB(n[13] / 255, n[14] / 255, n[15] / 255, n[16] / 255);
+  CGColorRef base = CGColorCreateSRGB(n[14] / 255, n[15] / 255, n[16] / 255, n[17] / 255);
   under.layer.backgroundColor = base;
   CGColorRelease(base);
   if (!view || view.clip.superlayer != under.layer) {
@@ -264,9 +264,9 @@ static napi_value screen_show(napi_env env, napi_callback_info info) {
     views[key] = view;
   }
   view.device = device;
-  view.clip.zPosition = n[17];
+  view.clip.zPosition = n[18];
   view.clip.frame = CGRectMake(origin.x + n[4], origin.y + n[5], n[6], n[7]);
-  CGColorRef behind = CGColorCreateSRGB(n[10] / 255, n[11] / 255, n[12] / 255, 1);
+  CGColorRef behind = CGColorCreateSRGB(n[10] / 255, n[11] / 255, n[12] / 255, n[13] / 255);
   view.clip.backgroundColor = behind;
   CGColorRelease(behind);
   // Turned, the surface (the screen upright) is drawn into the rect a quarter turn at a time, as the page's <video> was.
