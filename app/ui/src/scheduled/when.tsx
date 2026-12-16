@@ -11,10 +11,10 @@ import { PickerSearch } from "../home/pills";
 import { Check } from "../icons";
 import type { When } from "../../../shared/schedules";
 import { FormRow } from "./advanced";
-import { DAYS, firstRun, OFTEN, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { DAYS, dayOfMonth, EVERY_HOURS, firstRun, OFTEN, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 
 /** What the When controls hold, every kind's at once, so changing how often keeps the time typed. */
-export type Picking = { kind: When["kind"]; time: string; minute: string; date: string; days: number[] };
+export type Picking = { kind: When["kind"]; time: string; minute: string; date: string; days: number[]; hours: string; day: string };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dateOf = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
@@ -27,13 +27,15 @@ function hhmmOf(text: string): string | undefined {
 }
 
 export function picking(when?: When): Picking {
-  const start: Picking = { kind: "weekdays", time: "09:00", minute: "0", date: tomorrow(), days: [1] };
+  const start: Picking = { kind: "weekdays", time: "09:00", minute: "0", date: tomorrow(), days: [1], hours: "4", day: "1" };
   if (!when) return start;
   if (when.kind === "once") {
     const at = new Date(when.at);
     return { ...start, kind: "once", date: dateOf(at), time: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
   }
   if (when.kind === "hourly") return { ...start, kind: "hourly", minute: String(when.minute) };
+  if (when.kind === "every") return { ...start, kind: "every", minute: String(when.minute), hours: String(when.hours) };
+  if (when.kind === "monthly") return { ...start, kind: "monthly", day: String(when.day), time: when.time };
   return { ...start, ...when };
 }
 
@@ -47,9 +49,14 @@ export function whenOf(picked: Picking): When | null {
       return at && !Number.isNaN(at) ? { kind: "once", at } : null;
     }
     case "hourly":
-      return picked.minute.trim() !== "" && Number.isInteger(minute) && minute >= 0 && minute < 60 ? { kind: "hourly", minute } : null;
+    case "every": {
+      if (picked.minute.trim() === "" || !Number.isInteger(minute) || minute < 0 || minute >= 60) return null;
+      return picked.kind === "hourly" ? { kind: "hourly", minute } : { kind: "every", hours: Number(picked.hours), minute };
+    }
     case "weekly":
       return hhmm ? { kind: "weekly", days: picked.days, time: hhmm } : null;
+    case "monthly":
+      return hhmm ? { kind: "monthly", day: Number(picked.day), time: hhmm } : null;
     default:
       return hhmm ? { kind: picked.kind, time: hhmm } : null;
   }
@@ -69,13 +76,16 @@ const DAY = cx(
   "hover:text-foreground focus-visible:focus-ring data-pressed:bg-fill-subtle data-pressed:text-foreground",
 );
 
+// The popover's row fits five; the form has every kind.
+const SIDE_BY_SIDE = OFTEN.filter((each) => each.value !== "every" && each.value !== "monthly");
+
 /** How often and when, then what that reads as: the same in the composer's Schedule popover and the form. */
 export function WhenPicker({ value, onChange }: { value: Picking; onChange: (next: Picking) => void }) {
   const set = (change: Partial<Picking>) => onChange({ ...value, ...change });
   const when = whenOf(value);
   return (
     <div className="flex flex-col gap-2.5">
-      <Segmented label={W.often} value={value.kind} options={OFTEN} onChange={(kind) => set({ kind })} fill />
+      <Segmented label={W.often} value={value.kind} options={SIDE_BY_SIDE} onChange={(kind) => set({ kind })} fill />
       <div className="flex items-center gap-2">
         {value.kind === "once" && (
           <div className="w-36 shrink-0">
@@ -107,6 +117,8 @@ const Days = ({ value, onChange }: { value: number[]; onChange: (days: number[])
 );
 
 const REPEATS = OFTEN.map(({ value, repeat }) => ({ value, label: repeat }));
+const HOURS = EVERY_HOURS.map((hours) => ({ value: String(hours), label: W.hoursApart(hours) }));
+const MONTH_DAYS = Array.from({ length: 28 }, (_, at) => ({ value: String(at + 1), label: dayOfMonth(at + 1) }));
 
 /** The form's: how often, then its days or its date, then the time, a row each. */
 export function WhenRows({ value, onChange }: { value: Picking; onChange: (next: Picking) => void }) {
@@ -121,6 +133,16 @@ export function WhenRows({ value, onChange }: { value: Picking; onChange: (next:
           <Days value={value.days} onChange={(days) => set({ days })} />
         </FormRow>
       )}
+      {value.kind === "every" && (
+        <FormRow label={W.every}>
+          <Select label={W.every} value={value.hours} options={HOURS} onChange={(hours) => set({ hours })} />
+        </FormRow>
+      )}
+      {value.kind === "monthly" && (
+        <FormRow label={W.day}>
+          <Select label={W.day} value={value.day} options={MONTH_DAYS} onChange={(day) => set({ day })} />
+        </FormRow>
+      )}
       {value.kind === "once" && (
         <FormRow label={W.date}>
           <div className="w-36">
@@ -129,7 +151,7 @@ export function WhenRows({ value, onChange }: { value: Picking; onChange: (next:
         </FormRow>
       )}
       <FormRow label={W.time}>
-        {value.kind === "hourly" ? (
+        {value.kind === "hourly" || value.kind === "every" ? (
           <TimeSelect value={`:${value.minute.padStart(2, "0")}`} slots={MINUTES} none={W.pickMinute} typed={(text) => /^:?([0-5]?\d)$/.exec(text)?.[1]?.padStart(2, "0").replace(/^/, ":")} onChange={(at) => set({ minute: String(Number(at.slice(1))) })} />
         ) : (
           <TimeSelect value={value.time} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={(time) => set({ time })} />

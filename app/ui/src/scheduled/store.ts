@@ -17,6 +17,8 @@ let rev: number | null = null;
 let rust: Schedule[] | null = null;
 const pending: Action[] = [];
 let state: ScheduledState = { schedules: null, error: null, failed: null };
+// Archived, kept out of sight until its Undo has gone, then deleted.
+const hidden = new Set<string>();
 // The sessions the schedules' runs started, for the sidebar's Clock on their rows.
 let runs = new Set<string>();
 // Rust doesn't say when a run is recorded, and a late or skipped one starts no session: read again just after the soonest.
@@ -25,7 +27,7 @@ const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 function draw(change: Partial<ScheduledState> = {}): void {
-  state = { ...state, ...change, schedules: rust && pending.reduce((now, action) => action.change(now), rust) };
+  state = { ...state, ...change, schedules: rust && pending.reduce((now, action) => action.change(now), rust).filter((each) => !hidden.has(each.id)) };
   runs = new Set((state.schedules ?? []).flatMap((each) => each.runs.flatMap((run) => (run.session ? [run.session] : []))));
   for (const listener of listeners) listener();
 }
@@ -102,7 +104,8 @@ export function useWaitingRuns(): Row[] {
 
 const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedule[]) => now.map((each) => (each.id === id ? change(each) : each));
 
-export type Given = { name: string; when: When; start: string[]; same?: boolean };
+/** `limit` and `decide` in minutes, 0 for none; left out, an edit keeps what it had. */
+export type Given = { name: string; when: When; start: string[]; same?: boolean; limit?: number; decide?: number };
 
 /** Adds one, shown at once; `done` has Rust's, or null with why it couldn't. */
 export function addSchedule(given: Given, done?: (made: Schedule | null, error?: string) => void): void {
@@ -114,7 +117,10 @@ export function addSchedule(given: Given, done?: (made: Schedule | null, error?:
   });
 }
 
-export const editSchedule = (id: string, given: Given & { same: boolean }) => act({ args: ["edit", id, JSON.stringify(given)], change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })) });
+/** Hides one, or shows it again, here only: Rust's list is untouched. */
+export const hideSchedule = (id: string, hide: boolean) => (hide ? hidden.add(id) : hidden.delete(id), draw());
+
+export const editSchedule = (id: string, given: Partial<Given>) => act({ args: ["edit", id, JSON.stringify(given)], change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })) });
 export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? each.next : null })) });
 export const runSchedule = (id: string) => act({ args: ["run", id], change: (now) => now });
 export const deleteSchedule = (id: string) => act({ args: ["delete", id], change: (now) => now.filter((each) => each.id !== id) });

@@ -80,7 +80,7 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
  * Each row leaves at once and Rust deletes them with bounded parallelism (up to 4 at once),
  * its intent recorded first [D35]. Failures come back with one collapsed toast offering Retry.
  */
-function deleteRows(rows: Deleted[]) {
+export function deleteRows(rows: Deleted[]) {
   if (rows.length === 0) return;
   leaveIfOpen(rows.map((row) => row.id));
   for (const row of rows) hideDeleting(row.id, true);
