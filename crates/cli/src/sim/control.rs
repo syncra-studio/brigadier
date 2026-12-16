@@ -389,7 +389,10 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(&d.udid).inspect(|_| enroll(data, &d)),
+        false => simctl::up(&d.udid).inspect(|_| {
+            enroll(data, &d);
+            simctl::sync_clipboard(&d.udid);
+        }),
     };
     match done {
         Ok(()) => json!({"ok": true}),

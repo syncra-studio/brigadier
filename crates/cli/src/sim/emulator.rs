@@ -6,7 +6,7 @@ use super::android::{adb, avd_folder, exe, lock_pid, running, sdk, shell};
 use brigadier_frames::procs;
 use std::fs;
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::thread;
@@ -65,23 +65,11 @@ fn starting(avd: &str, pid: i32) -> Result<Option<String>, BootError> {
 /// crash left closes; `keep` talks to each while Brigadier runs.
 const IDLE: &str = "300";
 
-/// The daemon's: every minute, each running emulator Brigadier booted hears from it.
-pub(super) fn keep(data: PathBuf) {
-    loop {
-        thread::sleep(Duration::from_secs(60));
-        let mine = super::records::all_booted(&data);
-        if mine.is_empty() {
-            continue;
-        }
-        for d in super::android::devices() {
-            if d.booted
-                && mine.contains(&d.udid)
-                && let Ok(mut call) = super::droid::target(&d)
-            {
-                call["op"] = "battery".into();
-                let _ = super::helper::call(&data, &|| true, call, Duration::from_secs(10));
-            }
-        }
+/// The daemon's, each minute: running emulator `d`, booted by Brigadier, hears from it.
+pub(super) fn keep(data: &Path, d: &super::simctl::Device) {
+    if let Ok(mut call) = super::droid::target(d) {
+        call["op"] = "battery".into();
+        let _ = super::helper::call(data, &|| true, call, Duration::from_secs(10));
     }
 }
 

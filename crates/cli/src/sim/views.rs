@@ -450,6 +450,7 @@ fn attached(data: &Path, session: &str, devices: Vec<String>) {
     }
     for d in devices {
         super::records::used(data, session, &d);
+        super::simctl::sync_clipboard(&d);
     }
 }
 

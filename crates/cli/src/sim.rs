@@ -296,7 +296,26 @@ pub fn startup_sweep(data: &Path) {
     verbs::owed(data);
     stopped(verbs::stop(data, records::all_booted(data), true));
     let data = data.to_path_buf();
-    std::thread::spawn(move || emulator::keep(data));
+    std::thread::spawn(move || keep(&data));
+}
+
+/// Each minute while the daemon runs, for the devices Brigadier booted or a session uses: an
+/// emulator hears from it, so its idle timeout ends only one left behind, and a simulator's
+/// clipboard syncs with the Mac's.
+fn keep(data: &Path) {
+    loop {
+        let mine = records::all_booted(data);
+        for d in verbs::devices().unwrap_or_default() {
+            if !d.booted || !(mine.contains(&d.udid) || records::in_use(data, &d.udid)) {
+                continue;
+            }
+            match d.android() {
+                true => emulator::keep(data, &d),
+                false => simctl::sync_clipboard(&d.udid),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60));
+    }
 }
 
 /// Session `id`'s archive began: its sticky leases release right away, and once the archive
