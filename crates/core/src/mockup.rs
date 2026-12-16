@@ -2,7 +2,9 @@
 //! under `sessions/<id>/mockups/<mid>/` and pushed with the session's thread. Only Rust writes
 //! them; everything lives inside the session folder and goes away on delete.
 
+use crate::thread::MockupMark;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -65,6 +67,12 @@ pub struct Mockup {
     pub viewport: Viewport,
     pub items: Vec<OptionItem>,
     pub at: u64,
+    /// The worker that drew it, whose dev server stays up while it's unpicked or open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
+    /// The folder of the pages its live options render.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixtures: Option<String>,
 }
 
 impl Mockup {
@@ -118,4 +126,51 @@ pub fn all(session: &Path) -> Vec<Mockup> {
         .collect();
     items.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
     items
+}
+
+/// The session's mockups as the app shows them: each with its card's row (`n`), to go back to, and
+/// the option a Build message picked, both from the thread.
+pub fn marked(list: Vec<Mockup>, marks: &[(String, MockupMark)]) -> Value {
+    list.into_iter()
+        .map(|mockup| {
+            let mark = marks
+                .iter()
+                .find(|(id, _)| *id == mockup.id)
+                .map(|(_, m)| m);
+            let mut shown = json!(mockup);
+            if let Some(mark) = mark {
+                shown["n"] = mark.n.into();
+                shown["picked"] = json!(mark.picked);
+            }
+            shown
+        })
+        .collect()
+}
+
+/// The session's mockups as `brigadier mockup list` prints them, each set with what was picked.
+pub fn listing(list: &[Mockup], marks: &[(String, MockupMark)]) -> String {
+    if list.is_empty() {
+        return "No mockups in this session.".to_string();
+    }
+    list.iter()
+        .map(|m| {
+            let opts: Vec<String> = m
+                .items
+                .iter()
+                .map(|o| {
+                    format!(
+                        "  {} · {} ({})",
+                        o.key,
+                        o.name,
+                        o.path.as_deref().unwrap_or(&o.url)
+                    )
+                })
+                .collect();
+            let picked = marks.iter().find(|(id, _)| *id == m.id);
+            let picked = picked.and_then(|(_, mark)| mark.picked.as_deref());
+            let picked = picked.map_or(String::new(), |key| format!(" · picked {key}"));
+            format!("{} · {}{picked}\n{}", m.id, m.title, opts.join("\n"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }

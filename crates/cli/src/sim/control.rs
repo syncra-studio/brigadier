@@ -7,44 +7,28 @@ use super::create::Booting;
 pub use super::create::{create, delete};
 mod ios;
 mod reads;
+mod record;
 mod route;
 mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
+pub(super) use record::{recording, stop_for_shutdown};
 pub(super) use route::{place, stop as stop_route};
 use serde_json::{Value, json};
 pub(super) use set::set;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-/// Each device's recording under way (iOS: simctl's child; Android: the emulator's file) and when it
-/// started, so every view shows its running time and the stop says its length (D131).
-type Recording = (Option<Child>, PathBuf, SystemTime);
-static RECORDING: Mutex<Option<HashMap<String, Recording>>> = Mutex::new(None);
 /// Android's three animation scales before Slow animations, put back when it's turned off.
-/// Screenshots one at a time, so two at once can't both take the same free name on the Desktop.
-static SHOTS: Mutex<()> = Mutex::new(());
 static SCALES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 const SCALE_KEYS: [&str; 3] = [
     "window_animation_scale",
     "transition_animation_scale",
     "animator_duration_scale",
 ];
-
-/// When the recording under way on the device started, in ms since 1970, whichever view started it.
-pub(super) fn recording(udid: &str) -> Option<u64> {
-    let all = lock(&RECORDING);
-    let (_, _, at) = all.as_ref()?.get(udid)?;
-    Some(at.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
-}
-
-/// How long it has recorded, read as Stop is asked for: finishing the file can take seconds more.
-fn length(at: SystemTime) -> u64 {
-    at.elapsed().map(|d| d.as_secs()).unwrap_or(0)
-}
 
 /// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`; `control: "set"` with
 /// `what` and its `value` words.
@@ -60,34 +44,33 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Err(e) => return json!({"ok": false, "error": e}),
     };
     let what = req["control"].as_str().unwrap_or("");
+    let start = what == "record" && req["value"] == true;
     if !d.booted {
         if what == "shutdown" {
+            stop_for_shutdown(&d.udid);
             return json!({"ok": true});
+        }
+        // If a device went off while recording, still finalize and clean up its recording slot.
+        if what == "record" && !start {
+            return match record::finish(&d) {
+                Ok(mut v) => {
+                    v["ok"] = true.into();
+                    v
+                }
+                Err(e) => json!({"ok": false, "error": e}),
+            };
         }
         return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
     }
     if let Some(done) = super::tools::control(data, &d, what, req) {
         return done;
     }
-    let start = what == "record" && req["value"] == true;
-    if start {
-        // Taken under one lock, so two views starting at once start one recorder; it's replaced as it starts.
-        let mut all = lock(&RECORDING);
-        let all = all.get_or_insert_default();
-        if all.contains_key(&d.udid) {
-            return json!({"ok": false, "error": "This device is already recording."});
-        }
-        all.insert(d.udid.clone(), (None, PathBuf::new(), SystemTime::now()));
+    if start && let Err(e) = record::start_slot(&d.udid) {
+        return json!({"ok": false, "error": e});
     }
-    // A Stop pressed while the recorder still starts waits for it (up to 30 s), so it isn't lost.
-    let starting = || (lock(&RECORDING).as_ref()?.get(&d.udid)).map(|r| r.1.as_os_str().is_empty());
-    for _ in 0..300 {
-        if what != "record" || start || starting() != Some(true) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+    if what == "record" && !start {
+        record::wait_starting(&d.udid);
     }
-    let _one = (what == "screenshot").then(|| lock(&SHOTS));
     // Every device condition, the agents' `sim set` too: `what` and its words (set.rs).
     let mut words: Vec<String> = match &req["value"] {
         Value::Array(v) => v
@@ -130,7 +113,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
         _ => ios(data, &d, what, req),
     };
     if start && done.is_err() {
-        lock(&RECORDING).get_or_insert_default().remove(&d.udid);
+        record::clear_slot(&d.udid);
     }
     if what == "shutdown" && done.is_ok() {
         super::records::unbooted(data, &d.udid);
@@ -159,33 +142,6 @@ fn conditions(d: &simctl::Device) -> Vec<&'static str> {
     (set::ANDROID.into_iter())
         .filter(|n| *n != "posture" || folds)
         .collect()
-}
-
-/// A new file on the Desktop: "<device> <date time>[ <n>].<ext>".
-/// shortcut: home's Desktop folder, and the local time from `date` (seconds since 1970 where there's
-/// none, as on Windows); read the known-folder path if someone's Desktop lands elsewhere (OneDrive).
-fn desktop(name: &str, ext: &str) -> PathBuf {
-    let home = std::env::home_dir().unwrap_or_default();
-    let stamp = (Command::new("date")
-        .arg("+%Y-%m-%d at %H.%M.%S")
-        .output()
-        .ok())
-    .filter(|o| o.status.success())
-    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-    .unwrap_or_else(|| {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        now.map_or(0, |d| d.as_secs()).to_string()
-    });
-    let clean = name.replace(|c: char| !c.is_alphanumeric() && c != ' ', "-");
-    let dir = home.join("Desktop");
-    // A second capture in the same second gets " 2", as macOS's own do.
-    (1..)
-        .map(|n| match n {
-            1 => dir.join(format!("{clean} {stamp}.{ext}")),
-            n => dir.join(format!("{clean} {stamp} {n}.{ext}")),
-        })
-        .find(|p| !p.exists())
-        .unwrap_or_default()
 }
 
 fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value, String> {
@@ -248,43 +204,15 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             }
         }
         "screenshot" => {
-            let file = desktop(&d.name, "png");
-            ran(&["io", udid, "screenshot", &file.to_string_lossy()])?;
+            let file = record::desktop("Screenshot", &d.name, "png", true);
+            if let Err(e) = ran(&["io", udid, "screenshot", &file.to_string_lossy()]) {
+                let _ = std::fs::remove_file(&file);
+                return Err(e);
+            }
             Ok(json!({"path": file}))
         }
-        "record" if req["value"] == true => {
-            let file = desktop(&d.name, "mov");
-            let child = Command::new("/usr/bin/xcrun")
-                .args([
-                    "simctl",
-                    "io",
-                    udid,
-                    "recordVideo",
-                    "--codec=h264",
-                    "--force",
-                ])
-                .arg(&file)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("Couldn't start recording: {e}"))?;
-            lock(&RECORDING)
-                .get_or_insert_default()
-                .insert(udid.into(), (Some(child), file, SystemTime::now()));
-            Ok(json!({}))
-        }
-        "record" => {
-            let (child, file, at) = (lock(&RECORDING).get_or_insert_default().remove(udid))
-                .ok_or("Nothing is recording on this device.")?;
-            let mut child = child.ok_or("Nothing is recording on this device.")?;
-            let seconds = length(at);
-            // simctl finishes the file on an interrupt, as on ⌃C.
-            let _ = Command::new("kill")
-                .args(["-INT", &child.id().to_string()])
-                .status();
-            let _ = child.wait();
-            Ok(json!({"path": file, "seconds": seconds}))
-        }
+        "record" if req["value"] == true => record::ios(d),
+        "record" => record::finish(d),
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
     }
@@ -413,44 +341,15 @@ fn droid(
         "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
         "setClipboard" => grpc("setClipboard").map(|_| json!({})),
         "screenshot" => {
-            let file = desktop(&d.name, "png");
-            android::screenshot(serial, &file.to_string_lossy())?;
+            let file = record::desktop("Screenshot", &d.name, "png", true);
+            if let Err(e) = android::screenshot(serial, &file.to_string_lossy()) {
+                let _ = std::fs::remove_file(&file);
+                return Err(e);
+            }
             Ok(json!({"path": file}))
         }
-        // The emulator's own recorder: one .webm on the host, up to 4 hours (emulator 37's console help).
-        "record" if req["value"] == true => {
-            let file = desktop(&d.name, "webm");
-            // In quotes: the console splits its line at spaces, and the name has some.
-            let path = format!("\"{}\"", file.to_string_lossy());
-            let out = android::adb(
-                &[
-                    "-s",
-                    serial,
-                    "emu",
-                    "screenrecord",
-                    "start",
-                    "--time-limit",
-                    "14400",
-                    &path,
-                ],
-                30,
-            )?;
-            // The console answers KO with a zero exit.
-            if let Some(ko) = out.lines().find(|l| l.starts_with("KO")) {
-                return Err(format!("The emulator didn't record: {ko}"));
-            }
-            lock(&RECORDING)
-                .get_or_insert_default()
-                .insert(avd.into(), (None, file, SystemTime::now()));
-            Ok(json!({}))
-        }
-        "record" => {
-            let (_, file, at) = (lock(&RECORDING).get_or_insert_default().remove(avd))
-                .ok_or("Nothing is recording on this device.")?;
-            let seconds = length(at);
-            android::adb(&["-s", serial, "emu", "screenrecord", "stop"], 60)?;
-            Ok(json!({"path": file, "seconds": seconds}))
-        }
+        "record" if req["value"] == true => record::droid(serial, d),
+        "record" => record::finish(d),
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),
     }
@@ -470,9 +369,8 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
         super::holder::try_lease(data, session, device);
     }
     let _booting = Booting::start(device);
-    if !d.booted {
-        super::records::booted(data, &d.udid);
-    }
+    // Booted here or adopted already up: tracked till no live session uses it.
+    super::records::adopt(data, session, &d.udid);
     // The helper can stream once bootstatus finishes. Agent commands settle before they run.
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),

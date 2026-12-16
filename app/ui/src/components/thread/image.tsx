@@ -63,6 +63,29 @@ export function ImageRow({ item }: { item: Made }) {
   );
 }
 
+/** What the agent that used a night's result saw: up to three in a row, each with its line, the viewer stepping through them all. */
+export function SeenImages({ pictures }: { pictures: NonNullable<Extract<Item, { moment: "report" }>["pictures"]> }) {
+  const owner = useContext(SessionOfThread)?.id;
+  if (!owner || pictures.length === 0) return null;
+  const images = pictures.map(({ attachment, name }) => ({ name, url: urlOf(owner, attachment), reveal: () => revealIn(owner, attachment) }));
+  return (
+    <div className="flex gap-3">
+      {pictures.slice(0, 3).map(({ attachment, caption, width, height }, index) => (
+        <figure key={attachment} className="flex max-w-120 min-w-0 flex-1 flex-col gap-1.5">
+          <ImagePreview {...images[index]!} gallery={{ images, index }}>
+            <ImageContextMenu image={images[index]!}>
+              <button type="button" aria-label={`Open image: ${caption}`} className="block aspect-16/10 w-full cursor-zoom-in overflow-hidden rounded-row border border-divider bg-background focus-visible:focus-ring">
+                <img src={images[index]!.url} alt={caption} className={cx("size-full", height > width ? "object-contain" : "object-cover object-top")} />
+              </button>
+            </ImageContextMenu>
+          </ImagePreview>
+          <figcaption className="line-clamp-2 text-xs text-muted-foreground">{caption}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 /** A generated widget can preview a sent image from its own session. */
 export function SentWidgetImage({ owner, attachment, description }: {
   owner?: string; attachment?: string; description: string;

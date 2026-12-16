@@ -293,7 +293,7 @@ const WRITES: [&str; 23] = [
 /// empty title or message is the message writer's [D1029].
 fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     if id == host::REVIEW || core::projects::get(data, id).is_ok() {
-        return Err(io::Error::other("A PR is created from a session's branch."));
+        return Err(io::Error::other("A PR is created from a chat's branch."));
     }
     let pr = host::pr(data, id)?;
     // `--repo`: the repository a phone's signature showed, its branch `--head`; either moved since,

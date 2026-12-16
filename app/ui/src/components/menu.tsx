@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 
 import { Check, ChevronRight, Dot } from "../icons";
 import { cx } from "./cx";
@@ -7,7 +7,7 @@ import { spacingPx } from "./tooltip";
 
 /** A menu's surface; the context menu and the select share it. */
 export const menuSurface = cx(
-  "z-popup min-w-menu rounded-menu bg-menu p-1 text-foreground shadow-overlay backdrop-blur-popover outline-none menu-motion",
+  "z-popup min-w-menu rounded-menu p-1 text-foreground glass outline-none menu-motion",
 );
 
 // A menu row, 29 tall (a two-line MenuRow is 54); the context menu shares it. Padding is set per side
@@ -37,6 +37,11 @@ export const DropdownMenu = Menu.Root;
 export const DropdownMenuTrigger = Menu.Trigger;
 export const DropdownMenuRadioGroup = Menu.RadioGroup;
 export const DropdownMenuSub = Menu.SubmenuRoot;
+/** Around a DropdownMenu whose rows a field filters: DropdownMenuInput over a DropdownMenuList. */
+export const DropdownMenuFilter = Menu.FilterProvider;
+export const DropdownMenuInput = Menu.Input;
+export const DropdownMenuList = Menu.List;
+export const DropdownMenuEmpty = Menu.Empty;
 
 export function DropdownMenuContent({
   className,
@@ -48,6 +53,7 @@ export function DropdownMenuContent({
   alignOffset,
   collisionAvoidance,
   anchor,
+  children,
   ...props
 }: MenuContentProps) {
   return (
@@ -65,7 +71,9 @@ export function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           className={cx(menuSurface, "max-h-available overflow-x-hidden overflow-y-auto", className)}
           {...props}
-        />
+        >
+          {children}
+        </Menu.Popup>
       </Menu.Positioner>
     </Menu.Portal>
   );
@@ -107,7 +115,7 @@ export function DropdownMenuCheckboxItem({
       className={cx(itemBase, "pe-8 data-inset:pe-2", className)}
       {...props}
     >
-      <Menu.CheckboxItemIndicator className={MARK}>
+      <Menu.CheckboxItemIndicator data-slot="menu-mark" className={MARK}>
         <Check className="size-icon-md" />
       </Menu.CheckboxItemIndicator>
       {children}
@@ -136,7 +144,7 @@ export function DropdownMenuRadioItem({
       className={cx(itemBase, "pe-8 data-inset:pe-2", className)}
       {...props}
     >
-      <Menu.RadioItemIndicator className={MARK}>{indicator ?? <Dot className="size-icon-md" />}</Menu.RadioItemIndicator>
+      <Menu.RadioItemIndicator data-slot="menu-mark" className={MARK}>{indicator ?? <Dot className="size-icon-md" />}</Menu.RadioItemIndicator>
       {children}
     </Menu.RadioItem>
   );
@@ -195,7 +203,7 @@ export function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRight className="ms-auto size-icon-md rtl:rotate-180" />
+      <ChevronRight data-slot="menu-mark" className="ms-auto size-icon-md rtl:rotate-180" />
     </Menu.SubmenuTrigger>
   );
 }
@@ -228,9 +236,10 @@ export function MenuRow({
   const end = hint !== undefined && hint !== null && hint !== false && (
     <span
       data-slot="menu-row-hint"
-      className={cx("flex shrink-0 items-center gap-2 text-muted-foreground", !twoLine && "ms-auto text-xs", mono && "font-mono")}
+      // At most half the row, a long one (a command's arguments) cut, so the name always shows.
+      className={cx("flex max-w-1/2 shrink-0 items-center gap-2 text-muted-foreground", !twoLine && "ms-auto text-xs", mono && "font-mono")}
     >
-      {hint}
+      {typeof hint === "string" ? <span className="min-w-0 truncate">{hint}</span> : hint}
     </span>
   );
   return (
@@ -246,12 +255,12 @@ export function MenuRow({
             <span className="truncate">{title}</span>
             {end}
           </span>
-          {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
+          {detail && <span data-slot="menu-row-detail" className="truncate text-xs text-muted-foreground">{detail}</span>}
         </span>
       ) : (
         <>
-          <span className={detail ? "shrink-0" : "min-w-0 flex-1 truncate"}>{title}</span>
-          {detail && <span className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>}
+          <span className={cx("min-w-0 truncate", !detail && "flex-1")}>{title}</span>
+          {detail && <span data-slot="menu-row-detail" className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>}
           {end}
         </>
       )}

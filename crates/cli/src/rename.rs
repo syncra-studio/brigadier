@@ -33,7 +33,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let current = worktrees::lands(&spec.dir)?;
     let checkout = git::checkout(data, &Target::Session(id)).ok();
     let mut next = None;
-    let mut reason = "This session has no branch of its own.";
+    let mut reason = "This chat has no branch of its own.";
     let mut checkout_lock = None;
     let mut repo_lock = None;
     if _fence.is_none() {
@@ -128,7 +128,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         && expected != next.as_deref().unwrap_or("-")
     {
         return Err(io::Error::other(
-            "The branch preview changed. Reopen Rename session and try again.",
+            "The branch preview changed. Reopen Rename chat and try again.",
         ));
     }
     if let (Some(next), Some(current)) = (&next, &current)

@@ -1,10 +1,10 @@
 // The computer's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's
 // pages (settings/pages.ts) that mean something away from the computer, each a native page over the last, Back to it,
-// Done to leave; and each project's settings. Not here: Capabilities (phone pairing & plugins stay on the computer),
+// Done to leave; and each project's settings. Not here: Extensions (phone pairing & plugins stay on the computer),
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
 import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
@@ -19,8 +19,10 @@ import { Project, Projects } from "./Projects";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
+import { Unlimited } from "./Unlimited";
+import { paidLine, plan } from "../plan";
 import { keptOf, keepSettings, settings } from "./state";
-import { lists } from "../mac/mac";
+import { lists, showing } from "../mac/mac";
 import { GIT_STYLES, KEEP_AWAKE, LINK_TARGETS, NOTIFY_FINISHED, VAULT_AGENT_ACCESS } from "../../../app/shared/settings";
 import { stateOf, standing } from "../../../app/shared/accounts";
 import { REACH_WORDS } from "../../../app/shared/away";
@@ -31,11 +33,10 @@ import { focus, macNow, ways } from "../link";
 import { Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
-import { showing } from "../lists/Sessions";
 import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =
-  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" }
+  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited" }
   | { page: "agent"; name: string }
   | { page: "project"; id: string };
 export type Go = (at: At) => void;
@@ -68,7 +69,8 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
   </View>
 );
 
-const EDGELESS = { top: "hidden", bottom: "hidden" } as const;
+// The sides too, which have no effect to hide: the same edges as the screen's own options would be no change, and not looked for again.
+const EDGELESS = { top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" } as const;
 
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
 export function Settings({ computers, at = { page: "home" }, mac, inner, go }: { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {
@@ -87,7 +89,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
   const navigation = useNavigation();
   // iOS's band under the bar goes once the page's rows are on screen: react-native-screens hides a screen's edge effects
   // only on the scroll view it finds when they change, and in the commit that mounts the rows it doesn't find it yet [D87 D91].
-  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: EDGELESS } as object))), [navigation]);
+  const setTitle = useCallback((title: string) => void (navigation.setOptions({ title }), requestAnimationFrame(() => navigation.setOptions({ scrollEdgeEffects: { ...EDGELESS } } as object))), [navigation]);
   // Mount pages after initialization so they read only the selected computer's settings [D61].
   if (!ready) return null;
   return (
@@ -106,6 +108,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
         {at.page === "vault" ? <Vault /> : null}
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
+        {at.page === "unlimited" ? <Unlimited computers={computers} /> : null}
         </PageTitle.Provider>
         </Pushed.Provider>
       </View>
@@ -163,6 +166,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   ) : null;
   const locks = useSyncExternalStore(faceId.subscribe, faceId.get);
   const live = useSyncExternalStore(liveActivitiesEnabled.subscribe, liveActivitiesEnabled.get);
+  const { receipt } = useSyncExternalStore(plan.subscribe, plan.get);
   const name = computers[pk] ?? "";
   return (
     <Page
@@ -197,10 +201,15 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
         </Row>
         {Platform.OS === "ios" ? (
-          <Row label="Live Activities" line="Shows active sessions on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+          <Row label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
             <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
           </Row>
         ) : null}
+        <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: "unlimited" }))} style={({ pressed }) => pressed && st.pressed}>
+          <Row label={REACH_WORDS.unlimited} line={receipt ? paidLine(receipt) : "No monthly limit on Brigadier's relay."} icon={tile(Link)}>
+            <Chevron />
+          </Row>
+        </Pressable>
       </Section>
     </Page>
   );

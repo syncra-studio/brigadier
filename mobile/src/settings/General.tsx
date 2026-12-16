@@ -234,7 +234,7 @@ export function Git() {
   const models = (groups ?? []).filter((group) => !group.unavailable).flatMap((group) => group.models.filter((m) => !m.legacy).map((model) => ({ value: `${group.provider}/${model.id}`, label: `${model.name} · ${group.short ?? group.label}` })));
   const value = writer ? `${writer.backend}/${writer.model}` : "";
   const writerAvailable = !writer || models.some((each) => each.value === value);
-  const writerLine = writer && !writerAvailable && groups ? "Not available now, so the session's own agent writes them on its light model" : GIT_ROWS.writer.description;
+  const writerLine = writer && !writerAvailable && groups ? "Not available now, so the chat's own agent writes them on its light model" : GIT_ROWS.writer.description;
   const commitStyles = GIT_STYLES("commits");
   const prStyles = GIT_STYLES("pull requests");
   return (

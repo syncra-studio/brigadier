@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -46,7 +46,12 @@ function firstOf({ form, mark, icon, icon_key }: Found & { form: object }): AddF
   };
 }
 
-/** A row of Browse's 2 columns, 60 tall and 68 apart [D206]: its mark, name and line, opening its page where it has one, then + (or …); `dim` an off item's, its end not. */
+/** A click anywhere on a row opens it, but on its own controls; its name's button is the keyboard's and a screen reader's. */
+export const opensBy = (onOpen: () => void) => (event: MouseEvent) => {
+  if (!(event.target instanceof Element && event.target.closest('button, input, [role="switch"]'))) onOpen();
+};
+
+/** A row of Browse's 2 columns, 60 tall and 68 apart [D206]: its mark, name and line, then + (or …), opening its page from anywhere but those; `dim` an off item's, its end not. */
 export function Pick({ mark, name, line, end, onOpen, dim = false }: { mark: ReactNode; name: ReactNode; line: ReactNode; end: ReactNode; onOpen?: () => void; dim?: boolean }) {
   const text = (
     <>
@@ -55,7 +60,7 @@ export function Pick({ mark, name, line, end, onOpen, dim = false }: { mark: Rea
     </>
   );
   return (
-    <div data-slot="pick" className="flex items-center gap-3 rounded-control px-2 py-2.75 hover:bg-fill-subtle">
+    <div data-slot="pick" onClick={onOpen && opensBy(onOpen)} className={cx("flex items-center gap-3 rounded-control px-2 py-2.75 hover:bg-fill-subtle", onOpen && "cursor-pointer")}>
       {onOpen ? (
         <button type="button" onClick={onOpen} className={cx("flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:focus-ring", dim && "opacity-disabled")}>
           {text}
@@ -110,7 +115,7 @@ type SourceState = {
 };
 
 /**
- * Capabilities search [D660, D661]: searches Integrations, Skills (catalog + installed + skills.sh) and
+ * Extensions search [D660, D661]: searches Integrations, Skills (catalog + installed + skills.sh) and
  * MCPs (catalog + installed + Official MCP Registry), grouped into clear sections.
  */
 export function SearchResults({

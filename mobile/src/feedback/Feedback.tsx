@@ -168,12 +168,13 @@ function Desk({ current }: { current: Capture }) {
       setDrafts(next.drafts);
     });
   const handoff = results.at(-1);
+  const picture = included.includes("Screenshot") ? png : null;
   const copy = async (text?: string | null) => {
     if (text) {
       if (!(await Clipboard.setStringAsync(text))) throw new Error("Couldn’t copy the report text.");
     } else {
-      if (!png) throw new Error("The reviewed picture is unavailable.");
-      await Clipboard.setImageAsync(png);
+      if (!picture) throw new Error("The reviewed picture is unavailable.");
+      await Clipboard.setImageAsync(picture);
     }
   };
   const copyAgain = (text?: string | null) =>
@@ -192,7 +193,7 @@ function Desk({ current }: { current: Capture }) {
         onPosted: setResults,
         onCode: signIn,
         onBrowser: async (r) => {
-          await copy(r.text);
+          if (r.text || picture) await copy(r.text);
           // GitHub’s www redirect keeps the query and opens in the system browser even with GitHub Mobile installed.
           await Linking.openURL(r.url.replace("https://github.com/", "https://www.github.com/"));
           setCopied("");
@@ -247,9 +248,9 @@ function Desk({ current }: { current: Capture }) {
             <Text accessibilityRole="header" style={ink}>
               Finish on GitHub
             </Text>
-            <Text style={ink}>{handoffMessage(handoff, drafts[results.length - 1].duplicate)}</Text>
+            <Text style={ink}>{handoffMessage(handoff, drafts[results.length - 1].duplicate, !!picture)}</Text>
             {handoff.text && <DialogButton variant="soft" title="Copy text again" disabled={!!busy} onPress={() => void copyAgain(handoff.text)} />}
-            <DialogButton variant="soft" title={handoff.text ? "Copy picture" : "Copy again"} disabled={!!busy} onPress={() => void copyAgain()} />
+            {picture && <DialogButton variant="soft" title={handoff.text ? "Copy picture" : "Copy again"} disabled={!!busy} onPress={() => void copyAgain()} />}
             {!!copied && (
               <Text accessibilityLiveRegion="polite" style={muted}>
                 {copied}

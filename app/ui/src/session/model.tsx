@@ -1,13 +1,13 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
-import { accountChoices, accountId, maskEmails } from "../../../shared/accounts";
+import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
+import type { PickerUsage } from "../accounts/usage-menu";
 import { ModelPill } from "../components/composer/model-pill";
-import { Select } from "../components/select";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
@@ -26,7 +26,7 @@ export { asGroups } from "../../../shared/session/model";
 // The sidebar card's names before any view has read a list: one cached read of Rust's, shared by every card.
 let reading: Promise<ModelGroup[] | null> | null = null;
 
-function useModelGroups(): ModelGroup[] | null {
+export function useModelGroups(): ModelGroup[] | null {
   const [groups, setGroups] = useState(modelLists.last);
   useEffect(() => {
     if (groups) return;
@@ -74,6 +74,15 @@ const pick = (id: string, line: Pick | null) => {
   else next.delete(id);
   picks.set(next);
 };
+
+const settling = new Map<string, Promise<void>>();
+export const modelSetSettled = (id: string) => settling.get(id) ?? Promise.resolve();
+function trackSet(id: string, task: Promise<unknown>) {
+  const prev = settling.get(id) ?? Promise.resolve();
+  const next = prev.then(() => task).then(() => {}, () => {});
+  settling.set(id, next);
+  void next.finally(() => { if (settling.get(id) === next) settling.delete(id); });
+}
 
 export const useModelPick = (id: string) => picks.use().has(id);
 
@@ -159,8 +168,11 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const [checking, setChecking] = useState(false);
   // The newest login pick's look; an older one's late reply is dropped.
   const looked = useRef(0);
-  const own = useAccounts().agents?.find((each) => each.name === row?.backend && each.accounts);
+  const allAccounts = useAccounts().agents;
+  const own = allAccounts?.find((each) => each.name === row?.backend && each.accounts);
   const logins = own ? accountChoices(own) : [];
+  // Explicit account selected while browsing another provider before clicking one of its models.
+  const [otherAccounts, setOtherAccounts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [setUp, setSetUp] = useState<string | null>(null);
   const asked = useRef(0);
@@ -184,6 +196,13 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     // Home opens this view before Rust has made the session and its worktree: until then the last list names its model.
     if (!offline && !starting) load();
     return () => { asked.current++; };
+  }, [scope, offline, starting]);
+  // An agent or its models changed in Settings: listed again at once.
+  useEffect(() => {
+    if (offline || starting) return;
+    const changed = (event: StorageEvent) => event.key === "agentChanged" && load();
+    addEventListener("storage", changed);
+    return () => removeEventListener("storage", changed);
   }, [scope, offline, starting]);
   // Signed in or installed some other way meanwhile (a terminal): it shows when the window comes back, the list kept meanwhile.
   const missing = ownGroups?.some((group) => group.unavailable);
@@ -215,76 +234,112 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     told.dispatchEvent(new Event("change"));
   });
 
-  const login = pending?.account !== undefined ? accountId(own, pending.account) : loginOf(row, own);
+  const login = pending?.account !== undefined && pending.choice.provider === row?.backend ? accountId(own, pending.account) : loginOf(row, own);
   const currentLogin = accountId(own, row?.account ?? "");
-  const loginName = (account: string) => `${logins.find((each) => each.value === accountId(own, account))?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
-  /** A model, or `account`, another login of the chat's agent; Rust keeps a login picked for its models [D226]. */
+  const loginName = (account: string, provider = row?.backend ?? "") => {
+    const target = allAccounts?.find((each) => each.name === provider && each.accounts);
+    const choices = target ? accountChoices(target) : [];
+    const who = choices.find((each) => each.value === accountId(target, account))?.label ?? (provider === row?.backend ? maskEmails(row?.account_label ?? "") : "");
+    const label = groups?.find((group) => group.provider === provider)?.label ?? provider;
+    return who ? `${who} (${label})` : label;
+  };
+  /** A model, or `account`, another login of the chat's agent or another provider; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
     // Any newer pick outdates a look still on its way.
     looked.current++;
     setChecking(false);
+    const chosenAccount = account ?? (choice.provider !== row?.backend ? otherAccounts[choice.provider] : undefined);
     const op = newId();
-    setPending({ op, choice, account });
+    setPending({ op, choice, account: chosenAccount });
     setError(null);
     const named = groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
     // Its own login picked back only cancels the login picked, as a model pick back to its agent does.
-    const back = account !== undefined && accountId(own, account) === currentLogin;
-    const line = account !== undefined && !back ? { op, from: loginName(login), to: named, agent: loginName(account), backend: choice.provider, effort: choice.effort } : pickLine(groups, back && row ? { ...row, picked: null } : row, choice, op);
-    if (line) pick(id, line);
-    run(setArgs(id, choice, op, account)).then(() => settle(id, op), (cause) => {
+    const back = choice.provider === row?.backend && chosenAccount !== undefined && accountId(own, chosenAccount) === currentLogin;
+    const line = chosenAccount !== undefined && !back
+      ? { op, from: loginName(login), to: named, agent: loginName(chosenAccount, choice.provider), backend: choice.provider, effort: choice.effort }
+      : pickLine(groups, back && row ? { ...row, picked: null } : row, choice, op);
+    // The same model on the same login, only its effort or Fast changed: no line, and one still on its way stays.
+    const target = allAccounts?.find((each) => each.name === choice.provider && each.accounts);
+    const sameLogin = chosenAccount === undefined || accountId(target, chosenAccount) === accountId(target, pending?.account ?? picked?.account ?? row?.account ?? "");
+    const sameModel = sameLogin && real?.provider === choice.provider && real.model === choice.model;
+    if (line && !sameModel) pick(id, line);
+    trackSet(id, run(setArgs(id, choice, op, chosenAccount)).then(() => settle(id, op), (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));
       if (picks.get().get(id)?.op === op) pick(id, null);
       setError(errorText(cause));
-    });
+    }));
   };
 
   const disabled = offline || starting || ownGroups === null || locked;
   /** Another login picked: one whose servers and connectors differ asks first, naming them [D225]. */
-  const pickLogin = (account: string) => {
-    if (!real) return;
+  const pickLogin = (provider: string, account: string) => {
+    const baseChoice = real?.provider === provider
+      ? real
+      : provider === row?.backend && row?.model
+        ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
+        : null;
+    if (!baseChoice) return;
     const mine = ++looked.current;
-    if (account === currentLogin) return change(real, account);
+    if (provider === row?.backend && account === currentLogin) return change(baseChoice, account);
     setChecking(true);
-    run(setArgs(id, real, newId(), account, true)).then((reply) => {
+    run(setArgs(id, baseChoice, newId(), account, true)).then((reply) => {
       if (mine !== looked.current) return;
       setChecking(false);
       // What the pick runs there: that login's model, effort and Fast where this one's aren't [D226].
-      const choice = (reply.choice as ModelChoice | undefined) ?? real;
+      const choice = (reply.choice as ModelChoice | undefined) ?? baseChoice;
       const connections = reply.connections as Connections;
       if (connections.gained.length || connections.lost.length) setAsking({ account, connections, choice });
       else change(choice, account);
     }, (cause) => mine === looked.current && (setChecking(false), setError(errorText(cause))));
   };
-  // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133]. Not with no
-  // model named: "Choose model" is only shown, never sent as a model, so a model is picked first.
-  const switchable = real !== null && logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
-  const accountPicker = switchable
-    ? (group: ModelGroup, container: RefObject<HTMLDivElement | null>) =>
-        group.provider === row?.backend ? (
-          <>
-            <Select label={`${group.label} account`} value={login} className="max-w-36" container={container} options={logins} onChange={pickLogin} disabled={disabled} />
-            {/* In the menu, as another agent's "Switch to X?" is, so it opens over it. */}
-            <SwitchAgentDialog
-              to={asking && loginName(asking.account)}
-              connections={asking?.connections}
-              onCancel={() => setAsking(null)}
-              onConfirm={() => {
-                if (asking) change(asking.choice, asking.account);
-                setAsking(null);
-              }}
-            />
-          </>
-        ) : null
-    : undefined;
+  // The chat's own agent's logins, or another provider's logins when switching to it [D127, D133].
+  const switchable = real !== null && logins.length > 1 && !locked;
+  const usageFor = (provider: string): PickerUsage => {
+    if (provider === row?.backend) {
+      return { account: login, accounts: switchable ? { value: login, onPick: (account) => account !== undefined && pickLogin(provider, account), disabled } : undefined };
+    }
+    const other = allAccounts?.find((each) => each.name === provider && each.accounts);
+    const otherLogins = other ? accountChoices(other) : [];
+    const active = pending?.choice.provider === provider && pending.account !== undefined
+      ? accountId(other, pending.account)
+      : picked?.backend === provider && picked.account != null
+        ? accountId(other, picked.account)
+        : otherAccounts[provider] ?? nowOn(other);
+    if (otherLogins.length < 2 || locked) return { account: active };
+    return {
+      account: active,
+      accounts: {
+        value: active,
+        disabled,
+        onPick: (account) => {
+          if (account === undefined) return;
+          setOtherAccounts((was) => ({ ...was, [provider]: account }));
+          if (real?.provider === provider) pickLogin(provider, account);
+        },
+      },
+    };
+  };
 
   useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
+  const pickedLabel = picked
+    ? (picked.to_label ? maskEmails(picked.to_label) : picked.account != null ? loginName(picked.account, picked.backend) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))
+    : null;
   return (
-    <div className="flex min-w-0 items-center justify-end gap-2">
+    <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
-      {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
-      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountPicker={accountPicker} login={!accountPicker && row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
+      {pickedLabel && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(pickedLabel)}</span> : null}
+      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} usageFor={usageFor} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
+      <SwitchAgentDialog
+        to={asking && loginName(asking.account, asking.choice.provider)}
+        connections={asking?.connections}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking) change(asking.choice, asking.account);
+          setAsking(null);
+        }}
+      />
       <SetUpAgentDialog
         name={setUp}
         onClose={() => {

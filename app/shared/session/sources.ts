@@ -1,9 +1,9 @@
 // What a session drew on, from its thread's rows, as the desktop's Sources card and the phone's sheet list it [D153 D154].
 import type { Item } from "../thread";
 
-export type Source = { kind: "link"; url: string } | { kind: "server" | "skill"; name: string };
+type Source = { kind: "link"; url: string } | { kind: "server" | "skill"; name: string };
 
-const URLS = /https?:\/\/[^\s<>()"'`\]]+/g;
+const URLS = /https?:\/\/[^\s<>()"'`\]|]+/g;
 
 /**
  * The links it fetched, the ones its searches found and the ones its answers cite, then the plugins it called (an MCP
@@ -15,7 +15,8 @@ export function sourcesOf(items: readonly Item[]): Source[] {
   const plugins = new Map<string, "server" | "skill">();
   const add = (text: string) => text.match(URLS)?.forEach((url) => links.add(url.replace(/[.,;:!?]+$/, "")));
   for (const item of items) {
-    if (item.kind === "message" && item.role === "assistant") add(item.text);
+    // A directive to Brigadier (`brigadier:mockup+…`, one word) holds pages to show, not ones it cites.
+    if (item.kind === "message" && item.role === "assistant") add(item.text.replace(/\bbrigadier:\S+/g, ""));
     if (item.kind !== "tool") continue;
     // Brigadier's own tools aren't a plugin.
     if (item.server && item.server !== "brigadier") plugins.set(item.server, "server");

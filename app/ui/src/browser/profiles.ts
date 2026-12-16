@@ -1,10 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
-import { allTabs, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
+import { allTabs, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
+import { changeDev, devOf } from "./dev";
 import { go } from "./layer";
-import { closeBrowserPage, pageReady, reopenPage } from "./pages";
+import { browserPage, closeBrowserPage, pageReady, reopenPage } from "./pages";
+import { devToolsChanged } from "./pause";
+import { pickOff } from "./pick";
 
 /*
  * The browser's profiles, the old app's browserProfiles [D515]: the list, the default, and which profile each
@@ -37,24 +41,40 @@ function land(next: Places): void {
 
 const profilesRun = (args: string[], session = "-") => run(["browser", session, "profiles", ...args]).then((reply) => (land(reply as Places), reply));
 
+// A change in one window (Settings or the app) is read again in the other, as its storage event says, and the app's
+// tabs on a profile deleted there move off it.
+let changeSeq = 0;
+const changed = () => localStorage.setItem("profilesChanged", `${Date.now()}-${++changeSeq}`);
+addEventListener("storage", (event) => {
+  if (event.key !== "profilesChanged") return;
+  void profilesRun(["list"]).then(() => {
+    for (const id of new Set(browserTabsOn(undefined).map(({ tab }) => tab.profile))) if (id && !known(id)) moveTabsOff(id);
+  });
+});
+
 /** Shown at once, then Rust's answer; a refusal says why and reads the list again. */
 function change(local: (now: Places) => Places, args: string[], session?: string): Promise<unknown> {
   land(local(places));
-  return profilesRun(args, session).catch((error: unknown) => {
+  return profilesRun(args, session).then(changed, (error: unknown) => {
     showToast(error instanceof Error ? error.message : String(error), { tone: "error" });
     void profilesRun(["list"]);
   });
 }
 
 let loading: Promise<void> | null = null;
-/** Read once; a delete a crash cut short finishes then. */
+/** Read once; a delete a crash cut short finishes then. Resets on transient startup failure so later mounts recover. */
 export function loadProfiles(): Promise<void> {
-  loading ??= profilesRun(["list"]).then(
-    () => {
-      for (const profile of places.profiles) if (profile.deleting) finishDeleting(profile.id).catch((error: unknown) => console.error("finishing a profile's delete failed", error));
-    },
-    (error: unknown) => console.error("reading the browser's profiles failed", error),
-  );
+  if (!loading) {
+    loading = profilesRun(["list"]).then(
+      () => {
+        for (const profile of places.profiles) if (profile.deleting) finishDeleting(profile.id).catch((error: unknown) => console.error("finishing a profile's delete failed", error));
+      },
+      (error: unknown) => {
+        loading = null;
+        console.error("reading the browser's profiles failed", error);
+      },
+    );
+  }
   return loading;
 }
 
@@ -67,9 +87,9 @@ function live(profiles: BrowserProfile[]): BrowserProfile[] {
 }
 
 export const allProfiles = (): BrowserProfile[] => live(places.profiles);
-export const defaultOf = (): BrowserProfile => allProfiles().find((profile) => profile.id === places.defaultId) ?? allProfiles()[0]!;
+const defaultOf = (): BrowserProfile => allProfiles().find((profile) => profile.id === places.defaultId) ?? allProfiles()[0]!;
 export const known = (id: string | undefined): string | null => (id && allProfiles().some((profile) => profile.id === id) ? id : null);
-export const nameOf = (id: string): string => allProfiles().find((profile) => profile.id === id)?.name ?? id;
+const nameOf = (id: string): string => allProfiles().find((profile) => profile.id === id)?.name ?? id;
 
 export function useProfiles(): BrowserProfile[] {
   useEffect(() => void loadProfiles(), []);
@@ -89,7 +109,7 @@ function sessionProfile(session: string): Promise<string> {
   return found;
 }
 
-/** The profile a session's new tabs open on; the default until Rust has said. */
+/** The profile a session's new tabs open on; optimistic pick if known, else resolved from Rust or default. */
 export function useSessionProfile(session: string): string {
   const at = useSyncExternalStore(subscribe, () => version);
   const [shown, setShown] = useState<{ at: number; session: string; id: string } | null>(null);
@@ -100,7 +120,7 @@ export function useSessionProfile(session: string): string {
       current = false;
     };
   }, [session, at]);
-  return known(shown?.session === session ? shown.id : undefined) ?? defaultOf().id;
+  return known(places.sessions[session]) ?? known(shown?.session === session ? shown.id : undefined) ?? defaultOf().id;
 }
 
 /** The profile tab `id`'s page opens on, from now on its own, and its session's if it had none. */
@@ -112,7 +132,7 @@ export async function pinTab(owner: string, id: string): Promise<string> {
   const profile = String((await run(["browser", owner, "profiles", "resolve", id])).profile);
   // A page that isn't a tab's own, as a mockup's frame, keeps no profile of its own.
   if (tab) setTabProfile(owner, id, profile);
-  if (!places.sessions[owner]) await pickSession(owner, profile);
+  if (!places.sessions[owner]) void pickSession(owner, profile);
   return profile;
 }
 
@@ -121,33 +141,35 @@ const pickSession = (session: string, profile: string) =>
 
 /**
  * Picks `profile` from the toolbar or a key: the tab in front reopens on it and the session's new tabs follow; other
- * tabs stay. A tab an agent drives isn't pulled from under it: a New tab opens instead, and the agent's next tabs
- * follow. A partition can't change on a live page, so the page is made again at its address. `keyboard`: the page
- * had the keyboard, and keeps it.
+ * tabs stay. A partition can't change on a live page, so the page is made again at its address; an agent working the
+ * tab keeps it and hears of the move (agent.ts). `keyboard`: the page had the keyboard, and keeps it.
  */
 export async function switchProfile(owner: string, profile: string, { keyboard = false } = {}): Promise<void> {
-  if (!known(profile)) return;
+  if (!known(profile)) {
+    await profilesRun(["list"]).catch(() => {});
+    if (!known(profile)) return;
+  }
   const { tabs, active } = tabsOf(owner);
   const tab = tabs.find((each) => each.id === active);
+  // Resolve the tab's current profile BEFORE pickSession mutates places.sessions[owner].
+  const current = tab?.kind === "browser" ? (known(tab.profile) ?? (await sessionProfile(owner))) : null;
   void pickSession(owner, profile);
-  if (tab?.kind !== "browser") {
-    if (tab?.kind !== "new") showToast(`New tabs in this session open in ${nameOf(profile)}`);
+  if (tab?.kind !== "browser" || current === null) {
+    if (tab?.kind !== "new") showToast(`New tabs in this chat open in ${nameOf(profile)}`);
     return;
   }
-  const current = known(tab.profile) ?? (await sessionProfile(owner));
   if (current === profile) return;
-  if (tab.driver) {
-    if (!tab.profile) setTabProfile(owner, tab.id, current);
-    openTab(owner, "new");
-    return;
-  }
-  profileChanged({ tabId: tab.id, from: current, to: profile });
+  pickOff(tab.id);
+  profileChanged({ tabId: tab.id, from: current, to: profile, reason: "switched" });
   setTabProfile(owner, tab.id, profile);
+  // Its address now, which the tab may not have followed yet (8192: tabs.rs's URL_MAX).
+  const url = browserPage(tab.id)?.url;
+  if (url && /^https?:/i.test(url) && url.length <= 8192 && url !== tab.target) setTabUrl(owner, tab.id, url);
   reopenPage(tab.id, keyboard);
 }
 
 export function createProfile(name: string, hue: number): Promise<string> {
-  return profilesRun(["create", name.trim(), "--hue", String(hue)]).then((reply) => String(reply.profile));
+  return profilesRun(["create", name.trim(), "--hue", String(hue)]).then((reply) => (changed(), String(reply.profile)));
 }
 
 export const renameProfile = (id: string, name: string) =>
@@ -158,12 +180,15 @@ export const makeDefaultProfile = (id: string) => change((now) => ({ ...now, def
 
 /** Moves a profile to `to` among the live ones, as the list shows them. */
 export function moveProfile(id: string, to: number): void {
-  const at = places.profiles.indexOf(allProfiles()[to]!);
+  const target = allProfiles()[to];
+  if (!target) return;
+  const at = places.profiles.indexOf(target);
+  if (at < 0) return;
   change((now) => {
     const moved = now.profiles.find((each) => each.id === id);
     if (!moved) return now;
     const rest = now.profiles.filter((each) => each !== moved);
-    rest.splice(at, 0, moved);
+    rest.splice(Math.min(at, rest.length), 0, moved);
     return { ...now, profiles: rest };
   }, ["move", id, String(at)]);
 }
@@ -172,7 +197,8 @@ export function moveProfile(id: string, to: number): void {
 export const sessionsOn = (id: string, picks: Record<string, string>, sessions: ReadonlySet<string>): number =>
   Object.entries(picks).filter(([session, profile]) => profile === id && sessions.has(session)).length;
 
-const browserTabsOn = (id: string) => allTabs().filter(({ tab }) => tab.kind === "browser" && tab.profile === id);
+/** The browser tabs on `id`, or on any profile. */
+const browserTabsOn = (id: string | undefined) => allTabs().filter(({ tab }) => tab.kind === "browser" && (id === undefined || tab.profile === id));
 /** The open tabs on `id`. */
 export const tabsOn = (id: string): number => browserTabsOn(id).length;
 
@@ -185,7 +211,7 @@ export function reloadProfileTabs(id: string): void {
 export const canDelete = (id: string): boolean => allProfiles().length > 1 && id !== places.defaultId;
 
 /** A tab an agent may be working was moved to another profile. Said once per tab, before its page goes. */
-export type ProfileChange = { tabId: string; from: string; to: string };
+type ProfileChange = { tabId: string; from: string; to: string; reason: "switched" | "deleted" };
 const profileChangeListeners = new Set<(change: ProfileChange) => void>();
 
 /** For the agent's side of the browser: its refs and page state don't survive the move. */
@@ -194,7 +220,10 @@ export function onProfileChanged(listener: (change: ProfileChange) => void): () 
   return () => profileChangeListeners.delete(listener);
 }
 
-export function profileChanged(change: ProfileChange): void {
+function profileChanged(change: ProfileChange): void {
+  // DevTools closes while its page is still here: the page's own word of it comes too late. A pause stays until Continue.
+  if (devOf(change.tabId).devtools) flushSync(() => changeDev(change.tabId, { devtools: false }));
+  devToolsChanged(change.tabId, false);
   for (const listener of profileChangeListeners) listener(change);
 }
 
@@ -212,13 +241,19 @@ async function finishDeleting(id: string): Promise<void> {
 export async function deleteProfile(id: string): Promise<void> {
   if (!canDelete(id)) return;
   await profilesRun(["delete-mark", id]);
+  changed();
+  moveTabsOff(id);
+  await finishDeleting(id);
+  changed();
+}
+
+function moveTabsOff(id: string): void {
   const to = defaultOf().id;
   for (const { owner, tab } of browserTabsOn(id)) {
-    profileChanged({ tabId: tab.id, from: id, to });
+    profileChanged({ tabId: tab.id, from: id, to, reason: "deleted" });
     setTabProfile(owner, tab.id, to);
     closeBrowserPage(tab.id);
   }
-  await finishDeleting(id);
 }
 
 /** What a profile holds, by its session's own store. */

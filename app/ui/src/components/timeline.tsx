@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cx } from "./cx";
 
 /** One event: when it happened ("14:32"), what, a line of detail, and anything more under it. */
-export type TimelineEvent = {
+type TimelineEvent = {
   id: string;
   /** "now" is the event still going on; it reads stronger. */
   when: "past" | "now";

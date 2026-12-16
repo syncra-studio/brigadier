@@ -47,9 +47,9 @@ export async function fetchIcon(session: Session, href: string): Promise<string 
 }
 
 export function installGuestFavicon(): void {
-  handleFromApp("brigadier:guest-favicon", async (_event, id: number, href: string) => {
+  handleFromApp("brigadier:guest-favicon", async (event, id: number, href: string) => {
     const guest = webContents.fromId(id);
-    if (!guest || guest.getType() !== "webview") return null;
+    if (!guest || guest.isDestroyed() || guest.getType() !== "webview" || guest.hostWebContents !== event.sender) return null;
     return fetchIcon(guest.session, href).catch(() => null);
   });
 }

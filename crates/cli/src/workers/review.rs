@@ -38,7 +38,7 @@ pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
 pub(crate) use line::live as live_line;
 pub(crate) use plan::{plan_gone, plan_held};
-pub(crate) use task::{at, elsewhere, plan};
+pub(crate) use task::{elsewhere, plan};
 
 use super::{Link, git, link, records, refuse, result, write_json};
 use crate::{owner, routing};
@@ -443,14 +443,22 @@ pub(crate) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
     stale::release_stop(data, top, wid, ended);
 }
 
+/// The job turn a review held, when `turn` is its fix turn and the review is done.
+pub(super) fn held<'a>(l: &'a Link, turn: &str) -> Option<&'a str> {
+    let r = &l.review;
+    (r["turn"].as_str()).filter(|_| r["fix"] == turn && r["state"] == "done")
+}
+
 /// What a reviewed worker's result says of its review, onto `text`: its one status line, the full
 /// findings left in the review's record. After a fix turn, the last message its result carries is
-/// the one of the turn its review held, not the fix turn's triage: given back.
+/// the one of the turn its review held, which no result carried yet, then the fix turn's own; a
+/// result written since that job ended said newer words, so the job's are left out.
 pub(super) fn said(
     data: &Path,
     l: &Link,
     wid: &str,
     turn: &str,
+    f: &Fold,
     text: &mut String,
 ) -> Option<String> {
     let r = &l.review;
@@ -461,8 +469,13 @@ pub(super) fn said(
         *text += &format!("{e}.\n");
     }
     *text += &format!("{line}.\n");
-    let held = r["turn"]
-        .as_str()
-        .filter(|_| r["fix"] == turn && r["state"] == "done");
-    held.and_then(|t| last_of_turn(data, wid, t))
+    let job = held(l, turn)?;
+    let end = f.end(job).map_or(0, |e| e.at);
+    let stale = (result::all(data, &l.parent).iter())
+        .any(|(_, x)| x.wid == wid && x.turn != job && x.turn != turn && x.at > end);
+    let job = last_of_turn(data, wid, job).filter(|_| !stale);
+    match (job, last_of_turn(data, wid, turn)) {
+        (Some(job), Some(fix)) => Some(format!("{job}\n\nAfter its review's fix turn:\n{fix}")),
+        (job, fix) => job.or(fix),
+    }
 }

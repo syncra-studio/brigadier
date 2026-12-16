@@ -3,10 +3,11 @@ import { type ComponentProps, type HTMLAttributes, type ReactElement, type React
 import { Bolt, Terminal } from "../../icons";
 import { cx } from "../cx";
 import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import type { PickerUsage } from "../../accounts/usage-menu";
 import { ModelColumns } from "./model-columns";
 import { named, useClosesOnTyping } from "./model-keys";
 
-import type { Model, ModelChoice, ModelGroup } from "../../../../shared/session/model";
+import type { ModelChoice, ModelGroup } from "../../../../shared/session/model";
 export type { Model, ModelChoice, ModelGroup } from "../../../../shared/session/model";
 
 import { effortLabel, MODEL_WORDS } from "../../../../shared/session/composer";
@@ -20,8 +21,8 @@ export function ProviderMark({ mark, className }: { mark: string | null; classNa
   return <span aria-hidden className={cx("inline-grid shrink-0 place-items-center", className)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-/** What the pill and a select show: mark, model, ⚡ while on Fast, effort (muted) [D84, D89]. */
-export function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md" }: { groups: ModelGroup[]; value: ModelChoice; efforts?: boolean; mark?: string }) {
+/** What a select shows: mark, model, ⚡ while on Fast, effort (muted) [D84, D89]; the composer's pill, mark and model. */
+function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md" }: { groups: ModelGroup[]; value: ModelChoice; efforts?: boolean; mark?: string }) {
   const group = groups.find((entry) => entry.provider === value.provider);
   const model = group?.models.find((entry) => entry.id === value.model);
   const word = !efforts ? null : value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
@@ -29,17 +30,10 @@ export function ModelLabel({ groups, value, efforts = true, mark = "size-icon-md
     <span className="flex min-w-0 items-center gap-1">
       <ProviderMark mark={group?.mark ?? null} className={mark} />
       <span className="truncate text-foreground">{value.model ? named(groups, value.provider, value.model) : "Choose model"}</span>
-      {value.fast === true && model?.fast && <Bolt aria-hidden className="size-icon-xs shrink-0 text-glyph-5" />}
+      {efforts && value.fast === true && model?.fast && <Bolt aria-hidden className="size-icon-xs shrink-0 text-glyph-5" />}
       {word && <span className="shrink-0 text-muted-foreground">{word}</span>}
     </span>
   );
-}
-
-/** Its words for a screen reader: "Model: GPT-5.5, Fast, High". */
-export function modelWords(groups: ModelGroup[], value: ModelChoice): string {
-  const model = groups.find((entry) => entry.provider === value.provider)?.models.find((entry) => entry.id === value.model);
-  const word = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
-  return `Model: ${named(groups, value.provider, value.model)}${value.fast === true && model?.fast ? ", Fast" : ""}${word ? `, ${word}` : ""}`;
 }
 
 export type PickerProps = {
@@ -50,10 +44,14 @@ export type PickerProps = {
   onSetUp?: (provider: string) => void;
   /** False before a session exists: another agent is then just a pick, with nothing to hand off. */
   asksSwitch?: boolean;
-  /** False for a setting that takes no effort level or speed: no effort column and no Fast. */
+  /** False for a setting that takes no effort level or speed: no effort and no Fast. */
   efforts?: boolean;
+  /** The effort menu stands beside the trigger (the composer's), so neither the menu nor its trigger shows it. */
+  apart?: boolean;
   providerNames?: boolean;
   accountPicker?: (group: ModelGroup, container: RefObject<HTMLDivElement | null>) => ReactNode;
+  /** An agent's account and usage, for the foot row that switches it; without it, `accountPicker`'s row, if any. */
+  usageFor?: (provider: string) => PickerUsage | undefined;
   /** The account a chat runs on, as its CLI reports it, named in the header over its agent's models, never on the pill [D127, D129]. */
   login?: { provider: string; name: string };
 };
@@ -96,20 +94,20 @@ export function ModelPicker({
     onClose?.(cancelled);
   };
   useClosesOnTyping(open, close);
-  const { groups, value, efforts, onSetUp } = columns;
+  const { groups, value, efforts = true, apart, onSetUp } = columns;
   return (
     <Popover
       open={open}
       onOpenChange={(next, details) => {
-        // The Switch confirm takes the focus without closing it.
-        if (details.reason === "focus-out") return;
+        // The Switch confirm takes the focus without closing it. Cancelled, or the popover takes it as shut and misses the next click outside.
+        if (details.reason === "focus-out") return details.cancel();
         if (next) setOpen(true);
         else close(details.reason === "escape-key");
       }}
     >
       {trigger && (
         <PopoverTrigger disabled={disabled} render={trigger}>
-          <ModelLabel groups={groups} value={value} efforts={efforts} mark="size-icon-sm" />
+          <ModelLabel groups={groups} value={value} efforts={efforts && !apart} mark="size-icon-sm" />
         </PopoverTrigger>
       )}
       <PopoverContent

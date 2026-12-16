@@ -14,12 +14,15 @@ use std::time::{Duration, Instant};
 pub(super) fn retuned(
     spec: &Spec,
     call: Call,
-    mut base: Value,
+    base: &mut Value,
     child: Running,
     bytes: String,
     ids: &[String],
-) -> Result<Value, Value> {
-    let took = confirm(spec, call, &base, child, bytes, ids);
+) -> Result<(), Value> {
+    let took = confirm(spec, call, base, child, bytes, ids);
+    if took.as_ref().is_err_and(|r| r["error"] == "no_child") {
+        return Err(took.unwrap_err());
+    }
     if let Ok(Some(level)) = &took {
         base["setup"]["level"] = level.as_str().into();
     }
@@ -30,7 +33,7 @@ pub(super) fn retuned(
     noted.map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
     // The confirming moved the log: the message goes only if nothing else did.
     base["if_len"] = idle(spec, call, true)?.0.into();
-    Ok(base)
+    Ok(())
 }
 
 /// Hands a setup to the idle child on its own, then waits for its reply to each request: the turn
@@ -60,6 +63,9 @@ fn confirm(
         req["spawn"] = spawn.into();
     }
     let reply = call(req).map_err(|e| refused(e.to_string()))?;
+    if reply["error"] == "no_child" {
+        return Err(reply);
+    }
     if reply["result"] != "delivered" {
         return Err(refused(format!("the new setup wasn't delivered: {reply}")));
     }
@@ -96,7 +102,7 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
             .is_some_and(|caps| caps.iter().any(|c| c == "switch"))
     {
         return Err(
-            json!({"ok": false, "result": "refused", "error": "old_host", "message": "This session's host is on an older build. It moves to the new one once nothing runs."}),
+            json!({"ok": false, "result": "refused", "error": "old_host", "message": "This chat's host is on an older build. It moves to the new one once nothing runs."}),
         );
     }
     let len = ping["len"].as_u64().ok_or(changed.clone())?;
@@ -132,26 +138,37 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     }
     let given = |k: &str| g[k].as_str().map(String::from);
     // Under Settings › Routing's rules; a model they bar waits for the turn start that refuses it.
-    // A model or effort picked while it runs waits for the next turn [session-design-research D103].
-    let next = Spec {
-        level: want.map(String::from),
-        model: given("model"),
-        effort: given("effort"),
-        ..as_run(spec, f, backend, None)
+    let at = |effort: Option<String>| {
+        let next = Spec {
+            level: want.map(String::from),
+            model: given("model"),
+            effort,
+            ..as_run(spec, f, backend, None)
+        };
+        let next = next.ruled(backend).ok()?;
+        let last = Spec {
+            level: given("level"),
+            model: given("model"),
+            effort: given("effort"),
+            ..next.clone()
+        };
+        if (&last.level, &last.model, &last.effort) == (&next.level, &next.model, &next.effort) {
+            return None;
+        }
+        match a.retune(&last, &next) {
+            Retune::Confirm(Delivery::Stdin(bytes), ids) => Some((last, next, bytes, ids)),
+            _ => None,
+        }
     };
-    let Ok(next) = next.ruled(backend) else {
-        return Ok(());
+    // A model picked while it runs waits for the next turn, its effort with it
+    // [session-design-research D103].
+    let same = f.models.get(backend).map(String::as_str) == given("model").as_deref();
+    let effort = match same {
+        true => f.efforts.get(backend).cloned(),
+        false => given("effort"),
     };
-    let last = Spec {
-        level: given("level"),
-        model: given("model"),
-        effort: given("effort"),
-        ..next.clone()
-    };
-    if (&last.level, &last.model, &last.effort) == (&next.level, &next.model, &next.effort) {
-        return Ok(());
-    }
-    let Retune::Confirm(Delivery::Stdin(bytes), ids) = a.retune(&last, &next) else {
+    // An effort it takes only with a restart waits too; a new level still goes now.
+    let Some((last, next, bytes, ids)) = at(effort).or_else(|| at(given("effort"))) else {
         return Ok(());
     };
     let base = json!({"cid": cid, "origin": "user", "backend": backend});
@@ -178,6 +195,17 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let note = json!({"op": "note", "data": {"event": "retuned", "setup": setup}});
     call(note).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
     Ok(())
+}
+
+/// Whether another agent, login or model is picked for the next turn: what the running one never
+/// read goes there, never on as this one's. Read in an agent's helper, from its session's folder.
+pub(crate) fn switching(dir: &std::path::Path) -> bool {
+    let Ok(f) = crate::fold(dir, true).map(|f| f.fold) else {
+        return false;
+    };
+    let given = f.given.as_ref().map(|g| &g["model"]);
+    let model = f.models.get(&f.backend).zip(given);
+    f.picked.is_some() || model.is_some_and(|(m, g)| *g != m.as_str())
 }
 
 /// Marks a launch's setup: held to Ask by its project [D166], and a worker's lead's level now,

@@ -1,12 +1,15 @@
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type ComponentType, type ReactNode, useId } from "react";
 
-import { ChevronDown } from "../icons";
+import { ChevronDown, type IconProps } from "../icons";
 import { cx } from "./cx";
 
 /*
  * The parts a sidebar panel is built from, whatever it shows: its header, sections whose title folds
  * their list away, and lists of rows.
  */
+
+/** A row's hover: the translucent fill at the row radius, kept while its `group/row` is hovered or its menu open. */
+export const ROW_FILL = "rounded-row hover:bg-fill group-hover/row:bg-fill group-has-data-popup-open/row:bg-fill focus-visible:focus-ring";
 
 /**
  * A navigation row (30 tall, r10): icon, label, then anything at its end. Hovered or current
@@ -17,9 +20,11 @@ export function NavRow({ className, ...props }: ComponentProps<"button">) {
   return (
     <button
       type="button"
+      data-nav-row
       className={cx(
-        "relative flex min-h-nav-row w-full min-w-0 cursor-pointer items-center gap-2 rounded-row ps-2 pe-1.5 text-start text-sm text-foreground",
-        "hover:bg-fill group-hover/row:bg-fill group-has-data-popup-open/row:bg-fill focus-visible:focus-ring page-current:bg-selection page-current:text-primary data-active:bg-selection data-active:text-primary svg:shrink-0 svg:size-icon-md",
+        "relative flex min-h-nav-row w-full min-w-0 cursor-pointer items-center gap-2 ps-2 pe-1.5 text-start text-sm text-foreground",
+        ROW_FILL,
+        "page-current:bg-selection page-current:text-primary data-active:bg-selection data-active:text-primary svg:shrink-0 svg:size-icon-md",
         className,
       )}
       {...props}
@@ -27,14 +32,12 @@ export function NavRow({ className, ...props }: ComponentProps<"button">) {
   );
 }
 
-/** The panel's header: a mark at its start if any, its title, and icon buttons at the end, one row for every page's sidebar [D226 D227]. Without a mark the title lines up with the section titles below. */
-export function NavHeader({ start, title, actions }: { start?: ReactNode; title: ReactNode; actions?: ReactNode }) {
+/** A nav row's mark: its glyph on a small square of its own colour, as Settings' pages. */
+export function NavBadge({ icon: Icon, tone, className }: { icon: ComponentType<IconProps>; tone: string; className?: string }) {
   return (
-    <div className={cx("flex h-tab-bar shrink-0 items-center gap-1 pe-3", start ? "ps-2.5" : "ps-4")}>
-      {start}
-      <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">{title}</h1>
-      {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
-    </div>
+    <span aria-hidden className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", tone, className)}>
+      <Icon className="size-3.5" />
+    </span>
   );
 }
 
@@ -118,7 +121,7 @@ export function NavSection({
 }
 
 /** Content that folds away to nothing and opens again: height and opacity ease over 300ms. */
-export function NavFold({ open, scroll = false, children }: { open: boolean; scroll?: boolean; children: ReactNode }) {
+function NavFold({ open, scroll = false, children }: { open: boolean; scroll?: boolean; children: ReactNode }) {
   return (
     <div inert={!open} className={cx("fold-motion", scroll && "min-h-0")}>
       <div className={cx("min-h-0", scroll ? "overflow-y-auto" : "overflow-hidden")}>{children}</div>

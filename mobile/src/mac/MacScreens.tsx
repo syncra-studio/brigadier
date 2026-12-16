@@ -2,29 +2,30 @@ import { createDrawerNavigator } from "@react-navigation/drawer";
 import { createNavigationContainerRef, DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { Text, useWindowDimensions, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
-import { Archive, SidebarError } from "../../../app/ui/src/icons";
-import { Spin } from "../compose/motion";
-import { Sessions, showing } from "../lists/Sessions";
-import { ProjectBadge } from "../lists/rows";
+import { Archive, ChevronDown } from "../../../app/ui/src/icons";
+import { activeSpace, INBOX_SPACE, useInboxLook } from "../lists/ground";
+import { ActionToasts, SpaceMark } from "../lists/SpaceMark";
+import { spaceSheetAsk } from "../lists/spaces";
+import { Sessions } from "../lists/Sessions";
+import { ProjectBadge, SidebarMark } from "../lists/rows";
 import { useNames } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
 import { Feedback, recordFeedbackScreen } from "../feedback/Feedback";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { sheet } from "../sheets/open";
 import { Start } from "../start/Start";
-import { StateDot } from "../StateDot";
-import { color, radius, space, text, touch } from "../theme";
+import { color, space, touch } from "../theme";
 import { Thread } from "../thread/Thread";
 import { type At as SettingsAt, Settings } from "../settings/Settings";
-import { Glass } from "../Glass";
+import { Glass, glass } from "../Glass";
 import { haptic } from "../haptics";
 import { barIcon } from "../desk";
 import { focus, macNow } from "../link";
-import { closeThread, computers, lists, openThread, thread } from "./mac";
+import { closeThread, computers, openThread, showing, thread, threadMacNow } from "./mac";
 import { hasCached } from "../cache";
 import { onSessionOpen, type PushTarget } from "../push";
 import { PrInbox } from "../prs/Inbox";
@@ -40,7 +41,7 @@ const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
 const navRef = createNavigationContainerRef<Screens>();
 
-const screenNames: Record<keyof Screens, string> = { sessions: "Sessions", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
+const screenNames: Record<keyof Screens, string> = { sessions: "Chats", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
@@ -59,14 +60,14 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   const pendingTarget = useRef<PushTarget | null>(null);
   const openTarget = useCallback((target: PushTarget) => {
     const all = computers.get();
-    const matchedMac = target.mac && paired.macs.some((m) => m.pk === target.mac) ? target.mac : undefined;
+    const matchedMac = target.mac ? paired.macs.find((m) => m.pk === target.mac || m.id === target.mac)?.pk : undefined;
     const owner = matchedMac
       ?? Object.entries(all).find(([, l]) => l.rows.some((r) => r.id === target.session))?.[0]
       ?? paired.macs.find((m) => hasCached(m.pk, `thread:${target.session}`))?.pk
-      ?? macNow()
-      ?? paired.macs[0]?.pk;
+      ?? (macNow() || paired.macs[0]?.pk);
     if (!owner) return;
     const row = all[owner]?.rows.find((r) => r.id === target.session);
+    sheet.set(null);
     openThread(target.session, owner);
     navRef.navigate("thread", { id: target.session, title: target.title ?? row?.title ?? "", mac: owner });
   }, [paired.macs]);
@@ -96,12 +97,12 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
     // Slides in beside the page, pushing it right, undimmed, as the hand-made one did [D30 D60].
     <Side.Navigator
       drawerContent={(props) => <Drawer {...props} paired={paired} onConnect={onConnect} onForget={onForget} onAdd={onAdd} />}
-      screenOptions={{ headerShown: false, drawerType: "slide", overlayColor: "transparent", drawerStyle: { width: drawerWidth(width), backgroundColor: color.card }, sceneStyle: { backgroundColor: color.card } }}
+      screenOptions={{ headerShown: false, drawerType: "slide", overlayColor: "transparent", drawerStyle: { width: drawerWidth(width), backgroundColor: color.ground }, sceneStyle: { backgroundColor: color.ground } }}
     >
       <Side.Screen name="page">
         {() => (
     <Pushed>
-      <Home.Navigator screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
+      <Home.Navigator screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal", contentStyle: { backgroundColor: color.ground } }}>
         <Home.Screen
           name="sessions"
           options={({ navigation }) => ({
@@ -109,6 +110,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             // Which computers the list shows, centred; the bar glass on iOS 26 (transparent, the list scrolling under it).
             headerTitle: () => <ListTitle named={named} />,
             headerTransparent: true,
+            scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
             // The desktop's Sidebar button opens and shuts the drawer (which computers the list shows, and each one's
             // connection) [D134]; the list sets the bar's right (View and Settings).
             unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Sidebar"), onPress: () => (haptic.soft(), navigation.dispatch(DrawerActions.toggleDrawer())) }],
@@ -143,14 +145,16 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
           )}
         </Stack.Screen>
         <Stack.Screen name="thread" initialParams={open === "thread" ? { id: "s1", title: "Fix the failing login test" } : undefined} options={({ route, navigation }) => ({
-            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, no band; the edge effects
-            // go once the rows are there (thread/Thread.tsx) [D52 D66 D77 D91].
+            // Slide the chat without the Liquid Glass navigation transition that blurs its messages.
+            animation: glass ? "simple_push" : "default",
+            // Edgeless, as Settings: the rows scroll on under the floating pills and off the top, no band [D52 D66 D77 D91].
             headerTransparent: true,
+            scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
             title: route.params?.title ?? "",
-            headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }}>
+            headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} mac={route.params.mac} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }}>
           {(props) => <Thread {...props} paired={paired} onConnect={onConnect} />}
         </Stack.Screen>
-        <Stack.Screen name="start" options={{ title: "New chat", headerTransparent: true }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
+        <Stack.Screen name="start" options={{ title: "New chat", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
           {({ navigation, route }) => (
             <Start
               // Another project is another draft: the page is made again for it.
@@ -162,15 +166,16 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
               onConnect={onConnect}
               onProject={(picked) => navigation.setParams({ project: picked?.id, folder: undefined, name: picked?.name ?? "" })}
               onStarted={(id, title) => {
-                openThread(id);
-                navigation.replace("thread", { id, title });
+                const owner = macNow();
+                openThread(id, owner);
+                navigation.replace("thread", { id, title, mac: owner });
               }}
             />
           )}
         </Stack.Screen>
         {/* Edgeless: no band in the bar, the page's name its title beside the floating back [D52 D62]; its edge effects go
             with the title (settings/Settings.tsx), once the page's rows are there to take them [D87]. */}
-        <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true }}>
+        <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" }, contentStyle: { backgroundColor: color.ground } }}>
           {({ navigation, route }) => <Settings computers={names} at={route.params?.at} mac={route.params?.mac} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
         </Stack.Screen>
         <Stack.Screen name="prs" options={{ title: "Pull requests", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }}>
@@ -178,6 +183,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
+    <ActionToasts />
     <Feedback />
     </GestureHandlerRootView>
   );
@@ -192,11 +198,45 @@ const BAR_SCALE = 1.2;
 
 function ListTitle({ named }: { named: string }) {
   const { width } = useWindowDimensions();
+  const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
+  const picked = useSyncExternalStore(computers.subscribe, () => {
+    if (spaceKey === INBOX_SPACE) return null;
+    const at = spaceKey.indexOf(":");
+    if (at <= 0) return null;
+    const [mk, sid] = [spaceKey.slice(0, at), spaceKey.slice(at + 1)];
+    const list = computers.get()[mk]?.spaces ?? [];
+    return list.find((s) => s.id === sid) ?? null;
+  });
+  const computerCount = useSyncExternalStore(computers.subscribe, () => Object.keys(computers.get()).length);
+  const resolved = spaceKey === INBOX_SPACE
+    ? null
+    : (() => {
+        const at = spaceKey.indexOf(":");
+        if (at <= 0) return null;
+        const [mk, sid] = [spaceKey.slice(0, at), spaceKey.slice(at + 1)];
+        const base = picked ?? (sid === "main" ? { id: "main", name: "Default", colour: 4, intensity: 100 } : null);
+        return base ? { ...base, mac: mk } : null;
+      })();
+  const inbox = useInboxLook();
+  const label = (resolved ?? inbox).name;
+  const showComputer = computerCount > 1 && named && named !== label;
+  // Keep a single stable <Pressable><Glass> tree so switching Inbox <-> Space never unmounts or rebuilds iOS Liquid Glass.
   return (
-    // As the thread's: a glass capsule between the bar's round buttons, its words on one line [D76].
-    <Glass style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, justifyContent: "center" }}>
-      <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>{named}</Text>
-    </Glass>
+    <Pressable
+      accessibilityRole={resolved ? "button" : "header"}
+      accessibilityLabel={resolved ? `${resolved.name} space options` : label}
+      disabled={!resolved}
+      onPress={() => resolved && (haptic.soft(), spaceSheetAsk.set({ mode: "menu", space: resolved }))}
+      style={({ pressed }) => pressed && resolved && { opacity: 0.8 }}
+    >
+      <Glass interactive style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", alignItems: "center", gap: space(2) }}>
+        <SpaceMark space={resolved ?? inbox} size={18} filled bare={15} />
+        <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
+          {showComputer ? `${label} · ${named}` : label}
+        </Text>
+        {resolved ? <ChevronDown width={12} height={12} color={color.mutedForeground} /> : null}
+      </Glass>
+    </Pressable>
   );
 }
 
@@ -205,30 +245,27 @@ function ListTitle({ named }: { named: string }) {
  * bubble, the amber ring when it failed or Archive's box; its title, white; then its "…" just after it, the spinner in
  * its square while it works [D196 D200 D287]. iOS centres it, with the back button at the start.
  */
-function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
-  const { rows, projects } = useSyncExternalStore(lists.subscribe, lists.get);
-  useThreadMenu(id, setOptions);
+function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
+  const pk = mac ?? macNow();
+  const row = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.rows.find((each) => each.id === id));
+  const projectId = row?.project;
+  const project = useSyncExternalStore(computers.subscribe, () => (projectId ? computers.get()[pk]?.projects.find((each) => each.id === projectId) : undefined));
+  useThreadMenu(id, pk, setOptions);
   const { width } = useWindowDimensions();
-  const row = rows.find((each) => each.id === id);
   const archived = Boolean(row?.archived);
-  // A start Rust hasn't titled yet shows no name for the moment until its title lands [D102].
-  const named = (row ? row.title : title) || (row?.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
+  // Keep the optimistic title while Rust is still creating/auto-titling the session so the header never flickers to "Chat".
+  const named = row?.title || title || (row?.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
   const words = row ? statusWords(row) : null;
   const working = row?.mark === "working" && !archived;
-  const icon = archived ? (
-    <Archive className="size-icon-md" />
-  ) : row?.mark === "amber" ? (
-    <View style={{ transform: [{ rotate: "180deg" }] }}><SidebarError className="size-icon-md text-warning" /></View>
-  ) : (
-    <ProjectBadge project={projects.find((each) => each.id === row?.project)} />
-  );
+  const icon = archived ? <Archive className="size-icon-md" /> : <ProjectBadge project={project} />;
   return (
-    // A glass capsule between the bar's round buttons: its project's badge (archived or stuck, that instead) and the title on one line [D76].
+    // A glass capsule between the bar's round buttons: its project's badge (or Archive), title, and trailing status mark (matching desktop chat-tab.tsx).
     <Glass style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
       {icon}
       <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
         {named}
       </Text>
+      {!archived && row ? <SidebarMark row={row} label={words ?? ""} /> : null}
     </Glass>
   );
 }
@@ -237,10 +274,10 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
  * The thread's workspace button: Stack opens the Tabs sheet (tabs, quick tools, session sheets, Find in chat, Send feedback and
  * lost-rewind retries), keeping the open-tab count on its accessibility label.
  */
-function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
+function useThreadMenu(id: string, mac: string, setOptions: (options: NativeStackNavigationOptions) => void) {
   const tabCount = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
-    return open?.id === id ? (open.session?.tabs?.open.length ?? 0) : 0;
+    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : 0;
   });
   useLayoutEffect(() => {
     setOptions({

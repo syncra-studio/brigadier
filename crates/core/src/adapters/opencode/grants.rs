@@ -68,7 +68,7 @@ pub(super) fn skipping(server: &Server, state: &Shared) -> Option<String> {
         })
         .collect();
     (!named.is_empty()).then(|| format!(
-        "OpenCode has rules saved for this project that let it act without asking: {}. This session runs under Ask, so Brigadier doesn't start a turn while they're there. Remove them in OpenCode (opencode api permission.saved.remove --param id=<id>) to go on.",
+        "OpenCode has rules saved for this project that let it act without asking: {}. This chat runs under Ask, so Brigadier doesn't start a turn while they're there. Remove them in OpenCode (opencode api permission.saved.remove --param id=<id>) to go on.",
         named.join(", ")
     ))
 }

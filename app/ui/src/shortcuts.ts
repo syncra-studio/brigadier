@@ -3,10 +3,11 @@ import catalog from "./shortcuts.json";
 /*
  * Every keyboard shortcut, in one list (shortcuts.json) that Settings › Keyboard shortcuts shows, the handlers match
  * with `matches` and main's menu takes its accelerators from, so none can drift [D2013]. Keys are Electron
- * accelerators ("CmdOrCtrl+Shift+E"), with a range of digits as "1–9" and two presses as "Esc Esc".
+ * accelerators ("CmdOrCtrl+Shift+E"), with a range of digits as "1–9" and two presses as "Esc Esc"; `other` is the keys
+ * off macOS, where they differ.
  */
 
-export type Shortcut = { id: string; keys: readonly string[]; name: string; line: string; where?: string };
+export type Shortcut = { id: string; keys: readonly string[]; other?: readonly string[]; name: string; line: string; where?: string };
 
 export const SHORTCUTS: readonly Shortcut[] = catalog;
 
@@ -31,7 +32,7 @@ function parse(accelerator: string): Stroke {
 }
 
 // Each shortcut's chips, written for this platform once.
-const WRITTEN = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut.keys.map((chip) => chip.split(" ").map((press) => write(parse(press))).join(" "))]));
+const WRITTEN = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, ((!MAC && shortcut.other) || shortcut.keys).map((chip) => chip.split(" ").map((press) => write(parse(press))).join(" "))]));
 
 /** One accelerator ("CmdOrCtrl+B") as this platform writes it: "⌘B" on macOS, "Ctrl+B" elsewhere. */
 export const pressOf = (accelerator: string): string => write(parse(accelerator));
@@ -99,6 +100,16 @@ export function matches(event: KeyboardEvent, id: string): boolean {
   if (recording || held || event.isComposing) return false;
   const press = strokeOf(event);
   return press !== null && firesOn(id, press);
+}
+
+/** Presses the shortcut `id` in the app, by its first key here: what ⌘K's commands and a web page's keys run. */
+export function pressShortcut(id: string): void {
+  const shortcut = SHORTCUTS.find((each) => each.id === id);
+  if (!shortcut) return;
+  const { ctrl, alt, shift, cmd, key } = parse(((!MAC && shortcut.other) || shortcut.keys)[0]!);
+  const code = /^[A-Z]$/.test(key) ? `Key${key}` : (Object.keys(CODES).find((each) => CODES[each] === key) ?? key);
+  // On the body, so the field or terminal with the keyboard doesn't take it as typed.
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code, key, metaKey: MAC && cmd, ctrlKey: ctrl || (!MAC && cmd), altKey: alt, shiftKey: shift }));
 }
 
 /**

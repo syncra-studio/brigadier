@@ -1,40 +1,82 @@
-// A trackpad scroll's start, lift and end, for swiping Back and Forward in the app and on a tab's page [D3110].
-// Electron's input-event gives the scroll's start and end (the end after any momentum); the panel addon's monitor
-// (crates/panel) tells whether it is a trackpad's and when the fingers lift. Without the addon (other systems, or its
-// first moments) every scroll counts as a trackpad's and ends at its end.
-import type { WebContents } from "electron";
+// Native macOS scroll-wheel stream from crates/panel (src/scroll.m): each NSEventMaskScrollWheel's phase,
+// momentumPhase, scrollingDeltaX/Y, hasPreciseScrollingDeltas, timestamp, and contentView coordinates arrive
+// straight via a JS callback (no polling) and forward to the matching BrowserWindow's renderer. Also drives
+// watchScrolls' lift callbacks for Back/Forward and guest page swipes [D3110] with no 16 ms poll.
+import type { BrowserWindow, WebContents } from "electron";
 
-export type ScrollAddon = { trackpadScroll?: () => boolean; scrollLifts?: () => number };
+export type ScrollWheelSample = {
+  phase: number;
+  momentumPhase: number;
+  dx: number;
+  dy: number;
+  precise: boolean;
+  timestamp: number;
+  x: number;
+  y: number;
+};
+
+export type ScrollAddon = {
+  windowNumber?: (handle: Buffer) => number;
+  onScrollWheel?: (
+    cb: (
+      phase: number,
+      momentumPhase: number,
+      dx: number,
+      dy: number,
+      precise: boolean,
+      timestamp: number,
+      x: number,
+      y: number,
+      windowNumber: number,
+    ) => void,
+  ) => void;
+};
+
 let addon: ScrollAddon = {};
-export const useScrollAddon = (loaded: ScrollAddon) => void (addon = loaded);
+let wired = false;
+const windows = new Set<BrowserWindow>();
+const fingerListeners = new Set<{ begin(): void; lift(): void }>();
+let fingers = false;
 
-const LIFT_POLL_MS = 16;
-
-/** `begin` as a scroll starts, `lift` as its fingers lift (before any momentum), `end` as it ends, lifted or not. */
-export function watchScrolls(contents: WebContents, on: { begin(trackpad: boolean): void; lift(): void; end(lifted: boolean): void }): void {
-  let polling: NodeJS.Timeout | undefined;
-  let before: number | undefined;
-  let lifted = false;
-  // Asked on the poll and on each input event, which runs before Chromium passes the event on: momentum's first
-  // wheel comes after the lift's news, so it never counts towards the swipe.
-  const liftedYet = () => {
-    if (lifted || before === undefined || addon.scrollLifts?.() === before) return;
-    clearInterval(polling);
-    lifted = true;
-    on.lift();
-  };
-  contents.on("input-event", (_event, input) => {
-    if (input.type === "gestureScrollBegin") {
-      clearInterval(polling);
-      lifted = false;
-      on.begin(addon.trackpadScroll?.() ?? true);
-      before = addon.scrollLifts?.();
-      if (before !== undefined) polling = setInterval(liftedYet, LIFT_POLL_MS);
-    } else if (input.type === "gestureScrollEnd") {
-      clearInterval(polling);
-      before = undefined;
-      on.end(lifted);
-    } else if (before !== undefined && !lifted && input.type !== "mouseMove") liftedYet();
+export function useScrollAddon(loaded: ScrollAddon): void {
+  addon = loaded;
+  if (wired || !addon.onScrollWheel) return;
+  wired = true;
+  addon.onScrollWheel((phase, momentumPhase, dx, dy, precise, timestamp, x, y, windowNumber) => {
+    // With no momentum, NSEventPhaseBegan (1): fingers scroll on the trackpad; Ended (8) or Cancelled (16): they lifted.
+    if (momentumPhase === 0 && (phase & (1 | 8 | 16)) !== 0) {
+      fingers = (phase & 1) !== 0;
+      for (const on of fingerListeners) fingers ? on.begin() : on.lift();
+    }
+    if (windowNumber <= 0) return;
+    for (const win of windows) {
+      if (win.isDestroyed()) {
+        windows.delete(win);
+        continue;
+      }
+      if (addon.windowNumber?.(win.getNativeWindowHandle()) === windowNumber) {
+        const sample: ScrollWheelSample = { phase, momentumPhase, dx, dy, precise, timestamp, x, y };
+        win.webContents.send("scroll-wheel", sample);
+        break;
+      }
+    }
   });
-  contents.once("destroyed", () => clearInterval(polling));
+}
+
+/** Forward native NSEvent scroll-wheel samples targeting `window` to its renderer on `"scroll-wheel"`. */
+export function forwardScrollWheel(window: BrowserWindow): void {
+  windows.add(window);
+  window.once("closed", () => windows.delete(window));
+}
+
+/** `begin` as fingers start to scroll, over `contents` or not, `lift` as they lift (before any momentum), `end` as a scroll
+ * of `contents` ends with none down. Over another site's iframe Chromium ends it with the fingers still down, so theirs
+ * come from macOS; without the addon a scroll's own start is `begin` and there's no `lift`. */
+export function watchScrolls(contents: WebContents, on: { begin(): void; lift(): void; end(): void }): void {
+  fingerListeners.add(on);
+  contents.on("input-event", (_event, input) => {
+    if (input.type === "gestureScrollBegin" && !wired) on.begin();
+    else if (input.type === "gestureScrollEnd" && !fingers) on.end();
+  });
+  contents.once("destroyed", () => fingerListeners.delete(on));
 }

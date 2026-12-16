@@ -11,10 +11,11 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Trash } from "../icons";
 import { Images } from "../icons/browser";
+import { History } from "../icons/note";
 import { errorText, run } from "../onboarding/api";
 
 /** Which profile's data a Settings page shows: clearing is each profile's own. */
-export function ProfilePicker({ value, onChange }: { value: string; onChange: (profile: string) => void }) {
+function ProfilePicker({ value, onChange }: { value: string; onChange: (profile: string) => void }) {
   const profiles = useProfiles();
   return (
     <SettingsCard>
@@ -27,25 +28,28 @@ export function ProfilePicker({ value, onChange }: { value: string; onChange: (p
 
 type ClearRange = "hour" | "day" | "week" | "month" | "all";
 const RANGES = [
-  { value: "hour", label: "Last hour" },
-  { value: "day", label: "Last 24 hours" },
-  { value: "week", label: "Last 7 days" },
-  { value: "month", label: "Last 4 weeks" },
+  { value: "hour", label: "1 hour" },
+  { value: "day", label: "24 hours" },
+  { value: "week", label: "7 days" },
+  { value: "month", label: "4 weeks" },
   { value: "all", label: "All time" },
 ] as const satisfies readonly { value: ClearRange; label: string }[];
 
 const HOUR = 60 * 60 * 1000;
 const SINCE: Record<ClearRange, number | null> = { hour: HOUR, day: 24 * HOUR, week: 7 * 24 * HOUR, month: 28 * 24 * HOUR, all: null };
 
-type Kind = "cookies" | "cache";
+type Kind = "history" | "cookies" | "cache";
 type ClearRequest = { sinceMs: number | null } & Record<Kind, boolean>;
 
 /** Picked when the dialog opens: everything. */
-const PICKED: Record<Kind, boolean> = { cookies: true, cache: true };
+const PICKED: Record<Kind, boolean> = { history: true, cookies: true, cache: true };
 
 /** Rust clears what it keeps; main clears Chromium's, with Rust's dates for a range (main's browser/browserClearData.ts). */
 async function clearBrowsingData(profile: string, clear: ClearRequest): Promise<void> {
   const data = (args: string[]) => run(["browser", "-", ...args, "--profile", profile]);
+  if (clear.history) {
+    await data(["history", "clear", ...(clear.sinceMs !== null ? ["--since", String(clear.sinceMs)] : [])]);
+  }
   // Local sites opened anyway ask again (main's browser/localCerts.ts forgets its copy with the cookies).
   if (clear.cookies) await data(["certs", "clear"]);
   if (!clear.cookies && !clear.cache) return;
@@ -96,9 +100,18 @@ function ClearForm({ opened, clearing, setClearing, onDone, onCancel }: { opened
   const [sites, setSites] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    profileCounts(profile).then(({ signIns }) => setSites(signIns), () => setSites(null));
+    let live = true;
+    setSites(undefined);
+    profileCounts(profile).then(
+      ({ signIns }) => live && setSites(signIns),
+      () => live && setSites(null),
+    );
+    return () => {
+      live = false;
+    };
   }, [profile]);
   const kinds: { kind: Kind; icon: ReactNode; label: string; detail: string }[] = [
+    { kind: "history", icon: <History />, label: "Browsing history", detail: "Clears visited pages and recent sites for the chosen time range. Bookmarks stay." },
     { kind: "cookies", icon: <Trash />, label: "Cookies and site data", detail: sitesLine(sites) },
     { kind: "cache", icon: <Images />, label: "Cached images and files", detail: "All of it, whatever the time range. Pages may load more slowly the next time." },
   ];

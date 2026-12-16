@@ -1,0 +1,75 @@
+import type { DragEvent } from "react";
+
+import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
+import { useDaemon } from "../daemon";
+import { FOLDER_DRAG, heldFolder, heldProject, PROJECT_DRAG } from "./drop";
+import { orderPins, pinPlace, unpin } from "./pin-store";
+import { held, ROW_DRAG } from "./row";
+import { useSpaces } from "./spaces";
+import { useTileDrag } from "./tile-drag";
+
+// The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat, project or folder brought in, one taken out.
+
+const PIN_DRAG = "application/x-brigadier-pin";
+// The tiles that stand for something in a space, which a drag out of the grid onto its list stops being favorites.
+const OUT = new Set<Pin["kind"]>(["session", "project", "folder"]);
+/** The tile held while it can be dragged out: its pin's id, else "". */
+const heldPin = { id: "" };
+
+/** A space's list's part in a tile's drag out: a chat, project or folder tile let go there stops being a favorite. */
+export const pinOut = {
+  onDragOver: (event: DragEvent) => {
+    if (!heldPin.id || !event.dataTransfer.types.includes(PIN_DRAG)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  },
+  onDrop: (event: DragEvent) => {
+    if (!heldPin.id || !event.dataTransfer.types.includes(PIN_DRAG)) return;
+    event.preventDefault();
+    unpin(heldPin.id);
+    heldPin.id = "";
+  },
+};
+
+/**
+ * A tile dragged to its place among them (tile-drag.ts). A chat, project or folder held over the grid comes in the same
+ * way, a new tile or its own lifted; one of the grid's own of those held off the grid leaves its slot.
+ */
+export function usePinDrag(pins: Pin[]) {
+  const every = useDaemon();
+  const spaces = useSpaces();
+
+  // What's held, as a place a tile could stand for.
+  const heldPlace = (types: readonly string[]): Place | null => {
+    if (types.includes(ROW_DRAG)) {
+      const row = every.rows?.find((each) => each.id === held.id);
+      return row ? { kind: "session", session: row.id, label: row.title } : null;
+    }
+    if (types.includes(PROJECT_DRAG)) return heldProject.id ? { kind: "project", project: heldProject.id, label: heldProject.name } : null;
+    const folder = types.includes(FOLDER_DRAG) ? spaces.folders.find((each) => each.id === heldFolder.id) : undefined;
+    return folder ? { kind: "folder", folder: folder.id, label: folder.name } : null;
+  };
+
+  return useTileDrag(
+    pins,
+    PIN_DRAG,
+    (ids, brought) => {
+      if (brought) {
+        const { id, ...place } = brought;
+        pinPlace(place as Place, id);
+      }
+      orderPins(ids);
+    },
+    {
+      bring: (types) => {
+        const place = heldPlace(types);
+        const own = place && findPin(pins, place);
+        if (own) return { id: own.id, at: pins.indexOf(own) };
+        const id = newPinId();
+        return place && { id, at: pins.length, item: { ...place, id } as Pin };
+      },
+      leaves: (pin) => OUT.has(pin.kind),
+      hold: (pin) => (heldPin.id = pin && OUT.has(pin.kind) ? pin.id : ""),
+    },
+  );
+}

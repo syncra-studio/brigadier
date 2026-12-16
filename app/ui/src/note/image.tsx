@@ -32,7 +32,7 @@ import { cx } from "../components/cx";
 import { ImageContextMenu, ImagePreview } from "../components/image-viewer";
 import { showToast } from "../components/toast";
 import { FileImage, Spinner } from "../icons";
-import { daemonSource, openFolders } from "../projects/store";
+import { openFolders } from "../projects/adding";
 import { failure } from "../session/composer";
 import { base64, dropped } from "../session/files";
 import { decoded, nameFor, NOTE_IMAGE, NOTE_KINDS as KINDS, NOTE_WORDS, type Picture, pictureOf, written } from "../../../shared/notes";
@@ -321,7 +321,7 @@ export function noteDrop(editor: RefObject<LexicalEditor | null>) {
       const folders: string[] = [];
       let files = 0;
       dropped(event, (path) => folders.push(path), () => (files += 1));
-      if (folders.length > 0) void openFolders(daemonSource, folders);
+      if (folders.length > 0) void openFolders(folders);
       if (files > 0) return;
       event.preventDefault();
       event.stopPropagation();

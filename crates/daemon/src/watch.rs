@@ -2,6 +2,7 @@
 
 use super::store::Store;
 use brigadier_core::fold;
+use brigadier_core::mockup::marked;
 use brigadier_core::thread::{Saved, Thread};
 use brigadier_core::{check_id, session_dir};
 use brigadier_frames::log::now_ms;
@@ -110,10 +111,11 @@ pub(super) fn watch(
             *shown = Some((id.to_string(), shared.clone()));
         }
     }
-    // The session's visual mockups go with its thread, then again when updated.
+    // The session's visual mockups go with its thread, then again when updated or a card's row or pick moves.
     let mut mockups = brigadier::MockupWatch::default();
+    let mut marks = thread.thread.mockup_marks().to_vec();
     let mut session = session;
-    session["mockups"] = json!(mockups.changed(data, id, true).unwrap_or_default());
+    session["mockups"] = marked(mockups.changed(data, id, true).unwrap_or_default(), &marks);
     // Its tabs on the computer go too, then again on each write of its strip, for the phone's Tabs sheet.
     let strip = dir.join("tabs.json");
     let stamp = || fs::metadata(&strip).and_then(|m| m.modified()).ok();
@@ -165,7 +167,13 @@ pub(super) fn watch(
         if tick % 10 == 0 {
             interrupted(thread);
         }
-        let shown = mockups.changed(data, id, tick % 10 == 0);
+        let moved = thread.mockup_marks() != marks.as_slice();
+        if moved {
+            marks = thread.mockup_marks().to_vec();
+        }
+        let shown = mockups
+            .changed(data, id, tick % 10 == 0 || moved)
+            .map(|m| marked(m, &marks));
         let at = stamp();
         let tabs = (at != tabs_at).then(|| brigadier::phone_tabs(data, id));
         tabs_at = at;
@@ -174,7 +182,7 @@ pub(super) fn watch(
             (u, m, tabs) => {
                 let mut u = u.unwrap_or_else(|| json!({"items": [], "turns": [], "work": []}));
                 if let Some(m) = m {
-                    u["mockups"] = json!(m);
+                    u["mockups"] = m;
                 }
                 if let Some(tabs) = tabs {
                     u["tabs"] = tabs;

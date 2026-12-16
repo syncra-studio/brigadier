@@ -1,7 +1,7 @@
 //! `brigadier sim …`: agents drive iOS Simulators and Android emulators, as they drive the browser.
 //! iOS's lifecycle goes through `simctl`, its touch, keys and elements through Brigadier Simulator,
 //! a helper downloaded on first use (fetch.rs); Android's all through adb (android.rs).
-//! Settings › Simulators sets them up (setup.rs). Each device is one session's at a time, and a chat's lead
+//! Extensions › Simulators sets them up (setup.rs). Each device is one session's at a time, and a chat's lead
 //! hands it to a worker, as computer use (holder.rs).
 
 mod act;
@@ -110,13 +110,15 @@ pub fn agent(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
-    let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
+    let help =
+        args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help" || a == "-h");
     if help {
-        return serde_json::json!({"ok": true, "text": HELP});
+        let verb = args.get(1 + usize::from(args.get(1).is_some_and(|v| v == "help")));
+        return serde_json::json!({"ok": true, "text": usage(verb.map(String::as_str))});
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
-            "Simulators is turned off. Turn it on in Capabilities › Extensions. [Turn on]",
+            "Simulators is turned off. Turn it on in Extensions. [Turn on]",
         );
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
@@ -125,6 +127,54 @@ pub fn agent(
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
     let args = asked::without_asked(args);
     verbs::run(data, me, &args[1..], rows, here, line.as_deref())
+}
+
+/// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole
+/// help for none.
+fn usage(verb: Option<&str>) -> String {
+    let Some(verb) = verb.filter(|v| !v.starts_with('-')) else {
+        return HELP.into();
+    };
+    let first = |l: &str| l.split_whitespace().next() == Some(verb);
+    // `brigadier sim <verb>`, or one of several on a line: `… · twist <degrees>`.
+    let names = |l: &str| {
+        let mut parts = l.trim_start().split("   ·   ");
+        parts
+            .next()
+            .and_then(|p| p.strip_prefix("brigadier sim "))
+            .is_some_and(first)
+            || parts.any(first)
+    };
+    let (mut out, mut inside) = (vec![], false);
+    for line in HELP.lines() {
+        // A line indented past the verbs' goes on with the one before (set's values).
+        let goes_on = inside && line.starts_with("      ");
+        inside = names(line) || goes_on;
+        if inside {
+            let indent = if goes_on { "  " } else { "" };
+            out.push(format!("{indent}{}", line.trim_start()));
+        }
+    }
+    if out.is_empty() {
+        return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
+    }
+    let drives = [
+        "tap", "type", "key", "swipe", "pinch", "twist", "wait", "run",
+    ]
+    .contains(&verb);
+    for note in HELP.lines().filter(|l| !l.starts_with(' ')) {
+        let opens = note
+            .split_whitespace()
+            .take(2)
+            .any(|w| w.eq_ignore_ascii_case(verb));
+        if opens || drives && note.starts_with("Refs last") {
+            out.push(String::new());
+            out.push(note.into());
+        }
+    }
+    out.push(String::new());
+    out.push("Every verb takes --device. `brigadier sim --help` has them all.".into());
+    out.join("\n")
 }
 
 /// A launchable build's extension, shared with the CLI's path resolution.
@@ -158,13 +208,92 @@ pub fn removed(data: &Path, id: &str) {
     holder::unlease_session(id);
     views::remove_session(data, id);
     records::gone(data, id);
-    let devices = records::let_go(data, id);
+    let mut devices = records::let_go(data, id);
+    // Workers' own records from older builds, whose sessions went before.
+    devices.extend(let_go_stale(data));
+    settle(data, devices);
+}
+
+/// The uninstalls owed, then `devices` shut down unless a live session uses them: right away in a
+/// standalone CLI (which would exit first), else off the daemon's own pass (adb and simctl take seconds).
+pub(super) fn settle(data: &Path, devices: Vec<String>) {
     let data = data.to_path_buf();
-    // adb and simctl take seconds: not on the daemon's own pass. Uninstalls first, while it's up.
-    std::thread::spawn(move || {
+    let run = move || {
         verbs::owed(&data);
         stopped(verbs::stop(&data, devices, true));
-    });
+    };
+    match brigadier_core::os::is_daemon_mode() {
+        true => drop(std::thread::spawn(run)),
+        false => run(),
+    }
+}
+
+/// The `used` records of sessions gone or archived, dropped: the booted devices they named.
+fn let_go_stale(data: &Path) -> Vec<String> {
+    let mut devices = vec![];
+    for id in records::sessions(data, "used") {
+        if stale(data, &id) {
+            devices.extend(records::let_go(data, &id));
+        }
+    }
+    devices
+}
+
+/// Whether a `used` record's session is gone or archived; a Home draft's never is.
+fn stale(data: &Path, id: &str) -> bool {
+    let dir = brigadier_core::session_dir(data, id);
+    !id.starts_with("@home")
+        && (!dir.join("session.json").exists()
+            || matches!(
+                brigadier_core::session::lifecycle(&dir),
+                (Some(_), Value::Null)
+            ))
+}
+
+/// How many running devices removing `sessions` would shut down: those Brigadier booted that they
+/// use and no other live session does (`projects remove --check`).
+pub fn stopping(data: &Path, sessions: &[String]) -> usize {
+    use std::collections::HashSet;
+    let ours: Vec<String> = sessions.iter().map(|s| s.replace(':', "_")).collect();
+    let (mut mine, mut kept) = (HashSet::new(), HashSet::new());
+    for (id, devices) in records::all_used(data) {
+        if ours.contains(&id) {
+            mine.extend(devices);
+        } else if !stale(data, &id) {
+            kept.extend(devices);
+        }
+    }
+    let mine: Vec<String> = (records::all_booted(data).into_iter())
+        .filter(|d| mine.contains(d) && !kept.contains(d))
+        .collect();
+    if mine.is_empty() {
+        return 0;
+    }
+    match verbs::devices() {
+        Ok(all) => (all.iter())
+            .filter(|d| (d.booted || d.booting) && mine.contains(&d.udid))
+            .count(),
+        Err(_) => mine.len(),
+    }
+}
+
+/// The daemon's start: what a crash, an offline delete or an older build left is put right. The
+/// apps of sessions gone become owed, records of sessions gone or archived go, owed uninstalls
+/// run, and every device Brigadier booted that no live session uses shuts down.
+pub fn startup_sweep(data: &Path) {
+    let _ = std::fs::remove_file(data.join("sim-owners.json"));
+    let _ = std::fs::remove_file(data.join("sim-owners.lock"));
+    for id in records::sessions(data, "apps") {
+        if !brigadier_core::session_dir(data, &id)
+            .join("session.json")
+            .exists()
+        {
+            records::gone(data, &id);
+        }
+    }
+    let_go_stale(data);
+    verbs::owed(data);
+    stopped(verbs::stop(data, records::all_booted(data), true));
 }
 
 /// Session `id`'s archive began: its sticky leases release right away, and once the archive
@@ -185,6 +314,7 @@ pub fn archived(data: &Path, id: &str) {
             match brigadier_core::session::lifecycle(&dir) {
                 (Some(_), Value::Null) => {
                     views::clear_windows(&data, &id);
+                    holder::unlease_session(&id);
                     if records::uses(&data, &id) {
                         let devices = records::let_go(&data, &id);
                         stopped(verbs::stop(&data, devices, true));
@@ -211,7 +341,7 @@ fn stopped(done: Result<(), String>) {
 
 /// Resolves the PreToolUse steering hint when an agent starts a simulator or emulator outside
 /// Brigadier: prefers `brigadier sim` when the extension is ready, else leaves the command alone
-/// and posts a one-time notice in the chat pointing the user to Capabilities › Simulators.
+/// and posts a one-time notice in the chat pointing the user to Extensions › Simulators.
 pub fn external_hint(hint: String) -> String {
     let dir = std::env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     let Some((data, me)) = dir
@@ -223,6 +353,9 @@ pub fn external_hint(hint: String) -> String {
     if crate::mods::simulators_ready(data) {
         return hint;
     }
+    if !crate::mods::simulators_on(data) {
+        return "Brigadier: the Simulators extension is turned off in Extensions; running outside Brigadier is fine.".into();
+    }
     let told = data.join("sim-extension-hint");
     if !told.exists() {
         let (chat, _) = crate::workers::place(data, me);
@@ -232,5 +365,58 @@ pub fn external_hint(hint: String) -> String {
             let _ = std::fs::write(told, "");
         }
     }
-    "Brigadier: the Simulators extension isn't installed yet; running outside Brigadier is fine until the user installs it in Capabilities › Extensions.".into()
+    "Brigadier: the Simulators extension isn't installed yet; running outside Brigadier is fine until the user installs it in Extensions.".into()
+}
+
+/// Simulator commands that take a file resolve it from this shell's folder.
+pub fn resolve_paths(mut args: Vec<String>) -> Vec<String> {
+    if args.first().map(String::as_str) != Some("sim") {
+        return args;
+    }
+    // --device and a lead's --asked can appear before the verb or after it.
+    let words: Vec<usize> = (1..args.len())
+        .filter(|&i| {
+            !args[i].starts_with("--") && !["--device", "--asked"].contains(&&*args[i - 1])
+        })
+        .collect();
+    let nth = match words.first().map(|&i| args[i].as_str()) {
+        // `install android|jdk|ios` is Settings › Simulators' setup, not a file.
+        Some("install")
+            if words.get(1).is_some_and(|&i| {
+                matches!(args[i].as_str(), "android" | "jdk" | "ios" | "openh264")
+            }) =>
+        {
+            return args;
+        }
+        Some("install" | "add-media") => 1,
+        Some("launch")
+            if words.get(1).is_some_and(|&i| {
+                let arg = &args[i];
+                artifact_extension(arg).is_some_and(|ext| {
+                    let path = Path::new(arg);
+                    arg.contains(['/', '\\'])
+                        || if ext == "app" {
+                            path.is_dir()
+                        } else {
+                            path.is_file()
+                        }
+                })
+            }) =>
+        {
+            1
+        }
+        Some("push") => 2,
+        // `set route <file>`, not `set route stop`.
+        Some("set")
+            if words.get(1).is_some_and(|&i| args[i] == "route")
+                && words.get(2).is_some_and(|&i| args[i] != "stop") =>
+        {
+            2
+        }
+        _ => return args,
+    };
+    if let (Some(&at), Ok(here)) = (words.get(nth), std::env::current_dir()) {
+        args[at] = here.join(&args[at]).to_string_lossy().into_owned();
+    }
+    args
 }

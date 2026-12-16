@@ -84,5 +84,4 @@ export type Review = {
 };
 
 export type { DiffComment } from "./chips";
-import type { DiffComment } from "./chips";
 

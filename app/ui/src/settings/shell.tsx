@@ -1,78 +1,114 @@
-import { type ComponentType, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { Sheet } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
-import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
-import { ArrowLeft, type IconProps, MagnifyingGlassSearch, XCircleFilled } from "../icons";
+import { NavBadge, NavList, NavRow, NavSection } from "../components/nav";
+import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { view } from "../daemon";
+import { openFeedback } from "../feedback/state";
+import { store } from "../onboarding/api";
 import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
+import { scheduledPageOf } from "../scheduled/route";
 import { matches } from "../shortcuts";
+import { PinMenuItem } from "../sidebar/pin-menu";
+import { usePinsFromRust } from "../sidebar/pin-store";
+import { setClearingBrowsingData, setImportingBrowserData, setVaultModal, type VaultModal } from "./browser-parts";
 import { SETTINGS_GROUPS, SETTINGS_PAGES, type SettingsPageId, type SettingsSearchResult, searchSettings, settingsPage } from "./pages";
+import { openExtensionsSheet, sheet } from "./plugins-nav";
+import { Visits } from "./visits";
 
 /*
- * Settings, the old app's [D2004, D2022]: while it's open the sidebar shows its nav (a search over every row, then
- * the pages in their groups) and the main area the page. Its route is `#settings/<page>`, `#settings/providers/<agent>` for
- * an agent's page; Esc goes back.
+ * Settings, a large glass sheet over whatever is open, as Extensions (owner, 2026-12-15): its nav at the left (a search
+ * over every row, then the pages in their groups), the page at the right. A link to a page is `#settings/<page>`,
+ * `#settings/providers/<agent>` for an agent's; the app's own place under it never changes.
  */
 
 const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
-// Where Esc goes back to: the last screen that wasn't Settings; Back to app's, the last that was a chat or New
-// chat, neither Settings nor Pull Requests [D296].
-const inApp = (hash: string) => !hash.startsWith("#settings") && prPageOf(hash) === null && notesPageOf(hash) === null;
-let back = window.location.hash.startsWith("#settings") ? "" : window.location.hash;
+/** Settings: open, and the route after `#settings/` it shows. */
+const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
+export const settingsOpen = (): boolean => dialog.get().open;
+/** Out of the way of something the app itself is to show (a chat, the tour, the feedback bar). */
+export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: false });
+
+// A device's own window has neither this sheet nor Extensions': it asks the main window for them.
+const deviceWindow = new URLSearchParams(location.search).has("device");
+
+// The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
+const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null && scheduledPageOf(hash) === null && settingsPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
-  const hash = window.location.hash;
-  if (!hash.startsWith("#settings")) back = hash;
-  if (inApp(hash)) app = hash;
+  if (inApp(window.location.hash)) app = window.location.hash;
 });
 
-/** Opens a page (or a detail sub-page), and brings the row labelled `row` into view once it shows. */
-export function openSettings(page: SettingsPageId = "general", row?: string, detail?: string): void {
-  if (page === "computerUse") window.location.hash = `${PREFIX}plugins/${encodeURIComponent("mod:computer-use")}`;
-  else if (page === "simulators") window.location.hash = `${PREFIX}plugins/${encodeURIComponent("mod:simulators")}`;
-  else if (page === "connections") window.location.hash = `${PREFIX}plugins/${encodeURIComponent("mod:connections")}`;
-  else window.location.hash = detail ? `${PREFIX}${page}/${encodeURIComponent(detail)}` : `${PREFIX}${page}`;
+// What opens over a page when asked: Browser's or the Vault's dialog.
+const over: Record<string, (view: string) => void> = {
+  browser: (view) => (view === "clear" ? setClearingBrowsingData : setImportingBrowserData)(true),
+  vault: (view) => setVaultModal(view as VaultModal),
+};
+
+// Extensions' old Settings pages, now the sheet's.
+const MODS: Record<string, string> = { computerUse: "mod:computer-use", simulators: "mod:simulators", connections: "mod:connections" };
+
+/**
+ * Settings at `route`, with `view` over it, or Extensions' sheet for `plugins`, one in the other's place: here, or in the
+ * front main window from a device's window, or with `forward`.
+ */
+export function openSettingsRoute(route: string, row?: string, view?: string, forward = false): void {
+  if (MODS[route]) route = `plugins/${encodeURIComponent(MODS[route])}`;
+  // Import is a dialog over Browser, never a place Back returns to.
+  if (route === "browser/import" || route === "browserImport") [route, view] = ["browser", "import"];
+  if (deviceWindow || forward) return toApp("settings", route, row ?? "", view ?? "");
+  if (route.split("/")[0] === "plugins") {
+    closeSettings();
+    return openExtensionsSheet(route, view);
+  }
+  if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
+  if (view) over[route.split("/")[0]!]?.(view);
+  dialog.set({ open: true, route });
   if (row) reveal(row);
 }
 
-export function closeSettings(): void {
-  window.location.hash = back;
+/** Opens a page (or a detail sub-page), and brings the row labelled `row` into view once it shows. */
+export function openSettings(page: SettingsPageId = "general", row?: string, detail?: string): void {
+  openSettingsRoute(detail ? `${page}/${encodeURIComponent(detail)}` : page, row);
+}
+
+/** From a device's window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
+export const toApp = (command: "settings" | "feedback", ...args: string[]) => window.brigadier?.toMain(command, args);
+
+/** The app's place under the Pull Requests and Notes sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
+export function appPlace(): string {
+  const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
+  return id === null || view.rows?.some((row) => row.id === id) ? app : "";
 }
 
 /**
- * "Back to app", the last row of Settings' and Pull Requests' sidebars, where the app sidebar's foot sits [D296]:
- * back to the chat or New chat it was opened from; New chat once that chat is gone.
+ * ⌘, opens Settings and ⌘/ its Keyboard shortcuts [D2013, D2022], here too, as the menu's key may not reach it, and a
+ * `#settings` link its page. The main window does what the menu and other windows ask of the app. Call once.
  */
-export function BackToApp() {
-  const goBack = () => {
-    const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
-    window.location.hash = id === null || view.rows?.some((row) => row.id === id) ? app : "";
-  };
-  return (
-    <div className="shrink-0 ps-2 pe-2.5 pt-1 pb-2">
-      <NavRow onClick={goBack}>
-        <ArrowLeft className="text-quiet-foreground" />
-        <span className="truncate">Back to app</span>
-      </NavRow>
-    </div>
-  );
-}
-
-/** ⌘, opens Settings (from the keys, or the app menu's Settings…) and ⌘/ its Keyboard shortcuts [D2013, D2022]. Call once. */
 export function listenToSettingsKeys(): void {
   addEventListener("keydown", (event) => {
     const page = event.defaultPrevented ? null : matches(event, "settings") ? "general" : matches(event, "shortcuts") ? "shortcuts" : null;
     if (!page) return;
     event.preventDefault();
-    // ⌘, leaves Settings when it's open, as the old app's toggleSettings did.
-    if (page === "general" && settingsPageOf(window.location.hash) !== null) closeSettings();
-    else openSettings(page);
+    openSettings(page);
   });
-  window.brigadier?.onMenu((command) => command === "settings" && openSettings("general"));
+  document.addEventListener("click", (event) => {
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    const route = link && !event.defaultPrevented && event.button === 0 ? settingsPageOf(link.getAttribute("href") ?? "") : null;
+    if (route === null) return;
+    event.preventDefault();
+    openSettingsRoute(route);
+  });
+  window.brigadier?.onMenu((command, args) => {
+    if (command === "settings" && args?.[0] !== undefined) openSettingsRoute(args[0], args[1] || undefined, args[2] || undefined);
+    else if (command === "feedback") void openFeedback(args?.[0]);
+  });
 }
 
 // A row by its label (a kit SettingsRow's label, or a section's `data-setting`), found once its page has drawn it.
@@ -92,18 +128,11 @@ function reveal(label: string): void {
   requestAnimationFrame(find);
 }
 
-function SettingsBadge({ icon: Icon, tone, className }: { icon: ComponentType<IconProps>; tone: string; className?: string }) {
-  return (
-    <span aria-hidden className={cx("flex size-5 shrink-0 items-center justify-center rounded-sm text-chat-title", tone, className)}>
-      <Icon className="size-3.5" />
-    </span>
-  );
-}
-
 const openResult = ({ page, row }: SettingsSearchResult) => openSettings(page.id, row?.label, row?.detail);
 
-/** The sidebar while Settings is open: its title, the search, then the pages; typing lists the rows found. */
+/** The sheet's nav: its title, Back and Forward, the search, then the pages; typing lists the rows found. */
 export function SettingsNav({ current }: { current: string }) {
+  usePinsFromRust();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -114,10 +143,12 @@ export function SettingsNav({ current }: { current: string }) {
   };
   return (
     <>
-      {/* Its title on the app sidebar's name line, and its rows on the sessions' insets, so a swap moves nothing [D48 D227]. */}
-      <NavHeader title="Settings" />
-      <div className="ps-2 pe-2.5 pb-2">
-        <label data-slot="settings-search" className="flex h-nav-search min-w-0 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
+      <div className="flex shrink-0 items-center justify-between ps-2">
+        <h2 className="text-nav-title font-semibold">Settings</h2>
+        <Visits here={current} go={(route) => openSettingsRoute(route)} />
+      </div>
+      <div className="flex shrink-0">
+        <label data-slot="settings-search" className="flex h-nav-search min-w-0 flex-1 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
           <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
           <input
             ref={field}
@@ -161,7 +192,7 @@ export function SettingsNav({ current }: { current: string }) {
         </label>
       </div>
       {/* The scrollbar keeps its room, as the sessions' list's. */}
-      <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pt-1 pb-2">
+      <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-2">
         {results ? (
           results.length === 0 ? (
             <EmptyState title="No settings match." />
@@ -170,7 +201,7 @@ export function SettingsNav({ current }: { current: string }) {
               {results.map((result, index) => (
                   <li key={`${result.page.id}:${result.row?.label ?? ""}`}>
                     <NavRow data-active={index === active || undefined} className="items-start py-2.5" onMouseEnter={() => setActive(index)} onClick={() => openResult(result)}>
-                      <SettingsBadge icon={result.page.icon} tone={result.page.tone} className="mt-0.5" />
+                      <NavBadge icon={result.page.icon} tone={result.page.tone} className="mt-0.5" />
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate">{result.row?.label ?? result.page.label}</span>
                         {result.row && (
@@ -190,27 +221,29 @@ export function SettingsNav({ current }: { current: string }) {
             <NavSection key={group} title={group === "top" ? undefined : group}>
               <NavList>
                 {SETTINGS_PAGES.filter((page) => page.group === group).map((page) => (
-                    <li key={page.id}>
-                      <NavRow aria-current={page.id === settingsPage(current).id ? "page" : undefined} onClick={() => openSettings(page.id)}>
-                        <SettingsBadge icon={page.icon} tone={page.tone} />
-                        <span className="truncate">{page.label}</span>
-                      </NavRow>
-                    </li>
+                    <ContextMenu key={page.id}>
+                      <ContextMenuTrigger render={<li />}>
+                        <NavRow aria-current={page.id === settingsPage(current).id ? "page" : undefined} onClick={() => openSettings(page.id)}>
+                          <NavBadge icon={page.icon} tone={page.tone} />
+                          <span className="truncate">{page.label}</span>
+                        </NavRow>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent>
+                        {/* Usage is an app page's pin already. */}
+                        <PinMenuItem place={page.id === "usage" ? { kind: "page", page: "usage" } : { kind: "settings", route: page.id, label: page.label }} />
+                      </ContextMenuContent>
+                    </ContextMenu>
                 ))}
               </NavList>
             </NavSection>
           ))
         )}
       </div>
-      <BackToApp />
     </>
   );
 }
 
-// Something open over or in the page that Esc belongs to first.
-const ESC_OWNERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
-
-/** The main area while Settings is open: the page. Esc goes back to what was shown. */
+/** The page beside the nav. */
 export function SettingsView({ page }: { page: string }) {
   const Page = settingsPage(page).component;
   const raw = page.split("/")[0];
@@ -221,23 +254,30 @@ export function SettingsView({ page }: { page: string }) {
         ? "mod:simulators"
         : raw === "connections"
           ? "mod:connections"
-          : raw === "browserImport"
-            ? "import"
-            : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest(ESC_OWNERS)) return;
-      if (document.querySelector(ESC_OWNERS)) return;
-      closeSettings();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-  // The page beside the nav, on the main area's colour.
+          : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   return (
-    <main className="flex min-h-0 flex-1 overflow-x-clip">
+    <main className="page-card flex-1">
       <Page key={page} detail={detail} />
     </main>
+  );
+}
+
+/** Settings' sheet, mounted once beside the app. */
+export function SettingsSheet() {
+  const { open, route } = dialog.use();
+  // Going elsewhere (the commander, a notice) leaves the sheet behind, as Extensions' does.
+  useEffect(() => {
+    addEventListener("hashchange", closeSettings);
+    return () => removeEventListener("hashchange", closeSettings);
+  }, []);
+  return (
+    <Sheet open={open} onClose={closeSettings} title="Settings">
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label="Settings" className="page-card w-62 shrink-0 gap-2 px-2 pt-2 pb-3">
+          <SettingsNav current={route} />
+        </nav>
+        <SettingsView page={route} />
+      </div>
+    </Sheet>
   );
 }

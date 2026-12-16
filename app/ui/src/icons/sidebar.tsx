@@ -10,7 +10,7 @@ export function SettingsSlider(props: IconProps) {
   );
 }
 
-// Lucide's list and arrow-down-up (ISC, see THIRD_PARTY_NOTICES.md): the sidebar's View menu, strokes, not fills.
+// Lucide's list and arrow-down-up (ISC, see THIRD_PARTY_NOTICES.md): strokes, not fills.
 export function ListBullets(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
@@ -43,7 +43,7 @@ export function ComposeEditSquare(props: IconProps) {
   );
 }
 
-/** A sidebar row's error mark: an exclamation in a ring (16-unit grid); turned over, the amber ring. */
+/** A sidebar row's error mark: an i in a ring (16-unit grid); turned over, an exclamation. */
 export function SidebarError(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" aria-hidden {...props}>
@@ -61,6 +61,16 @@ export function SidebarQuestion(props: IconProps) {
       <path fillRule="evenodd" clipRule="evenodd" d="M8 1.48633C11.5972 1.48633 14.5137 4.40279 14.5137 8C14.5137 11.5972 11.5972 14.5137 8 14.5137C4.40279 14.5137 1.48633 11.5972 1.48633 8C1.48633 4.40279 4.40279 1.48633 8 1.48633ZM8 2.51367C4.9698 2.51367 2.51367 4.9698 2.51367 8C2.51367 11.0302 4.9698 13.4863 8 13.4863C11.0302 13.4863 13.4863 11.0302 13.4863 8C13.4863 4.9698 11.0302 2.51367 8 2.51367Z" />
       <path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" d="M6.3 6.25C6.42 5.42 7.12 4.87 8 4.87C8.95 4.87 9.7 5.5 9.7 6.36C9.7 7.05 9.27 7.42 8.72 7.77C8.27 8.06 8 8.36 8 8.92" />
       <circle cx="8" cy="10.72" r="0.68" />
+    </svg>
+  );
+}
+
+/** A sidebar row's usage limit mark: a clock's hands in the error mark's ring (16-unit grid). */
+export function SidebarClock(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" clipRule="evenodd" d="M8 1.48633C11.5972 1.48633 14.5137 4.40279 14.5137 8C14.5137 11.5972 11.5972 14.5137 8 14.5137C4.40279 14.5137 1.48633 11.5972 1.48633 8C1.48633 4.40279 4.40279 1.48633 8 1.48633ZM8 2.51367C4.9698 2.51367 2.51367 4.9698 2.51367 8C2.51367 11.0302 4.9698 13.4863 8 13.4863C11.0302 13.4863 13.4863 11.0302 13.4863 8C13.4863 4.9698 11.0302 2.51367 8 2.51367Z" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.03" strokeLinecap="round" strokeLinejoin="round" d="M8 4.9V8.1L10 9.4" />
     </svg>
   );
 }
@@ -88,6 +98,35 @@ export function Pin(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
       <path d="M12.8636 3.26026C13.9444 1.74705 16.1254 1.56655 17.4403 2.88148L21.1185 6.55971C22.4335 7.87464 22.2529 10.0556 20.7397 11.1364L16.4786 14.1801C16.1638 14.405 16 14.7305 16 15V17.5C16 18.9069 15.0409 19.9513 13.976 20.4104C12.9046 20.8724 11.4792 20.8468 10.4568 19.8243L8.02332 17.3909L3.70711 21.7071C3.31658 22.0976 2.68342 22.0976 2.29289 21.7071C1.90237 21.3166 1.90237 20.6834 2.29289 20.2929L6.60911 15.9767L4.17567 13.5432C3.1532 12.5208 3.12762 11.0954 3.58957 10.024C4.04871 8.95908 5.09306 8 6.5 8H9C9.26948 8 9.59505 7.8362 9.81994 7.52136L12.8636 3.26026ZM8.73001 15.2692C8.73015 15.2693 8.73029 15.2694 8.73043 15.2696C8.73057 15.2697 8.73071 15.2698 8.73084 15.27L11.871 18.4101C12.1769 18.716 12.6696 18.7957 13.1842 18.5739C13.7052 18.3492 14 17.9208 14 17.5V15C14 13.9717 14.5749 13.0821 15.3162 12.5526L19.5773 9.50895C20.0848 9.14643 20.1453 8.41495 19.7043 7.97392L16.0261 4.29569C15.5851 3.85467 14.8536 3.9152 14.491 4.42273L11.4474 8.68383C10.9179 9.42507 10.0283 10 9 10H6.5C6.07925 10 5.65079 10.2948 5.42615 10.8158C5.20431 11.3304 5.28397 11.8231 5.58988 12.129L8.73001 15.2692Z" />
+    </svg>
+  );
+}
+
+/** The Inbox, every project's sessions: a tray, where a project has its square. */
+export function Tray(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M3 14.25 5.85 5.4a1.5 1.5 0 0 1 1.43-.9h9.44a1.5 1.5 0 0 1 1.43.9L21 14.25V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-3.75Z" />
+      <path d="M3 14.25h4.8c.45 0 .75.3.9.75a3.45 3.45 0 0 0 6.6 0c.15-.45.45-.75.9-.75H21" />
+    </svg>
+  );
+}
+
+/** Tray, its bed solid: the Inbox while it shows. */
+export function TrayFilled(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M3 14.25 5.85 5.4a1.5 1.5 0 0 1 1.43-.9h9.44a1.5 1.5 0 0 1 1.43.9L21 14.25" />
+      <path fill="currentColor" d="M3 14.25h4.8c.45 0 .75.3.9.75a3.45 3.45 0 0 0 6.6 0c.15-.45.45-.75.9-.75H21V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-3.75Z" />
+    </svg>
+  );
+}
+
+/** Pin, solid: what is pinned. */
+export function PinFilled(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path d="M12.8636 3.26026C13.9444 1.74705 16.1254 1.56655 17.4403 2.88148L21.1185 6.55971C22.4335 7.87464 22.2529 10.0556 20.7397 11.1364L16.4786 14.1801C16.1638 14.405 16 14.7305 16 15V17.5C16 18.9069 15.0409 19.9513 13.976 20.4104C12.9046 20.8724 11.4792 20.8468 10.4568 19.8243L8.02332 17.3909L3.70711 21.7071C3.31658 22.0976 2.68342 22.0976 2.29289 21.7071C1.90237 21.3166 1.90237 20.6834 2.29289 20.2929L6.60911 15.9767L4.17567 13.5432C3.1532 12.5208 3.12762 11.0954 3.58957 10.024C4.04871 8.95908 5.09306 8 6.5 8H9C9.26948 8 9.59505 7.8362 9.81994 7.52136L12.8636 3.26026Z" />
     </svg>
   );
 }

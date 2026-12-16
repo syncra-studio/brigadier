@@ -12,30 +12,26 @@
       "at": 1793028800000,
       "ms": 28800000,
       "back": true,
-      "summary": "The login flow is fixed and tested.",
-      "facts": [
-        "+120 −30 in 6 files",
-        "2 pull requests"
-      ],
+      "summary": "Signing in works again. I signed in as a new user, and a wrong password now says so.",
       "url": null,
       "done": [
         {
-          "title": "Login test",
-          "proof": "passes 50 runs in a row"
+          "title": "Signing in works",
+          "proof": "Signed in with a new account and landed on Home."
         }
       ],
       "left": [
         {
-          "title": "Logout path",
-          "why": "needs your sign-off",
-          "next": "Review the PR"
+          "title": "Signing out clears the saved name",
+          "how": "broken",
+          "why": "The name is still in the field after signing out."
         }
       ],
       "decided": [
         {
           "title": "Kept the old helper",
-          "why": "two callers still use it",
-          "other": "remove it"
+          "why": "Two callers still use it.",
+          "other": "Remove it"
         }
       ],
       "id": "overnight-2"

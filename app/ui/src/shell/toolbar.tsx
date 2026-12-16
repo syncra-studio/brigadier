@@ -1,53 +1,89 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { cx } from "../components/cx";
+import { PillDivider } from "../components/composer/composer";
 import { TooltipIconButton } from "../components/icon-button";
 import { TitlebarTips, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { useViews } from "../device/views";
 import { justStarted } from "../home/start";
-import { Tasks } from "../icons";
-import { RightPanelToggle, useHasPanel } from "./right-panel";
-import { useCardToggle } from "./summary-card";
-import { CHAT, HOME, useTabs } from "./tab-store";
+import { FolderOpen, Phone, Tasks } from "../icons";
+import { Settings } from "../icons/sidebar";
+import type { PanelView } from "../panel/memory";
+import { openSettings } from "../settings/shell";
+import { keysOf } from "../shortcuts";
+import { toggleSide, useSide } from "./right-panel";
+import { useCardToggle, useHasSummary } from "./summary-pane";
+import { CHAT, useTabs } from "./tab-store";
 
-/**
- * Toggle pinned summary: shows and hides the summary card where the chat has one [D39 D132]; elsewhere, and
- * while another tab is in front, it's disabled in its place. A disabled button hears no pointer, so its tip hangs on what holds it.
- */
-function ContextButton({ owner, className }: { owner: string; className: string }) {
+/** Each side view's and the summary's name and icon, which ⌘K lists too. */
+export const VIEW_NAMES: Record<PanelView | "summary", string> = { device: "Device", files: "Files", summary: "Summary" };
+export const VIEW_ICONS = { device: Phone, files: FolderOpen, summary: Tasks };
+
+/** Toggle summary: shows and hides the summary and plan cards, or where they float, opens them over the chat [D132];
+ *  disabled in its place while another tab is in front, its tip then hung on what holds it. */
+function SummaryButton({ owner }: { owner: string }) {
   const { shown, toggle } = useCardToggle(owner);
   const onChat = useTabs(owner).active === CHAT;
-  const has = useHasPanel(owner);
+  const tip = shown ? "Hide summary" : "Show summary";
   return (
     <Tooltip>
-      <TooltipTrigger render={<span className={cx("app-no-drag flex", className)} />}>
-        <TooltipIconButton look="bar" tip={false} tooltip="Toggle pinned summary" data-summary-toggle pressed={has ? shown : undefined} disabled={!has || !onChat} onClick={toggle}>
-          <Tasks />
+      <TooltipTrigger render={<span className="flex" />}>
+        <TooltipIconButton look="bar" tip={false} tooltip={tip} aria-label={VIEW_NAMES.summary} data-summary-toggle pressed={shown} disabled={!onChat} onClick={toggle}>
+          <VIEW_ICONS.summary />
         </TooltipIconButton>
       </TooltipTrigger>
-      <TooltipContent side="bottom">Toggle pinned summary</TooltipContent>
+      <TooltipContent side="bottom">{tip}</TooltipContent>
     </Tooltip>
   );
 }
 
 /**
- * The row's end [D38 D39 D40 D360]: Context, then the side panel's toggle while it's shut; the chat's "…" is
- * on its tab (chat-tab.tsx) [D200].
- * Context waits for the first message [D420], and Home's new chat, in no project, has no right panel [D421]. What the
- * first message brings fades in; opening a session that has them shows them at once.
+ * The row's end: plain icon buttons, the tab bar's own 28 square as its "+", in order: the phone where Simulators is
+ * installed and the chat is in a project (a dot while a device is open), the summary once there's a session (none for
+ * New chat before its first message, nor an archived one), then the files in a project, a line after the phone when
+ * more follows. The summary shows in the chat's own pane (summary-pane.tsx); the device and the files take turns at the
+ * side (right-panel.tsx toggleSide). The chat's "…" is on its tab (chat-tab.tsx) [D200]. What the first message brings
+ * fades in; a session that has them shows them at once. Last, always, the gear: Settings, as ⌘, opens it.
  */
 export function Toolbar({ owner }: { owner: string }) {
-  const home = owner === HOME;
   const [fresh] = useState(() => justStarted(owner));
-  const enter = fresh ? "motion-safe:animate-fade-in" : "";
-  const panel = useHasPanel(owner);
-  if (home && !panel) return null;
+  const side = useSide(owner);
+  const summary = useHasSummary(owner);
+  const views = [...side.views.filter((view) => view === "device"), ...(summary ? (["summary"] as const) : []), ...side.views.filter((view) => view === "files")];
+  const devices = useViews().views;
+  const running = devices.tabs.length + devices.pips.length + devices.windows.length > 0;
   // On every platform, on Windows just before the caption buttons [D60].
   return (
-    <div className="app-no-drag flex shrink-0 items-center gap-2">
-      <TitlebarTips>
-        {!home && <ContextButton owner={owner} className={enter} />}
-        {panel && <RightPanelToggle owner={owner} className={enter} />}
-      </TitlebarTips>
-    </div>
+    <TitlebarTips>
+      {views.length > 0 && (
+        <div className={cx("app-no-drag flex shrink-0 items-center gap-1", fresh && "motion-safe:animate-fade-in")}>
+          {views.map((each, index) => {
+            if (each === "summary") return <SummaryButton key={each} owner={owner} />;
+            const Icon = VIEW_ICONS[each];
+            const on = side[each];
+            return (
+              <Fragment key={each}>
+                <TooltipIconButton
+                  look="bar"
+                  tooltip={on ? `Hide ${VIEW_NAMES[each].toLowerCase()}` : `Show ${VIEW_NAMES[each].toLowerCase()}`}
+                  shortcut={on ? keysOf("right-panel")[0] : undefined}
+                  aria-label={VIEW_NAMES[each]}
+                  aria-controls="right-panel-content"
+                  pressed={on}
+                  dot={each === "device" && running ? "bg-toggle-on" : undefined}
+                  onClick={() => toggleSide(owner, each, side)}
+                >
+                  <Icon />
+                </TooltipIconButton>
+                {each === "device" && index < views.length - 1 && <PillDivider />}
+              </Fragment>
+            );
+          })}
+        </div>
+      )}
+      <TooltipIconButton look="bar" tooltip="Settings" shortcut={keysOf("settings")[0]} className="app-no-drag" onClick={() => openSettings("general")}>
+        <Settings />
+      </TooltipIconButton>
+    </TitlebarTips>
   );
 }

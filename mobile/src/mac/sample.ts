@@ -19,6 +19,8 @@ import shell from "../../../app/shared/samples/shell.json";
 import tool from "../../../app/shared/samples/tool.json";
 import type { Item } from "../../../app/shared/thread";
 import { canned, forMac } from "../compose/state";
+import { settingsAsk } from "../lists/Sessions";
+import { plan } from "../plan";
 import { sessionMenu } from "../sheets/Sheets";
 import { sheet } from "../sheets/open";
 import { keepImage } from "../thread/Image";
@@ -34,6 +36,8 @@ export function loadSample(powers = false, reply = false) {
     ready: true,
     // No Mac is connected in a sample: its rows act as the connected Mac's ("").
     mac: "",
+    spaces: [{ id: "main", name: "Default", colour: 4, intensity: 100 }],
+    folders: [],
     projects: [
       { id: "p1", name: "brigadier", folder: "", trusted: true, setup: "", include: [], added: 0 },
       { id: "p2", name: "website", folder: "", trusted: true, setup: "", include: [], added: 0 },
@@ -44,7 +48,7 @@ export function loadSample(powers = false, reply = false) {
             ...row("s1", "Fix the failing login test", "p1", "working", 2),
             levels: ["ask", "auto", "full"],
             level: "auto",
-            overnight: { state: "night", since: Date.now() - 83 * 60_000, done: 2, total: 5, decided: 1 },
+            overnight: { state: "night", since: Date.now() - 83 * 60_000, step: "try" },
             queue: { paused: false, items: [{ id: "q1", text: "Then update the changelog" }], running: ["c-sh2"] },
           } as Row)
         : // The reply's #12, a PR its card lists.
@@ -192,7 +196,7 @@ export function loadComposerSample(name: string) {
   mac.models.keep(GROUPS);
   const queue = name === "composer-queue" ? { paused: false, items: [{ id: "q1", text: "Then update the changelog" }, { id: "q2", text: "And add a test for the expired session" }] } : null;
   const s1 = { ...row("s1", "Fix the failing login test", "p1", name === "composer-queue" ? "working" : null, 2), model: "opus", effort: "high", fast: true, levels: ["ask", "auto", "full"], level: "auto", running: queue !== null, steer: true, queue } as Row;
-  if (name === "composer-night") Object.assign(s1, { overnight: { state: "night", since: Date.now() - 134 * 60_000, done: 2, total: 5, decided: 1 } });
+  if (name === "composer-night") Object.assign(s1, { overnight: { state: "night", since: Date.now() - 134 * 60_000, step: "try" } });
   lists.set({ ...lists.get(), rows: [s1, ...lists.get().rows.slice(1)] });
   if (name === "composer-shell") mac.drafts.keepDraft(mac.run, "s1", { parts: ["!pnpm test"], attachmentIds: [] });
   if (name === "composer-chips") {
@@ -247,6 +251,13 @@ export function sampleAt(): At {
     loadSample();
     const open = thread.get();
     if (open?.session) thread.set({ ...open, session: { ...open.session, items: a2ui.items as Item[], approvals: [], questions: [] } });
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  // Brigadier Unlimited's page; its price and purchase are StoreKit's own, from the test file Xcode runs the app with.
+  if (sample === "unlimited") {
+    loadSample();
+    plan.set({ places: { sample: { state: "on", until: 0, used: 1, of: 3 } } });
+    settingsAsk.set({ at: { page: "unlimited" } });
     return { at: "mac", mac: SAMPLE_MAC };
   }
   if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {

@@ -24,7 +24,8 @@ export function BrowserDevButton({ id, ready }: { id: string; ready: boolean }) 
             <TooltipIconButton
               tooltip="Developer tools"
               size="icon-md"
-              className={cx("shrink-0 rounded-capsule", (dev.devtools || dev.picking || dev.device) && "text-primary")}
+              aria-pressed={dev.devtools || dev.picking || dev.device !== null}
+              className={cx("shrink-0 rounded-capsule", (dev.devtools || dev.picking || dev.device) && "bg-fill text-primary")}
             />
           }
         >
@@ -53,11 +54,12 @@ function boundsOf(element: HTMLElement): BrowserBounds {
   return { x: box.left, y: box.top, width: box.width, height: box.height };
 }
 
-/** A menu over DevTools' pane or any dialog: the pane is a native view above the app, so it steps aside. */
+/** A menu, popover, tooltip, toast, or dialog over DevTools' pane: the pane is a native view above the app, so it steps aside. */
 function layerOver(box: BrowserBounds): boolean {
   if (document.querySelector("[role=dialog], [role=alertdialog]")) return true;
-  for (const layer of document.querySelectorAll("[role=menu], [role=listbox], [data-above-page]")) {
+  for (const layer of document.querySelectorAll("[role=menu], [role=listbox]:not(:empty), [data-slot=popover-content], [role=tooltip], [data-above-page]")) {
     const rect = layer.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
     if (rect.left < box.x + box.width && rect.right > box.x && rect.top < box.y + box.height && rect.bottom > box.y) return true;
   }
   return false;
@@ -87,6 +89,9 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
 
   const scale = device ? fitScale(device, room) : 1;
   useDeviceSize(id, device, scale, ready);
+  useEffect(() => {
+    changeDev(id, { deviceScale: device ? scale : 1 });
+  }, [id, device, scale]);
 
   // The page area, as big as the device shows.
   useLayoutEffect(() => {
@@ -105,19 +110,20 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
   const opened = useRef(false);
   useEffect(() => {
     const element = pane.current;
-    if (!devtools || !ready || !element) return;
+    if (!devtools || !ready || !element || !active) return;
+    const initial = boundsOf(element);
     if (!opened.current) {
       opened.current = true;
-      void openDevTools(id, boundsOf(element)).catch((error: unknown) => {
+      void openDevTools(id, initial).catch((error: unknown) => {
         opened.current = false;
         changeDev(id, { devtools: false });
         failed(error);
       });
     }
-    if (!active) return;
     let placed = "";
     const place = () => {
-      const usable = element.closest("[inert]") ? null : boundsOf(element);
+      const box = element.closest("[inert]") ? null : boundsOf(element);
+      const usable = box && box.width > 0 && box.height > 0 ? box : null;
       const bounds = usable && !layerOver(usable) ? usable : null;
       const key = JSON.stringify(bounds);
       if (key === placed) return;
@@ -144,22 +150,30 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
     focusPage(id);
   }, [id, devtools]);
 
-  // Over the divider's gap there is no page: a drag stays with it.
+  // Over the divider's gap there is no page: a drag stays with it, rAF-throttled and cleaned on pointercancel.
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const whole = event.currentTarget.parentElement?.getBoundingClientRect();
     if (!whole) return;
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
+    let raf = 0;
+    let next = share;
     const move = (moved: PointerEvent) => {
       const part = dock === "right" ? (whole.right - moved.clientX) / whole.width : (whole.bottom - moved.clientY) / whole.height;
-      changeDev(id, { share: Math.min(0.8, Math.max(0.15, part)) });
+      next = Math.min(0.8, Math.max(0.15, part));
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; changeDev(id, { share: next }); });
     };
     const done = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; changeDev(id, { share: next }); }
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", done);
+      handle.removeEventListener("pointercancel", done);
+      handle.removeEventListener("lostpointercapture", done);
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", done);
+    handle.addEventListener("pointercancel", done);
+    handle.addEventListener("lostpointercapture", done);
   };
 
   return (
@@ -174,7 +188,7 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
             aria-orientation={dock === "right" ? "vertical" : "horizontal"}
             aria-label="Resize DevTools"
             onPointerDown={drag}
-            className={cx("shrink-0 bg-border hover:bg-primary", dock === "right" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize")}
+            className={cx("shrink-0 bg-border transition-colors hover:bg-resize-line active:bg-resize-line", dock === "right" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize")}
           />
           <div ref={pane} data-slot="browser-devtools" data-share={share} className="browser-devtools-share" />
         </>

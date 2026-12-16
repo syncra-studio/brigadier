@@ -35,7 +35,7 @@ export type ForkOffer = {
 };
 
 /** Where a pick sends the fork; `to`, another agent, model, effort or speed, goes by the one destination rule (proposed). */
-export type ForkPick = { where: "worktree" | "chat" } | { to: ModelChoice };
+type ForkPick = { where: "worktree" | "chat" } | { to: ModelChoice };
 
 /** The places a fork can go, from Rust's offer: under an answer and in a session's ⋯ menu alike. */
 export function ForkPlaces({ offer, onPick }: { offer: ForkOffer; onPick: (pick: ForkPick) => void }) {
@@ -113,7 +113,7 @@ export function ForkMenu({
     setHeld(choice);
   };
   const anchor = useRef<HTMLSpanElement>(null);
-  const tooltip = chat ? "Fork chat from here" : "Fork session from here";
+  const tooltip = "Fork chat from here";
   // Read and no agent set up: no row that opens empty.
   const another = !agents || agents.some((group) => !group.unavailable && group.models.length > 0);
   const close = (cancelled: boolean) => {
@@ -158,7 +158,7 @@ export function ForkMenu({
               <ErrorLine size="sm" error={error} />
             </div>
           ) : (
-            <DropdownMenuItem disabled>
+            <DropdownMenuItem disabled aria-busy>
               <MenuRow icon={<Spinner className="animate-spin" />} title="Checking this answer" />
             </DropdownMenuItem>
           )}

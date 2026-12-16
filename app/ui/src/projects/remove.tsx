@@ -8,11 +8,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ErrorLine } from "../components/error-line";
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
-import { Branch, Chats, ChevronRightAlt, Folder, StickyNote, Spinner } from "../icons";
+import { Branch, Chats, ChevronRightAlt, Folder, Phone, StickyNote, Spinner } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { LostLine } from "../sessions/archive";
 import type { Lost } from "../../../shared/session/actions";
-import { shortPath } from "./add-project";
+import { shortPath } from "../onboarding/sources";
+import { plural } from "../../../shared/words";
 import { type Project, setLeaving, useProjects } from "./projects";
 
 /*
@@ -24,7 +25,7 @@ import { type Project, setLeaving, useProjects } from "./projects";
  */
 
 /** `projects remove <id> --check`'s answer (PROPOSED shape). */
-export type Preview = {
+type Preview = {
   sessions: string[];
   working: string[];
   worktrees: number;
@@ -37,6 +38,8 @@ export type Preview = {
   /** Its notes, which go with it [D920]. */
   notes?: number;
   emulators?: number;
+  /** Booted simulators that shut down with it. */
+  simulators?: number;
   /** Per worktree it frees, the ignored files deleted for good, as archive's [D179, D1197]. */
   lost?: Lost[];
 };
@@ -58,15 +61,8 @@ const read = (id: string): Promise<Look> =>
     (reply) => ({ state: "ready", preview: reply as Preview }),
     (cause) => ({ state: "failed", error: errorText(cause) }),
   );
-let early: { id: string; look: Promise<Look> } | null = null;
-/** Starts Rust's preview as the project's menu opens, so it's usually in by the click [D463]. */
-export const readRemoval = (id: string) => void (early = { id, look: read(id) });
 /** Opens Remove project… from the project's menu once the preview is read: it opens whole, never growing after [D171, D212, D463]. */
-export const openRemoveProject = (id: string) => {
-  const look = early?.id === id ? early.look : read(id);
-  early = null;
-  return look.then((look) => opened.set({ id, look }));
-};
+export const openRemoveProject = (id: string) => read(id).then((look) => opened.set({ id, look }));
 
 /** Removes `project` in the background: gone from the list at once, its outcome one toast [D30]. */
 function removeProject(project: Project, preview: Preview | null): void {
@@ -126,19 +122,18 @@ export function RemoveProjectHost() {
   );
 }
 
-export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const MB = 1024 * 1024;
 /** A preview's worktrees' size, "over" it when its count was cut short. */
 const sizeOf = (preview: Preview) => `${preview.over ? "Over " : ""}${formatBytes(preview.bytes)}`;
 const formatBytes = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : bytes < MB ? `${(bytes / 1024).toFixed(1)} KB` : bytes < 1024 * MB ? `${(bytes / MB).toFixed(1)} MB` : `${(bytes / (1024 * MB)).toFixed(1)} GB`;
 
-export function RemoveFlow({ project, first, onClose }: { project: Project; first: Look; onClose: () => void }) {
+function RemoveFlow({ project, first, onClose }: { project: Project; first: Look; onClose: () => void }) {
   const [look, setLook] = useState<Look>(first);
   const [attempt, setAttempt] = useState(0);
   const { rows } = useDaemon();
   const sessionStates = JSON.stringify(rows?.filter((row) => row.project === project.id).map((row) => [row.id, row.state, row.mark, row.archived, row.lifecycle]));
-  const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New session";
+  const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New chat";
 
   useEffect(() => {
     let current = true;
@@ -160,7 +155,8 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
   const preview = look.state === "ready" ? look.preview : null;
   const sessions = preview?.sessions.length ?? 0;
   const notes = preview?.notes ?? 0;
-  const anything = sessions > 0 || notes > 0 || (preview?.worktrees ?? 0) > 0 || (preview?.merged ?? 0) > 0;
+  const simulators = preview?.simulators ?? 0;
+  const anything = sessions > 0 || notes > 0 || simulators > 0 || (preview?.worktrees ?? 0) > 0 || (preview?.merged ?? 0) > 0;
   const working = (preview?.working ?? []).map((id) => `“${titleOf(id)}”`);
   const one = working.length === 1;
   const blocked = working.length ? `${working.join(", ")} ${one ? "is" : "are"} working. Stop ${one ? "it" : "them"} or let ${one ? "it" : "them"} finish first.` : null;
@@ -187,8 +183,9 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
         {anything && <p className="text-sm text-muted-foreground">Only what Brigadier made for this project is deleted:</p>}
         {preview && anything && (
           <ul aria-label="What is deleted" className="flex flex-col divide-y divide-divider rounded-surface bg-fill-subtle">
-            {sessions > 0 && <SummaryRow icon={<Chats />} label={plural(sessions, "session", "sessions")} detail="Can't be undone" />}
+            {sessions > 0 && <SummaryRow icon={<Chats />} label={plural(sessions, "chat", "chats")} detail="Can't be undone" />}
             {notes > 0 && <SummaryRow icon={<StickyNote />} label={plural(notes, "note", "notes")} detail="With their chats" />}
+            {simulators > 0 && <SummaryRow icon={<Phone />} label={plural(simulators, "running simulator", "running simulators")} detail="Will shut down" />}
             {preview.worktrees > 0 && <SummaryRow icon={<Folder />} label={plural(preview.worktrees, "worktree", "worktrees")} detail={sizeOf(preview)} />}
             {preview.merged > 0 && (
               <SummaryRow
@@ -242,7 +239,7 @@ function byRepo(folder: string, kept: string[]): Map<string, string[]> {
 }
 
 /** Removed with branches kept: what went, the kept ones by name, one command, and one action that deletes them all. */
-export function Removed({ name, repo, kept, preview, onClose }: { name: string; repo: string; kept: string[]; preview: Preview | null; onClose: () => void }) {
+function Removed({ name, repo, kept, preview, onClose }: { name: string; repo: string; kept: string[]; preview: Preview | null; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const repos = byRepo(repo, kept);
@@ -294,7 +291,7 @@ export function Removed({ name, repo, kept, preview, onClose }: { name: string; 
           {(sessions > 0 || notes > 0) && (
             <SummaryRow
               icon={<Chats />}
-              label={[sessions > 0 && plural(sessions, "session", "sessions"), notes > 0 && plural(notes, "note", "notes")].filter(Boolean).join(", ")}
+              label={[sessions > 0 && plural(sessions, "chat", "chats"), notes > 0 && plural(notes, "note", "notes")].filter(Boolean).join(", ")}
               detail="Deleted"
             />
           )}

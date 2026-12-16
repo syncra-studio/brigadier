@@ -8,11 +8,9 @@ import { ComposerField, type ComposerFieldHandle } from "../components/composer/
 import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip, useWorkers } from "../workers/live";
-import { PlanStrip } from "../panel/plan";
-import { isWorking } from "../panel/git";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ask, showStop, threadSource, useDaemon } from "../daemon";
+import { ask, showStop, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
@@ -20,7 +18,7 @@ import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
 import { SessionLevel } from "./level";
-import { takesImages, useSessionModel } from "./model";
+import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
 import { SessionNotices, useRefusal } from "./notices";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
@@ -35,12 +33,12 @@ import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
 import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeOver } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
-import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
+import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
 export type { Runner } from "../../../shared/session/run";
-import { COMPOSER_WORDS, forgetQueued, messageTo, NIGHT_WORDS, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
+import { COMPOSER_WORDS, forgetQueued, messageTo, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
 import { VoiceInput } from "./voice";
 export { failure };
 export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "run", args }, resolve));
@@ -181,6 +179,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const going = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) => {
     const sub: Sub = { draft: { parts: field.current?.parts() ?? [], attachmentIds: [...files.tileIds] }, rev: revOf(id), chips: sent };
     const pulled = editing.current;
+    // Why the last one didn't go; this one brings its own if it's refused.
+    setError(null);
     files.sent(into ? [] : sub.draft.parts); // Its tabs are its agent's before it goes [D775].
     if (!into) send(pulled, sub);
     take();
@@ -194,7 +194,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
    * meanwhile isn't sent, and only changed words come back [D363]. */
   const now = (message: string, steer: boolean, cid: string, parts: string | undefined, sub: Sub, pulled?: Pulled | null) => {
     onSent?.(cid);
-    const send = (args: string[]) => chipsWritten(id).then(() => run(args)).then((reply) => (reply.gone && pulled && wentElsewhere(pulled, cid, sub.draft, sub.chips), reply));
+    const send = (args: string[]) => Promise.all([chipsWritten(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (reply.gone && pulled && wentElsewhere(pulled, cid, sub.draft, sub.chips), reply));
     void go(send, id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips, edited: pulled?.qid }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
   // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].
@@ -397,9 +397,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       rail={
         <>
           <SessionWorkersStrip id={id} />
-          <PlanStrip key={id} owner={id} plan={row?.plan} working={isWorking(row)} />
           {!worker && <OvernightStrip id={id} now={night} />}
-          {!worker && <NightReady id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} />
           <QueueCard
             items={items}
@@ -416,14 +414,13 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
             onMove={move}
           />
-          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking" ? (round) => <StartNight id={id} label={NIGHT_WORDS.startNow} {...round} /> : undefined} />
+          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
       above={<SessionApprovals id={id} run={run} source={source} />}
       // Kept while an approval has its place, so the draft and its caret stay.
       hidden={approval}
       shell={shell && !toWorker}
-      look={nightLook(night !== null)}
       onDragOver={files.onDragOver}
       onDrop={files.onDrop}
       tiles={

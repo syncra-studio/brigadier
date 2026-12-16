@@ -60,6 +60,9 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
     // The mark holds the GitHub login its agent was launched with; renaming it claims the warm
     // session atomically while keeping its stale warm spec hidden until `core::create` replaces it.
     let gh = fs::read_to_string(dir.join(core::WARM)).unwrap_or_default();
+    let warm_account = core::load(data, arg(args, 1).unwrap_or(""))
+        .ok()
+        .and_then(|s| s.starts_on);
     let warmed = fs::rename(dir.join(core::WARM), dir.join(core::CLAIMED)).is_ok();
     if !warmed && dir.join(core::SWEPT).exists() {
         return Err(unsent(io::Error::other(
@@ -85,9 +88,9 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
             // A command picked, or typed out in full (D219).
             let command = parts_of.clone().any(|p| p["kind"] == "command")
                 || core::message::typed_in(&spec, text, &parts)?;
-            // Nor does its child have the token of a GitHub login picked since.
+            // Nor does its child have the token of a GitHub login or agent account picked since.
             let login = project.as_ref().and_then(|p| p.github_account.clone());
-            let moved = login.unwrap_or_default() != gh;
+            let moved = login.unwrap_or_default() != gh || warm_account != spec.starts_on;
             if warmed && (command || moved || project.as_ref().is_some_and(scripts)) {
                 let unknown = json!({"event": "retuned", "setup": {"unknown": true}});
                 owner::call(data, &spec.id, json!({"op": "note", "data": unknown}))?;
@@ -170,7 +173,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     if adapters::get(backend).is_none() {
         return Err(io::Error::other(format!("unknown backend {backend}")));
     }
-    let worktree = project.is_some() && !has(args, "--local");
+    let worktree = project.is_some() && !has(args, "--local") && !has(args, "--scratch");
     let warm = args[0] == "warm";
     let warms = adapters::get(backend).is_some_and(|a| a.warms());
     if warm && (!warms || !worktree || project.as_ref().is_some_and(scripts) || has(args, "--text"))
@@ -179,7 +182,8 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             "Only a new worktree's chat with no setup script, on an agent that can, opens ahead.",
         ));
     }
-    // A chat with no project works in a folder of its own, gone with the session [D35, D388].
+    // A chat with no project, or one that needs no checkout of its own, works in a folder of its
+    // own, gone with the session [D35, D388].
     let scratch = has(args, "--scratch").then(|| core::session_dir(data, id).join("scratch"));
     let cwd = models::start_cwd(data, args, project.as_ref());
     let (model, effort) = models::saved_model(data, args, project.as_ref(), backend, account, &cwd);
@@ -211,12 +215,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     let fresh = !dir.join("session.json").exists() || warmed;
     let mut told = None;
     let spec = if fresh {
-        let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref())
-            == Some(spec.backend.as_str());
-        let spec = if account.is_some() || fixed {
+        let spec = if let Some(id) = account {
             Spec {
-                starts_on: account.filter(|id| !id.is_empty()).map(String::from),
-                start_account: Some(account.unwrap_or("").to_string()),
+                starts_on: (!id.is_empty()).then(|| id.to_string()),
+                start_account: Some(id.to_string()),
                 ..spec
             }
         } else {
@@ -233,6 +235,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             }
         };
         models::check_start(data, &spec, project.as_ref(), account)?;
+        // Said before anything is made: a chat that can't go overnight isn't started at all.
+        if has(args, "--overnight") {
+            overnight::can(data, &spec, &spec.backend)?;
+        }
         plugins::sync(data);
         for old in core::share::archiving_local(data, project.as_ref(), &spec) {
             crate::sessions::freed::finish_now(data, &old);
@@ -244,7 +250,14 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             let login = project.as_ref().and_then(|p| p.github_account.clone());
             fs::write(dir.join(core::WARM), login.unwrap_or_default())?;
         }
-        let spec = core::create(data, &spec)?;
+        // A loose chat's space goes first, so its row never shows in another: `--space`'s, else the
+        // first (spaces.ts). Never holds up its start.
+        if spec.project.is_none() {
+            let _ = core::spaces::begin(data, id, flag(args, "--space"));
+        }
+        let spec = core::create(data, &spec).inspect_err(|_| {
+            let _ = core::spaces::drop_session(data, id);
+        })?;
         if warmed {
             let _ = fs::remove_file(dir.join(core::CLAIMED));
         }
@@ -255,6 +268,10 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // Its record is written, so Remove project counts it from here: the lock goes before its
     // worktree's git and copy, which would hold up every other add, pin and start.
     drop(projects_lock);
+    // One made already, started again: its space as it says now.
+    if !fresh && spec.project.is_none() {
+        let _ = core::spaces::begin(data, id, flag(args, "--space"));
+    }
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {
         overnight::on(data, &spec, None)?;
@@ -265,7 +282,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         // only into a session that's still there, never a folder made again around them.
         let _one = core::worktrees::lock(&spec.dir)?;
         if !spec.dir.join("session.json").exists() {
-            return Err(io::Error::other("This session was deleted."));
+            return Err(io::Error::other("This chat was deleted."));
         }
         core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
     }

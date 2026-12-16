@@ -165,7 +165,7 @@ pub fn with(data: &Path, pid: &str, cid: &str, agent: &mut String) {
     }
     *agent += &words(data, &due);
     *agent += &shell;
-    *agent += &crate::routing::jobs_updated(data, pid);
+    *agent += &crate::routing::jobs_updated(data, pid, cid);
 }
 
 /// A `!` command the user started in `pid` [D316], told with its next input if it still runs then.

@@ -22,12 +22,16 @@ const MAX_ACTIVITY: usize = 200;
 
 mod cli;
 mod grants;
+mod passkeys;
 mod totp;
 
 pub(super) use cli::run;
 pub(crate) use grants::{add_site_grant, has_site_grant, record_activity};
 
 static VAULT_LOCK: Mutex<()> = Mutex::new(());
+/// In-memory cache of the unlocked 32-byte vault key per data directory so page navigations don't
+/// hit macOS Keychain on every origin change.
+static KEY_CACHE: Mutex<Option<(PathBuf, [u8; 32])>> = Mutex::new(None);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +82,9 @@ struct VaultData {
     items: Vec<CredentialItem>,
     grants: Vec<CredentialGrant>,
     activity: Vec<CredentialActivity>,
+    /// Sites whose sign-ins are never offered a save, as `site_of` writes them.
+    never_save: Vec<String>,
+    passkeys: Vec<passkeys::PasskeyItem>,
 }
 
 fn vault_file(data: &Path) -> PathBuf {
@@ -96,7 +103,11 @@ pub(crate) fn site_of(origin: &str) -> String {
         .map_or(trimmed, |(_, after)| after);
     let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    let host = host.split(':').next().unwrap_or(host);
+    let host = if let Some(after) = host.strip_prefix('[') {
+        after.split_once(']').map_or(host, |(ip, _)| ip)
+    } else {
+        host.split(':').next().unwrap_or(host)
+    };
     host.trim_start_matches("www.").to_ascii_lowercase()
 }
 
@@ -104,6 +115,12 @@ pub(crate) fn site_of(origin: &str) -> String {
 fn vault_key(data: &Path, create: bool) -> io::Result<Option<[u8; 32]>> {
     if secrets::walled() {
         return Ok(None);
+    }
+    if let Some((cached_dir, cached_key)) =
+        KEY_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && cached_dir == data
+    {
+        return Ok(Some(*cached_key));
     }
     let payload = secrets::read(data)?;
     if let Some(encoded) = payload
@@ -117,6 +134,7 @@ fn vault_key(data: &Path, create: bool) -> io::Result<Option<[u8; 32]>> {
         let key: [u8; 32] = bytes
             .try_into()
             .map_err(|_| io::Error::other("Brigadier's credential vault key has wrong length"))?;
+        *KEY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((data.to_path_buf(), key));
         return Ok(Some(key));
     }
     if !create {
@@ -128,6 +146,7 @@ fn vault_key(data: &Path, create: bool) -> io::Result<Option<[u8; 32]>> {
     secrets::update(data, |map| {
         map.insert(KEY_ENTRY.to_owned(), json!({"key": encoded}));
     })?;
+    *KEY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((data.to_path_buf(), key));
     Ok(Some(key))
 }
 
@@ -136,13 +155,18 @@ fn load_unlocked(data: &Path) -> io::Result<VaultData> {
     if !path.is_file() {
         return Ok(VaultData::default());
     }
-    let Some(key) = vault_key(data, false)? else {
-        return Ok(VaultData::default());
-    };
     let raw = std::fs::read(&path)?;
     if raw.len() <= NONCE_LEN {
         return Ok(VaultData::default());
     }
+    let Some(key) = vault_key(data, false)? else {
+        if secrets::walled() {
+            return Ok(VaultData::default());
+        }
+        return Err(io::Error::other(
+            "Brigadier's credential vault key is missing from Keychain; refusing to overwrite existing vault",
+        ));
+    };
     let (nonce_bytes, ciphertext) = raw.split_at(NONCE_LEN);
     let nonce = Nonce::try_from(nonce_bytes)
         .map_err(|_| io::Error::other("Invalid credential store nonce"))?;
@@ -347,6 +371,33 @@ pub(crate) fn save_item(data: &Path, body: &Value) -> io::Result<Value> {
         item
     })?;
     Ok(summary(&item))
+}
+
+/// What a sign-in that just worked calls for: `ignore`, `save`, or `update` with the login it changes. Never a secret.
+fn offer_check(data: &Path, body: &Value) -> io::Result<Value> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let vault = load_unlocked(data)?;
+    let site = site_of(str_of(body, "origin").unwrap_or(""));
+    let username = str_of(body, "username").unwrap_or("").trim();
+    let secret = str_of(body, "secret").unwrap_or("");
+    let same_user = |i: &CredentialItem| i.username.eq_ignore_ascii_case(username);
+    let mut logins = vault.items.iter().filter(|i| i.kind == "login");
+    // A page that names no one (a "confirm your password" step) is known by its password alone.
+    let known = logins.clone().any(|i| {
+        same_site(&site_of(&i.origin), &site)
+            && i.secret == secret
+            && (username.is_empty() || same_user(i))
+    });
+    if site.is_empty() || secret.is_empty() || known || vault.never_save.contains(&site) {
+        return Ok(json!({"ok": true, "status": "ignore", "site": site}));
+    }
+    // Only the very same host updates: a subdomain's login may be another account with the same name.
+    Ok(
+        match logins.find(|i| site_of(&i.origin) == site && same_user(i)) {
+            Some(i) => json!({"ok": true, "status": "update", "itemId": i.id, "site": site}),
+            None => json!({"ok": true, "status": "save", "site": site}),
+        },
+    )
 }
 
 /// Changes the fields `body` names on item `id`; its summary, or `None` when there's no such item.

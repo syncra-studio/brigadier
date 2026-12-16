@@ -33,40 +33,40 @@ case "$(uname -s)" in
 esac
 export OS ARCHS
 if [ $OS = mac ]; then
-  # Computer use's helper hosts Cua Driver 0.54.0 (MIT) as released, and its source gives the driver's crates' licences.
-  CUA=cua-driver-rs-0.54.0-darwin-universal-binary.tar.gz
-  CUA_SRC=cua-driver-rs-v0.54.0.tar.gz
+  # Computer use's helper hosts Cua Driver 0.76.3 (MIT) as released, and its source gives the driver's crates' licences.
+  CUA=cua-driver-rs-0.76.3-darwin-universal-binary.tar.gz
+  CUA_SRC=cua-driver-rs-v0.76.3.tar.gz
   mkdir -p target/cua
-  for get in "$CUA releases/download/cua-driver-rs-v0.54.0/$CUA" "$CUA_SRC archive/refs/tags/$CUA_SRC"; do
+  for get in "$CUA releases/download/cua-driver-rs-v0.76.3/$CUA" "$CUA_SRC archive/refs/tags/$CUA_SRC"; do
     [ -f "target/cua/${get%% *}" ] && continue
     curl -fsSL -o "target/cua/${get%% *}.part" "https://github.com/trycua/cua/${get#* }"
     mv "target/cua/${get%% *}.part" "target/cua/${get%% *}"
   done
   shasum -a 256 -c - <<EOF
-c0ddcf71381ec4b745703694c2cd19812d2938b8a095cbccac994d8d2dc4893d  target/cua/$CUA
-2210d069849ae4e5a301bb8c06c82939f85ef38b734f452c360682f42755c807  target/cua/$CUA_SRC
+8539eea9a9986ae76a897b0ce0c274a922398c9eb0c49039c5c1fdd11b5860ab  target/cua/$CUA
+559349d1270b7de4ca7805f30aaf694c0320fe815c63e555ece7697dbcc38b70  target/cua/$CUA_SRC
 EOF
   rm -rf target/cua/src
   mkdir target/cua/src
   tar -xzf "target/cua/$CUA_SRC" -C target/cua/src
-  CUA_RUST=target/cua/src/cua-cua-driver-rs-v0.54.0/libs/cua-driver/rust
+  CUA_RUST=target/cua/src/cua-cua-driver-rs-v0.76.3/libs/cua-driver/rust
 fi
 if [ "$OS" = win ]; then
-  CUA=cua-driver-rs-0.54.0-windows-x86_64-binary.zip
-  CUA_SRC=cua-driver-rs-v0.54.0.tar.gz
+  CUA=cua-driver-rs-0.76.3-windows-x86_64-binary.zip
+  CUA_SRC=cua-driver-rs-v0.76.3.tar.gz
   mkdir -p target/cua
-  for get in "$CUA releases/download/cua-driver-rs-v0.54.0/$CUA" "$CUA_SRC archive/refs/tags/$CUA_SRC"; do
+  for get in "$CUA releases/download/cua-driver-rs-v0.76.3/$CUA" "$CUA_SRC archive/refs/tags/$CUA_SRC"; do
     [ -f "target/cua/${get%% *}" ] && continue
     curl -fsSL -o "target/cua/${get%% *}.part" "https://github.com/trycua/cua/${get#* }"
     mv "target/cua/${get%% *}.part" "target/cua/${get%% *}"
   done
   sha256sum -c - <<EOF
-f9a651bc085ba8a34bfd7f192ee463517e503cfc883d1cb65899017b7b7fe80c  target/cua/$CUA
-2210d069849ae4e5a301bb8c06c82939f85ef38b734f452c360682f42755c807  target/cua/$CUA_SRC
+be2aee04a0cb2b9167910f1a34e5a42c7d01d6493dd3123de315cd63ad0899a4  target/cua/$CUA
+559349d1270b7de4ca7805f30aaf694c0320fe815c63e555ece7697dbcc38b70  target/cua/$CUA_SRC
 EOF
   rm -rf target/cua/src-win
   mkdir target/cua/src-win
-  CUA_LIBS=cua-cua-driver-rs-v0.54.0/libs
+  CUA_LIBS=cua-cua-driver-rs-v0.76.3/libs
   tar -xzf "target/cua/$CUA_SRC" -C target/cua/src-win "$CUA_LIBS/cua-driver/rust" "$CUA_LIBS/cua"
   CUA_RUST="target/cua/src-win/$CUA_LIBS/cua-driver/rust"
 fi
@@ -363,6 +363,8 @@ await build({
         // The old app's words; macOS asks with them when a page the person allowed wants a position [D516, C68].
         NSLocationUsageDescription: "Only web pages you allow in Brigadier's browser can know your location, like in any browser.",
         NSLocationWhenInUseUsageDescription: "Only web pages you allow in Brigadier's browser can know your location, like in any browser.",
+        // A phone answering a passkey QR code is found by Bluetooth.
+        NSBluetoothAlwaysUsageDescription: "Brigadier uses Bluetooth to connect to your phone or tablet when you sign in with a passkey QR code.",
         // Finder's Open With on a folder [D165, D2004].
         CFBundleDocumentTypes: [{ CFBundleTypeName: "Folder", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.folder"] }],
       },

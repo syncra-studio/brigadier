@@ -1,25 +1,25 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { Segmented } from "../components/segmented";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Check, ChevronDown, Plus, ToolsSkills, X } from "../icons";
+import { Check, ChevronDown, Plus, ToolsSkills } from "../icons";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { modSizeText } from "../../../shared/mods";
 import { SearchField } from "./archived-toolbar";
+import { SettingsPage } from "./parts";
 import { type Entry, inCategory, type Item, markOf, matches, type Plugins, type Scope, STATUS } from "./plugins";
-import { Category, type EntryActions, type Found, Pick, PickGrid, SearchResults } from "./plugins-browse";
+import { Category, type EntryActions, type Found, opensBy, Pick, PickGrid, SearchResults } from "./plugins-browse";
 import type { AddFirst } from "./plugins-dialogs";
 import { ModMark } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
-import { setCapsView, type Show, type Way } from "./plugins-nav";
+import type { Show, Way } from "./plugins-nav";
 
 /*
- * Capabilities, as one list [D138]: what needs the user first, each with its fix where the cause is known; the
+ * Extensions, as one list [D138]: what needs the user first, each with its fix where the cause is known; the
  * Extensions not installed yet, as cards that say what they bring; then what the agents have, a service once with its
  * server and skills inside; then the Brigadier extensions installed.
  */
@@ -27,7 +27,7 @@ import { setCapsView, type Show, type Way } from "./plugins-nav";
 /** One row of the list: a service (its server and the skills that came with it), an MCP server, or a skill or skillset. */
 type Row = { id: string; kind: "service" | "server" | "skill"; items: Item[]; name: string; line: ReactNode; entry?: Entry };
 
-function rowsOf(value: Plugins): Row[] {
+export function rowsOf(value: Plugins): Row[] {
   const entries = value.catalog?.entries ?? [];
   const groups = Map.groupBy(value.items, (item) => item.with ?? item.set ?? (item.kind === "server" && item.catalog ? item.catalog : item.key));
   return [...groups].map(([id, items]) => {
@@ -133,7 +133,7 @@ function ModRow({ mod, projects, onOpen, onSwitch }: { mod: ModItem; projects: {
 function InstallCard({ mod, onOpen, onInstall }: { mod: ModItem; onOpen: () => void; onInstall: () => void }) {
   const size = modSizeText(mod.size);
   return (
-    <SettingsCard split={false} className="gap-3 p-4">
+    <SettingsCard split={false} onClick={opensBy(onOpen)} className="cursor-pointer gap-3 p-4">
       <button type="button" onClick={onOpen} className="flex cursor-pointer items-center gap-3 text-start focus-visible:focus-ring">
         <ModMark mod={mod} />
         <span className="text-sm font-medium">{mod.name}</span>
@@ -149,7 +149,7 @@ function InstallCard({ mod, onOpen, onInstall }: { mod: ModItem; onOpen: () => v
   );
 }
 
-export type ListActions = {
+type ListActions = {
   onOpen: (key: string) => void;
   onSwitch: (keys: string[], on: boolean) => void;
   onSignIn: (key: string) => void;
@@ -159,19 +159,16 @@ export type ListActions = {
   onAdd: () => void;
 };
 
-/** The page's list under the sidebar's kind and the page's search; the sidebar's counts follow it. */
+/** The page's list under the sheet's kind and the page's search. */
 export function CapsList({ value, mods, show, query, actions }: { value: Plugins; mods: ModsPageData | null; show: Show; query: string; actions: ListActions }) {
   const projects = value.projects;
   const problem = (item: Item) => item.on && (item.status === "needs_sign_in" || item.status === "cant_reach");
   const rows = rowsOf(value);
   const installed = mods?.installed ?? [];
   const offered = (mods?.catalog ?? []).filter((each) => !each.installed);
-  const counts = { service: 0, skill: 0, server: 0, extension: installed.length, all: rows.length + installed.length };
-  for (const row of rows) counts[row.kind]++;
-  useEffect(() => setCapsView({ counts }), [JSON.stringify(counts)]);
 
   const named = (item: Item) => value.catalog?.entries.find((each) => each.id === item.catalog)?.name ?? item.name;
-  const kindOk = (kind: Show) => show === "all" || show === kind;
+  const kindOk = (kind: Show) => show === "all" || show === kind || (show === "mcp" && (kind === "server" || kind === "service"));
   const hit = (...texts: (string | null | undefined)[]) => matches(query, ...texts.filter((each): each is string => Boolean(each)));
   const needItems = value.items.filter((item) => problem(item) && kindOk(rows.find((row) => row.items.includes(item))!.kind) && hit(named(item), item.description));
   const needMods = installed.filter((mod) => mod.status === "failed" && kindOk("extension") && hit(mod.name, mod.line));
@@ -278,8 +275,8 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
 }
 
 /**
- * Add: one dialog. The catalog by category, or a search over it, the MCP Registry and skills.sh; below it, a skill
- * from a folder or an MCP server of your own.
+ * Browse, the sheet's page: the catalog by category, or a search over it, the MCP Registry and skills.sh; beside the search,
+ * a skill from a folder or an MCP server of your own.
  */
 export function AddCatalog({
   value,
@@ -291,7 +288,6 @@ export function AddCatalog({
   onOpenMod,
   onInstallMod,
   onWay,
-  onClose,
 }: {
   value: Plugins;
   mods: ModsPageData | null;
@@ -302,67 +298,62 @@ export function AddCatalog({
   onOpenMod: (id: string) => void;
   onInstallMod: (mod: ModItem) => void;
   onWay: (way: Exclude<Way, "catalog" | "extension">) => void;
-  onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
   const categories = value.catalog?.categories ?? [];
   const [category, setCategory] = useState(categories[0] ?? "");
   const entries = (value.catalog?.entries ?? []).filter((each) => inCategory(each, category));
+  const line = "Every agent gets what you add, in all your projects or only some.";
+  const body = (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="me-auto flex w-80 max-w-full shrink-0">
+          <SearchField label="Search services and skills" value={query} onChange={setQuery} />
+        </div>
+        <Button variant="soft" size="sm" onClick={() => onWay("folder")}>
+          Skill from a folder
+        </Button>
+        <Button variant="soft" size="sm" onClick={() => onWay("server")}>
+          Your own MCP server
+        </Button>
+      </div>
+      {query.trim() ? (
+        <div className="flex min-h-72 flex-col">
+          <SearchResults value={value} mods={mods} asked={query.trim()} browse={browse} onEntry={onEntry} onOpen={onOpen} onAdd={onAdd} onOpenMod={onOpenMod} onInstallMod={onInstallMod} />
+        </div>
+      ) : (
+        <>
+          {categories.length > 0 && <Segmented label="Category" value={category} options={categories.map((each) => ({ value: each, label: each }))} onChange={setCategory} className="hide-scrollbar scroll-edge-fade-x overflow-x-auto" />}
+          <div className="-mx-2 flex min-h-72 flex-col gap-1">
+            {entries.map((each) => (
+              <Pick
+                key={each.id}
+                mark={<PluginMark item={markOf(each)} />}
+                name={each.name}
+                line={`${each.maker} · ${each.line}`}
+                onOpen={() => onEntry.onOpen(each)}
+                end={
+                  each.installed ? (
+                    <span className="flex items-center gap-1 px-2 text-xs text-quiet-foreground">
+                      <Check aria-hidden className="size-icon-sm" />
+                      Added
+                    </span>
+                  ) : (
+                    <Button variant="ghost" size="icon-md" aria-label={`Add ${each.name}`} onClick={() => onEntry.onInstall(each)}>
+                      <Plus aria-hidden />
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-dialog="add-catalog" showCloseButton={false} frame="project-dialog max-w-install-dialog gap-5 overflow-y-auto p-6">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <DialogTitle className="min-w-0 flex-1">Add a capability</DialogTitle>
-            <DialogClose render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Close" />}>
-              <X />
-            </DialogClose>
-          </div>
-          <DialogDescription>Every agent gets what you add, in all your projects or only some.</DialogDescription>
-        </div>
-        <SearchField label="Search services and skills" value={query} onChange={setQuery} />
-        {query.trim() ? (
-          <div className="flex min-h-72 flex-col">
-            <SearchResults value={value} mods={mods} asked={query.trim()} browse={browse} onEntry={onEntry} onOpen={onOpen} onAdd={onAdd} onOpenMod={onOpenMod} onInstallMod={onInstallMod} />
-          </div>
-        ) : (
-          <>
-            {categories.length > 0 && <Segmented label="Category" value={category} options={categories.map((each) => ({ value: each, label: each }))} onChange={setCategory} />}
-            <div className="-mx-2 flex min-h-72 flex-col gap-1">
-              {entries.map((each) => (
-                <Pick
-                  key={each.id}
-                  mark={<PluginMark item={markOf(each)} />}
-                  name={each.name}
-                  line={`${each.maker} · ${each.line}`}
-                  onOpen={() => onEntry.onOpen(each)}
-                  end={
-                    each.installed ? (
-                      <span className="flex items-center gap-1 px-2 text-xs text-quiet-foreground">
-                        <Check aria-hidden className="size-icon-sm" />
-                        Added
-                      </span>
-                    ) : (
-                      <Button variant="ghost" size="icon-md" aria-label={`Add ${each.name}`} onClick={() => onEntry.onInstall(each)}>
-                        <Plus aria-hidden />
-                      </Button>
-                    )
-                  }
-                />
-              ))}
-            </div>
-          </>
-        )}
-        <div className="flex items-center gap-4 border-t border-divider pt-4 text-label text-quiet-foreground">
-          <span className="flex-1">Not in the catalog?</span>
-          <Button variant="link-blue" size="inline" onClick={() => onWay("folder")}>
-            Skill from a folder
-          </Button>
-          <Button variant="link-blue" size="inline" onClick={() => onWay("server")}>
-            Paste an MCP server
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <SettingsPage title="Browse" description={line}>
+      <div className="flex flex-col gap-5">{body}</div>
+    </SettingsPage>
   );
 }

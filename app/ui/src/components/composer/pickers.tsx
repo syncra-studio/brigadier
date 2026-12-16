@@ -1,11 +1,10 @@
 import { useRef, useState } from "react";
 
-import { Check, ChevronDown, Dock, Folder, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal, Warning } from "../../icons";
-import { Button } from "../button";
+import { Check, Dock, Folder, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Warning } from "../../icons";
 import { ConfirmForm } from "../confirm-dialog";
 import { cx } from "../cx";
 import { Dialog, DialogContent } from "../dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../menu";
 import { SelectTrigger } from "../select";
 import { ComposerPill } from "./composer";
 
@@ -71,17 +70,12 @@ export function PermissionPicker({
             }
           >
             {/* Orange on the parts: the pill's base sets its own text colour. */}
-            <Icon className={cx("size-icon-md", value === "full" && "text-full-access")} />
+            <Icon className={cx(value === "full" && "text-full-access")} />
             <span className={cx("truncate", value === "full" && "text-full-access")}>{label}</span>
           </DropdownMenuTrigger>
         )}
-        <DropdownMenuContent
-          side="top"
-          align="start"
-          data-slot="permission-menu"
-          className="w-125 max-w-full p-1.5"
-        >
-          <p className="px-2 pt-1 pb-1.5 text-sm text-muted-foreground">{LEVEL_MENU.question}</p>
+        <DropdownMenuContent side="bottom" align="start" data-slot="permission-menu" className="max-w-full p-1.5">
+          <DropdownMenuLabel variant="heading" className="pt-1 pb-1 text-xs! font-medium text-placeholder">{LEVEL_MENU.question}</DropdownMenuLabel>
           {untrusted && (
             // As wide as the menu, never widening it.
             <p className="w-0 min-w-full px-2 pb-1.5 text-xs text-muted-foreground">{LEVEL_MENU.untrusted}</p>
@@ -100,7 +94,7 @@ export function PermissionPicker({
                   key={level}
                   value={level}
                   disabled={untrusted && level !== "ask"}
-                  indicator={<Check className="size-icon-md" />}
+                  indicator={<Check className="size-icon-sm" />}
                   className={cx("py-1.5", orange && "text-full-access")}
                 >
                   {/* The old row's wider gap; the item's own is set in its base. */}
@@ -108,7 +102,7 @@ export function PermissionPicker({
                     <LevelIcon className="size-icon-md" />
                     <span className="flex min-w-0 flex-col">
                       <span>{name}</span>
-                      <span className={cx("whitespace-nowrap", orange ? "text-full-access" : "text-muted-foreground")}>{detail}</span>
+                      <span className={cx("text-xs whitespace-nowrap", orange ? "text-full-access" : "text-muted-foreground")}>{detail}</span>
                     </span>
                   </span>
                 </DropdownMenuRadioItem>
@@ -133,7 +127,7 @@ export function PermissionPicker({
 const REACHES = [Folder, Dock, Globe].map((Icon, at) => ({ Icon, label: FULL_ACCESS_WORDS.reaches[at]! }));
 
 /** "Turn on Full access?" in one sentence and what it reaches (D172). Only Confirm changes the level; Cancel takes the focus. */
-export function FullAccessDialog({
+function FullAccessDialog({
   open,
   onCancel,
   onConfirm,

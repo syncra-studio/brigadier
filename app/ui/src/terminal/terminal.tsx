@@ -9,12 +9,13 @@ import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
 import { Dock } from "../icons";
 import { own } from "../shell/tab-store";
+import { matches } from "../shortcuts";
 import { ask, termHandlers, useDaemon } from "../daemon";
 
 /** The pane's states: the stream loading, the run not started yet, live, ended, failed. */
 type State = { is: "loading" | "closed" | "live" | "exited" } | { is: "error"; message: string };
 
-/** The terminal in the theme's colours, the old app's tokens. */
+/** The terminal in the theme's colours, the old app's tokens, on the ground under it: a tab's tinted page. */
 function theme(): ITheme {
   const style = getComputedStyle(document.documentElement);
   const token = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
@@ -24,8 +25,8 @@ function theme(): ITheme {
       [`bright${name[0].toUpperCase()}${name.slice(1)}`, token(`ansi-bright-${name}`)],
     ]),
   );
-  const [background, foreground, scrim] = ["terminal-background", "terminal-foreground", "scrim"].map(token);
-  return { ...colors, background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: scrim };
+  const [background, ground, foreground, scrim] = ["terminal-background", "background", "terminal-foreground", "scrim"].map(token);
+  return { ...colors, background, foreground, cursor: foreground, cursorAccent: ground, selectionBackground: scrim };
 }
 
 /**
@@ -51,6 +52,8 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
       fontSize: Number.parseFloat(style.fontSize),
       lineHeight: 1.2,
       theme: theme(),
+      // Its see-through ground keeps the page's tint.
+      allowTransparency: true,
       cursorStyle: "bar",
       cursorBlink: true,
       scrollback: 5000,
@@ -73,10 +76,15 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
         }
         return mac;
       }
-      if (mac && event.metaKey && event.key === "k") {
+      if (mac && event.metaKey && event.key === "k" && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+        // The clear is all it does here: the search it opens elsewhere never hears it.
+        event.preventDefault();
+        event.stopPropagation();
         xterm.clear();
         return false;
       }
+      // xterm sends ⌃3 to ⌃8, and Alt with an arrow or C, to the shell: they show a space or copy, as everywhere.
+      if (["show-space", "previous-space", "next-space", "copy-current"].some((id) => matches(event, id))) return false;
       return true;
     });
     const keys = xterm.onData((bytes) => {
@@ -161,18 +169,18 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
   }, [live, active]);
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-terminal-background">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className={`relative min-h-0 flex-1 overflow-hidden ${daemon ? "" : "opacity-disabled"}`}>
         <div ref={host} className="absolute inset-0 px-3 font-mono text-xs" />
         {(state.is === "closed" || state.is === "error") && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-terminal-background text-sm">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 ground-fill text-sm">
             {state.is === "closed" && <p className="text-muted-foreground">{TERMINAL_WORDS.starting}</p>}
             {state.is === "error" && <p className="text-destructive">{state.message}</p>}
           </div>
         )}
         {/* It keeps its last screen: that is the sign-in's result. */}
         {(state.is === "exited" || (ended && state.is === "live")) && (
-          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 border-t border-divider bg-terminal-background py-2 text-sm">
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 border-t border-divider ground-fill py-2 text-sm">
             <span className="text-muted-foreground">{TERMINAL_WORDS.ended}</span>
             {onRestart && (
               <Button size="xs" variant="ghost" onClick={onRestart}>
@@ -211,7 +219,7 @@ export function TerminalTab({ owner, tab, active }: { owner: string; tab: string
     if (daemon && (active || !failed)) start(false);
   }, [daemon, start, active && failed]);
   if (run && "error" in run) return <EmptyState variant="centered" icon={Dock} title="Terminal" detail={run.error} className="m-auto" />;
-  if (!run) return <section className="flex-1 bg-terminal-background" />;
+  if (!run) return <section className="flex-1" />;
   // Started again once its shell was swept (archived, then restored): a new pane on the new shell.
   return <TerminalPane key={run.n} id={`term-${tab}`} ended={!run.live} onRestart={() => start(true)} onGone={() => start(false)} active={active} />;
 }

@@ -21,13 +21,15 @@ mod shell;
 
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
-pub use files::repeat;
 pub use files::{
-    change, counts, denied, drop_lines, encode, fill_random, question, sha1, stopped, under, uuid,
-    uuid_of,
+    change, counts, denied, drop_lines, encode, fill_random, own_file, own_home, question, repeat,
+    sha1, stopped, under, up_to_repo, uuid, uuid_of,
 };
-pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
-pub use programs::{last_part, programs, runs_check};
+pub use model::{
+    Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, iso_ms, map_effort,
+    mark_superseded, sort_efforts,
+};
+pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
 pub use shell::{relay_call, shell_step, unwrap_shell};
@@ -233,6 +235,10 @@ pub trait Adapter: Sync {
     fn helpers(&self) -> &[&str] {
         &[]
     }
+    /// True when this command line is one of its CLI's own helpers that a name alone can't tell apart.
+    fn owns(&self, _argv: &[String]) -> bool {
+        false
+    }
     /// True when a written input isn't applied until the agent's own reply names its command id
     /// (`Event::Reply`, from `spec.cid`); false when writing it is delivery [D222].
     fn acks(&self) -> bool {
@@ -246,8 +252,8 @@ pub trait Adapter: Sync {
     fn steer_waits_for_ack(&self) -> bool {
         false
     }
-    /// Compactions before rebirth: 0 under default deterministic skeleton renewal (emergency
-    /// mid-turn auto-compaction stays on as a safety net), or 2 in legacy note mode.
+    /// Compactions before rebirth: 0 under skeleton renewal (mid-turn auto-compaction stays on as
+    /// a safety net, renewing only past the line again: `rebirth::step`), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
         if crate::handoff::skeleton::on() { 0 } else { 2 }
     }
@@ -405,8 +411,8 @@ pub trait Adapter: Sync {
     fn glance(&self, _models: &[ModelInfo]) -> Option<String> {
         None
     }
-    /// Its entries in the default jobs, as (job, model id or versionless family, effort), in its
-    /// order; routing keeps the ones its list names [D392 P1].
+    /// Its entries in the default jobs, as (job id, model id or versionless family, effort, rank);
+    /// routing keeps the ones its list names, ordered by rank [D392 P1].
     fn seeds(&self) -> &'static [Seed] {
         &[]
     }
@@ -432,8 +438,8 @@ pub trait Adapter: Sync {
     }
 }
 
-/// A default job's entry: (job, model id, effort).
-pub type Seed = (&'static str, &'static str, Option<&'static str>);
+/// A default job's entry: (job id, model id or family, effort, rank where lower goes first).
+pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
 
 pub fn all() -> [&'static dyn Adapter; 5] {
     [
@@ -462,30 +468,6 @@ pub fn get(name: &str) -> Option<&'static dyn Adapter> {
 pub fn home_path(rest: &str) -> PathBuf {
     // HOME, else the account's; on Windows USERPROFILE, which Windows sets and HOME it doesn't.
     std::env::home_dir().unwrap_or_default().join(rest)
-}
-
-/// The computer's own login's home for the CLI whose default home is `default`: its home variable
-/// (Codex's `CODEX_HOME`) as the login shell has it, where the adapter passes that variable on to
-/// its CLI so both read one home; else `default` under HOME.
-pub fn own_home(default: &str) -> PathBuf {
-    let var = (all().into_iter())
-        .filter_map(|a| {
-            a.accounts()
-                .filter(|x| x.home == default)
-                .map(|x| (a, x.var))
-        })
-        .find(|(a, var)| a.keys().iter().any(|k| k == var));
-    var.and_then(|(_, var)| setup::login().vars.get(var).map(PathBuf::from))
-        .unwrap_or_else(|| home_path(default))
-}
-
-/// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.
-pub fn own_file(home: &str, default: &str, file: &str) -> PathBuf {
-    let own = own_home(home);
-    match own == home_path(home) {
-        true => home_path(default),
-        false => own.join(file),
-    }
 }
 
 /// Text of a JSON line's field, or empty.

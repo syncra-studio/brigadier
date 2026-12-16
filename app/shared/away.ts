@@ -1,17 +1,21 @@
 // Away from home's words for both apps: the relay's monthly meter and its pause (relay-wire rev 3), and Settings › Connections's.
 import { macWord, thisMac } from "./files";
 
-/** The relay's last `usage` for this computer: bytes this month (UTC), its ceiling (0: none), when the month ends (unix s), why phones are paused. */
 /** How a phone reaches a computer now: the order it tries them in, the relay last [D11, D71]. */
 export type Via = "wifi" | "tailscale" | "direct" | "relay";
 
-export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null };
+/**
+ * The relay's last `usage` for this computer: bytes this month (UTC), its ceiling (0: none), when the month ends (unix s),
+ * why phones are paused, and until when Brigadier Unlimited is paid for it (unix s; absent: it isn't).
+ */
+export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null; paid?: number };
 
 const day = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" });
 const mb = (bytes: number) => (bytes < 10e6 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
 
-/** "Used 112 of 150 MB this month". */
-export const used = (u: Usage) => (u.ceiling ? `Used ${mb(u.used)} of ${mb(u.ceiling)} MB this month` : `Used ${mb(u.used)} MB this month`);
+/** "Used 112 of 150 MB this month"; paid, "Unlimited · Used 112 MB this month". */
+export const used = (u: Usage) => `${u.paid ? "Unlimited · " : ""}${usedOf(u)}`;
+const usedOf = (u: Usage) => (u.ceiling ? `Used ${mb(u.used)} of ${mb(u.ceiling)} MB this month` : `Used ${mb(u.used)} MB this month`);
 
 /** From 80% of the ceiling until it is reached. */
 export const nearly = (u: Usage) => u.ceiling > 0 && !u.paused && u.used >= 0.8 * u.ceiling;
@@ -87,6 +91,9 @@ export const REACH_WORDS = {
   rowAway: "Works away from home",
   rowHome: "Home only",
   relayUse: "Relay use this month",
+  // What lifts the limit: sold in the iPhone app only, for the computers paired with that iPhone.
+  unlimited: "Brigadier Unlimited",
+  unlimitedSold: "Need more? Get Brigadier Unlimited in the iPhone app, under Settings.",
   tailscale: "Tailscale",
   tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
   getTailscale: "Get Tailscale",
@@ -118,7 +125,7 @@ export const REACH_WORDS = {
   checkTitle: "Check the six digits",
   checkLine: (phone: string) => `It just scanned your code. Allow “${phone}” only if your iPhone shows the same numbers.`,
   connectedTitle: "iPhone connected",
-  connectedLine: "Pick up any session on it, start new ones and answer your agents.",
+  connectedLine: "Pick up any chat on it, start new ones and answer your agents.",
   // After the first pairing, the relay is offered, not turned on [D18].
   awayAsk: "Use it away from home too?",
   awayOn: "Turn on away from home",

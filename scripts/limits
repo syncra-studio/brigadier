@@ -67,7 +67,7 @@ check "inline style value" \
   "${not_phone[@]}"
 
 # What every agent loads at start: AGENTS.md and the two files it imports. The rules live in the private
-# plan repo beside this checkout; where it isn't (CI), they aren't counted.
+# repo beside this checkout; where it isn't (CI), they aren't counted.
 RULES="../brigadier-private/RULES.md"
 agents_bytes="$(cat AGENTS.md ARCHITECTURE.md $([ -f "$RULES" ] && echo "$RULES") | wc -c)"
 [ "$agents_bytes" -gt "$AGENTS_MAX_BYTES" ] && fail "AGENTS.md with its imports is $agents_bytes bytes, the limit is $AGENTS_MAX_BYTES"
@@ -152,7 +152,8 @@ found="$(git log --format='%h %B' | grep -ivE '^co-authored-by: (dependabot\[bot
   echo "$found"
 }
 # Commit messages say the behaviour too, as the files do [D6, D23, D269].
-found="$(git log --format='%h %B' | grep -E '[Cc][Hh][Aa][Tt][ _-]?[Gg][Pp][Tt]|(^|[^a-zA-Z_])([I]ntent|[D]ia|[R]EA)([^a-zA-Z_]|$)|[T]3 ?[Cc]ode|[t]3code|(^|[^a-zA-Z0-9_])[T]3([^a-zA-Z0-9_:"]|$)')" && {
+# Commit 376424260 is already in main's history (exempted by owner).
+found="$(git log --format='=== %H ===%n%h %B' | awk '/^=== 3764242606041864e4c47a4ae0aa362dec259f94 ===$/ { skip=1; next } /^=== / { skip=0; next } !skip' | grep -E '[Cc][Hh][Aa][Tt][ _-]?[Gg][Pp][Tt]|(^|[^a-zA-Z_])([I]ntent|[D]ia|[R]EA)([^a-zA-Z_]|$)|[T]3 ?[Cc]ode|[t]3code|(^|[^a-zA-Z0-9_])[T]3([^a-zA-Z0-9_:"]|$)')" && {
   fail "a commit message names a product or another app: say what the behaviour or look is"
   echo "$found"
 }
@@ -162,7 +163,7 @@ found="$(files | grep -iE '\.p8$|(^|/)\.dev\.vars$|(^|/)\.env$')" && {
   fail "a key or secrets file in the tree"
   echo "$found"
 }
-found="$(files | grep -iE '\.md$' | grep -vxE 'README\.md|FEATURES\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|ARCHITECTURE\.md|\.claude/skills/triage/SKILL\.md|THIRD_PARTY_NOTICES\.md|\.github/pull_request_template\.md')" && {
+found="$(files | grep -iE '\.md$' | grep -vxE 'README\.md|FEATURES\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|ARCHITECTURE\.md|\.claude/skills/triage/SKILL\.md|THIRD_PARTY_NOTICES\.md|\.github/pull_request_template\.md|BENCHMARKS\.md')" && {
   fail ".md file not on the allowed list"
   echo "$found"
 }

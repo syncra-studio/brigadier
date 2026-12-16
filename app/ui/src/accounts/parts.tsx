@@ -9,7 +9,6 @@ import { planName, setupWords } from "../../../shared/accounts";
 import { type Run, SetupCode, runFailure } from "../onboarding/agents";
 import { type Agent, errorText } from "../onboarding/api";
 import { TerminalPane } from "../terminal/terminal";
-import type { SwitchAgent } from "./api";
 
 /*
  * The parts Settings › Providers is built from, the old app's [D2053]: a row's title and line, an agent's mark,

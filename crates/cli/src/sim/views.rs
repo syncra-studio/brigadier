@@ -199,9 +199,11 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let next_devices = next.devices();
     let kept = keep(data, all, session, next, views.rev, None);
     if kept["ok"] == true {
-        for d in next_devices.difference(&prev_devices) {
+        let added: Vec<String> = next_devices.difference(&prev_devices).cloned().collect();
+        for d in &added {
             super::holder::try_lease(data, session, d);
         }
+        attached(data, session, added);
         for d in prev_devices.difference(&next_devices) {
             super::holder::unlease(session, d);
         }
@@ -360,9 +362,7 @@ pub(super) fn place(
             .unwrap_or("The layout wasn't kept.")
             .into());
     }
-    if name.is_empty() {
-        super::holder::unlease(session, device);
-    }
+    // Hide closes the view; the device stays attached and running.
     let pages = lock(&PAGES);
     let showing = || {
         pages
@@ -382,6 +382,7 @@ pub(super) fn place(
 
 /// Carries a Home draft's open device views into the newly started session `to`, clearing `home`.
 pub fn carry(data: &Path, home: &str, to: &str) {
+    super::records::transfer_used(data, home, to);
     let _one = lock(&FILE);
     let mut all = read(data);
     let Some(mut carried) = all.sessions.remove(home) else {
@@ -438,6 +439,33 @@ pub(super) fn remove_session(data: &Path, session: &str) {
     if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
         broadcast(&empty, session, None);
     }
+}
+
+/// The owner attached `devices` in `session`'s view: each is the session's, and one already up is
+/// adopted, so it shuts down once no live session uses it. Listed off the page's call.
+fn attached(data: &Path, session: &str, devices: Vec<String>) {
+    if devices.is_empty() || session.is_empty() {
+        return;
+    }
+    let (data, session) = (data.to_path_buf(), session.to_string());
+    std::thread::spawn(move || {
+        let all = super::verbs::devices().unwrap_or_default();
+        for d in devices {
+            match all.iter().any(|x| x.udid == d && (x.booted || x.booting)) {
+                true => super::records::adopt(&data, &session, &d),
+                false => super::records::used(&data, &session, &d),
+            }
+        }
+    });
+}
+
+/// A removed project's Home draft: its views go, and the devices it alone used shut down.
+pub fn remove_project_home(data: &Path, project: &str) {
+    let home = format!("@home:{project}");
+    remove_session(data, &home);
+    super::holder::unlease_session(&home);
+    let devices = super::records::let_go(data, &home);
+    super::settle(data, devices);
 }
 
 /// Removes a deleted simulator/emulator from every session's saved views.

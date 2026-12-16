@@ -28,7 +28,7 @@ pub fn level(data: &Path, args: &[String]) -> io::Result<Value> {
         // Held to Ask, it can't be raised: the project's trust is the way [D166, D187].
         if want != "ask" && crate::models::held(data, spec.project.as_deref()) {
             return Err(io::Error::other(
-                "This folder isn't trusted, so sessions here ask first. Change it in the project's settings.",
+                "This folder isn't trusted, so chats here ask first. Change it in the project's settings.",
             ));
         }
         let _one = held_level(&spec.dir)?;

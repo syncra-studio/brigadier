@@ -26,7 +26,7 @@ pub(crate) fn live(data: &Path, r: &Value) -> Option<String> {
         return None;
     }
     let by = (r["by"].as_str()).and_then(|by| super::link(data, by));
-    let effort = (by.as_ref()).and_then(|x| x.ran["effort"].as_str().map(crate::routing::capital));
+    let effort = (by.as_ref()).and_then(|x| x.ran["effort"].as_str().map(crate::routing::level));
     let by = by.map(|x| super::deliver::name(&x));
     let who: Vec<String> = [by, effort].into_iter().flatten().collect();
     Some(match who.is_empty() {
@@ -167,7 +167,7 @@ pub(crate) fn said_in(data: &Path, id: &str, turn: &str) -> Option<String> {
     let said: Vec<&str> = (*from..to)
         .map(|at| &thread.items[at])
         .filter(|i| {
-            i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == block.as_str()
+            i["kind"] == "message" && i["role"] == "assistant" && core::thread::in_block(i, block)
         })
         .filter_map(|i| i["text"].as_str())
         .collect();

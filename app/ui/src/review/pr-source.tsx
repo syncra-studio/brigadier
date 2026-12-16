@@ -32,7 +32,7 @@ export function PrSource({ owner, picked, onPick }: { owner: string; picked: Sou
             </DropdownMenuItem>
           </>
         ) : !prs ? (
-          <DropdownMenuLabel variant="heading">Loading pull requests…</DropdownMenuLabel>
+          <DropdownMenuLabel variant="heading" aria-busy>Loading pull requests…</DropdownMenuLabel>
         ) : prs.length === 0 ? (
           <DropdownMenuLabel variant="heading">No open pull requests</DropdownMenuLabel>
         ) : (

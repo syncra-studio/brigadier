@@ -4,9 +4,11 @@ import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { DialogFooter } from "../components/dialog";
+import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
 import { FlowHeader } from "./browser-import-cards";
+import { Primary } from "./vault-modals";
 
 type Mark = "yes" | "no" | "part";
 
@@ -16,7 +18,7 @@ function Tick({ mark }: { mark: Mark }) {
 }
 
 /** How many profiles came across and how many didn't, for the heading [D746]. */
-export function resultSummary(results: readonly ProfileImportResult[]): string {
+function resultSummary(results: readonly ProfileImportResult[]): string {
   const failed = results.filter((result) => result.outcome.type === "failed").length;
   const done = results.length - failed;
   const lines = [done === 0 ? "Nothing was imported." : `${counted(done, "profile", "profiles")} imported.`];
@@ -46,7 +48,9 @@ function ProfileResult({ result }: { result: ProfileImportResult }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-label">
           <span className="font-medium">{profile.name}</span>
-          <span className="text-quiet-foreground"> ← {choice.name}</span>
+          {choice.name.trim().toLowerCase() !== profile.name.trim().toLowerCase() && (
+            <span className="text-quiet-foreground"> ← {choice.name}</span>
+          )}
         </p>
         <p className={cx("flex items-center gap-1.5 text-xs", mark === "no" ? "text-destructive" : "text-quiet-foreground")}>
           <Tick mark={mark} />
@@ -65,14 +69,20 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
   const session = latestSession(useDaemon().rows);
   const first = results.find((result) => result.outcome.type === "done");
   const waiting = results.some(({ outcome }) => outcome.type === "done" && outcome.siteStorage === "nextStart");
+  const skippedBound = results.reduce((sum, { outcome }) => sum + (outcome.type === "done" ? (outcome.skippedBound ?? 0) : 0), 0);
   return (
     <>
       <FlowHeader source={source} title={`Imported from ${source.name}`} description={resultSummary(results)} />
-      <div data-slot="import-results" className="flex max-h-import-results flex-col overflow-y-auto rounded-settings border border-divider bg-card">
+      <SettingsCard split={false} data-slot="import-results" className="max-h-import-results overflow-y-auto">
         {results.map((result) => (
           <ProfileResult key={result.choice.id} result={result} />
         ))}
-      </div>
+      </SettingsCard>
+      {skippedBound > 0 && (
+        <p data-slot="import-bound-note" className="px-1 text-xs text-quiet-foreground">
+          Protected Google sessions were kept separate so {source.name} stays signed in. Sign in once here or autofill from Brigadier Vault.
+        </p>
+      )}
       <DialogFooter>
         {first && session && (
           <Button
@@ -85,10 +95,16 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
             Open {first.profile.name}
           </Button>
         )}
-        <Button variant={waiting ? "ghost" : undefined} onClick={onDone}>
-          {waiting ? "Later" : "Done"}
-        </Button>
-        {waiting && <Button onClick={restartApp}>Restart Brigadier</Button>}
+        {waiting ? (
+          <>
+            <Button variant="ghost" onClick={onDone}>
+              Later
+            </Button>
+            <Primary onClick={restartApp}>Restart Brigadier</Primary>
+          </>
+        ) : (
+          <Primary onClick={onDone}>Done</Primary>
+        )}
       </DialogFooter>
     </>
   );

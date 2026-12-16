@@ -35,7 +35,7 @@ pub(super) fn stop(
             return Ok(json!({"ok": true}));
         }
         Some(alive) => format!("process {} is still running.", alive[0].pid),
-        None => "it's running, but isn't known to be this session's.".into(),
+        None => "it's running, but isn't known to be this chat's.".into(),
     };
     Err(io::Error::other(why))
 }
@@ -156,8 +156,8 @@ pub(crate) fn end(
 }
 
 /// The app's real Quit stops everything Brigadier started, as the user's Stop does: every turn and
-/// worker, what turns left running, terminals and `!` commands, hosts and booted devices (D90, D91).
-/// Closing to the menu bar and an update's restart don't run it, so work goes on through them [D60].
+/// worker, what turns left running, terminals and `!` commands, hosts and booted devices (D90, D91),
+/// and last the daemon. Closing to the menu bar and an update's restart don't run it [D60].
 /// Twice: a job too young to count yet (`fold::SETTLE_MS`) is looked for again once it counts.
 pub(crate) fn quit(data: &Path) -> Value {
     let live = |id: &str| {
@@ -186,7 +186,7 @@ pub(crate) fn quit(data: &Path) -> Value {
         }
     }
     for pass in 0..2 {
-        if pass == 1 {
+        if pass == 1 && !ids.is_empty() {
             std::thread::sleep(Duration::from_millis(fold::SETTLE_MS + 250));
         }
         for id in &ids {
@@ -212,5 +212,42 @@ pub(crate) fn quit(data: &Path) -> Value {
     }
     crate::tabs::terminal::stop_every(data);
     crate::sim::quit(data);
+    stop_daemon(data);
     json!({"ok": true})
+}
+
+/// The data folder's daemon, as a newer build replaces it: TERM, then KILL once 2s pass with its
+/// lock held. A packaged app's launchd job has no KeepAlive, so it stays down till the next launch.
+fn stop_daemon(data: &Path) {
+    use brigadier_frames::{lock_held, wire};
+    let Ok(stream) = wire::connect_socket(&data.join("daemon.sock")) else {
+        return;
+    };
+    let pid = match (wire::same_user(&stream), wire::peer_pid(&stream)) {
+        (Ok(true), Ok(pid)) if pid > 0 => pid,
+        _ => return,
+    };
+    drop(stream);
+    let (lock, start) = (
+        data.join("daemon.lock"),
+        procs::info(pid).map_or(0, |p| p.start_us),
+    );
+    let steps: &[bool] = if cfg!(windows) {
+        &[true]
+    } else {
+        &[false, true]
+    };
+    for &kill in steps {
+        match kill {
+            true => procs::kill_checked(pid, start),
+            false => procs::term_checked(pid, start),
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while lock_held(&lock) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !lock_held(&lock) {
+            return;
+        }
+    }
 }

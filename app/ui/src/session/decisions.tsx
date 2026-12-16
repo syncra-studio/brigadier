@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
-import { type Footer, forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
+import { forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
 import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
 import { RailItem, WaitingRow } from "../components/composer/rail";
@@ -11,6 +11,7 @@ import type { Item, Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { useWorkers } from "../workers/live";
 import { refusalWords, WAITING_FOR_YOU } from "../../../shared/cards";
+import { NIGHT_WORDS } from "../../../shared/session/composer";
 import type { Runner } from "./composer";
 import { BrowserActivityRail } from "./browser-rail";
 import { saidDraft } from "./files";
@@ -145,13 +146,22 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
   };
 }
 
-/** Sends an answer through Rust (`brigadier answer`); the promise fails with a refusal's words, after the card was already hidden. */
-function send(run: Runner, session: string, answer: Answer): Promise<void> {
+/**
+ * Sends an answer through Rust (`brigadier answer`); the promise fails with a refusal's words, after the card was already
+ * hidden. With `onStale`, one the card closed before it could take goes there instead, and the card stays gone; not
+ * after a try that failed, which may be what closed it: the same words would go twice.
+ */
+function send(run: Runner, session: string, answer: Answer, onStale?: () => void): Promise<void> {
   const { request, decision, reason, answers } = answer;
+  const retry = answering.get(session)?.get(request.id)?.error !== undefined;
   setAnswer(session, request.id, answer);
   const args = answers ? ["--answers", JSON.stringify(answers)] : [decision!, ...(reason ? ["--reason", reason] : [])];
   return run(["answer", session, request.id, ...args]).then((reply) => {
     if (reply.ok) return setAnswer(session, request.id, { ...answer, state: reply.result === "delivered" ? "delivered" : "logged" });
+    if (onStale && !retry && ((reply.error === "not_pending" && reply.why !== "uncertain") || reply.error === "not_running")) {
+      setAnswer(session, request.id, undefined);
+      return onStale();
+    }
     const error = refusalWords(reply);
     // A held worker's card drawn again (its model filled): the refusal shows on the new card, the old id gone [C22].
     if (typeof reply.request === "string" && reply.request !== request.id) {
@@ -170,11 +180,18 @@ export const openQuestion = (session: string) => openCards.get(session) ?? null;
 /**
  * A message sent while the open card has answers given on it goes as that card's answer, in its open question, so they
  * aren't lost; a plain send would end the card with the message alone. Whether it went so; refused, `onRefused`.
+ * `any`: also a card with no answers given yet. `onStale`: the card closed first, so the message answered nothing.
  */
-export function answerWith(run: Runner, session: string, message: Draft, onRefused?: (error: string) => void): boolean {
+export function answerWith(
+  run: Runner,
+  session: string,
+  message: Draft,
+  onRefused?: (error: string) => void,
+  options?: { any?: boolean; onStale?: () => void },
+): boolean {
   const question = openCards.get(session)?.question;
-  if (!question || !standing(session, question).some((given) => given !== null)) return false;
-  void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }).then(
+  if (!question || (!options?.any && !standing(session, question).some((given) => given !== null))) return false;
+  void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }, options?.onStale).then(
     () => forgetCard(session, question),
     (cause: Error) => onRefused?.(cause.message),
   );
@@ -292,7 +309,7 @@ export function SessionQuestions(props: QuestionsProps) {
   );
 }
 
-type QuestionsProps = { id: string; run: Runner; source: Source; /** Under the card: Overnight's Start night, which first sends what is answered (`finish`). */ night?: (round?: Parameters<Extract<Footer, Function>>[0]) => ReactNode; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
+type QuestionsProps = { id: string; run: Runner; source: Source; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
 
 function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
   const { questions, error, dismiss } = useWaiting(id, source);
@@ -311,16 +328,6 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
   });
   if (!question) return null;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
-  // Start night sends every card's answers: one nothing waits on, or with no Skip, has nothing to send.
-  const open = (each: (typeof questions)[number]) => !each.held && !dismiss(each.id);
-  const others = async () => {
-    const rest = questions.flatMap((each) => (each.id !== question.id && open(each) ? [{ request: each, answers: standing(id, each) }] : [])).filter(({ answers }) => answers.some((given) => given !== null));
-    const went = await Promise.allSettled(rest.map((each) => send(run, id, { ...each, state: "sending" })));
-    // A refusal shows on its own card.
-    const refused = went.findIndex(({ status }) => status === "rejected");
-    if (refused >= 0) setShown({ id: rest[refused]!.request.id, index: questions.findIndex((each) => each.id === rest[refused]!.request.id) });
-    return refused < 0;
-  };
   // The other decisions waiting, a step away, under either card.
   const steps = questions.length > 1 && (
     <div className="flex items-start">
@@ -337,7 +344,7 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
     </div>
   );
   return (
-    <RailItem variant="decision" label={night ? "Before you go" : WAITING_FOR_YOU}>
+    <RailItem variant="decision" label={night ? NIGHT_WORDS.beforeYouGo : WAITING_FOR_YOU}>
       <QuestionCard
         key={question.id}
         session={id}
@@ -348,12 +355,12 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
         dismiss={dismiss(question.id)}
         onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
         onDismiss={() => setAside(true)}
-        footer={(round) => (
+        footer={
           <>
-            {night?.({ ...round, finish: async () => (open(question) ? await round.finish() : true) && (await others()) })}
+            {night && <p className="px-4 pb-3 text-xs text-muted-foreground">{NIGHT_WORDS.starts}</p>}
             {steps}
           </>
-        )}
+        }
       />
     </RailItem>
   );

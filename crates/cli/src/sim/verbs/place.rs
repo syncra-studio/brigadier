@@ -5,34 +5,66 @@
 use super::Words;
 use crate::sim::simctl::Device;
 use crate::sim::views::{self, Spot};
+use brigadier_core as core;
 use serde_json::Value;
 use std::path::Path;
 
-/// What a lead runs itself: it holds no turn drive for them (a boot leaves a chat lease, not a
-/// turn lock, so its worker's first tap finds the device ready).
-pub(in crate::sim) const LEADS: [&str; 7] = [
+/// What a lead runs itself: its lifecycle, app and read verbs. It holds no turn drive for them (a
+/// boot, install or launch leaves a chat lease, not a turn lock, so its worker's first tap finds the
+/// device ready); its workers drive the screen.
+pub(in crate::sim) const LEADS: [&str; 16] = [
     "list",
     "boot",
     "shutdown",
+    "create",
+    "delete",
+    "erase",
+    "install",
+    "uninstall",
+    "launch",
+    "terminate",
     "show",
     "hide",
+    "snapshot",
     "screenshot",
     "logs",
+    "apps",
 ];
 
-/// A session's title in the rows, else its id.
-pub(in crate::sim) fn title(rows: &[Value], id: &str) -> String {
+/// A session's title in the rows, else its own, else its id.
+fn title(data: &Path, rows: &[Value], id: &str) -> String {
     (rows.iter().find(|r| r["id"] == id))
         .and_then(|r| r["title"].as_str().map(String::from))
+        .or_else(|| core::load(data, id).ok().map(|s| core::share::title(&s)))
+        .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| id.into())
 }
 
+/// Session `other` as `me`, in `chat`, knows it: its lead, a worker of its chat, or another chat.
+pub(in crate::sim) fn who(
+    data: &Path,
+    rows: &[Value],
+    me: &str,
+    chat: &str,
+    other: &str,
+) -> String {
+    let t = title(data, rows, other);
+    match () {
+        _ if other == chat => format!("this chat's lead \"{t}\" ({other})"),
+        _ if crate::workers::place(data, other).0 != chat => {
+            format!("the chat \"{t}\" ({other})")
+        }
+        _ if me == chat => format!("your worker \"{t}\" ({other})"),
+        _ => format!("this chat's worker \"{t}\" ({other})"),
+    }
+}
+
 /// What a boot's answer says of who drives the device next.
-pub(super) fn after_boot(lead: bool, me: &str, udid: &str, rows: &[Value]) -> String {
+pub(super) fn after_boot(data: &Path, lead: bool, me: &str, udid: &str, rows: &[Value]) -> String {
     match (lead, crate::sim::holder::holder(udid).filter(|h| h != me)) {
         (true, Some(h)) => format!(
-            "The session \"{}\" holds it till its turn ends.",
-            title(rows, &h)
+            "{} holds it till its turn ends.",
+            who(data, rows, me, me, &h)
         ),
         (true, None) => "It's attached to this session; a worker can drive it now.".into(),
         (false, _) => "It's attached to this session; brigadier sim install <app> next.".into(),

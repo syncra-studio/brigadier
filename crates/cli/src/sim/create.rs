@@ -9,8 +9,8 @@ use std::sync::Mutex;
 
 /// `{"op": "sim_create", "platform", "choices": true}`: what Add simulator… or Add emulator… can make,
 /// each OS with its models, and the one picked to start with. With `"runtime"` and `"kind"` it makes
-/// that one, named as its model, numbered only when the name's taken (D58): a simulator is the
-/// user's like any other; an AVD is Brigadier's, listed so Remove deletes it.
+/// that one, named `"name"` if given, else as its model, numbered only when the name's taken (D58):
+/// a simulator is the user's like any other; an AVD is Brigadier's, listed so Remove deletes it.
 pub fn create(data: &Path, req: &Value) -> Value {
     let platform = req["platform"].as_str();
     if req["choices"] == true {
@@ -31,11 +31,14 @@ pub fn create(data: &Path, req: &Value) -> Value {
         req["runtime"].as_str().unwrap_or(""),
         req["kind"].as_str().unwrap_or(""),
     );
+    let name = req["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
     let made = match platform {
-        Some("ios") => new_simulator(runtime, kind),
-        Some("android") if kind == "pixel_10" => {
-            super::sdk::add_phone(data, runtime).inspect(|(id, _)| records::avd_added(data, id))
-        }
+        Some("ios") => new_simulator(runtime, kind, name),
+        Some("android") if kind == "pixel_10" => super::sdk::add_phone(data, runtime, name)
+            .inspect(|(id, _)| records::avd_added(data, id)),
         Some("android") => Err("Pick a model to make.".into()),
         _ => Err("iOS or Android.".into()),
     };
@@ -73,9 +76,10 @@ pub fn delete(data: &Path, req: &Value) -> Value {
     };
     match done {
         Ok(()) => {
-            records::unbooted(data, id);
+            records::drop_device(data, id);
             holder::clear_device(id);
             views::remove_device(data, id);
+            let _ = crate::pins::drop_device(data, id);
             verbs::forget();
             json!({"ok": true})
         }
@@ -143,8 +147,12 @@ fn ios_choices() -> Result<Value, String> {
     Ok(json!({"runtimes": runtimes, "runtime": runtime, "kind": kind}))
 }
 
-/// `simctl create` of model `kind` on `runtime`; its UDID and name.
-fn new_simulator(runtime: &str, kind: &str) -> Result<(String, String), String> {
+/// `simctl create` of model `kind` on `runtime`, named `named` or as its model; its UDID and name.
+fn new_simulator(
+    runtime: &str,
+    kind: &str,
+    named: Option<&str>,
+) -> Result<(String, String), String> {
     if !runtime.starts_with("com.apple.CoreSimulator.SimRuntime.iOS-") {
         return Err("Pick an iOS runtime.".into());
     }
@@ -153,8 +161,8 @@ fn new_simulator(runtime: &str, kind: &str) -> Result<(String, String), String> 
     let name = (list["devicetypes"].as_array().into_iter().flatten())
         .find(|t| t["identifier"] == kind)
         .and_then(|t| t["name"].as_str())
-        .ok_or("Pick a model to make.")?
-        .to_string();
+        .ok_or("Pick a model to make.")?;
+    let name = named.unwrap_or(name).to_string();
     let taken: Vec<String> = simctl::devices()?.into_iter().map(|d| d.name).collect();
     let free = free_name(&name, &taken);
     let id = simctl::run(&["create", &free, kind, runtime], 60)?;

@@ -5,7 +5,7 @@
 // it back to the list; no Open in or diff options.
 // And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
 import { Skeleton, Spinning } from "../Loader";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import { couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_WORDS } from "../../../app/shared/words";
@@ -22,12 +22,11 @@ import { Card, chevron, group, icon, ListRow } from "./group";
 import { Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
 import { Branches } from "../prs/Branches";
-import { sheet as openSheet } from "./open";
 import { PrFiles } from "../prs/Files";
 import type { PrRow } from "../../../app/shared/pull-requests";
 import { Segmented, Select } from "../kit";
 
-/** What Changes compares, as the desktop's Review: a night's only when Good morning opens it. */
+/** What Changes compares, as the desktop's Review: a night's only when its morning opens it. */
 export type Scope = "last" | "uncommitted" | "branch" | `night:${number}-${number}`;
 export type File = { path: string; from: string | null; status: string; insertions: number; deletions: number; binary?: boolean };
 type Review = { files: File[]; insertions: number; deletions: number; base?: string | null; none?: string; turn?: { before: string; after: string } };
@@ -41,7 +40,7 @@ const captured = (scope: Scope) => scope === "last" || scope.startsWith("night:"
 
 /**
  * `file`: the file to open on, as the desktop's Review tab opens on one: in Last turn (or `scope`), else once in
- * Uncommitted, where older turns' changes are, else the list. `scope`: a night, from Good morning.
+ * Uncommitted, where older turns' changes are, else the list. `scope`: a night, from its morning.
  */
 export function Changes({ id, file: opened, scope: first, onClose }: { id: string; file?: File; scope?: Scope; onClose: () => void }) {
   const { run, chips } = forMac();
@@ -56,6 +55,11 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   const [target, setTarget] = useState(opened?.path ?? null);
   // Bumped once Update ran: the review and an opened file are read again, the checkout may have moved.
   const [reads, setReads] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // Its comments, as Rust has them now.
   useEffect(() => chips.load(id), [id]);
   useEffect(() => {
@@ -135,7 +139,11 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
         <ListRow icon={icon(Branch)} title={prSource ? "Review this chat's changes" : "Review a pull request"} line={prSource ? undefined : "Open ones on this repository"} end={chevron} onPress={() => {
           setPrSource(!prSource);
           setSourcePr(null);
-          if (!prSource) void run(["host", id, "search", "is:open"]).then((r) => r.ok ? (setPrs(r.found[0]?.prs ?? []), setError(r.found[0]?.error ?? null)) : setError(failure(r)));
+          if (!prSource) void run(["host", id, "search", "is:open"]).then((r) => {
+            if (!mounted.current) return;
+            if (r.ok) (setPrs(r.found[0]?.prs ?? []), setError(r.found[0]?.error ?? null));
+            else setError(failure(r));
+          });
         }} />
       </Card>
     </Sheet>
@@ -239,10 +247,12 @@ export function FileBody({ id, path, shut }: { id: string; path: string; shut?: 
     return () => void (live = false);
   }, [id, path, shut]);
   const name = baseName(path);
+  const raw = got?.code !== undefined ? got.code.replace(/\n$/, "") : undefined;
+  const tooLarge = raw !== undefined && raw.length > 256 * 1024;
   return got?.image ? (
     <ThreadImage owner={id} attachment={got.image} label={path} style={st.image} whole />
-  ) : got?.code !== undefined ? (
-    <CodeBlock code={got.code.replace(/\n$/, "")} language={name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} />
+  ) : raw !== undefined ? (
+    <CodeBlock code={tooLarge ? `${raw.slice(0, 256 * 1024)}\n… (truncated at 256 KB)` : raw} language={tooLarge ? "" : name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} />
   ) : got ? (
     <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
   ) : (

@@ -21,7 +21,7 @@ mod set;
 mod state;
 mod test_prompt;
 use kept::{keep_check, last_check};
-pub use state::run_state;
+pub use state::{run_state, still_running};
 
 fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
     adapters::get(name)
@@ -130,15 +130,28 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let project = projects::set(data, arg(2), change)?;
                     return Ok(json!({"ok": true, "project": project}));
                 }
-                // Not through set: a pin leaves the CLIs' trust entries alone [D808].
+                // Not through set: a pin leaves the CLIs' trust entries alone [D808]. --at: a drop's order, else the top.
                 "pin" => {
-                    let off = args.iter().any(|a| a == "--off");
+                    let at = flag(args, "--at").and_then(|at| at.parse().ok());
                     let change = projects::Change {
-                        pinned: Some((!off).then(log::now_ms)),
+                        pinned: Some(
+                            (!args.iter().any(|a| a == "--off"))
+                                .then(|| at.unwrap_or_else(log::now_ms)),
+                        ),
                         ..Default::default()
                     };
                     let project = projects::set(data, arg(2), change)?;
                     return Ok(json!({"ok": true, "project": project}));
+                }
+                "sidebar" => return set::sidebar(data, arg(2), args),
+                "order" => {
+                    // The order dragged: those named first, in that order, the rest after.
+                    let at = |id: &String| args.iter().skip(2).position(|a| a == id);
+                    projects::change(data, |list| {
+                        list.sort_by_key(|p| at(&p.id).unwrap_or(args.len()));
+                        Ok(())
+                    })?;
+                    return Ok(json!({"ok": true}));
                 }
                 "set" => return set::set(data, arg(2), args),
                 "accounts" => {
@@ -151,12 +164,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     return Ok(json!({"ok": true, "repo": repo}));
                 }
                 // The phone's project icon: the image the desktop shows, or null for its own tile [D27].
-                "icon" => {
-                    let icon = projects::icon::shown(data, arg(2))?.map(|(kind, bytes)| {
-                        json!({"kind": kind, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)})
-                    });
-                    return Ok(json!({"ok": true, "icon": icon}));
-                }
+                "icon" => return Ok(icon_reply(projects::icon::shown(data, arg(2))?)),
                 "drop-branches" => return branches::drop_branches(arg(2), args),
                 "put-branches" => return branches::put_branches(arg(2), args),
                 "reveal" => {
@@ -177,13 +185,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     crate::tabs::terminal::sweep(data);
                     return done;
                 }
-                // Add project's (1f, 1g): `find`, `inspect <path>`, `clone <url|owner/name> --to
-                // <dest> [--github [--account <login>]] --id <id>`, `init <dest> [--here] --id <id>`, `github`, `identity`.
+                // Add project's: `find`, `nearby`, `inspect <path>`, `clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id>`, `init <dest> [--here] --id <id>`, `github`, `identity`.
                 "identity" => {
                     let opt = |key| flag(args, key);
                     return repos::identity(data, opt("--to"), opt("--name"), opt("--email"));
                 }
                 "find" => return Ok(json!({"ok": true, "repos": repos::find(data)?})),
+                "nearby" => return Ok(json!({"ok": true, "repos": core::nearby::nearby(data)?})),
                 "inspect" => {
                     return Ok(json!({"ok": true, "check": repos::inspect(data, arg(2))?}));
                 }
@@ -219,6 +227,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
+/// An icon's image as the phone takes it, or null: it draws the initials then.
+pub(crate) fn icon_reply(icon: Option<(String, Vec<u8>)>) -> Value {
+    let icon = icon.map(|(kind, bytes)| {
+        json!({"kind": kind, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)})
+    });
+    json!({"ok": true, "icon": icon})
+}
+
 pub(crate) fn available() -> Vec<&'static dyn Adapter> {
     adapters::all()
         .into_iter()
@@ -246,7 +262,7 @@ fn saved(data: &Path, a: &dyn Adapter, cwd: &Path, account: Option<&str>) -> Val
     let mut out = account
         .and_then(|id| accounts::for_account(data, a, id, cwd).err())
         .map_or_else(
-            || core::checked::kept_on(data, a.name(), account, cwd).unwrap_or_else(|| json!({})),
+            || accounts::start::kept(data, a, account, cwd).unwrap_or_else(|| json!({})),
             |err| json!({"signed_in": false, "error": err.to_string()}),
         );
     out.as_object_mut()
@@ -283,28 +299,26 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 true => a.latest(),
                 false => kept(),
             });
-            let (mut account, spec) =
+            let (mut account, mut spec) =
                 account.unwrap_or_else(|| accounts::check_as_cached(data, a, cwd));
             let mut checked = a.check(&spec, &exe, cwd);
-            if let Ok(c) = &checked {
+            let mut tried = vec![account.clone()];
+            while let Ok(c) = &checked {
                 let entry = accounts::check_json(a, &account, c);
                 crate::usage::record_check(data, a.name(), &account, c, Some(&entry));
-                // If an inferred `use` account turned out unusable, fall back to the default CLI login.
-                if chosen.is_none()
-                    && !account.is_empty()
-                    && !(c.signed_in == Some(true) && accounts::kept_apart(a, &account, &c.how))
+                if chosen.is_some()
+                    || a.accounts().is_none()
+                    || (c.signed_in == Some(true) && accounts::kept_apart(a, &account, &c.how))
                 {
-                    let fallback = Spec {
-                        cwd: cwd.display().to_string(),
-                        ..Default::default()
-                    };
-                    account = String::new();
-                    checked = a.check(&fallback, &exe, cwd);
-                    if let Ok(fc) = &checked {
-                        let entry = accounts::check_json(a, "", fc);
-                        crate::usage::record_check(data, a.name(), "", fc, Some(&entry));
-                    }
+                    break;
                 }
+                let (alt, alt_spec) = accounts::check_as_cached(data, a, cwd);
+                if tried.contains(&alt) {
+                    break;
+                }
+                tried.push(alt.clone());
+                (account, spec) = (alt, alt_spec);
+                checked = a.check(&spec, &exe, cwd);
             }
             (checked, latest.join().ok().flatten(), account)
         });
@@ -434,17 +448,6 @@ pub(crate) fn start(
         (argv, env)
     };
     in_terminal(data, &spec, argv, env, cols, rows)
-}
-
-/// A run still going is shown again; an ended one is replaced.
-pub fn still_running(data: &Path, id: &str) -> io::Result<Option<Value>> {
-    if session_dir(data, id).join("session.json").exists() {
-        if state::runs(data, id).0 {
-            return Ok(Some(json!({"ok": true, "id": id, "running": true})));
-        }
-        close(data, id)?;
-    }
-    Ok(None)
 }
 
 pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {

@@ -9,7 +9,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Branch, ChevronRight, Desktop, Folder, FolderOpen, FolderPlus, MagnifyingGlassSearch, Spinner } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { BOX, BOX_INPUT, cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
-import { newProjectId, useProjects } from "../projects/projects";
+import { baseName, newProjectId, useProjects } from "../projects/projects";
 import type { FolderCheck, GitHub, GitHubRepo, GitIdentity, Source } from "../projects/store";
 import { BrandMark } from "../settings/plugins-marks";
 import { errorText } from "./api";
@@ -21,14 +21,13 @@ import { HERE, MAC } from "./parts";
  * sources, each source counts its own, and the caller's one button adds them all [D636, D668, D672].
  */
 
-export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 /** A home-relative path for display (`~/Development/app`), as the old app showed it. */
 export const shortPath = (path: string) => path.replace(/^(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+(?=[\\/]|$)/, "~");
 /** A folder as this computer writes it: `~/Development/` is `~\Development\` on Windows. */
 const native = (path: string) => (window.brigadier?.platform === "win32" ? path.replaceAll("/", "\\") : path);
 
 /** "mac", "new", or a GitHub account as `@login` (`@` alone: gh's own, missing or signed out). */
-export type Where = string;
+type Where = string;
 const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
 const ROW = cx(
   "flex h-10.5 w-full shrink-0 cursor-pointer items-center gap-3 rounded-surface px-3 text-start text-sm outline-none focus-visible:focus-ring",
@@ -117,7 +116,7 @@ function RepoRow({ repo, on, current, busy, props }: { repo: GitHubRepo; on: boo
 
 /**
  * The sources and their lists, and what the button does. Both lists come from what Rust read while the steps before were
- * open, so they're there on arrival [D627]. A folder picked (or the one ⌘O opened on) is checked: a project already added
+ * open, so they're there on arrival [D627]. A folder picked (or the one ⇧⌘O opened on) is checked: a project already added
  * goes to `onExisting`, a folder in no repository is ticked and gets git, a missing one opens New on it. `finish` adds the
  * ticked folders, clones the ticked repositories (each with the account it's listed under [D625, D634]) and, while New is
  * open, creates the new one; then hands their ids to `onDone`.
@@ -147,7 +146,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const found = history?.found ?? null;
   const parent = picked ?? history?.parent ?? "~/Development/";
   const [github, setGitHub] = useState<GitHub | null>(null);
-  // Folders picked with the folder button (or ⌘O's), which the history leaves out; the plain ones get git.
+  // Folders picked with the folder button (or ⇧⌘O's), which the history leaves out; the plain ones get git.
   const [byHand, setByHand] = useState<string[]>([]);
   const [plain, setPlain] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -388,12 +387,14 @@ function Account({ github, repos, repo, typed, picked, current, busy, onRepo, on
         />
       </div>
       <List>
-        {github && "gh" in github ? (
+        {github === null ? (
+          <Note>Reading your repositories…</Note>
+        ) : "gh" in github ? (
           <Note>
             {github.gh === "missing" ? "Install the GitHub CLI (gh) to see your repositories here." : "Connect GitHub to see your repositories here."} Any
             repository's URL works too.
           </Note>
-        ) : github && shown.length === 0 ? (
+        ) : shown.length === 0 ? (
           <Note>{repos.length ? (typed ? "Not in your list; it'll be cloned from its address." : "No repository matches.") : "No repositories on GitHub yet."}</Note>
         ) : (
           shown.map((each, index) => <RepoRow key={each.name} repo={each} on={picked.includes(each.name)} current={current === each.name && picked.includes(each.name)} busy={busy} props={rows.row(index)} />)
@@ -429,9 +430,11 @@ function ThisMac({ query, onQuery, paths, plain, chosen, onChoose, onPick, onSub
         </TooltipIconButton>
       </div>
       <List>
-        {paths?.length === 0 ? (
+        {paths === null ? (
+          <Note>Looking for your projects…</Note>
+        ) : paths.length === 0 ? (
           <Note>No projects in your agents' history yet. Choose any folder with the folder button.</Note>
-        ) : paths && shown.length === 0 ? (
+        ) : shown.length === 0 ? (
           <Note>No folder matches.</Note>
         ) : (
           shown.map((path, index) => (
@@ -472,7 +475,7 @@ function NewProject({ name, onName, parent, onParent, busy }: { name: string; on
 }
 
 /** Git's name and email, asked when none is set: anything git takes, but not empty. */
-function AskIdentity({ who, onChange, busy }: { who: GitIdentity; onChange: (who: GitIdentity) => void; busy: boolean }) {
+export function AskIdentity({ who, onChange, busy }: { who: GitIdentity; onChange: (who: GitIdentity) => void; busy: boolean }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">This sets the name and email git uses for all your projects on {HERE}.</p>

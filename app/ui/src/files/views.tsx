@@ -23,7 +23,7 @@ type Read = { list: FileList; marks: ChangeMarks };
  * Rust's read of the repos in `asked` over `last`: a folder chat's other repos keep their last read until they're
  * opened [D892]; a changed set of repos drops them. Anything else is the read itself.
  */
-export function over(last: Read | undefined, next: Read, asked: readonly string[]): Read {
+function over(last: Read | undefined, next: Read, asked: readonly string[]): Read {
   if (!last || !next.list.repos || last.list.repos?.join("\n") !== next.list.repos.join("\n")) return next;
   const stale = (path: string) => !asked.some((repo) => path.startsWith(`${repo}/`));
   const paths = (old: string[], add: string[]) => [...old.filter(stale), ...add];

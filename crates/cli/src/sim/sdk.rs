@@ -1,4 +1,4 @@
-//! Settings › Simulators' Android Install: Google's zips fetched by Brigadier itself, eight
+//! Extensions › Simulators' Android Install: Google's zips fetched by Brigadier itself, eight
 //! ranges at a time per zip and all at once (Google's `android sdk install` takes one connection,
 //! a fraction of the line), each checked by its sha1 and unpacked by the CLI as it lands, into the
 //! standard SDK folder; then Brigadier's one phone on the image installed.
@@ -225,7 +225,7 @@ fn usual_image(data: &Path, home: &Path) -> Option<String> {
 /// Add emulator…'s choices: each Google APIs phone image installed, newest first, each with the Pixel 10
 /// Install's phone is (D72); picked to start with, Install's image.
 pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
-    let sdk = android::sdk().ok_or("Install Android in Settings › Simulators first.")?;
+    let sdk = android::sdk().ok_or("Install Android in Extensions › Simulators first.")?;
     let home = android::avd_home().ok_or("No folder for emulators.")?;
     let mut images = vec![];
     for level in fs::read_dir(sdk.join("system-images"))
@@ -278,7 +278,7 @@ pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
     images.sort_by(|a, b| b.0.cmp(&a.0));
     let first = images
         .first()
-        .ok_or("Install Android in Settings › Simulators first.")?
+        .ok_or("Install Android in Extensions › Simulators first.")?
         .1
         .clone();
     let picked = usual
@@ -291,9 +291,13 @@ pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
     }))
 }
 
-/// Add emulator… (D58): a Pixel 10 like Install's on `image`, named "Pixel 10",
+/// Add emulator… (D58): a Pixel 10 like Install's on `image`, named `named` or "Pixel 10",
 /// numbered only when an AVD already has that name; its AVD id and name.
-pub(super) fn add_phone(data: &Path, image: &str) -> Result<(String, String), String> {
+pub(super) fn add_phone(
+    data: &Path,
+    image: &str,
+    named: Option<&str>,
+) -> Result<(String, String), String> {
     let home = android::avd_home().ok_or("No folder for emulators.")?;
     let choices = phone_choices(data)?;
     if !choices["runtimes"]
@@ -304,14 +308,22 @@ pub(super) fn add_phone(data: &Path, image: &str) -> Result<(String, String), St
     }
     let abi = image.rsplit('/').next().unwrap_or("arm64-v8a");
     let taken: Vec<String> = android::devices().into_iter().map(|d| d.name).collect();
-    let name = super::create::free_name("Pixel 10", &taken);
+    let name = super::create::free_name(named.unwrap_or("Pixel 10"), &taken);
+    // An AVD's id takes only letters, digits, '.', '_' and '-'.
+    let base: String = (named.unwrap_or("Brigadier Pixel 10").chars())
+        .map(|c| match c.is_ascii_alphanumeric() || ".-".contains(c) {
+            true => c,
+            false => '_',
+        })
+        .collect();
+    let base = match base.trim_matches('_') {
+        "" => "Brigadier_Pixel_10",
+        b => b,
+    };
     let id = (1..)
-        .map(|n| {
-            if n == 1 {
-                "Brigadier_Pixel_10".to_string()
-            } else {
-                format!("Brigadier_Pixel_10_{n}")
-            }
+        .map(|n| match n {
+            1 => base.to_string(),
+            n => format!("{base}_{n}"),
         })
         .find(|id| {
             !home.join(format!("{id}.ini")).exists() && !home.join(format!("{id}.avd")).exists()

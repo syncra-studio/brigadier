@@ -14,7 +14,6 @@ import { NotesProject, useNoteRun, useNotesProject } from "./run";
 import { NOTE_WORDS } from "../../../shared/notes";
 import { Chat } from "../icons/thread";
 import { ChatCompose } from "../icons/tab";
-import { X } from "../icons";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { daemonRun, failure, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
@@ -147,9 +146,6 @@ export function NoteWithChat({ owner, note, offline, onChat, children }: { owner
             </TooltipIconButton>
             <TooltipIconButton tooltip="Minimize" onClick={() => set({ view: "minimized" })}>
               <MinimizeRight />
-            </TooltipIconButton>
-            <TooltipIconButton tooltip="Hide chat" onClick={() => set({ view: "hidden" })}>
-              <X />
             </TooltipIconButton>
           </div>
           {chat && "error" in chat ? <ErrorLine size="sm" error={chat.error} className="p-4" /> : id && <ChatThread key={id} id={id} offline={offline} visible={view === "split"} />}

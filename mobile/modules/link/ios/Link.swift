@@ -81,6 +81,10 @@ final class Channel {
                 switch outcome {
                 case let .opened(channel):
                     group.cancelAll()
+                    // Drain any concurrently completed losing channels so no open NWConnection leaks.
+                    while let rest = try? await group.next() {
+                        if case let .opened(extra) = rest { extra.close() }
+                    }
                     return channel
                 case let .failed(err, isDirect):
                     if isDirect { directLeft -= 1 }
@@ -125,21 +129,23 @@ final class Channel {
         let relayed = isRelay(target)
         guard let conn = connection(target) else { return .failed(.unreachable, isDirect) }
         let queue = DispatchQueue(label: "sh.brigadier.link")
-        let late = Flag()
-        let deadline = DispatchWorkItem { late.set = true; conn.cancel() }
+        let late = AtomicFlag()
+        let deadline = DispatchWorkItem { late.set(); conn.cancel() }
         queue.asyncAfter(deadline: .now() + wait, execute: deadline)
-        var open = false
         return await withTaskCancellationHandler {
             do {
                 if Task.isCancelled { throw Failure.unreachable }
                 try await ready(conn, queue)
                 if relayed { try await hello(conn, ticket) }
-                open = true
                 let noise = try BrigadierNoise(staticKey: key, macKey: mac, psk: psk)
                 put(conn, relayed, try noise.start(payload))
                 let answer = try await message(conn, relayed)
                 if answer == Self.removed { throw Failure.removed }
-                _ = try noise.finish(answer)
+                do {
+                    _ = try noise.finish(answer)
+                } catch {
+                    throw late.isSet ? Failure.unreachable : Failure.refused
+                }
                 deadline.cancel()
                 if Task.isCancelled {
                     conn.cancel()
@@ -151,9 +157,7 @@ final class Channel {
                 conn.cancel()
                 switch error {
                 case let f as Failure: return .failed(f, isDirect)
-                default:
-                    let refused = open && !queue.sync(execute: { late.set })
-                    return .failed(refused ? .refused : .unreachable, isDirect)
+                default: return .failed(.unreachable, isDirect)
                 }
             }
         } onCancel: {
@@ -238,10 +242,21 @@ final class Channel {
 
     private static func connection(_ target: String) -> NWConnection? {
         if target.hasPrefix("quic:") { return Direct.connection(target) }
-        guard isRelay(target) else { return endpoint(target).map { NWConnection(to: $0, using: .tcp) } }
+        guard isRelay(target) else {
+            let tcp = NWProtocolTCP.Options()
+            tcp.noDelay = true
+            tcp.enableKeepalive = true
+            tcp.keepaliveIdle = 15
+            tcp.keepaliveInterval = 5
+            tcp.keepaliveCount = 3
+            let params = NWParameters(tls: nil, tcp: tcp)
+            return endpoint(target).map { NWConnection(to: $0, using: params) }
+        }
         guard let url = URL(string: target) else { return nil }
         // TLS is Apple's own here too (D74); plain ws:// is only the local relay's.
-        let parameters = NWParameters(tls: target.hasPrefix("wss://") ? NWProtocolTLS.Options() : nil)
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let parameters = NWParameters(tls: target.hasPrefix("wss://") ? NWProtocolTLS.Options() : nil, tcp: tcp)
         let ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = true
         parameters.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
@@ -271,7 +286,7 @@ final class Channel {
     /// last there, or `paused` with until when; 4401 is a refusal, any other close a relay that can't carry it now.
     private static func hello(_ conn: NWConnection, _ ticket: String) async throws {
         put(conn, true, Array(#"{"t":"hello","v":"\#(ticket)"}"#.utf8), text: true)
-        let (data, meta) = try await receive(conn)
+        let (data, meta, _) = try await receive(conn)
         if meta?.opcode == .close {
             if meta?.closeCode == .privateCode(4401) { throw Failure.removed }
             if meta?.closeCode == .privateCode(4429) { throw Failure.limited }
@@ -284,11 +299,11 @@ final class Channel {
         throw Failure.unreachable
     }
 
-    private static func receive(_ conn: NWConnection) async throws -> (Data, NWProtocolWebSocket.Metadata?) {
+    private static func receive(_ conn: NWConnection) async throws -> (Data, NWProtocolWebSocket.Metadata?, Bool) {
         try await withCheckedThrowingContinuation { done in
-            conn.receiveMessage { data, context, _, error in
+            conn.receiveMessage { data, context, isComplete, error in
                 if let error { return done.resume(throwing: error) }
-                done.resume(returning: (data ?? Data(), context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata))
+                done.resume(returning: (data ?? Data(), context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata, isComplete))
             }
         }
     }
@@ -297,10 +312,18 @@ final class Channel {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             let answered = Flag()  // only touched on `queue`
             conn.stateUpdateHandler = { state in
-                guard !answered.set else { return }
                 switch state {
-                case .ready: answered.set = true; done.resume()
-                case .failed, .cancelled: answered.set = true; done.resume(throwing: Failure.unreachable)
+                case .ready:
+                    guard !answered.set else { return }
+                    answered.set = true
+                    done.resume()
+                case .failed, .cancelled:
+                    if !answered.set {
+                        answered.set = true
+                        done.resume(throwing: Failure.unreachable)
+                    } else {
+                        conn.cancel()
+                    }
                 default: break
                 }
             }
@@ -309,6 +332,12 @@ final class Channel {
     }
 
     final class Flag: @unchecked Sendable { var set = false }
+    final class AtomicFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
 
     private static func read(_ conn: NWConnection, _ n: Int) async throws -> [UInt8] {
         try await withCheckedThrowingContinuation { done in
@@ -320,16 +349,42 @@ final class Channel {
 
     private static func message(_ conn: NWConnection, _ relayed: Bool) async throws -> [UInt8] {
         var until = 0
+        var partial = Data()
+        var collectingBinary = false
         while relayed {
             // Only the Mac's own close (1000, its stream's end) is its answer; 4404 is the computer gone, anything else
             // the relay's trouble: neither is a refusal. 4402 is the relay's pause, told until when just before.
-            guard let (data, meta) = try? await receive(conn) else { throw Failure.unreachable }
+            guard let (data, meta, isComplete) = try? await receive(conn) else { throw Failure.unreachable }
             switch meta?.opcode {
-            case .binary?: if !data.isEmpty { return Array(data) } else { throw Failure.closed }
+            case .binary?:
+                if !isComplete {
+                    collectingBinary = true
+                    partial.append(data)
+                    continue
+                }
+                if collectingBinary {
+                    partial.append(data)
+                    let full = Array(partial)
+                    partial.removeAll(keepingCapacity: false)
+                    collectingBinary = false
+                    if !full.isEmpty { return full }
+                    throw Failure.closed
+                }
+                if !data.isEmpty { return Array(data) } else { throw Failure.closed }
+            case .cont?:
+                guard collectingBinary else { continue }
+                partial.append(data)
+                if isComplete {
+                    let full = Array(partial)
+                    partial.removeAll(keepingCapacity: false)
+                    collectingBinary = false
+                    if !full.isEmpty { return full }
+                    throw Failure.closed
+                }
             case .text?:
                 let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 if said?["t"] as? String == "paused" { until = said?["until"] as? Int ?? 0 }
-            case .ping?, .pong?, .cont?: continue  // a later relay may say more; only binary is the Mac's
+            case .ping?, .pong?: continue
             case .close?:
                 if meta?.closeCode == .privateCode(4404) { throw Failure.offline(0) }
                 if meta?.closeCode == .privateCode(4402) { throw Failure.paused(until) }

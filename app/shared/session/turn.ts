@@ -6,17 +6,20 @@ import type { Turn } from "../thread";
  * block still open on its subagents or workers, it runs on: Stop stays, but no turn runs (`turning`), so a message goes
  * at once as its next turn [D118, D151, D521].
  */
-export function turnState(turn: Turn | undefined, row: { running?: boolean; holding?: boolean; resumable?: boolean; reset?: { due?: number | null; held?: string } | null } | undefined, sending: boolean) {
+export function turnState(turn: Turn | undefined, row: { running?: boolean; holding?: boolean; resumable?: boolean; state?: string; reset?: { due?: number | null; held?: string } | null } | undefined, sending: boolean) {
   // Held only by paused workers, Rust's row holds nothing: Send, the block still open [D553]; a row a beat behind still runs.
   const holds = row === undefined || row.holding === true || row.running === true;
-  const running = turn ? turn.status === "running" || (turn.held === true && holds) : row?.running === true || row?.holding === true;
+  // A question closed its block before it, so the thread's newest turn reads done while the CLI still waits on an answer.
+  const asking = row?.running === true && row?.state === "waiting_answer";
+  const running = turn ? turn.status === "running" || (turn.held === true && holds) || (turn.status === "done" && asking) : row?.running === true || row?.holding === true;
   // Only after a stopped turn; stopped in the thread before Rust's row says so (it still runs there), Resume at once.
-  const resumable = !sending && (turn ? turn.status === "cancelled" && (row?.resumable === true || row?.running === true) : row?.resumable === true);
+  // Stopped while waiting on a question, the pre-question block stays done while Rust's row reads resumable.
+  const resumable = !sending && (turn ? (turn.status === "cancelled" && (row?.resumable === true || row?.running === true)) || (turn.status === "done" && row?.resumable === true) : row?.resumable === true);
   // Waiting to carry on at its usage limit's reset, or for its usage to give one: Stop ends the wait [D182].
   const waits = !running && !sending && (row?.reset?.due != null || row?.reset?.held === "unknown");
   // A turn of the agent's runs now, not only a block held open: held, Rust takes a message at once as the block's next
   // turn [D521], so Enter sends rather than queues.
-  const turning = turn ? turn.status === "running" : row?.running === true;
+  const turning = turn ? turn.status === "running" || (turn.status === "done" && asking) : row?.running === true;
   // Stopped in the view while Rust's Stop is on its way: Resume waits for it [D693].
   return { running, turning, busy: running || sending, waits, resumable, stopping: turn?.stopping === true };
 }
@@ -32,6 +35,8 @@ export function liveLine(state: string | undefined): "thinking" | "starting" | n
   return state !== undefined && QUIET.has(state) ? null : "thinking";
 }
 const QUIET = new Set(["waiting_answer", "sign_in", "stalled", "retrying", "checking", "unresponsive"]);
+
+export const STARTING_CONVERSATION = "Starting the conversation";
 
 /** Its words in Thinking's place, as the session's hover card says them [D148]. */
 export const STILL_STARTING = "Still starting";

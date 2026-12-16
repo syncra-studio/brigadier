@@ -1,10 +1,11 @@
-//! What a session's agent says of its Overnight, with `brigadier overnight …`: its words and done
-//! list before the night, and in it what it decided, what is proven and what isn't. Rust keeps the
-//! list: nothing here starts a night, ends one, or changes the list once it runs.
+//! What a session's agent says of its Overnight, with `brigadier overnight …`: the parts and what
+//! it may do alone, which start the night; in it, what it chose for the user, and that it's done.
+//! The agent that then uses the result says here what it saw (`handover`).
 
+use super::{handover, no, sentence};
 use crate::agent::refuse;
 use crate::workers;
-use brigadier_core::overnight::{Decision, Item, Left, Overnight, Proof, Report, change, load};
+use brigadier_core::overnight::{Decision, Left, Overnight, change, load};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
@@ -12,75 +13,58 @@ use std::path::Path;
 
 pub(crate) const HELP: &str = include_str!("help.txt");
 
-const FLAGS: [&str; 12] = [
-    "--item",
-    "--may",
-    "--why",
-    "--other",
-    "--by",
-    "--proof",
-    "--fixed",
-    "--rejected",
-    "--next",
-    "--fact",
-    "--url",
-    "--json",
-];
+const FLAGS: [&str; 6] = ["--item", "--may", "--why", "--other", "--left", "--picture"];
 
 pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if args.len() < 2 || args.iter().any(|a| a == "--help") {
         return json!({"ok": true, "text": HELP});
     }
-    let (act, mut said, mut flags) = (args[1].as_str(), None, vec![]);
-    let mut rest = args[2..].iter().map(String::as_str);
+    let mut call = Call {
+        said: vec![],
+        flags: vec![],
+    };
+    let mut rest = args[2..].iter().map(|a| a.trim());
     while let Some(a) = rest.next() {
         match a {
-            "--json" => {}
-            a if FLAGS.contains(&a) => match rest.next().map(str::trim) {
-                Some(v) if !v.is_empty() => flags.push((a, v)),
+            "" | "--json" => {}
+            a if FLAGS.contains(&a) => match rest.next() {
+                Some(v) if !v.is_empty() => call.flags.push((a, v)),
                 _ => return refuse(&format!("{a} needs a value.")),
             },
-            a if said.is_none() && !a.starts_with("--") => said = Some(a.trim()),
-            a => {
+            a if a.starts_with("--") => {
                 return refuse(&format!(
                     "`{a}` isn't an option. `brigadier help overnight` shows them."
                 ));
             }
+            a => call.said.push(a),
         }
     }
-    let call = Call {
-        said: said.unwrap_or(""),
-        flags,
-    };
-    let dir = core::session_dir(data, me);
-    if workers::link(data, me).is_some() {
-        return refuse("Overnight is your lead's: report to it as you do.");
-    }
-    if matches!(act, "on" | "off" | "start") {
-        return refuse("Only the user turns Overnight on or off and starts the night.");
-    }
-    if !load(&dir).on() {
-        return refuse("Overnight is off: only the user turns it on.");
-    }
-    let done = match act {
-        "ready" => ready(&dir, &call),
-        "decided" => decided(&dir, &call),
-        "proven" => proven(data, me, &dir, &call),
-        "left" => left(&dir, &call),
-        "report" => report(&dir, &call),
-        _ => Err(no(
-            "Not an Overnight command. `brigadier help overnight` lists them.",
-        )),
+    let (act, dir) = (args[1].as_str(), core::session_dir(data, me));
+    let said = match workers::link(data, me) {
+        Some(l) if act == "tried" => handover::tried(data, me, &l, &call),
+        Some(_) => Err(no("Overnight is your lead's: report to it as you do.")),
+        None if matches!(act, "on" | "off" | "start") => {
+            Err(no("Only the user turns Overnight on or off."))
+        }
+        None if !load(&dir).on() => Err(no("Overnight is off: only the user turns it on.")),
+        None => match act {
+            "ready" => ready(data, me, &call),
+            "decided" => decided(&dir, &call),
+            "done" => done(data, me, &dir, &call),
+            _ => Err(no(
+                "Not an Overnight command. `brigadier help overnight` lists them.",
+            )),
+        },
     };
     crate::queue::wake::now();
-    match done {
+    match said {
         Ok(text) => json!({"ok": true, "text": text, "overnight": load(&dir).row()}),
         Err(e) => refuse(&e.to_string()),
     }
 }
 
-struct Call<'a> {
-    said: &'a str,
+pub(super) struct Call<'a> {
+    pub said: Vec<&'a str>,
     flags: Vec<(&'a str, &'a str)>,
 }
 
@@ -91,7 +75,7 @@ impl Call<'_> {
             .map(|(_, v)| v.to_string())
             .collect()
     }
-    fn one(&self, name: &str) -> Option<String> {
+    pub fn one(&self, name: &str) -> Option<String> {
         self.all(name).pop()
     }
     fn need(&self, name: &str) -> io::Result<String> {
@@ -99,51 +83,31 @@ impl Call<'_> {
             .ok_or_else(|| no(&format!("{name} is needed.")))
     }
     fn words(&self, what: &str) -> io::Result<String> {
-        match self.said {
-            "" => Err(no(&format!("Say {what}, in quotes."))),
-            said => Ok(said.into()),
+        match self.said[..] {
+            [said] => Ok(said.into()),
+            _ => Err(no(&format!("Say {what}, in one pair of quotes."))),
         }
     }
-}
-
-fn no(why: &str) -> io::Error {
-    io::Error::other(why)
 }
 
 fn in_night(o: &Overnight) -> io::Result<()> {
     match o.night() {
         true => Ok(()),
-        false => Err(no("The night hasn't started: the user starts it.")),
+        false => Err(no(
+            "The night hasn't started: `brigadier overnight ready` starts it.",
+        )),
     }
 }
 
-/// The done list, whole. A night the user started before one was in takes it once.
-fn ready(dir: &Path, call: &Call) -> io::Result<String> {
-    let (words, items) = (call.words("what you do alone")?, call.all("--item"));
+fn ready(data: &Path, me: &str, call: &Call) -> io::Result<String> {
+    let items = call.all("--item");
     if items.is_empty() {
         return Err(no(
-            "Give every part of the done list its own --item \"done when …\".",
+            "Give each part its own --item: what the user will be able to do or see.",
         ));
     }
-    change(dir, |o| {
-        if o.night() && !o.items.is_empty() {
-            return Err(no(
-                "The done list was fixed when the night started. Prove a part, or leave it with why.",
-            ));
-        }
-        (o.words, o.may, o.told) = (words, call.all("--may"), true);
-        o.items = (items.into_iter())
-            .map(|title| Item {
-                title,
-                ..Item::default()
-            })
-            .collect();
-        if o.night() {
-            return Ok("Kept. The night runs: go on.".into());
-        }
-        o.state = "ready".into();
-        Ok("Kept, and shown to the user with Start night. End your turn with one line on what the night covers: only they start it, and they may press it before you finish, so don't say it waits or tell them to press anything. If they change the job, run it again with the whole list.".into())
-    })
+    super::start(data, &core::load(data, me)?, items, call.all("--may"))?;
+    Ok("The night has started. End your turn now, with one line to the user on what it covers: Brigadier's next message begins the work.".into())
 }
 
 fn decided(dir: &Path, call: &Call) -> io::Result<String> {
@@ -170,223 +134,39 @@ fn decided(dir: &Path, call: &Call) -> io::Result<String> {
     })
 }
 
-/// The part `call` names by its number, not yet closed by a proof.
-fn part<'a>(o: &'a mut Overnight, call: &Call) -> io::Result<&'a mut Item> {
-    in_night(o)?;
-    let all = o.items.len();
-    let at = (call.said.parse::<usize>().ok()).filter(|n| (1..=all).contains(n));
-    let Some(at) = at else {
-        return Err(no(&format!("Name the part by its number, 1 to {all}.")));
-    };
-    match &o.items[at - 1].proof {
-        Some(_) => Err(no("That part is proven already.")),
-        None => Ok(&mut o.items[at - 1]),
-    }
-}
-
-fn proven(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> {
-    let (by, mut text) = (call.need("--by")?, call.need("--proof")?);
-    let seen = reviewer(data, me, &by)?;
-    let same = seen.heads == workers::at(data, me);
-    // Each review of the part counts as one of its rounds; from its first, the newest one's
-    // findings each fixed or rejected with a reason prove it with exceptions [D18].
-    let (rounds, newest) = change(dir, |o| {
-        let item = part(o, call)?;
-        if !item.rounds.contains(&by) {
-            item.rounds.push(by.clone());
-        }
-        Ok((item.rounds.len(), item.rounds.last() == Some(&by)))
-    })?;
-    let who = match seen.findings {
-        0 if same => format!("Reviewed by {} · found nothing", seen.name),
-        0 => return Err(no(OTHER)),
-        n => {
-            if !newest {
-                return Err(no(
-                    "A newer review of this part came after that one: answer its findings instead.",
-                ));
-            }
-            let cwd = core::load(data, me)?.cwd;
-            let (fixed, rejected) = (call.all("--fixed"), call.all("--rejected"));
-            let list = answered(&cwd, &seen.heads, n, &fixed, &rejected)?;
-            if fixed.is_empty() && !same {
-                return Err(no(OTHER));
-            }
-            text = format!("{}\nExceptions:\n{list}", text.trim_end());
-            format!(
-                "Reviewed by {} · proven with exceptions in review round {rounds}: {} fixed after its review, {} rejected",
-                seen.name,
-                fixed.len(),
-                rejected.len()
-            )
-        }
-    };
-    change(dir, |o| {
-        let item = part(o, call)?;
-        (item.proof, item.left) = (Some(Proof { by: who, text }), None);
-        o.tries.open = 0;
-        Ok(rest(o))
-    })
-}
-
-const OTHER: &str =
-    "That reviewer saw another commit than your branch is at now: have what it is now reviewed.";
-
-/// Each of a review's `n` findings answered once, by its number: fixed in a commit on the branch
-/// after what the review saw, or rejected with a reason. The exceptions, one line each.
-fn answered(
-    cwd: &str,
-    seen: &Value,
-    n: u64,
-    fixed: &[String],
-    rejected: &[String],
-) -> io::Result<String> {
-    let on = |a: &str, b: &str| workers::git(cwd, &["merge-base", "--is-ancestor", a, b]).is_some();
-    // shortcut: commits are looked for in the session's own checkout only; upgrade for a review of several repos.
-    let heads: Vec<&str> = (seen.as_object().into_iter().flatten())
-        .filter_map(|(_, h)| h.as_str())
+/// Its agent is done: from here Brigadier checks and has it tried. Only its own workers still at
+/// work hold it back, as what they bring would come after.
+fn done(data: &Path, me: &str, dir: &Path, call: &Call) -> io::Result<String> {
+    let said = call.words("how to open or run it")?;
+    let at_work: Vec<String> = (super::at_work(data, me).iter())
+        .filter(|r| r.asked["skill"]["tries"].is_null())
+        .map(|r| format!("{} ({})", r.title, r.wid))
         .collect();
-    let mut by = std::collections::BTreeMap::new();
-    let all = (fixed.iter().map(|v| ("fixed", v))).chain(rejected.iter().map(|v| ("rejected", v)));
-    for (how, v) in all {
-        let (k, rest) = v.split_once(':').unwrap_or(("", ""));
-        let (k, rest) = (k.trim().parse::<u64>().ok(), rest.trim());
-        let Some(k) = k.filter(|k| (1..=n).contains(k) && !rest.is_empty()) else {
-            return Err(no(&format!(
-                "--{how} takes \"<n>: …\", n a finding's number, 1 to {n}, in the order the reviewer gave them."
-            )));
-        };
-        let line = match how {
-            "fixed" => {
-                let sha = rest.split_whitespace().next().unwrap_or("");
-                let after = heads.iter().all(|h| on(h, "HEAD") && !on(sha, h));
-                if !on(sha, "HEAD") || !after {
-                    return Err(no(&format!(
-                        "Finding {k}'s commit {sha} isn't on your branch after what that reviewer saw."
-                    )));
-                }
-                format!("- finding {k} fixed after its review: {rest}")
-            }
-            _ => format!("- finding {k} rejected: {rest}"),
-        };
-        if by.insert(k, line).is_some() {
-            return Err(no(&format!(
-                "Finding {k} is answered twice: give each one --fixed or --rejected, once."
-            )));
-        }
-    }
-    let missing: Vec<String> = (1..=n)
-        .filter(|k| !by.contains_key(k))
-        .map(|k| k.to_string())
-        .collect();
-    if !missing.is_empty() {
+    if !at_work.is_empty() {
         return Err(no(&format!(
-            "Not answered: finding {}. Give each finding --fixed \"<n>: <commit>\" or --rejected \"<n>: <why>\".",
-            missing.join(", ")
+            "Still at work: {}. Wait for its result, or stop it with `brigadier stop <id>`.",
+            at_work.join(", ")
         )));
     }
-    Ok(by.into_values().collect::<Vec<_>>().join("\n"))
-}
-
-/// What a reviewer saw: its name, its count of findings and the commits it began at.
-struct Seen {
-    name: String,
-    findings: u64,
-    heads: Value,
-}
-
-/// Who proves a part: a reviewer of this session's, on another agent and company than the author's as Rust
-/// picked it, finished, with its count of findings.
-fn reviewer(data: &Path, me: &str, by: &str) -> io::Result<Seen> {
-    let l = workers::link(data, by).filter(|l| !l.review.is_null() && l.review["plan"].is_null());
-    let Some(l) = l.filter(|_| workers::below(data, me).iter().any(|r| r.wid == by)) else {
-        return Err(no(
-            "--by takes a reviewer of yours: `brigadier start --reviewing session \"<what to prove, by running it>\"`.",
-        ));
-    };
-    if workers::over(data, me, by) && l.last["how"] != "finished" {
-        return Err(no("That reviewer ended without finishing: start another."));
-    }
-    if l.last["how"] != "finished" || workers::owes(data, by) {
-        return Err(no(
-            "That reviewer hasn't finished. Its result comes to you by itself.",
-        ));
-    }
-    // Its count as the switch's record of the worker it reviewed keeps it, else as its outcome note.
-    let of = l.review["of"].as_str().unwrap_or("");
-    let said = if l.review["switch"] == true {
-        (workers::link(data, of).filter(|a| a.review["by"] == by))
-            .and_then(|a| a.review["findings"].as_u64())
-    } else {
-        let into = if of == "session" { by } else { of };
-        let mine = format!("{by}.");
-        (workers::outcomes(data, into).into_iter().rev())
-            .find(|n| {
-                n["phase"] == "review" && n["id"].as_str().is_some_and(|i| i.starts_with(&mine))
-            })
-            .and_then(|n| n["findings"].as_u64())
-    };
-    let Some(findings) = said else {
-        return Err(no(
-            "That reviewer didn't say how many problems it found: have it reviewed again.",
-        ));
-    };
-    let ran = |k: &str| l.ran[k].as_str().unwrap_or("").to_string();
-    let name = [ran("name"), ran("model"), ran("agent")]
-        .into_iter()
-        .find(|n| !n.is_empty());
-    Ok(Seen {
-        name: name.unwrap_or_else(|| by.into()),
-        findings,
-        heads: l.review["heads"].clone(),
-    })
-}
-
-fn left(dir: &Path, call: &Call) -> io::Result<String> {
-    let left = Left {
-        why: call.need("--why")?,
-        next: call.one("--next"),
-    };
-    change(dir, |o| {
-        let item = part(o, call)?;
-        // Left already, only its words change: nothing moved.
-        if item.left.replace(left).is_none() {
-            o.tries.open = 0;
-        }
-        Ok(rest(o))
-    })
-}
-
-fn rest(o: &Overnight) -> String {
-    match o.open() {
-        open if open.is_empty() => {
-            "Kept. Every part is proven or left: run `brigadier overnight report`.".into()
-        }
-        open => format!("Kept. Still open: {}", open.join("; ")),
-    }
-}
-
-fn report(dir: &Path, call: &Call) -> io::Result<String> {
-    let report = Report {
-        summary: call.words("how it went")?,
-        facts: call.all("--fact"),
-        url: call.one("--url"),
-    };
     change(dir, |o| {
         in_night(o)?;
-        if o.items.is_empty() {
-            return Err(no(
-                "There's no done list: run `brigadier overnight ready` first.",
-            ));
+        let all = o.items.len();
+        for l in call.all("--left") {
+            let (n, why) = l.split_once(':').unwrap_or(("", ""));
+            let n = n.trim().parse::<usize>().ok();
+            let Some(n) = n.filter(|n| (1..=all).contains(n) && !why.trim().is_empty()) else {
+                return Err(no(&format!(
+                    "--left takes \"<n>: <why it can't be done>\", n a part's number, 1 to {all}."
+                )));
+            };
+            o.items[n - 1].left = Some(Left {
+                why: sentence(why.trim()),
+            });
         }
-        let open = o.open();
-        if !open.is_empty() {
-            return Err(no(&format!(
-                "Not done: {}. Prove each, or leave it with why.",
-                open.join("; ")
-            )));
+        o.hand_over();
+        if let Some(over) = &mut o.over {
+            over.said = sentence(&said);
         }
-        o.report = Some(report);
-        Ok("Kept. The night ends as your turn does: end it now, with nothing left running.".into())
+        Ok("Handed over. End your turn now: Brigadier runs the checks and has a fresh agent use each part.".into())
     })
 }

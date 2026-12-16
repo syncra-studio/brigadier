@@ -146,7 +146,10 @@ impl Adapter for Antigravity {
         }
     }
 
-    fn retune(&self, _last: &Spec, _next: &Spec) -> Retune {
+    fn retune(&self, last: &Spec, next: &Spec) -> Retune {
+        if last.effort != next.effort && next.effort.is_none() {
+            return Retune::Restart;
+        }
         Retune::InMessage
     }
 

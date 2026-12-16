@@ -1,5 +1,5 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import { type ComponentProps, useCallback } from "react";
+import { type ComponentProps, type ReactNode, useCallback } from "react";
 
 import { X } from "../icons";
 import { cx } from "./cx";
@@ -47,17 +47,26 @@ function usePinnedTop(area: HTMLElement | null | undefined) {
 /**
  * Base UI's modal only hides the page from screen readers, so code focusing a field behind it (the composer)
  * would let typing and Enter reach it. While the card is open, focus that lands outside every popup comes back
- * to it.
+ * to where it was in the card (a field the user is typing in), else to the card.
  */
 function holdFocus(card: HTMLDivElement | null) {
   if (!card) return;
+  let last: HTMLElement = card;
   const take = (event: FocusEvent) => {
+    if (!(event.target instanceof Element)) return;
+    if (card.contains(event.target)) return void (event.target instanceof HTMLElement && (last = event.target));
     // Focus moved inside a focus event doesn't take: moved right after it.
-    if (card.hasAttribute("data-open") && event.target instanceof Element && !event.target.closest("[data-base-ui-portal]")) queueMicrotask(() => card.focus());
+    if (card.hasAttribute("data-open") && !event.target.closest("[data-base-ui-portal]")) queueMicrotask(() => (last.isConnected ? last : card).focus());
   };
   document.addEventListener("focusin", take, true);
   return () => document.removeEventListener("focusin", take, true);
 }
+
+/**
+ * A large glass sheet over the window, a rail and a page in it (Extensions, a project's settings): DialogContent's
+ * `frame`. Its end keeps a strip of its own for the close X, so no page's controls ever sit under or against it.
+ */
+export const SHEET_FRAME = "project-dialog sheet-ground h-180 max-w-264 gap-0 p-0 pe-11";
 
 type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
   className?: string;
@@ -71,8 +80,8 @@ type DialogContentProps = Omit<BaseDialog.Popup.Props, "className"> & {
   top?: string;
 };
 
-/** A centred see-through card over the dimmed page. */
-export function DialogContent({ className, children, showCloseButton = true, container, frame = "max-w-dialog gap-4 p-5", top, ...props }: DialogContentProps) {
+/** A centred glass card over the page, dimmed and blurred. */
+export function DialogContent({ className, children, showCloseButton = true, container, frame, top, ...props }: DialogContentProps) {
   const pin = usePinnedTop(container);
   const ref = useCallback(
     (card: HTMLDivElement | null) => {
@@ -87,18 +96,22 @@ export function DialogContent({ className, children, showCloseButton = true, con
   );
   return (
     <BaseDialog.Portal container={container}>
+      {/* Forced for one opened from another (a sheet's), which Base UI leaves undimmed, so it reads as in front. */}
       <BaseDialog.Backdrop
+        forceRender
         data-slot="dialog-overlay"
         className="fixed inset-0 isolate z-popup bg-dialog-backdrop backdrop-motion"
       />
       <BaseDialog.Popup
         ref={ref}
         data-slot="dialog-content"
+        // A caller's own frame beats a plain confirm's small one (theme.css).
+        data-frame={frame ? "" : undefined}
         className={cx(
-          "fixed start-1/2 z-popup grid w-full grid-cols-1 -translate-x-1/2 bg-material text-sm text-foreground shadow-material dialog-card",
-          frame,
+          "fixed start-1/2 z-popup grid w-full grid-cols-1 -translate-x-1/2 text-sm text-foreground glass dialog-card",
+          frame ?? "max-w-dialog gap-4 p-5",
           top ?? "dialog-top",
-          "outline-none backdrop-blur-material dialog-motion rtl:translate-x-1/2",
+          "outline-none dialog-motion rtl:translate-x-1/2",
           className,
         )}
         {...props}
@@ -135,4 +148,19 @@ export function DialogTitle({ className, ...props }: Omit<BaseDialog.Title.Props
 
 export function DialogDescription({ className, ...props }: Omit<BaseDialog.Description.Props, "className"> & { className?: string }) {
   return <BaseDialog.Description data-slot="dialog-description" className={cx("text-sm text-muted-foreground", className)} {...props} />;
+}
+
+/**
+ * The large glass sheet over whatever is open, Esc and a click outside closing it: Extensions, Pull requests, Notes. A
+ * page's (`page`, a route's) keeps its keys, Back and Forward working in it (titlebar's `blocked`).
+ */
+export function Sheet({ open, onClose, title, page, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; children: ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent frame={SHEET_FRAME} data-page={page || undefined}>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
 }

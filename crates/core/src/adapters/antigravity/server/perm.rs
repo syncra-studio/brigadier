@@ -1,6 +1,6 @@
 //! Handles incoming ACP requests: `elicitation/create` forms go to their own module, and
 //! `session/request_permission`: summary/sealed veto, D28
-//! computer-use & agent-spawn guards, native `interaction_*` questions, live Full/Auto grants,
+//! computer-use, agent-spawn, device and kill-by-name guards, native `interaction_*` questions, live Full/Auto grants,
 //! and interactive approval forwarding.
 
 use super::{State, emit, write_rpc};
@@ -38,7 +38,19 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         .as_str()
         .or_else(|| tc["rawInput"]["command"].as_str())
         .unwrap_or("");
-    if !cmd.is_empty() && (claude::hooks::drives(cmd) || guard::starts_agent(cmd).is_some()) {
+    // A device's screen driven past `brigadier sim`, while Simulators is on; a kill by name.
+    let sims = || {
+        let data = st.session_dir.parent().and_then(|p| p.parent());
+        data.is_none_or(|d| {
+            crate::mods::load_state(&crate::mods::mod_dir(d, "simulators")).is_none_or(|s| s.on)
+        })
+    };
+    if !cmd.is_empty()
+        && (claude::hooks::drives(cmd)
+            || guard::starts_agent(cmd).is_some()
+            || guard::steer::kills(cmd).is_some()
+            || (guard::device::drives(cmd).is_some() && sims()))
+    {
         emit("brigadier.denied", json!({}));
         respond_perm(st, rid, deny_id);
         return;

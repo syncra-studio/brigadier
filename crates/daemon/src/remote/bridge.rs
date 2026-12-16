@@ -112,9 +112,24 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
                 super::rows::found(&mut frame);
             }
         }
-        if link::reply(&mut s, id, &frame).is_err() {
+        let Ok((out, sealed)) = link::seal_frame(&mut s, id, &frame) else {
             return;
+        };
+        if let Some(out) = out {
+            // Reserve the writer in Noise nonce order before another reply can be sealed.
+            let mut out = out.lock().unwrap();
+            drop(s);
+            for chunk in sealed {
+                super::gateway::send_out(&mut out, id, super::gateway::DATA, &chunk);
+            }
         }
+    }
+    let mut s = STATE.lock().unwrap();
+    if s.streams
+        .get(&id)
+        .is_some_and(|st| st.bridge_n() == Some(n))
+    {
+        link::close(&mut s, id);
     }
 }
 
@@ -399,5 +414,20 @@ fn deliver_checked(
     if let Some(stop) = stop {
         bridge.send(stop, None).map_err(|e| e.to_string())?;
     }
-    bridge.send(checked, key).map_err(|e| e.to_string())
+    bridge.send(checked, key).map_err(|e| e.to_string())?;
+    // A probe and a heartbeat both say hello. Only the route the phone chose subscribes.
+    if req["op"] == "subscribe" {
+        let n = bridge.n;
+        let device = &s.streams[&id].device;
+        let stale: Vec<_> = s
+            .streams
+            .iter()
+            .filter(|(_, st)| st.device == *device && st.bridge_n().is_some_and(|other| other < n))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in stale {
+            link::close(s, id);
+        }
+    }
+    Ok(())
 }

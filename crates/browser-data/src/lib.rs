@@ -203,7 +203,11 @@ pub fn chromium_password(service: &str, account: Option<&str>) -> Result<Vec<u8>
         })
     };
     if let Some(account) = account {
-        return passwords::get_generic_password(service, account).map_err(map);
+        match passwords::get_generic_password(service, account).map_err(map) {
+            Ok(data) => return Ok(data),
+            Err(Error::Keychain(KeychainError::NotFound)) => {}
+            Err(err) => return Err(err),
+        }
     }
     let results = ItemSearchOptions::new()
         .class(ItemClass::generic_password())
@@ -241,7 +245,21 @@ pub fn chromium_password_exists(service: &str, account: Option<&str>) -> Result<
         search.account(account);
     }
     match search.search() {
-        Ok(found) => Ok(!found.is_empty()),
+        Ok(found) if !found.is_empty() => Ok(true),
+        Ok(_) | Err(_) if account.is_some() => {
+            let mut fallback = ItemSearchOptions::new();
+            fallback
+                .class(ItemClass::generic_password())
+                .service(service)
+                .load_attributes(true)
+                .limit(1i64);
+            match fallback.search() {
+                Ok(found) => Ok(!found.is_empty()),
+                Err(err) if err.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(false),
+                Err(err) => Err(Error::Keychain(KeychainError::Other(err.to_string()))),
+            }
+        }
+        Ok(_) => Ok(false),
         Err(err) if err.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(false),
         Err(err) => Err(Error::Keychain(KeychainError::Other(err.to_string()))),
     }
@@ -322,6 +340,44 @@ fn existing_app(app_dirs: &[&Path], bundle: &str) -> Option<PathBuf> {
         .iter()
         .map(|dir| dir.join(bundle))
         .find(|path| path.exists())
+}
+
+/// Session cookies bound to the source browser (rolling tokens or hardware DBSC keys): cloning
+/// them into another browser causes server-side replay detection that signs out the source browser.
+pub(crate) fn is_bound_auth_cookie(host: &str, name: &str) -> bool {
+    let bare = host.trim_start_matches('.').to_ascii_lowercase();
+    let is_google = bare == "google.com"
+        || bare.ends_with(".google.com")
+        || bare == "youtube.com"
+        || bare.ends_with(".youtube.com");
+    if !is_google {
+        return false;
+    }
+    matches!(
+        name,
+        "SID"
+            | "HSID"
+            | "SSID"
+            | "APISID"
+            | "SAPISID"
+            | "LSID"
+            | "OSID"
+            | "SIDCC"
+            | "__Secure-OSID"
+            | "__Host-GAPS"
+            | "__Host-1PLSID"
+            | "__Host-3PLSID"
+            | "__Secure-1PSID"
+            | "__Secure-3PSID"
+            | "__Secure-1PAPISID"
+            | "__Secure-3PAPISID"
+            | "__Secure-1PSIDTS"
+            | "__Secure-3PSIDTS"
+            | "__Secure-1PSIDCC"
+            | "__Secure-3PSIDCC"
+            | "__Secure-1PSIDRT"
+            | "__Secure-3PSIDRT"
+    )
 }
 
 /// Lowercase ASCII key for a browser id, e.g. "Google Chrome Beta" → "google-chrome-beta".

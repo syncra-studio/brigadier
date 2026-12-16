@@ -17,7 +17,7 @@ export const LEVEL_WORDS: { level: PermissionLevel; label: string; detail: strin
   { level: "full", label: "Full access", detail: "Unrestricted access to the internet and all your files" },
 ];
 /** The levels menu's question, and its line where the folder isn't trusted. */
-export const LEVEL_MENU = { question: "How should the agent’s actions be approved?", untrusted: "This folder isn't trusted, so sessions here ask first. Change it in the project's settings." } as const;
+export const LEVEL_MENU = { question: "How should the agent’s actions be approved?", untrusted: "This folder isn't trusted, so chats here ask first. Change it in the project's settings." } as const;
 /** Full access's confirm and what it reaches, capitalised as its picker row. */
 export const FULL_ACCESS_WORDS = { title: "Turn on Full access?", body: "Agents can use all of these without asking.", confirm: "Turn on Full access", reaches: ["Files", "Commands", "Internet"] } as const;
 
@@ -41,7 +41,7 @@ export function effortLabel(effort: string): string {
 export const TOOL_LINES: [id: string, line: string][] = [
   ["computer", "Use the apps on your Mac"],
   ["browser", "Open pages, click and type in Brigadier's browser"],
-  ["mockup", "Show 2-3 quick visual options before building"],
+  ["mockup", "Show 2-3 visual options in your real app before building"],
   ["image", "Make or edit a picture"],
   ["research", "Search and read the web, with sources"],
   ["workers", "Split the job across workers in parallel"],
@@ -56,7 +56,7 @@ export const MENU_NOTES = { searching: "Searching…", noResults: "No results", 
 export const commandHeading = (command: { kind: keyof typeof KIND_HEADINGS; library?: boolean; from?: string }) => (command.from ? `From ${command.from} · runs there` : KIND_HEADINGS[commandGroup(command)]);
 
 /** The /new and /overnight commands' words; /new is also typed /clear [D54]. */
-export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new session, and stay here", aliases: ["clear", "reset"] };
+export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new chat, and stay here", aliases: ["clear", "reset"] };
 
 /** Brigadier's own controls in every chat's `/` list: each opens its own, the CLI's text never sent [D54]. */
 export const OWN_COMMANDS = [
@@ -95,7 +95,6 @@ export const COMPOSER_WORDS = {
   add: "Add files and more",
   send: "Send message",
   queue: "Queue",
-  steer: "Steer",
   stop: "Stop",
   resume: "Resume",
   run: "Run",
@@ -142,7 +141,7 @@ export const MODEL_WORDS = {
   checking: "Checking its connections…",
   noneListed: "No models listed yet",
   noEfforts: "No effort levels",
-  search: "Search all models",
+  search: "Search models",
   favorites: "Favorites",
   noFavorites: "Star a model and it shows here.",
   star: "Add to favorites",
@@ -157,6 +156,10 @@ export const notSetUp = (label: string, unavailable?: string | null) =>
   unavailable === "install" ? `${label} isn't installed. Install it and its models show here.` : `${label} isn't signed in. Sign in and its models show here.`;
 export const noMatch = (needle: string) => `No models match “${needle}”`;
 export const noFast = (name: string) => `${name} has no fast tier`;
+/** The effort menu's heading. */
+export const effortFor = (name: string) => `Effort for ${name}`;
+/** A chip's tip: the agent, and how much of it its tightest limit has used. */
+export const agentUsed = (label: string, used: number | null) => (used === null ? label : `${label}: ${used}% used`);
 export const showOlder = (hidden: number) => `Older models · ${hidden}`;
 /** Another agent picked while a turn runs: it takes over from the hand-off as the turn ends [D98]. */
 export const afterTurn = (name: string) => `${name} next turn`;
@@ -179,7 +182,7 @@ export const switchAsk = (name: string, fork = false, connections?: Connections 
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;
 /** A queued message Rust couldn't send; one to a worker can go to the session instead; a widget's response can only be deleted. */
 export const stuckWords = (error: string, toWorker: boolean, widget = false) =>
-  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the session instead." : "Edit or delete it to go on."}`;
+  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the chat instead." : "Edit or delete it to go on."}`;
 
 /** The queued row Rust couldn't send; a widget's response refused drops the edits it sent. */
 export function useStuck<Q extends { id: string; error?: string }>(items: readonly Q[] | undefined) {
@@ -223,22 +226,18 @@ export function kindOf(name: string, mime: string): string {
 
 export { baseName } from "../files";
 
-/** Overnight's pill, rail and Start night. */
+/** Overnight's pill and rail, and the last questions before it. */
 export const NIGHT_WORDS = {
   pill: "Overnight",
-  on: "Overnight: it asks what it needs, then finishes the job while you’re away",
+  on: "Overnight: it asks what it needs, then finishes the job on Full access while you’re away",
   off: "Turn Overnight off",
   back: "I’m back: end the night",
   imBack: "I’m back",
-  start: "Start night",
-  startNow: "Or start now: it picks what you skip and tells you in the morning",
-  // The phone doesn't know its computer's system: the Mac's words there.
-  awake: (mac = true) => (mac ? "This Mac stays awake" : "This computer stays awake"),
   beforeYouGo: "Before you go",
-  ready: "That’s all I need",
+  starts: "The night starts once you answer. What you skip, it decides.",
 } as const;
 
-export type NightAct = "on" | "start" | "off";
+export type NightAct = "on" | "off";
 type Taken = { op: string; act: NightAct; at: number };
 /** Each session's last Overnight act, by its op id, till the row's `overnight_op` reaches it [D30]. */
 export const nightActs = store<ReadonlyMap<string, Taken>>(new Map());
@@ -252,13 +251,12 @@ export function putNightAct(id: string, entry: Taken | null): void {
 export function nightShown(now: Overnight | null, mine: Taken | undefined, landed: boolean): Overnight | null {
   if (!mine || landed) return now;
   if (mine.act === "off") return null;
-  if (mine.act === "start") return { ...now, state: "night", since: mine.at };
   return { ...now, state: "asking" };
 }
 
 /** The field's words while Overnight is on; `asked`: its turn's questions are there already, waiting or answered. */
 export const nightPlaceholder = (now: Overnight | null, busy: boolean, asked: boolean) =>
-  now === null ? undefined : now.state === "night" ? "Working until you’re back" : now.state === "asking" && busy && !asked ? "It asks its last questions next" : "Anything else before you go?";
+  now === null ? undefined : now.state === "night" ? "Working while you’re away" : now.state === "asking" && busy && !asked ? "It asks its last questions next" : "Anything else before you go?";
 
-/** The night strip's progress after its time: " · 2 of 5 parts done", " · 3 decided for you". */
-export const nightProgress = (night: Pick<Overnight, "total" | "done" | "decided">) => `${night.total ? ` · ${night.done ?? 0} of ${night.total} parts done` : ""}${night.decided ? ` · ${night.decided} decided for you` : ""}`;
+/** The night strip's step after its time, its agent's own work aside. */
+export const nightStep = ({ step }: Overnight) => (step === "try" ? " · trying it out" : step === "fix" ? " · fixing what that found" : "");

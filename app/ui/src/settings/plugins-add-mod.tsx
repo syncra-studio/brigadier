@@ -99,7 +99,7 @@ export function AddIntegrationDialog({
                 ))}
             </SettingsCard>
           </RadioGroup>
-          <p className="text-xs text-quiet-foreground">External extension commands always follow each session's permission level (Ask, Auto or Full).</p>
+          <p className="text-xs text-quiet-foreground">External extension commands always follow each chat's permission level (Ask, Auto or Full).</p>
           <ErrorLine error={error} />
         </div>
         <div className="flex justify-end gap-2">

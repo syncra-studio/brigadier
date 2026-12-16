@@ -12,7 +12,7 @@ import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../..
 import { macNow } from "../link";
 import NativeLink from "../../modules/link";
 import { computers } from "../mac/mac";
-import { color, spacing, radius, text, shadow, opacity, mono, night, touch } from "../theme";
+import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../theme";
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
 import { ThreadImage } from "../thread/Image";
@@ -94,14 +94,14 @@ export const isWide = (part: Draft["parts"][number]) => typeof part !== "string"
  * at its top; each chip in its kind's colour. A command shows without its `!`, in mono after the Terminal icon;
  * Backspace in an empty one leaves the mode, as deleting the `!` would.
  */
-export function Field({ words, chips, shell, placeholder, night, compact, dim, caret, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; night: boolean; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; /** Where to put the caret after an insert, till the field says it's there. */ caret?: number; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
+export function Field({ words, chips, shell, placeholder, compact, dim, caret, onChange, onCursor, onFocus }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; /** Where to put the caret after an insert, till the field says it's there. */ caret?: number; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void }) {
   const { height } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
-  const under = night && !shell ? color.surfaceUnder : color.composer;
   const shownText = shell ? words.slice(1) : words;
   useEffect(() => {
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
+  const hasStyledChips = !shell && chips.length > 0;
   return (
     <View>
       {shell ? (
@@ -116,6 +116,7 @@ export function Field({ words, chips, shell, placeholder, night, compact, dim, c
         multiline
         placeholder={placeholder}
         placeholderTextColor={color.placeholder}
+        value={hasStyledChips ? undefined : shownText}
         onChangeText={(next) => onChange(shell ? `!${next}` : next)}
         onKeyPress={(event) => shell && words === "!" && event.nativeEvent.key === "Backspace" && onChange("")}
         selection={caret === undefined ? undefined : { start: caret, end: caret }}
@@ -123,9 +124,9 @@ export function Field({ words, chips, shell, placeholder, night, compact, dim, c
         onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
         accessibilityLabel={shell ? "Shell command input" : "Message"}
       >
-        {shell ? words.slice(1) : segments(words, chips).map(([part, chip], at) => <Text key={at} style={chip && { color: chipTone(chip) }}>{part}</Text>)}
+        {hasStyledChips ? segments(words, chips).map(([part, chip], at) => <Text key={at} style={chip && { color: chipTone(chip) }}>{part}</Text>) : null}
       </TextInput>
-      {scrolled ? <View pointerEvents="none" style={[st.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${under}, transparent)` }]} /> : null}
+      {scrolled ? <View pointerEvents="none" style={[st.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${color.composer}, transparent)` }]} /> : null}
     </View>
   );
 }
@@ -234,7 +235,7 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is in the
     // Mac's draft, which a device can't send or remove (attach.rs), so the pick is sent or removed there (send.ts).
     const title = chip.pick.note || "No note";
-    return <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · on your Mac</Text>} label={`${title} ${chip.pick.label}, on your Mac`} />;
+    return <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · on your computer</Text>} label={`${title} ${chip.pick.label}, on your computer`} />;
   }
   const words = agentChipWords(chip.chip);
   return (
@@ -275,28 +276,19 @@ export const Link = ({ title, disabled, onPress }: { title: string; disabled?: b
   </Pressable>
 );
 
-/** Overnight's sky behind the card's words, as overnight.css's ::before glow and ::after stars: one layer each. */
-export const NightSky = () => (
-  <>
-    {[night.glow, night.stars].map((layer, at) => (
-      <View key={at} pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius.composer, opacity: layer.opacity, experimental_backgroundImage: layer.backgroundImage }]} />
-    ))}
-  </>
-);
-
 export const st = StyleSheet.create({
   // 12 under the card (pb-3), or the home indicator's inset where that's more.
   column: { gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
   // The gap above the card is taken back, and the tuck under its top edge.
   rail: { marginHorizontal: spacing.railInset, marginBottom: -spacing.railTuck - 8, paddingBottom: spacing.railTuck, borderTopLeftRadius: radius.overlay, borderTopRightRadius: radius.overlay, overflow: "hidden" },
   ruled: { borderTopWidth: 1, borderTopColor: color.border },
+  problem: { margin: 8 },
   card: { gap: 4, padding: 8, borderRadius: 28 },
   // Idle: one row, + · the field · mic · Send.
   cardLine: { padding: 6 },
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
   grow: { flex: 1 },
   inputLine: { minHeight: 36, paddingTop: 8, paddingBottom: 8 },
-  night: night.card,
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
   input: { fontSize: 17, lineHeight: 22, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
   mono: { fontFamily: mono, paddingLeft: 36 },

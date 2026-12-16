@@ -145,7 +145,7 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
     panel.current?.querySelector(`[data-slot="review-file"][data-path="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" });
   }, [review, contents, target]);
 
-  // A morning card opened its night, or something else the tab's own.
+  // A morning opened its night, or something else the tab's own.
   useEffect(() => {
     if (night) show(night);
     else if (scope.startsWith("night:")) show(fits(own));

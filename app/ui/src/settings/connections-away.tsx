@@ -61,10 +61,11 @@ export function AwayChoices({ value, onChange, relay, tailscale, disabled, use =
           </span>
           <span className="text-xs text-quiet-foreground">{REACH_WORDS.relayEasy}</span>
           {relayState && <span className={cx("text-xs", paused || relay.closed !== null ? "text-warning" : "text-quiet-foreground")}>{relayState}</span>}
-          {use && relayOn && usage && usage.ceiling > 0 && (
+          {use && relayOn && usage && (usage.ceiling > 0 || usage.paid) && (
             <>
-              <UsageBar value={share} fill={paused || share >= 80 ? "bg-warning" : "bg-link"} label={REACH_WORDS.relayUse} className="w-full" />
+              {usage.ceiling > 0 && <UsageBar value={share} fill={paused || share >= 80 ? "bg-warning" : "bg-link"} label={REACH_WORDS.relayUse} className="w-full" />}
               <span className="text-xs text-quiet-foreground">{used(usage)}</span>
+              {!usage.paid && <span className="text-xs text-quiet-foreground">{REACH_WORDS.unlimitedSold}</span>}
             </>
           )}
         </div>

@@ -63,6 +63,12 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize, Error> {
         };
         let name = entry.file_name();
         if kind.is_dir() {
+            // Skip Google/YouTube IndexedDB origin stores so client-side state doesn't desync or
+            // collide with the source browser's GAIA sessions.
+            let lower = name.to_string_lossy().to_ascii_lowercase();
+            if lower.contains("google.com") || lower.contains("youtube.com") {
+                continue;
+            }
             copied += copy_tree(&path, &to.join(&name))?;
         } else if kind.is_file() && !NOT_COPIED.iter().any(|skip| name == *skip) {
             match std::fs::copy(&path, to.join(&name)) {

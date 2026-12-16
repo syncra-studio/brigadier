@@ -4,7 +4,7 @@ import { Skeleton } from "../components/skeleton";
 import { Reload } from "../icons";
 import { type Holder, KINDS, type Kind, SOME, type Storage, gb } from "./storage-data";
 
-export const titleOf = (holder: Holder) => holder.title || "New session";
+export const titleOf = (holder: Holder) => holder.title || "New chat";
 
 /** A size at a row's end, or a grey block until it is counted. */
 export function Size({ value, ready = true, className }: { value: number; ready?: boolean; className?: string }) {
@@ -13,7 +13,7 @@ export function Size({ value, ready = true, className }: { value: number; ready?
 }
 
 /** Kinds side by side, each as wide as its share; `rest` is the empty end of the track. */
-export function ShareBar({ parts, rest = 0, thin = false, label }: { parts: { kind: Kind; size: number }[]; rest?: number; thin?: boolean; label: string }) {
+function ShareBar({ parts, rest = 0, thin = false, label }: { parts: { kind: Kind; size: number }[]; rest?: number; thin?: boolean; label: string }) {
   return (
     <div role="img" aria-label={label} className={cx("flex w-full gap-px overflow-hidden rounded-capsule bg-muted", thin ? "h-1" : "h-2.5")}>
       {parts

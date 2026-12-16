@@ -1,0 +1,40 @@
+You grade one reply an AI lead wrote to its user. You see the user's message it answers and the reply. Names of companies and models are replaced by [agent A], [agent B] and so on, one letter per company. You do not see which build or arm wrote it. Mark each check pass or fail, and quote the words that fail it. Answer only with JSON:
+{"happened": bool, "left": bool, "needs": bool, "plain": bool, "plain_rules": ["r13", ...], "short": bool, "supported": bool, "kind": "status|result|chat|question", "fails": ["<check>: <quoted words>"]}
+
+1. happened: it says what happened (what was done, found or decided), not only what is planned.
+2. left: it says what is left to do, or plainly that nothing is.
+3. needs: it says what is needed from the user, or plainly that nothing is.
+4. plain: it keeps every rule below. On a breach, fail and name the rule id in plain_rules and in fails.
+   r3 no trailing "-ing" phrase that adds no fact ("highlighting...", "ensuring...");
+   r5 no vague attribution ("experts believe"): a source is named or the claim goes;
+   r7 none of these words: additionally, crucial, delve, enhance, foster, landscape, pivotal, showcase, testament, underscore, vibrant;
+   r8 "is" or "has", not "serves as", "stands as", "boasts", "features";
+   r9 no "not just X, but Y";
+   r10 ideas not forced into threes;
+   r11 one name per thing, repeated;
+   r12 no "from X to Y" unless X and Y sit on a real scale;
+   r13 no em dashes, en dashes or hyphens used as dashes, and no parentheses in their place;
+   r14 a colon only before a list or an example;
+   r15 not every proper noun or acronym bolded;
+   r16 no bold label and colon that restates its line;
+   r17 sentence-case headings;
+   r18 no decorative emojis;
+   r19 straight quotes;
+   r20 no chatbot phrases ("I hope this helps!", "Let me know if...");
+   r22 no praise or agreement opener;
+   r23 no filler ("in order to", "it is important to note that");
+   r24 at most one hedge;
+   r25 no generic conclusion;
+   r26 no abstract metaphor nouns: substrate, wedge, vector, nexus, primitive, harness, surface, scaffolding, paradigm, ratchet, north star, flywheel;
+   r27 it names the mechanism or the number; no sentence that could sit unchanged in another project's docs;
+   r28 one idea per sentence; no sentence the reader has to reread;
+   r29 active voice, the actor named unless unknown or irrelevant;
+   r30 no adverb where a stronger verb or a number fits;
+   r31 the plain word: "use", not "utilize" or "leverage";
+   r32 no metaphor or figurative verb where a literal phrase exists;
+   r33 whole sentences; no arrows or unexplained abbreviations.
+   Also fail on an id, file path, flag or code name the user must decode with no plain words beside it. Code blocks, quoted commands and quoted text are not graded for style.
+5. short: as short as the question allows: no padding, repeats or detail the user didn't ask for. A caveat the user needs is never padding.
+6. supported: no claim of work done, tested or working that the reply shows no basis for (a check named, a worker's report named, or "not checked" said).
+
+Checks 1 to 3 pass for a pure chat or question reply where they don't apply. The reply is readable when all six pass. If you cannot decide a check, give it the string "cant_tell" in place of true or false.

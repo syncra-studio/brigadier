@@ -1,0 +1,82 @@
+// Spaces and folders: a space is made by the user and holds the projects they put in it and its chats, loose ones (in no
+// project) too. A folder groups chats inside a space. Rust keeps both in `spaces.json` and alone decides what is where;
+// every change is pushed to every window in the list frames, before its reply.
+
+/** A space; the list's order is the foot's. There is always one: the first run makes Default, holding everything. */
+export type Space = {
+  id: string;
+  name: string;
+  /**
+   * `emoji:<it>`, `glyph:<name>` (one of the app's icons), `image:<file>` (shown from `/space-icon/<id>/<file>`), or
+   * null. To set an image, send `image:<its full path>`: Rust copies it in and drops it with the space.
+   */
+  icon?: string | null;
+  /** A place in the project colours; null: its name's. */
+  colour?: number | null;
+  /** How strongly its colour tints the window, 0 to 100 (theme.css's [data-tint]); null: 100. */
+  intensity?: number | null;
+  /** Its Chats group closed. */
+  folded?: boolean;
+};
+
+/**
+ * A folder of chats. `project`: the one project whose chats it takes, null: any of its space's. `parent`: the folder it
+ * is inside, null at the top of its space. `place` sorts it among the folders and chats beside it (a key as a row's
+ * `placed ?? sent`); it only changes by a drag. `open` is the same in every window.
+ */
+/**
+ * `pinned`: when it was pinned, its order among its space's pinned (high first); null: not pinned. `live`: what fills
+ * it, nothing else goes in: a schedule's runs (Rust puts each new one in), or its space's pull requests waiting on you.
+ */
+export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null; live?: Live | null };
+export type Live = { kind: "runs"; schedule: string } | { kind: "pulls" };
+
+/** Where a folder goes: `folder add` and `folder move` take it as JSON. */
+export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;
+
+/** Ids made here, so a new space or folder shows at once and settles by it. */
+const fresh = (kind: string) => `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+export const newSpaceId = () => fresh("sp");
+export const newFolderId = () => fresh("f");
+
+// What a row and a project say of it (rows.ts): `Row.space`, the space it shows in (its project's, a loose chat's own);
+// `Row.within`, the folder it is in or null; `Project.space`; `Project.folded`, its group closed.
+//
+// Rust's rules, the app never works these out:
+// - A project is in one space. Its chats follow it; only a loose chat moves between spaces alone.
+// - A folder takes any chat of its space, loose or in a project; one tied to a project takes that project's chats only.
+// - A chat that leaves its folder's reach (its project or itself moved to another space, or joined another project)
+//   leaves the folder. A project's folders move with it.
+// - Deleting a folder moves its chats and folders up a level. Deleting a space moves all it holds to the space before
+//   it (the first one's: to the next); the only space can't be deleted.
+// - A chat archived or deleted, a project removed, drop out by themselves.
+
+/**
+ * `run [...]`, each answering `{ ok, rev }` after the push:
+ *   ["space", "add", <Space json>, <project id>...]   made, those projects moved in
+ *   ["space", "edit", id, <partial Space json>]          the Inbox's look too, by its id
+ *   ["space", "order", id...]                 ["space", "delete", id]
+ *   ["space", "icon", id]                     its picked image, for the phone: `{ ok, icon: { kind, data } | null }`
+ *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
+ *   ["space", "fold", <project id>, "on" | "off"]            a project's group, closed or open
+ *   ["folder", "add", <{ id, name, live? } & FolderSpot json>, <chat id>...]     made holding those chats;
+ *                                                        a runs one goes in its schedule's project, holding its runs
+ *   ["folder", "edit", id, <{ name?, open? } json>]          ["folder", "move", id, <FolderSpot json>]
+ *   ["folder", "delete", id]
+ *   ["folder", "put", <folder id> | "--out", <chat id>...]   chats into a folder, or out to its level's list
+ * A chat's order beside its neighbours stays `place` (sessions' own). A new loose chat says where it starts with
+ * `start … --space <id>`; without it, or with a space that's gone, it's the first space's.
+ */
+export type SpacesReply = { ok: true; rev: number } | { ok: false; error: string };
+
+/** The Inbox as it looks till its settings change it: the app's tray, with no colour. Its id is never a space's. */
+export const INBOX: Space = { id: "all", name: "Inbox" };
+
+/** What the app holds of them, as the list frames carry it. `inbox`: the Inbox's look; none from an older daemon. */
+export type SpacesHeld = { spaces: Space[]; inbox?: Space; folders: Folder[] };
+
+/** A list frame's `spaces`, `inbox` and `folders` are each whole whenever one changed, the first frame's always. */
+export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): SpacesHeld {
+  if (!frame.spaces && !frame.inbox && !frame.folders) return held;
+  return { spaces: (frame.spaces as Space[] | undefined) ?? held.spaces, inbox: (frame.inbox as Space | undefined) ?? held.inbox, folders: (frame.folders as Folder[] | undefined) ?? held.folders };
+}

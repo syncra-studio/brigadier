@@ -56,6 +56,13 @@ const SCHEMA: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS visits_url ON visits (url);
 ",
+    r"
+    CREATE TABLE pinned_sites (
+        url TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        at_ms INTEGER NOT NULL DEFAULT 0
+    );
+",
 ];
 
 pub struct Store {

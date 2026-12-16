@@ -190,9 +190,13 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let origin = if why == "renew" { "renew" } else { "system" };
     // With what the cut turn's agent never took of the steers written to it [D66].
     let told = crate::routing::told(data, &spec);
-    crate::peers::held::recovery(data, id, || {
+    let reply = crate::peers::held::recovery(data, id, || {
         core::with_back(&told, &f, child, &call, &cid, origin, &msg, None, None)
-    })
+    })?;
+    if reply["ok"] == true && (why == "renew" || f.picked.is_some()) {
+        crate::routing::record_launch(data, id);
+    }
+    Ok(reply)
 }
 
 /// Its CLI compacts between turns [D11, D31]: its instant command where it has one (Codex's

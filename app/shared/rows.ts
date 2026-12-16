@@ -5,7 +5,7 @@ import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 /** A project as Rust keeps it [D165, D171]: `trusted`: adding a project trusts it, false marks it untrusted [D85]; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
-export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; icon?: string | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
+export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; /** Taken out of the sidebar: not one of its spaces, its sessions still in the Library and All sessions. */ out_of_sidebar?: boolean; /** Its spot in the order dragged, from Rust's list. */ place?: number; /** The space it's in, and its group there closed (spaces.ts). */ space?: string; folded?: boolean; icon?: string | null; /** Its colour, picked beside its icon (Rust's projects/icon.rs), a place in the tiles; null: its name's (`hueOf`). */ colour?: number | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
 /** An id made here for a project being added, so its row shows at once and settles by it [D30]. */
 export const newProjectId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** A session's row; `mark` and the facts behind it (reason, resets, sent, finished) are Rust's [D173]. */
@@ -22,8 +22,15 @@ export type Row = {
   /** The daemon's own switch of its limit is due or under way: it stays working meanwhile [C6, D51] (proposed). */
   switching?: boolean;
   project: string | null;
+  /** The space it shows in, and the folder it's in there or null (spaces.ts). */
+  space?: string;
+  within?: string | null;
   /** When it was pinned (ms), or null [D185]. */
   pinned?: number | null;
+  /** Till when it's snoozed (ms), out of the Inbox's sections; null when it isn't (snooze.ts). */
+  snoozed?: number | null;
+  /** Where a drag put it among the unpinned (a key as `sent`), till its next send; null when none. */
+  placed?: number | null;
   /** When it was archived (ms), or null; and an archive, restore or delete under way, or a delete that left something [D180]. */
   archived?: number | null;
   lifecycle?: { op: "archive" | "restore" | "delete"; left?: string[] } | null;
@@ -63,6 +70,8 @@ export type Row = {
   local?: boolean;
   /** A note's side chat: shown in its note's tab, never as a row, a notice or in the Dock's count [D281]. */
   noteChat?: boolean;
+  /** The schedule whose run it is, by id; null for any other chat, a deleted schedule's runs too. */
+  schedule?: string | null;
   /** The session it was forked from, which its row sits under [D48]. */
   forkOf?: string | null;
   /** Where it works: its worktree, else its project's folder; null for a chat with no folder [D348, D2022]. */
@@ -76,7 +85,7 @@ export type Row = {
   account_label?: string | null;
 };
 
-/** A row's one mark, worked out in Rust [D173]: spinner, blue ring, amber ring, blue dot, a calm grey dot for what it left running [D68], or nothing. */
+/** A row's one mark, worked out in Rust [D173]: spinner, what waits on you, blue dot, a calm grey dot for what it left running [D68], or nothing. */
 export type Mark = "working" | "needs" | "amber" | "unread" | "background" | null;
 
 /** A chat's carry-on at its usage limit's reset: due then, or held (no reset time given, the limit didn't lift at its reset time, or its receipt wasn't confirmed); `error`, a try refused, tried again each minute [C34, C54]. */
@@ -161,19 +170,15 @@ export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">
 export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
 
 /**
- * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions; `ready`, all
- * it needs asked, waiting for Start night; `night`, working until it is proven done or the user is back.
+ * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions, the night starting
+ * by itself once they're answered; `night`, working until it ends or the user is back.
  */
 export type Overnight = {
-  state: "asking" | "ready" | "night";
+  state: "asking" | "night";
   /** When the night began (ms). */
   since?: number | null;
-  /** Parts of the done list proven done, of how many; and what it has decided for the user. */
-  done?: number;
-  total?: number;
-  decided?: number;
-  /** Ready: what it does alone till the user is back, in its words. */
-  words?: string | null;
+  /** Its agent works, another agent uses the result, or what that found broken is fixed. */
+  step?: "work" | "try" | "fix";
 };
 
 /** A worker's state, first match wins in Rust, as the old `workerStateOf`; the ones wave 4 has a cause for [D3029]. */
@@ -209,8 +214,8 @@ export type WorkerRow = {
 };
 
 /** What Rust read of a project's repository: `projects branches`. */
-/** The pill's read of a project's repository; `status` by branch, `upstreams` those a branch went apart from, `dirty` its checkout's uncommitted work. */
-export type RepoInfo = { current: string | null; branches: string[]; worktrees: { path: string; branch: string | null }[]; sessionBranches?: string[]; status?: Record<string, { upstream?: string; ahead: number; behind: number }>; dirty?: boolean; upstreams?: string[] };
+/** The pill's read of a project's repository; `status` by branch, `default` the remote's default branch where it's here too, `upstreams` those a branch went apart from, `dirty` its checkout's uncommitted work. */
+export type RepoInfo = { current: string | null; default?: string | null; branches: string[]; worktrees: { path: string; branch: string | null }[]; sessionBranches?: string[]; status?: Record<string, { upstream?: string; ahead: number; behind: number }>; dirty?: boolean; upstreams?: string[] };
 /** A new worktree's bases as both apps list them: the checked-out branch first, then by name. Sessions' own branches only on a search; each upstream a branch went apart from too. */
 export const baseBranches = (info: RepoInfo, query = "") => {
   const own = new Set(query.trim() ? [] : info.sessionBranches);
@@ -263,7 +268,7 @@ const STATE_WORDS: Record<string, string | null> = {
   stalled: "Stalled · no output for a while",
   unresponsive: "Not responding",
   no_turn_started: STILL_STARTING,
-  error: "Couldn't read this session",
+  error: "Couldn't read this chat",
   stopped: "Stopped",
   idle: null,
   new: null,
@@ -288,6 +293,9 @@ export function retryWords(reason: unknown, brief = false): string {
   return `${head}${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
 }
 
+/** A pending approval waits as a question does; only its reason says which [D173]. */
+export const isApproval = (row: Pick<Row, "state"> & { reason?: unknown }) => row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason;
+
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
 export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
@@ -300,8 +308,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
     if (carry) return `${words} · ${carry}`;
     return resetAhead(row.resets) ? `${words} · resets ${hhmm(row.resets)}` : words;
   }
-  // A pending approval waits as a question does; only its reason says which [D173].
-  if (row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) return "Needs you · approval";
+  if (isApproval(row)) return "Needs you · approval";
   // Answered, with subagents, workers, cards or background jobs active.
   if ((row.mark === "working" || row.mark === "needs" || row.mark === "background") && (row.state === "idle" || row.state === "idle_jobs" || row.state === "stopped")) return MARK_WORDS[row.mark];
   if (row.state === "retrying") return retryWords(row.reason, true);
@@ -309,8 +316,19 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   return row.mark && MARK_WORDS[row.mark];
 }
 
+/** Rust's row has taken in a new session's first message, or a fork's copied ones: until then it has no mark of its own, and the start's shows. */
+export const begun = (row: Pick<Row, "running" | "finished" | "mark" | "state" | "items">, fork = false): boolean =>
+  fork ? row.items > 0 : Boolean(row.running) || row.finished > 0 || Boolean(row.mark) || row.state === "stopped";
+
 /** Its row sits in the sidebar's "Needs you" group: waiting on you, or failed [D79]. */
 export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.mark === "amber";
+
+/**
+ * Whether a chat is listed in the Inbox, or in its space. A schedule's run is its schedule's, not one of the chats: only
+ * a pinned one is in both, one that needs you in the Inbox, and one in a folder or, of a project, waiting in its space.
+ */
+export const listedIn = (at: "inbox" | "space", row: Pick<Row, "schedule" | "pinned" | "mark" | "project" | "within">, within = row.within): boolean =>
+  !row.schedule || Boolean(row.pinned) || (at === "inbox" ? needsYou(row) : Boolean(within) || (row.project !== null && row.mark === "needs"));
 
 /** Whether a session (or its workers) has live background processes or monitorings. */
 export const hasBackground = (row: Pick<Row, "state" | "background" | "watches" | "workerBg">): boolean =>

@@ -3,24 +3,35 @@ import { memo, type MouseEvent, type ReactNode, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { StateDot } from "../components/state-dot";
-import { spacingPx, Tooltip, TooltipTrigger } from "../components/tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
-import { Chat, Comment, DotsHorizontal, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking } from "../icons";
+import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { Chat, Comment, DotsHorizontal, HandRaised, Pin, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking, Unpin } from "../icons";
 import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
+import { isApproval } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
+import { Clock } from "../icons/source";
+import { snoozedWords } from "../../../shared/snooze";
+import { PictureInPicture } from "../icons/note";
+import { useElsewhere } from "../windows/windows";
+import { useScheduledRun } from "../scheduled/store";
+import { SpaceMark } from "./space-mark";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
+/** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
+export const ROW_DRAG = "application/x-brigadier-session";
+/** The row being dragged, which a drag's own data won't tell until it drops. */
+export const held = { id: "" };
 
-/** A row's one mark, no words [D173]: spinner, blue ring, amber ring, blue dot, grey dot, or nothing. `label` names it. */
-export function RowMark({ mark, label }: { mark: Mark; label: string }) {
+/** A row's one mark, no words [D173]: spinner, what waits on you (`glyphOf`), blue dot, grey dot, or nothing. `label` names it. */
+export function RowMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
   switch (mark) {
     case "working":
       return (
@@ -29,16 +40,10 @@ export function RowMark({ mark, label }: { mark: Mark; label: string }) {
         </span>
       );
     case "needs":
-      return (
-        <span role="img" aria-label={label} className={cx(SLOT, "text-link")}>
-          <SidebarQuestion className="size-icon-md" />
-        </span>
-      );
     case "amber":
       return (
-        <span role="img" aria-label={label} className={cx(SLOT, "text-warning")}>
-          {/* Turned over, its ring's i reads as an exclamation. */}
-          <SidebarError className="size-icon-md rotate-180" />
+        <span role="img" aria-label={label} className={SLOT}>
+          {glyphOf(mark, row)}
         </span>
       );
     case "unread":
@@ -61,19 +66,24 @@ export function RowMark({ mark, label }: { mark: Mark; label: string }) {
 // Ten playful hues, one per project by its name's hash [D283], or the one picked in its settings.
 export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-tile-violet", "bg-tile-sky", "bg-tile-tangerine", "bg-tile-lime", "bg-tile-pink", "bg-tile-periwinkle", "bg-tile-rose"];
 
+/** A project's colour, its place in `TAGS`: the one picked in its settings, else its name's (the window's tint, frame-ground). */
+export function tintOf(project: { name: string; colour?: number | null }): number {
+  return project.colour ?? hueOf(project.name, TAGS.length);
+}
+
 // Every badge's one square and corners, initials or logo, so none is wider than another [D62].
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
 /**
  * A row's badge: its project's logo when Rust found one in its folder (the list's `logo`, sent as soon as it's found), else
- * its initials in that project's hue, picked from its name; an icon picked in its settings comes first. `size` is its square
- * and its initials' size, larger in the strip [D811].
+ * its initials in its colour, `colour` (picked, `tintOf`), else its name's; an icon picked in its settings comes first.
+ * `size` is its square and its initials' size, larger in the strip [D811].
  */
-export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" }: { id?: string; name: string | null; icon?: string | null; size?: string }) {
+export function ProjectBadge({ id, name, icon, colour, size = "size-icon-md text-badge" }: { id?: string; name: string | null; icon?: string | null; colour?: number | null; size?: string }) {
   const logo = useProjectLogo(id);
   // An image that won't load, its file gone: drawn as with no icon.
   const [broken, setBroken] = useState<string>();
-  // Picked in its settings (Rust's projects/icon.rs): `tag:<n>`, `emoji:<it>` or `image:<file>`.
+  // Picked in its settings (Rust's projects/icon.rs): `emoji:<it>` or `image:<file>`.
   const [kind, value = ""] = icon && name !== null && icon !== broken ? [icon.slice(0, icon.indexOf(":")), icon.slice(icon.indexOf(":") + 1)] : [];
   if (kind === "image")
     return <img aria-hidden alt="" src={`/project-icon/${encodeURIComponent(id ?? "")}/${encodeURIComponent(value)}`} onError={() => setBroken(icon!)} className={cx(BADGE, size, "object-cover")} />;
@@ -84,26 +94,25 @@ export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" 
         <span className="text-base leading-none">{value}</span>
       </span>
     );
-  if (kind === "tag") return <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold text-tile-ink", TAGS[Number(value)])}>{projectInitials(name!)}</span>;
   if (logo && name !== null && logo !== broken)
     return <img aria-hidden alt="" src={`/project-icon/${encodeURIComponent(id!)}?at=${encodeURIComponent(logo)}`} onError={() => setBroken(logo)} className={cx(BADGE, size, "object-cover")} />;
   return (
-    <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold", name === null ? "bg-fill text-marker-foreground" : cx("text-tile-ink", TAGS[hueOf(name, TAGS.length)]))}>
+    <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold", name === null ? "bg-fill text-marker-foreground" : cx("text-tile-ink", TAGS[colour ?? hueOf(name, TAGS.length)]))}>
       {name === null ? <Comment className="size-icon-xs" /> : projectInitials(name)}
     </span>
   );
 }
 
 /** How long a pointer rests on a row before its card shows; on to the next row it shows at once. */
-export const CARD_DELAY_MS = 300;
+const CARD_DELAY_MS = 300;
 const CARD_LINE = "flex min-h-6 min-w-0 items-center gap-2 text-label text-strip-foreground";
 
 /**
  * A sidebar row's and Chat tab's one trailing mark [D63]: a spinner while it (or its workers/subagents) runs,
- * a small blue dot when something happened or needs attention/you, a small grey dot for background processes or
- * monitorings when nothing else is happening, or nothing. `label` names it.
+ * a glyph when it needs you (`glyphOf`), a small blue dot for a new reply (and with no row), a small grey dot for
+ * background processes or monitorings when nothing else is happening, or nothing. `label` names it.
  */
-export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
+export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; row?: SessionRow }) {
   if (mark === "working")
     return (
       <span role="status" aria-label={label} className={ROW_SLOT}>
@@ -112,8 +121,8 @@ export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
     );
   if (mark === "needs" || mark === "amber" || mark === "unread")
     return (
-      <span className={ROW_SLOT}>
-        <span role="img" aria-label={label} className="size-1.5 rounded-capsule bg-link" />
+      <span role="img" aria-label={label} className={ROW_SLOT}>
+        {!row || mark === "unread" ? <span className="size-1.5 rounded-capsule bg-link" /> : glyphOf(mark, row)}
       </span>
     );
   if (mark === "background")
@@ -125,19 +134,41 @@ export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
   return null;
 }
 
+/**
+ * What waits on you, each its own glyph, so none is told by colour alone: a question a yellow question mark, an approval a
+ * yellow raised hand, a failure a red exclamation, a usage limit a grey clock. Red is a failure's only.
+ */
+function glyphOf(mark: Mark, row?: SessionRow) {
+  if (row?.state === "limited") return <SidebarClock className="size-icon-md text-muted-foreground" />;
+  // Turned over, its ring's i reads as an exclamation.
+  if (mark === "amber") return <SidebarError className="size-icon-md rotate-180 text-destructive" />;
+  return row && isApproval(row) ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
+}
+
 const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
+/** A row `depth` steps into a space's list (a group's chats one, a folder's in it two): its start (theme.css), its fill still the list's width. */
+export const stepIn = (depth: number) => ({ "data-step-in": depth || undefined });
+/** A row's Pin, or Unpin once pinned, over its end: a chat's, a folder's, a project's. */
+export function PinAction({ pinned, onClick }: { pinned: boolean; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<RowAction thread aria-label={pinned ? "Unpin" : "Pin"} onClick={onClick} />}>{pinned ? <Unpin /> : <Pin />}</TooltipTrigger>
+      <TooltipContent side="bottom">{pinned ? "Unpin" : "Pin"}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 // Hovered or focused, a row's mark gives way to its actions over its end, the title making room for them.
 export const HIDE_ON_HOVER = "group-hover/row:hidden group-has-focus-visible/row:hidden group-has-data-popup-open/row:hidden";
-export const ROOM_FOR_TWO = "group-hover/row:pe-14 group-has-focus-visible/row:pe-14 group-has-data-popup-open/row:pe-14";
-// A session row's "…" and Archive, two 22 squares 6 apart, 8 from the end [D302].
+// A session row's menu and Archive, two 22 squares 6 apart, 8 from the end [D302] (iKtFT).
 const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16 group-has-data-popup-open/row:pe-16";
 
 /**
  * A session on one line [D31]: with `badged` (the one list) its project's badge first, or without one the chat
- * badge View's menu shows; `indent`, under its project, at the project name's x; then its title and its mark. Resting on
+ * badge View's menu shows; `indent`, the steps it sits in (stepIn); then its title and its mark. Resting on
  * it, or focusing it, opens a card beside the sidebar with the title, the mark in plain words and the project. The row you
- * are looking at (`active`) draws its thread's mark (`useMark`). Hovered, keyboard-focused or with its menu open, "…" (its
- * actions, as a right-click) then Archive show over its end, in place of the mark [D185, D302].
+ * are looking at (`active`) draws its thread's mark (`useMark`), its title bold. Hovered or keyboard-focused, its menu (Pin is in it) then
+ * Archive show over its end, in place of the mark (iKtFT); right-click opens the same menu. A live row drags (ROW_DRAG).
  */
 export const SessionRowItem = memo(function SessionRowItem({
   row,
@@ -145,21 +176,24 @@ export const SessionRowItem = memo(function SessionRowItem({
   active,
   badged = false,
   canPin = true,
-  indent = false,
+  indent = 0,
   offline = false,
   picked = false,
   menu,
   onOpen,
   onClick,
   onRename,
+  keycap,
+  badge,
+  onNewFolder,
 }: {
   row: SessionRow;
   project: Project | undefined;
   active: boolean;
   badged?: boolean;
   canPin?: boolean;
-  /** Under its project's row. */
-  indent?: boolean;
+  /** Steps in, under its group's name and its folders'. */
+  indent?: number;
   /** The daemon is gone: the mark is its last known one, dimmed. */
   offline?: boolean;
   onOpen: (id: string) => void;
@@ -170,16 +204,30 @@ export const SessionRowItem = memo(function SessionRowItem({
   menu?: ReactNode;
   /** A click with its keys, in place of opening it. */
   onClick?: (event: MouseEvent, row: SessionRow) => void;
+  /** ⌘ held: its ⌘1–9, in the mark's slot. */
+  keycap?: string | undefined;
+  /** With `badged`, what it shows in place of its project's: the Inbox's, its space. */
+  badge?: { id: string; name: string; icon?: string | null; colour?: number | null } | undefined;
+  /** In a space: New Folder first in its menu, holding it. */
+  onNewFolder?: ((row: SessionRow) => void) | undefined;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
+  const scheduled = useScheduledRun(row.id);
+  // Open in another window: its mark says so, and a click brings that window forward (windows/windows.ts).
+  const elsewhere = useElsewhere().has(row.id);
   const title = row.title || SIDEBAR_WORDS.untitled;
-  // Archived rows bring their own menu (Restore, Delete), and no Pin or Archive.
+  // Archived rows bring their own menu (Restore, Delete), and no menu button or Archive.
   const live = !menu && !row.archived;
-  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} />;
+  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} onNewFolder={onNewFolder && (() => onNewFolder(row))} />;
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<li data-row-id={row.id} className="group/row relative" />}>
+      <ContextMenuTrigger
+        render={<li data-row-id={row.id} draggable={live} onDragStart={(event) => {
+              event.dataTransfer.setData(ROW_DRAG, row.id);
+              held.id = row.id;
+            }} className="group/row relative" />}
+      >
         <Tooltip>
           <TooltipTrigger
             delay={CARD_DELAY_MS}
@@ -187,7 +235,8 @@ export const SessionRowItem = memo(function SessionRowItem({
               <NavRow
                 aria-current={active ? "page" : undefined}
                 data-picked={picked || undefined}
-                className={cx("pe-1.5 data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD, indent && "ps-8")}
+                className={cx("pe-1.5 page-current:font-semibold data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD)}
+                {...stepIn(indent)}
                 onClick={(event) => {
                   if (onClick) onClick(event, row);
                   else onOpen(row.id);
@@ -196,11 +245,29 @@ export const SessionRowItem = memo(function SessionRowItem({
             }
           >
             {/* A chat with no project: the OpenAI SDK Chat icon, as its tab [D218 D214]. */}
-            {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {badged && badge && <SpaceMark space={badge} />}
+            {badged && !badge && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {/* A pinned chat in its project's list, under its pin (iKtFT). */}
+            {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
+            {/* A schedule's run: its Clock where a pinned row has its pin. */}
+            {!badged && !row.pinned && scheduled && <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             <span className={cx("min-w-0 flex-1 truncate", Boolean(row.archived) && "text-marker-foreground")}>{title}</span>
             {/* On Archive's square, so the actions take the mark's place [D302]. */}
             <span className={cx("flex shrink-0 empty:hidden", live && cx("me-0.5", HIDE_ON_HOVER), offline && "opacity-disabled")}>
-              <SidebarMark mark={mark} label={words ?? ""} />
+              {keycap ? (
+                <span className={cx(ROW_SLOT, "text-2xs text-faint-foreground")}>{keycap}</span>
+              ) : elsewhere ? (
+                <span role="img" aria-label="Open in another window" className={cx(ROW_SLOT, "text-muted-foreground")}>
+                  <PictureInPicture className="size-icon-sm" />
+                </span>
+              ) : row.snoozed && !mark ? (
+                // Snoozed, it keeps its place in a space, with this.
+                <span role="img" aria-label={snoozedWords(row.snoozed)} className={cx(ROW_SLOT, "text-faint-foreground")}>
+                  <Clock className="size-icon-sm" />
+                </span>
+              ) : (
+                <SidebarMark mark={mark} label={words ?? ""} row={row} />
+              )}
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>
@@ -215,7 +282,7 @@ export const SessionRowItem = memo(function SessionRowItem({
                 <p className="line-clamp-3 font-semibold wrap-anywhere">{title}</p>
                 {words && (
                   <div className={cx(CARD_LINE, row.mark && "-ms-0.5")}>
-                    <RowMark mark={row.mark} label={words} />
+                    <RowMark mark={row.mark} label={words} row={row} />
                     <span className={cx(row.mark && "-ms-0.5")}>{words}</span>
                   </div>
                 )}
@@ -224,7 +291,7 @@ export const SessionRowItem = memo(function SessionRowItem({
                   <>
                     <div className="border-t border-border" />
                     <div className={cx(CARD_LINE, "text-sm")}>
-                      <ProjectBadge id={project.id} name={project.name} icon={project.icon} />
+                      <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
                       <span className="min-w-0 wrap-anywhere">{project.name}</span>
                     </div>
                   </>
@@ -236,7 +303,7 @@ export const SessionRowItem = memo(function SessionRowItem({
         {live && (
           <RowActionsSlot thread>
             <DropdownMenu modal={false}>
-              <DropdownMenuTrigger render={<RowAction thread aria-label={`Actions for ${title}`} />}>
+              <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
                 <DotsHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">{items}</DropdownMenuContent>

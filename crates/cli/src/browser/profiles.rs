@@ -193,6 +193,7 @@ impl Places {
                     _ => {}
                 }
                 self.profiles.remove(at);
+                super::imports::forget_profile(data, id);
             }
             "rename" | "recolour" | "move" | "make-default" | "delete-mark" => {
                 let id = get(1)?;

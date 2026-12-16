@@ -14,7 +14,8 @@ pub const RECONNECTS: u64 = 3;
 pub fn reconnect(fold: &Fold, now: bool) -> Option<Value> {
     let last = fold.last.as_ref().filter(|_| fold.turn.is_none())?;
     // A summary turn's failure isn't carried on: its renewal goes ahead without it [rev 3 §4].
-    if last["origin"] == "summary" || (last["halted"] == true && !now) {
+    // Another agent or login picked by the user halts automatic reconnect on the old one.
+    if last["origin"] == "summary" || (!now && (last["halted"] == true || fold.picked.is_some())) {
         return None;
     }
     let backend = last["backend"].as_str().unwrap_or("");

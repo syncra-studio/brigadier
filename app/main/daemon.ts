@@ -9,12 +9,16 @@ import { updating } from "./update";
 // Packaged, the bundle's daemon installs its build outside the bundle and execs it there [D40].
 const exe = process.platform === "win32" ? ".exe" : "";
 const bin = app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../../../target/debug");
+/** The `brigadier` command this app came with. */
+export const cliPath = path.join(bin, `brigadier${exe}`);
 const [daemonPath, daemonArgs] = [path.join(bin, `brigadierd${exe}`), app.isPackaged ? ["--install"] : []];
 
-// A real Quit stops everything Brigadier started (D90); a restart to update keeps it [D60].
+// A real Quit stops everything Brigadier started, the daemon last (D90); a restart to update keeps it [D60].
+let quitting = false;
 app.on("will-quit", () => {
   if (updating()) return;
-  const quit = spawn(path.join(bin, `brigadier${exe}`), ["quit"], { detached: true, stdio: "ignore", windowsHide: true });
+  quitting = true;
+  const quit = spawn(cliPath, ["quit"], { detached: true, stdio: "ignore", windowsHide: true });
   quit.once("error", (error) => console.error("Could not end the sessions' background commands:", error));
   quit.unref();
 });
@@ -28,8 +32,8 @@ ipcMain.handle("daemon-warning", (_event, pid?: number) => {
 
 // The daemon decides whether to replace an older build; a same-build daemon keeps serving.
 export function startDaemon(): void {
-  // Socket retries during a slow start must not launch a duplicate of our own daemon.
-  if (started) return;
+  // Socket retries during a slow start must not launch a duplicate of our own daemon, nor a Quit's stop start it again.
+  if (started || quitting) return;
   const daemon = spawn(daemonPath, daemonArgs, { detached: true, stdio: "ignore", windowsHide: true });
   started = daemon;
   daemon.once("error", (error) => {

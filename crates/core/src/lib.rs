@@ -29,6 +29,7 @@ pub mod lid;
 pub mod message;
 pub mod mockup;
 pub mod mods;
+pub mod nearby;
 pub mod norm;
 pub mod offer;
 pub mod os;
@@ -43,6 +44,7 @@ pub mod rules;
 mod send;
 pub mod session;
 pub mod share;
+pub mod spaces;
 pub mod standing;
 pub mod summary;
 pub mod switch;
@@ -125,12 +127,10 @@ pub struct Spec {
     /// The command id of the input being built, for an agent whose reply names it [D222].
     #[serde(skip)]
     pub cid: Option<String>,
-    /// The images the input being built carries, each in its session's `attachments/`, sent in
-    /// the agent's own form [D2008].
+    /// The images the input being built carries, each in its session's `attachments/` [D2008].
     #[serde(skip)]
     pub images: Vec<PathBuf>,
-    /// The agent's own commands its chips name, as the agent listed them, sent in its own form
-    /// where it has one [D164, D2009].
+    /// The agent's own commands its chips name, as the agent listed them [D164, D2009].
     #[serde(skip)]
     pub commands: Vec<Value>,
     /// The entry in its CLI's record to resume at, after a rewind that cut there [D384].
@@ -155,6 +155,9 @@ pub struct Spec {
     /// Startable jobs `(name, for)` injected into a lead's standing prompt at launch. Never kept.
     #[serde(skip)]
     pub jobs: Vec<(String, String)>,
+    /// Settings › Routing's rules in words, for a lead's standing prompt at launch. Never kept.
+    #[serde(skip)]
+    pub rule_lines: Vec<String>,
 }
 
 /// The check: `agent`'s `model` (None: its default) at `effort` (None: the model's default), run in
@@ -333,7 +336,7 @@ pub fn create(data: &Path, spec: &Spec) -> io::Result<Spec> {
     // A deleted session's folder still holding a worktree another uses keeps its id [D1080].
     if dir.join(worktrees::RETAINED).exists() {
         return Err(io::Error::other(
-            "That id still holds a folder another session uses.",
+            "That id still holds a folder another chat uses.",
         ));
     }
     // Windows: the profile's own ACL keeps the data folder the user's.

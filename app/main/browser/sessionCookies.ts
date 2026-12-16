@@ -3,33 +3,43 @@
 // browser" sign-in would end at quit. Each session cookie is rewritten with an expiry as it's set: that does
 // change the page's own expiry, from none to 400 days, and only for a cookie that had none. Requests and
 // document.cookie are the same; cookieStore.get() shows the date. It's what Chrome's "continue where you left
-// off" gives users, by a different route. Electron's Cookie doesn't say whether one is partitioned, so a
-// partitioned session cookie gains an unpartitioned copy.
+// off" gives users, by a different route.
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 
 const KEEP_SECONDS = 400 * 24 * 60 * 60;
 
-/** The arguments that set `cookie` again with an expiry; null if it can't be set from outside. */
-export function persistentCopy(cookie: Cookie, nowSeconds: number): CookiesSetDetails | null {
-  if (!cookie.session || !cookie.domain) return null;
+/** A bot check's or rate limit's own session cookies: they end with the run, as a stale one fails the next check. */
+const CHECK_COOKIE = /^(cf_chl_|_cfuvid$|__cfruid$|incap_ses_|nlbi_)/;
+
+/** The arguments that set `cookie` again, to end at `expirationDate`; null if it can't be set from outside. */
+function cookieAgain(cookie: Cookie, expirationDate: number): CookiesSetDetails | null {
+  if (!cookie.domain) return null;
   const host = cookie.domain.replace(/^\./, "");
-  const url = `${cookie.secure ? "https" : "http"}://${host}${cookie.path || "/"}`;
+  const isLocal = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i.test(host) || host.endsWith(".localhost");
+  // Avoid downgrading HTTPS session cookies without the Secure flag to http:// source_scheme under Schemeful SameSite.
+  const scheme = cookie.secure || cookie.sameSite === "no_restriction" || !isLocal ? "https" : "http";
+  const path = cookie.path?.startsWith("/") ? cookie.path : `/${cookie.path ?? ""}`;
   return {
-    url,
+    url: `${scheme}://${host}${path}`,
     name: cookie.name,
     value: cookie.value,
-    ...(cookie.path === undefined ? {} : { path: cookie.path }),
+    path,
     ...(cookie.secure === undefined ? {} : { secure: cookie.secure }),
     ...(cookie.httpOnly === undefined ? {} : { httpOnly: cookie.httpOnly }),
     sameSite: cookie.sameSite,
     // A host-only cookie has no Domain attribute, and mustn't gain one.
     ...(cookie.hostOnly ? {} : { domain: cookie.domain }),
-    expirationDate: nowSeconds + KEEP_SECONDS,
+    expirationDate,
   };
 }
 
-/** A copy asked for and not yet seen landing. `gone`: the page dropped the cookie since it was asked for. */
-type CopyOnItsWay = { value: string; expires: number; gone: boolean };
+/** A copy asked for and not yet seen landing. `over`: the copy before it, if that landed since it was asked for. */
+type Copy = { value: string; expires: number; at: number; over?: Copy };
+const STALE_MS = 15_000;
+
+// Chromium caps and rounds expirationDate against its own clock (~400d), so compare within a 5s window.
+const isCopy = (copy: Copy | undefined, cookie: Cookie) =>
+  !!copy && !cookie.session && copy.value === cookie.value && Math.abs(copy.expires - (cookie.expirationDate ?? 0)) <= 5;
 
 export function keepSessionCookies(session: Session): void {
   let flush: ReturnType<typeof setTimeout> | null = null;
@@ -39,40 +49,67 @@ export function keepSessionCookies(session: Session): void {
     flush = setTimeout(() => {
       flush = null;
       void session.cookies.flushStore();
-    }, 1000);
+    }, 2000);
   };
-  // A copy can land after the page has deleted the cookie, and would bring it back: a sign-out that doesn't
-  // hold. The change events come in the store's order, so they say which happened first.
-  const onTheirWay = new Map<string, CopyOnItsWay[]>();
-  session.cookies.on("changed", (_event, cookie, cause, removed) => {
-    flushSoon();
-    const key = `${cookie.domain}|${cookie.path}|${cookie.name}`;
-    const copies = onTheirWay.get(key) ?? [];
-    if (removed) {
-      if (cause !== "overwrite") for (const copy of copies) copy.gone = true;
-      return;
-    }
-    if (!cookie.session) {
-      const landed = copies[0];
-      if (!landed || landed.value !== cookie.value || landed.expires !== cookie.expirationDate) return;
-      copies.shift();
-      if (copies.length === 0) onTheirWay.delete(key);
-      // With a later copy still coming, that one overwrites this.
-      if (landed.gone && copies.length === 0) {
-        const url = persistentCopy({ ...cookie, session: true }, 0)?.url;
-        if (url) void session.cookies.remove(url, cookie.name);
-      }
-      return;
-    }
-    const copy = persistentCopy(cookie, Math.floor(Date.now() / 1000));
-    if (!copy) return;
-    const waiting: CopyOnItsWay = { value: cookie.value, expires: copy.expirationDate as number, gone: false };
-    onTheirWay.set(key, [...copies, waiting]);
-    session.cookies.set(copy).catch((error) => {
-      const left = (onTheirWay.get(key) ?? []).filter((each) => each !== waiting);
-      if (left.length > 0) onTheirWay.set(key, left);
+  const onTheirWay = new Map<string, Copy[]>();
+  const prune = (now: number) => {
+    if (onTheirWay.size < 64) return;
+    for (const [key, list] of onTheirWay) {
+      const fresh = list.filter((each) => now - each.at < STALE_MS);
+      if (fresh.length) onTheirWay.set(key, fresh);
       else onTheirWay.delete(key);
+    }
+  };
+  const drop = (key: string, copy: Copy) => {
+    const left = (onTheirWay.get(key) ?? []).filter((each) => each !== copy);
+    if (left.length > 0) onTheirWay.set(key, left);
+    else onTheirWay.delete(key);
+  };
+  const setAgain = (key: string, cookie: Cookie, expires: number, over?: Copy) => {
+    const details = cookieAgain(cookie, expires);
+    if (!details) return;
+    const copy: Copy = { value: cookie.value, expires, at: Date.now(), over };
+    onTheirWay.set(key, [...(onTheirWay.get(key) ?? []), copy]);
+    session.cookies.set(details).catch((error) => {
+      drop(key, copy);
       console.warn("Could not keep a session cookie:", cookie.name, cookie.domain, error);
     });
+  };
+  // Set already expired, it ends only the copy: cookies.remove would take a partitioned cookie of that name too.
+  const endCopy = (cookie: Cookie) => {
+    const details = cookieAgain(cookie, 1);
+    if (details) session.cookies.set(details).catch((error) => console.warn("Could not end a cookie's copy:", cookie.name, cookie.domain, error));
+  };
+
+  // Earlier versions kept these for 400 days; none lasts a day by itself.
+  void session.cookies.get({}).then((all) => {
+    const tomorrow = Date.now() / 1000 + 24 * 60 * 60;
+    for (const cookie of all) if (CHECK_COOKIE.test(cookie.name) && (cookie.expirationDate ?? 0) > tomorrow) endCopy(cookie);
+  });
+
+  // What the next event's cookie took the place of: an overwrite comes as a removal, then the new cookie.
+  let overwritten: Cookie | null = null;
+  session.cookies.on("changed", (_event, cookie, cause, removed) => {
+    flushSoon();
+    const now = Date.now();
+    prune(now);
+    const replaced = overwritten;
+    overwritten = removed && cause === "overwrite" ? cookie : null;
+    if (removed) return;
+    const key = `${cookie.domain}|${cookie.path}|${cookie.name}`;
+    if (cookie.session) {
+      if (!CHECK_COOKIE.test(cookie.name)) setAgain(key, cookie, Math.floor(now / 1000) + KEEP_SECONDS);
+      return;
+    }
+    const landed = onTheirWay.get(key)?.find((copy) => isCopy(copy, cookie));
+    if (!landed) return;
+    drop(key, landed);
+    for (const later of onTheirWay.get(key) ?? []) later.over = landed;
+    // It should land on the session cookie it copies, on a newer one whose own copy is coming, or on an earlier copy.
+    if (replaced && (replaced.session || isCopy(landed.over, replaced))) return;
+    // Else the page set a lasting cookie first, which goes back. With nothing there, the page deleted the cookie (a
+    // sign-out, which must hold) or it's partitioned, which Electron's Cookie doesn't say: the copy goes.
+    if (replaced) setAgain(key, replaced, replaced.expirationDate ?? 0, landed);
+    else endCopy(cookie);
   });
 }

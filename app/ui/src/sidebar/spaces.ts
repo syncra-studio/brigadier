@@ -1,0 +1,215 @@
+import { useMemo } from "react";
+
+import { showToast } from "../components/toast";
+import { useDaemon, type Project, type Row } from "../daemon";
+import { run, store } from "../onboarding/api";
+import { nextProjectTint } from "../projects/adding";
+import { ALL, setSpaceHere, spaceHere } from "./here";
+import { type Folder, type FolderSpot, INBOX, type Live, newFolderId, newSpaceId, type Space } from "../../../shared/spaces";
+
+/*
+ * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
+ * each shows at once; a change goes when its reply comes, the list frame with it having come first. Rust alone decides
+ * what is where: these only guess the same till then.
+ */
+
+type Change = {
+  spaces?: (list: Space[]) => Space[];
+  inbox?: Partial<Space>;
+  folders?: (list: Folder[]) => Folder[];
+  /** A project's or a loose chat's space, by its id. */
+  at?: Record<string, string>;
+  /** A deleted space's things, to the space they go to. */
+  moved?: Record<string, string>;
+  folded?: Record<string, boolean>;
+  /** A chat's folder, by its id. */
+  within?: Record<string, string | null>;
+};
+const changes = store<Change[]>([]);
+
+/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words. */
+export function change(args: string[], what: Change, failed: string): Promise<boolean> {
+  changes.set([...changes.get(), what]);
+  return run(args)
+    .then(
+      () => true,
+      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error" }), false),
+    )
+    .finally(() => changes.set(changes.get().filter((each) => each !== what)));
+}
+
+/** A daemon from before spaces: everything in one Default. */
+const ONE: Space[] = [{ id: "main", name: "Default" }];
+const NONE: Folder[] = [];
+
+/** A chat as far as where it is goes. */
+type Placed = Pick<Row, "id" | "project" | "space" | "within">;
+
+export type Spaces = {
+  list: Space[];
+  /** The Inbox's look. */
+  inbox: Space;
+  folders: Folder[];
+  /** Where a project shows, or a chat (its project's space, a loose chat's own). */
+  ofProject: (project: Project) => string;
+  ofRow: (row: Placed) => string;
+  folded: (project: Project) => boolean;
+  within: (row: Placed) => string | null;
+};
+
+export function useSpaces(): Spaces {
+  const { spaces, inbox: look = INBOX, folders, projects } = useDaemon();
+  const pending = changes.use();
+  return useMemo(() => {
+    let list = spaces?.length ? spaces : ONE;
+    let inbox = look;
+    let held = folders ?? NONE;
+    const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
+    for (const each of pending) {
+      if (each.spaces) list = each.spaces(list);
+      if (each.inbox) inbox = { ...inbox, ...each.inbox };
+      if (each.folders) held = each.folders(held);
+      Object.assign(at, each.at);
+      Object.assign(moved, each.moved);
+      Object.assign(folded, each.folded);
+      Object.assign(within, each.within);
+    }
+    const ids = new Set(list.map((each) => each.id));
+    const settle = (id: string | undefined) => {
+      const to = id && (moved[id] ?? id);
+      return to && ids.has(to) ? to : list[0]!.id;
+    };
+    const byId = new Map(projects?.map((each) => [each.id, each]));
+    const ofProject = (project: Project) => settle(at[project.id] ?? project.space);
+    return {
+      list,
+      inbox,
+      folders: held,
+      ofProject,
+      ofRow: (row) => {
+        const project = row.project ? byId.get(row.project) : undefined;
+        return project ? ofProject(project) : settle(at[row.id] ?? row.space);
+      },
+      folded: (project) => folded[project.id] ?? Boolean(project.folded),
+      within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
+    };
+  }, [spaces, look, folders, projects, pending]);
+}
+
+/** A new space on the Create page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
+export const draftSpace = store<Space | null>(null);
+/** The projects the Create page has picked to move in. */
+export const draftPicks = store<string[]>([]);
+/** The space, or the Inbox, whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
+export const editedSpace = store<Space | null>(null);
+
+/** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
+let cameFrom: string | null = null;
+export function newSpace(list: Space[], picks: string[] = []): Space {
+  const space = { id: newSpaceId(), name: "", icon: null, colour: nextProjectTint(list) };
+  if (!draftSpace.get()) cameFrom = spaceHere();
+  draftSpace.set(space);
+  draftPicks.set(picks);
+  setSpaceHere(space.id);
+  return space;
+}
+
+/** Cancel, Esc: back where New space was asked, nothing made. */
+export function cancelDraft() {
+  const draft = draftSpace.get();
+  if (cameFrom && cameFrom !== draft?.id) setSpaceHere(cameFrom);
+  draftSpace.set(null);
+  draftPicks.set([]);
+}
+
+/** The Create page's Create: the space made, its picked projects moved in with it. */
+export function createSpace(): Promise<boolean> {
+  const draft = draftSpace.get();
+  if (!draft?.name.trim()) return Promise.resolve(false);
+  const picks = draftPicks.get();
+  draftSpace.set(null);
+  draftPicks.set([]);
+  return change(["space", "add", JSON.stringify(draft), ...picks], { spaces: (list) => (list.some((each) => each.id === draft.id) ? list : [...list, draft]), at: Object.fromEntries(picks.map((id) => [id, draft.id])) }, "Couldn't make the space");
+}
+
+export const editSpace = (id: string, part: Partial<Space>) =>
+  change(["space", "edit", id, JSON.stringify(part)], id === ALL ? { inbox: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+
+/** Space settings' Save: only what's different from `kept`, the space as it is, is sent. */
+export function saveSpace(kept: Space) {
+  const edited = editedSpace.get();
+  if (!edited?.name.trim()) return;
+  editedSpace.set(null);
+  const next = { ...edited, name: edited.name.trim() };
+  const part = Object.fromEntries((["name", "icon", "colour", "intensity"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
+  if (Object.keys(part).length > 0) void editSpace(kept.id, part);
+}
+
+export const orderSpaces = (ids: string[]) =>
+  change(["space", "order", ...ids], { spaces: (list) => list.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }, "Couldn't move the space");
+
+/** Moves a kept space one place along; none at the end it would pass, or for one not kept yet. */
+export function spaceStep(list: Space[], id: string | null, by: -1 | 1): (() => void) | undefined {
+  const at = list.findIndex((each) => each.id === id);
+  const space = list[at];
+  if (!space || !list[at + by]) return undefined;
+  return () => void orderSpaces(list.toSpliced(at, 1).toSpliced(at + by, 0, space).map((each) => each.id));
+}
+
+/** Its projects and chats go to the space before it, the first one's to the next. */
+export function deleteSpace(id: string, list: Space[]) {
+  const at = list.findIndex((each) => each.id === id);
+  const to = list[at === 0 ? 1 : at - 1]?.id;
+  if (!to) return;
+  void change(["space", "delete", id], { spaces: (all) => all.filter((each) => each.id !== id), moved: { [id]: to } }, "Couldn't delete the space");
+}
+
+export const putProject = (project: Pick<Project, "id" | "name">, space: string) => change(["space", "put", space, "project", project.id], { at: { [project.id]: space } }, `Couldn't move ${project.name}`);
+
+/** A loose chat; one in a project goes with its project. */
+export const putChat = (row: Placed, space: string) => change(["space", "put", space, "chat", row.id], { at: { [row.id]: space } }, "Couldn't move the chat");
+
+export const foldProject = (project: Project, on: boolean) => change(["space", "fold", project.id, on ? "on" : "off"], { folded: { [project.id]: on } }, `Couldn't ${on ? "close" : "open"} ${project.name}`);
+
+/** The Create page's space made before Create, as something put in it asks (a project, a chat): one call, however many
+ *  ask; still unnamed, it's Untitled. */
+let keeping: Promise<boolean> | null = null;
+export function keepDraft(): Promise<boolean> {
+  const draft = draftSpace.get();
+  if (!draft) return keeping ?? Promise.resolve(true);
+  if (!draft.name.trim()) draftSpace.set({ ...draft, name: "Untitled" });
+  keeping = createSpace().finally(() => (keeping = null));
+  return keeping;
+}
+
+/** The folder whose name shows as a field, selected to type over: one just made, or Rename's. */
+export const namingFolder = store<string | null>(null);
+
+const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
+
+/** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
+export function newFolder(spot: FolderSpot, chats: string[], made?: { name: string; live: Live }) {
+  const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true, ...made };
+  if (!made) namingFolder.set(folder.id);
+  const { open: _, ...asked } = folder;
+  // On a new space not kept yet, kept first: the folder is its first change.
+  const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
+  return kept.then((ok) => ok && change(["folder", "add", JSON.stringify(asked), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder"));
+}
+
+export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) =>
+  change(["folder", "edit", id, JSON.stringify(part)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the folder");
+
+export const moveFolder = (id: string, spot: FolderSpot) =>
+  change(["folder", "move", id, JSON.stringify(spot)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...spot } : each)) }, "Couldn't move the folder");
+
+/** Its chats (`chats`, those right in it) and folders go up a level. */
+export const deleteFolder = (folder: Folder, chats: string[]) =>
+  change(
+    ["folder", "delete", folder.id],
+    { folders: (list) => list.flatMap((each) => (each.id === folder.id ? [] : each.parent === folder.id ? [{ ...each, parent: folder.parent }] : [each])), within: intoFolder(chats, folder.parent) },
+    "Couldn't delete the folder",
+  );
+
+/** Chats into a folder, or (null) out to their level's list. */
+export const putInFolder = (folder: string | null, chats: string[]) => change(["folder", "put", folder ?? "--out", ...chats], { within: intoFolder(chats, folder) }, "Couldn't move the chat");

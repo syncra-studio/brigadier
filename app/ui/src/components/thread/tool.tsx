@@ -13,7 +13,7 @@ import { actionWords, shellEnding, toolObject, VERBS } from "../../../../shared/
 import { readImage } from "../../../../shared/files";
 import { SessionOfThread } from "../../accounts/limit";
 import { ReplyImage } from "./image";
-export { toolObject, VERBS };
+export { VERBS };
 
 
 /** A running step's words: "Reading blocks.ts", "Running pnpm build". */
@@ -133,7 +133,7 @@ export function ToolRow({
 }
 
 /** A command's box: "Shell", the command (two lines until clicked), its newest output, how it ended. */
-export function ShellBox({
+function ShellBox({
   keep,
   command,
   output,

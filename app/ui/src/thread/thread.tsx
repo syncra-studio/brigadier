@@ -1,23 +1,21 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
-import type { Session, Turn } from "./item";
-import { cameUnder, lineMaker, running as itemRunning, withSetup, type Line } from "./lines";
+import type { Session } from "./item";
+import { cameUnder, lineMaker, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { heights, keepHeights, type Heights } from "./left";
-import { takePlace } from "./place";
+import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
-import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
-import { useRow } from "../daemon";
-import { liveLine } from "../../../shared/session/turn";
+import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
 
 /**
@@ -71,27 +69,6 @@ function cacheOf(id: string | undefined, data: readonly { id: string }[]): Cache
   return known && [data.map((line) => known.by.get(line.id) ?? -1), known.estimate];
 }
 
-/** Whether the thread's last row already draws a live working indicator, so Thread shouldn't draw a second one. */
-function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn: string | undefined): boolean {
-  if (!tail) return false;
-  if (tail.type === "setup") return tail.setup.state === "running";
-  if (tail.type === "work") return tail.open === false && tail.turn.id === last?.id;
-  if (tail.type === "marks") return false;
-  if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
-  const { item } = tail;
-  if (item.kind === "childAgent") return (tail.batch ?? [item]).some(itemRunning);
-  if (itemRunning(item)) return true;
-  if (item.kind === "reasoning") return item.streaming;
-  if (item.kind === "message") return item.role === "assistant" && item.streaming && item.text.trim() !== "";
-  if (item.kind === "approval") return item.decision === null;
-  if (item.kind === "question") return item.answer === null && !item.withdrawn;
-  if (item.kind === "switch") return item.state === "switching";
-  if (item.kind === "peer") return item.state === "sending" || (item.wait && item.state === "sent" && !item.waited);
-  if (item.kind === "browser_handoff") return item.status === "waiting";
-  if (item.kind === "notice" && "reason" in item && item.reason === "failed") return !item.resumed && reconnectTurn === item.turnId;
-  return false;
-}
-
 /** The space itself: an empty svg as tall as it, since our code sets no inline styles (D68). */
 function Spacer({ space }: { space: Space }) {
   const height = space.use();
@@ -125,12 +102,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const dated = useMemo(() => datedMessages(items ?? []), [items]);
   const threadRows = useMemo(() => (items ? lines(items, turns, work, open) : []), [lines, items, turns, work, open]);
   const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
-  // Its first turn's agent on its way: its step under the worktree's, till Rust's launch takes its place; only while the
-  // setup's message is the newest, so a later turn never opens it again.
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
-  const told = session?.setup;
-  const own = told?.after != null && told.after === items?.findLast((item) => item.kind === "message" && item.role === "user")?.id;
-  const setup = useMemo(() => (told && running && own ? launching(told, cli) : told), [told, running, own, cli]);
+  const setup = useMemo(() => threadSetup(session?.setup, items, turnList?.at(-1), cli), [session?.setup, items, turnList, cli]);
   const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup), [threadRows, setup, session?.id]);
   // Older rows arriving above: Virtua keeps what is on screen in place when told the list grew at its start, but until
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
@@ -223,8 +196,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // suppressed when Rust's state has its own card or status line [D170, D327].
   const last = turnList?.at(-1);
   const row = useRow(session?.id ?? id);
-  const line = liveLine(row?.state);
-  const thinking = line !== null && after === null && running && !tailLive(tail, last, row?.reconnect?.turn);
+  const line = threadActivity(tail, last, after, row);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);
@@ -370,6 +342,29 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     fill();
   }, [follow, data]);
 
+  // A row asked for from elsewhere (a mockup's Show in chat): there once drawn, its turns loaded first if not held.
+  const shown = useSyncExternalStore(onShow, () => shownRow(id));
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (shown === undefined || id === undefined || !listed) return;
+    const at = data.findIndex((line) => line.type === "item" && line.item.n === shown);
+    if (at >= 0) {
+      takeShown(id);
+      asked.current = null;
+      return void requestAnimationFrame(() => toIndex(at));
+    }
+    const jump = (sourceRef.current as { jump?: (n: number) => Promise<Paged> }).jump;
+    if (asked.current !== shown && jump) {
+      asked.current = shown;
+      // Not ready yet: asked again once the rows come; failed otherwise: dropped.
+      void jump(shown).then((paged) => {
+        if (paged.ok) return;
+        asked.current = null;
+        if (paged.error !== "loading") takeShown(id);
+      });
+    }
+  }, [shown, data, id, listed, toIndex]);
+
   // Words here would flash on every open; the column stays empty for the moment it takes.
   if (!listed && !session) return <Loading />;
   if (!listed) return <p className="flex h-full items-center justify-center text-sm text-muted-foreground">No messages yet</p>;
@@ -416,7 +411,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         <div data-footer>
           <div className={`${COLUMN} pb-8`}>
             {after !== null && <Newer after={after} newer={source.newer} />}
-            {thinking && <div className="pt-3"><LiveLine line={line} turn={last?.status === "running" ? last.id : undefined} /></div>}
+            {line && <div className="pt-3"><LiveLine line={line} turn={last?.status === "running" ? last.id : undefined} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
             {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${rows.length > 0 ? "pt-3" : "pt-8"} empty:hidden`}>{footer}</div>}
             <Spacer space={space} />
@@ -440,7 +435,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           tabIndex={jumps ? undefined : -1}
           onClick={jumps ? () => (after === null ? follow.jump(running) : ((toLatest.current = true), source.latest?.())) : undefined}
           className={cx(
-            "group/jump flex size-control-md cursor-pointer items-center justify-center rounded-capsule border border-border bg-background bg-clip-padding text-foreground transition-opacity focus-visible:focus-ring motion-reduce:transition-none",
+            "group/jump flex size-control-md cursor-pointer items-center justify-center rounded-capsule border border-border ground-fill ground-halo text-foreground transition-opacity focus-visible:focus-ring motion-reduce:transition-none",
             jumps ? "pointer-events-auto" : "opacity-0",
           )}
         >

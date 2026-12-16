@@ -6,11 +6,12 @@ import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
 import { DialogFooter } from "../components/dialog";
 import { Select } from "../components/select";
+import { SettingsCard } from "../components/settings-card";
 import { FlowHeader } from "./browser-import-cards";
+import { Primary } from "./vault-modals";
 
 const DAY = 86_400_000;
 const PLATFORM = window.brigadier?.platform;
-const MAC = PLATFORM === "darwin";
 
 function when(atMs: number | undefined): string {
   if (atMs === undefined) return "Not imported yet";
@@ -39,7 +40,7 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
   return (
     <>
       <FlowHeader source={source} title={`Import from ${source.name}`} description="Each profile you tick stays separate in Brigadier." />
-      <div data-slot="import-profiles" className="flex flex-col overflow-hidden rounded-settings border border-divider bg-card">
+      <SettingsCard split={false} data-slot="import-profiles" className="max-h-import-results overflow-y-auto">
         {source.profiles.map((each) => {
           const on = ticked.has(each.id);
           return (
@@ -64,7 +65,7 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
             </div>
           );
         })}
-      </div>
+      </SettingsCard>
       <p className={twice ? "text-xs text-destructive" : "text-xs text-quiet-foreground"}>
         {twice ? "Two profiles can't replace the same one." : "Replacing swaps a profile's sign-ins for these."}
       </p>
@@ -102,15 +103,15 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
       <p className="text-xs text-quiet-foreground">
         {PLATFORM === "win32" ? `Close ${source.name} first. ` : `${source.name} can stay open while importing. `}
         Your computer may ask you to allow access to its saved data.{" "}
-        {MAC ? "Passkeys aren't copied: they stay on your device, and on this Mac they can't be used here yet." : "Passkeys aren't copied: they stay on your device and work here when a site asks."}
+        Passkeys aren't copied: use them from your phone, or save a new one in Brigadier Vault, when a site asks.
       </p>
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button disabled={chosen.length === 0 || twice || !source.signIns} onClick={() => onImport(source, chosen.map((each) => ({ id: each.id, name: each.name, into: targets[each.id] ?? "new" })))}>
+        <Primary disabled={chosen.length === 0 || twice || !source.signIns} onClick={() => onImport(source, chosen.map((each) => ({ id: each.id, name: each.name, into: targets[each.id] ?? "new" })))}>
           Import {counted(chosen.length, "profile", "profiles")}
-        </Button>
+        </Primary>
       </DialogFooter>
     </>
   );

@@ -19,6 +19,27 @@ fn git(dir: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// Its own commits' changes, summed, where others' work merged into it makes one diff hold theirs
+/// too: their `--numstat` lines, and a `--shortstat` line of them.
+pub(super) fn summed_stat(cwd: &str, commits: &[String]) -> (String, String) {
+    let mut args = vec!["show", "--numstat", "--format="];
+    args.extend(commits.iter().map(String::as_str));
+    let num = git(cwd, &args).unwrap_or_default();
+    let files: HashSet<&str> = num.lines().filter_map(|l| l.split('\t').nth(2)).collect();
+    let n = |i: usize| -> u64 {
+        (num.lines())
+            .filter_map(|l| l.split('\t').nth(i)?.parse::<u64>().ok())
+            .sum()
+    };
+    let stat = format!(
+        "{} files changed, {} insertions(+), {} deletions(-) in its own commits",
+        files.len(),
+        n(0),
+        n(1)
+    );
+    (num, stat)
+}
+
 /// Millisecond mtime of `path`, or `None` if unreadable.
 fn mtime_ms(path: &Path) -> Option<u64> {
     fs::metadata(path)
@@ -119,15 +140,18 @@ pub(super) fn measured(
     turn: &str,
     ended: Option<&Value>,
 ) -> (String, String) {
-    measured_in(dir, "", f, turn, ended)
+    measured_in(dir, "", f, turn, None, ended, |_, _| None)
 }
 
+/// `held`: the job turn a review held, when `turn` is its fix turn: its work counts too.
 pub(super) fn measured_in(
     dir: &Path,
     cwd: &str,
     f: &core::fold::Fold,
     turn: &str,
+    held: Option<&str>,
     ended: Option<&Value>,
+    kept_for: impl FnOnce(&Path, &[String]) -> Option<i64>,
 ) -> (String, String) {
     let Some(e) = ended else {
         return Default::default();
@@ -140,20 +164,30 @@ pub(super) fn measured_in(
         return Default::default();
     }
     let mut spans = vec![(from, to)];
-    let (mut t, mut seen) = (turn.to_string(), HashSet::new());
+    let mut seen = HashSet::from([turn.to_string()]);
     // The recorded link first: a reborn turn's reconnect is `rb-<turn>.n1` [D339].
     let of = |t: &str| {
         (f.carried.iter())
             .find_map(|(of, to)| (to == t).then(|| of.clone()))
             .or_else(|| t.strip_prefix("rb-").map(String::from))
     };
-    while let Some(was) = of(&t).filter(|was| seen.insert(was.clone())) {
-        let own = (f.ends.get(&was).into_iter().flatten()).filter(|e| e.id == was);
-        spans.extend(
-            own.filter(|e| e.began > 0 && e.at >= e.began)
-                .map(|e| (e.began, e.at)),
-        );
-        t = was;
+    let own = |id: &str| {
+        (f.ends.get(id).into_iter().flatten())
+            .filter(|e| e.id == id && e.began > 0 && e.at >= e.began)
+            .map(|e| (e.began, e.at))
+            .collect::<Vec<_>>()
+    };
+    // Its own turn's, then the held job turn's, each with the turns it carried on.
+    let held = held.filter(|h| seen.insert(h.to_string()));
+    if let Some(h) = held {
+        spans.extend(own(h));
+    }
+    for start in [Some(turn), held].into_iter().flatten() {
+        let mut t = start.to_string();
+        while let Some(was) = of(&t).filter(|was| seen.insert(was.clone())) {
+            spans.extend(own(&was));
+            t = was;
+        }
     }
     let calls = fs::read_to_string(dir.join("computer").join("calls")).unwrap_or_default();
     let verbs: Vec<&str> = (calls.lines())
@@ -198,12 +232,17 @@ pub(super) fn measured_in(
         .filter(|r| (began..=to).contains(&r.at))
     {
         Some(r) => {
-            let disk = if r.exit == Some(0) && r.after.is_empty() {
+            // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
+            let cmds = || core::adapters::checks(&r.command);
+            let kept = (r.exit.is_none() && !cwd.is_empty() && r.only_checks())
+                .then(|| kept_for(Path::new(cwd), &cmds()))
+                .flatten();
+            let disk = if r.exit.or(kept) == Some(0) && r.after.is_empty() {
                 disk_edits_after(cwd, r.at)
             } else {
                 None
             };
-            format!("{}.\n", r.said_with(to, disk))
+            format!("{}.\n", r.said_with(to, disk, kept))
         }
         None => "Checks: NONE — no test or build command recorded in this turn.\n".into(),
     };

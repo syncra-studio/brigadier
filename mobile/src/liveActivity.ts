@@ -1,11 +1,12 @@
 import { AppState, Platform } from "react-native";
 import { closed } from "../../app/shared/session/actions";
-import type { Project, Row } from "../../app/shared/rows";
+import { isApproval, type Project, type Row } from "../../app/shared/rows";
+import { SIDEBAR_WORDS } from "../../app/shared/words";
 import { store } from "../../app/shared/store";
 import Notify, { type LiveActivityPhase } from "../modules/notify";
 import { ensureProjectLogo, getProjectLogo, logoUri, subscribeLogos } from "./lists/logos";
-import { computers, shown, thread } from "./mac/mac";
-import { activityCanPush, clearActivitySent, forgetPush, registerActivity, unregisterActivity } from "./push";
+import { computers, shown, thread, threadMacNow } from "./mac/mac";
+import { clearActivitySent, forgetPush, registerActivity, unregisterActivity } from "./push";
 
 const ENABLED_KEY = "live-activities";
 const STARTED_KEY = "live-activities-started";
@@ -103,7 +104,8 @@ type Tracked = { mac: string; session: string; title: string; project: string; i
 let current: Tracked | null = null;
 let chain: Promise<void> = Promise.resolve();
 let initialized = false;
-let syncQueued = false;
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+const startingKeys = new Set<string>();
 
 const keyOf = (mac: string, session: string) => `${mac}\n${session}`;
 const supported = () => Platform.OS === "ios" && (Notify.liveActivitySupported?.() ?? false);
@@ -113,12 +115,11 @@ function enqueue(work: () => Promise<void>) {
 }
 
 function scheduleSync() {
-  if (!initialized || syncQueued) return;
-  syncQueued = true;
-  queueMicrotask(() => {
-    syncQueued = false;
+  if (!initialized || syncTimer !== null) return;
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
     enqueue(sync);
-  });
+  }, 120);
 }
 
 export function setLiveActivitiesEnabled(on: boolean) {
@@ -153,7 +154,7 @@ function activeDetail(row: Row): string {
   if (row.mark === "needs") {
     const noticeText = (row as Row & { notice?: { kind?: string; text?: string | null } }).notice?.text?.trim();
     if (row.state === "waiting_answer") {
-      if (typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) {
+      if (isApproval(row)) {
         return noticeText ? clipDetail("Approve", noticeText) : "Needs approval";
       }
       return noticeText ? clipDetail("Question", noticeText) : "Waiting for answer";
@@ -185,6 +186,7 @@ function isActiveRow(row: Row | undefined): boolean {
 function pickActive(): { winner: Active | null; pendingCount: number } {
   const all = computers.get();
   const openId = thread.get()?.id;
+  const openMac = threadMacNow();
   const active: Active[] = [];
   for (const [mac, list] of Object.entries(all)) {
     if (!list.ready) continue;
@@ -201,7 +203,7 @@ function pickActive(): { winner: Active | null; pendingCount: number } {
         if (!dismissedStamp || dismissedStamp === turnStamp(row)) continue;
         removeDismissed(key);
       }
-      const open = openId === row.id;
+      const open = openId === row.id && openMac === mac;
       const priority = row.mark === "needs" ? (open ? 0 : 1) : open ? 2 : 3;
       const of = list.projects.find((p) => p.id === row.project);
       active.push({ mac, row, project: of?.name ?? "", of, priority });
@@ -230,7 +232,7 @@ function startedAtFor(mac: string, row: Row): number {
 function iconOf(mac: string, of?: Project) {
   const logo = of ? getProjectLogo(mac, of) : null;
   if (of && !logo) void ensureProjectLogo(mac, of);
-  const projectIcon = of?.icon && !of.icon.startsWith("image:") ? of.icon : "";
+  const projectIcon = of?.icon && !of.icon.startsWith("image:") ? of.icon : of?.colour != null ? `tag:${of.colour}` : "";
   return { projectIcon, projectIconUri: logo ? logoUri(mac, logo) : "", projectIconKind: logo?.kind ?? "", iconSig: `${projectIcon}|${logo?.hash ?? ""}` };
 }
 
@@ -241,32 +243,17 @@ async function endCurrent(reason: "done" | "error" | "immediate", detail: string
   const key = keyOf(prev.mac, prev.session);
   clearStarted(key);
   if (policy === "immediate") {
-    await Notify.liveActivityEnd?.(prev.session, null, "immediate");
+    await Notify.liveActivityEnd?.(prev.session, null, "immediate", prev.mac);
   } else {
     const state: LiveActivityPhase = reason === "error" ? "error" : "done";
     await Notify.liveActivityEnd?.(
       prev.session,
-      { state, detail, startedAt: prev.startedAt, pendingCount: 0 },
+      { state, detail, startedAt: prev.startedAt, pendingCount: 0, title: prev.title },
       policy,
+      prev.mac,
     );
   }
   void unregisterActivity(prev.mac, prev.session);
-}
-
-async function endOnBackground() {
-  if (Platform.OS !== "ios" || AppState.currentState !== "background") return;
-  if (current && !activityCanPush(current.mac, current.session)) {
-    await endCurrent("immediate", "Done", "immediate");
-  }
-  for (const act of Notify.liveActivityList?.() ?? []) {
-    if (act.activityState === "ended" || act.activityState === "dismissed") continue;
-    if (activityCanPush(act.mac, act.session)) continue;
-    const key = keyOf(act.mac, act.session);
-    clearStarted(key);
-    if (current && current.mac === act.mac && current.session === act.session) current = null;
-    await Notify.liveActivityEnd?.(act.session, null, "immediate");
-    void unregisterActivity(act.mac, act.session);
-  }
 }
 
 async function sync() {
@@ -284,64 +271,51 @@ async function sync() {
     if (!row || closed(row)) {
       await endCurrent("immediate", "Done", "immediate");
     } else if (row.mark === "amber") {
-      await endCurrent("error", errorDetail(row), "after:180");
+      await endCurrent("error", errorDetail(row), "after:60");
     } else {
-      await endCurrent("done", "Done", "after:90");
+      await endCurrent("done", "Done", "after:30");
     }
     return;
   }
 
   const { mac, row, project, of } = winner;
   const { iconSig, ...icon } = iconOf(mac, of);
-  const title = row.title || "Untitled";
+  const title = row.title || SIDEBAR_WORDS.untitled;
   const state: LiveActivityPhase = row.mark === "needs" ? "needs" : "working";
   const detail = activeDetail(row);
   const startedAt = startedAtFor(mac, row);
   const stamp = turnStamp(row);
   const sig = `${mac}|${row.id}|${project}|${title}|${state}|${detail}|${pendingCount}|${stamp}|${iconSig}`;
 
+  // When transitioning directly to another active session in foreground, end the old one immediately so two don't crowd Dynamic Island.
   if (current && (current.mac !== mac || current.session !== row.id)) {
-    const oldRow = all[current.mac]?.rows.find((r) => r.id === current!.session);
-    if (!oldRow || closed(oldRow) || oldRow.mark === "working" || oldRow.mark === "needs") {
-      await endCurrent("immediate", "Done", "immediate");
-    } else if (oldRow.mark === "amber") {
-      await endCurrent("error", errorDetail(oldRow), "after:180");
-    } else {
-      await endCurrent("done", "Done", "after:90");
-    }
+    await endCurrent("immediate", "Done", "immediate");
   }
 
-  if (!current) {
+  const key = keyOf(mac, row.id);
+  if (current && current.sig === sig) return;
+  // Title changes update smoothly in place via ContentState; only immutable project/icon changes recreate the activity.
+  const attrsChanged = Boolean(current && (current.project !== project || current.iconSig !== iconSig));
+  if (!current || attrsChanged) {
     if (AppState.currentState === "background") return;
-    const res = await Notify.liveActivityStart?.(
-      { mac, session: row.id, project, title, ...icon },
-      { state, detail, startedAt, pendingCount },
-    );
-    if (!res) return;
-    setStarted(keyOf(mac, row.id), stamp);
-    current = { mac, session: row.id, title, project, iconSig, sig, startedAt, token: res.token };
-    if (res.token) void registerActivity(mac, row.id, res.token, startedAt);
-    return;
-  }
-
-  if (current.sig === sig) return;
-  const attrsChanged = current.title !== title || current.project !== project || current.iconSig !== iconSig;
-  if (attrsChanged) {
-    if (AppState.currentState === "background") return;
-    const res = await Notify.liveActivityStart?.(
-      { mac, session: row.id, project, title, ...icon },
-      { state, detail, startedAt, pendingCount },
-    );
-    if (res) {
-      setStarted(keyOf(mac, row.id), stamp);
-      current = { mac, session: row.id, title, project, iconSig, sig, startedAt, token: res.token || current.token };
-      if (current.token) void registerActivity(mac, row.id, current.token, startedAt);
+    startingKeys.add(key);
+    if (!current) setStarted(key, stamp);
+    try {
+      const res = await Notify.liveActivityStart?.({ mac, session: row.id, project, title, ...icon }, { state, detail, startedAt, pendingCount, title });
+      if (!res) return void (!current && clearStarted(key));
+      setStarted(key, stamp);
+      // Never re-register an ended activity's dead push token; wait for liveActivityToken if empty.
+      current = { mac, session: row.id, title, project, iconSig, sig, startedAt, token: res.token };
+      if (res.token) void registerActivity(mac, row.id, res.token, startedAt);
+    } finally {
+      startingKeys.delete(key);
     }
     return;
   }
 
-  const ok = await Notify.liveActivityUpdate?.(row.id, { state, detail, startedAt, pendingCount });
+  const ok = await Notify.liveActivityUpdate?.(row.id, { state, detail, startedAt, pendingCount, title }, mac);
   if (ok) {
+    current.title = title;
     current.sig = sig;
     setStarted(keyOf(mac, row.id), stamp);
   } else {
@@ -401,7 +375,13 @@ async function cleanupStale() {
     if (comp?.ready && !isActiveRow(row)) {
       clearStarted(key);
       if (current && current.mac === act.mac && current.session === act.session) current = null;
-      await Notify.liveActivityEnd?.(act.session, null, "immediate");
+      await Notify.liveActivityEnd?.(act.session, null, "immediate", act.mac);
+      void unregisterActivity(act.mac, act.session);
+      continue;
+    }
+    if (current && (current.mac !== act.mac || current.session !== act.session)) {
+      clearStarted(key);
+      await Notify.liveActivityEnd?.(act.session, null, "immediate", act.mac);
       void unregisterActivity(act.mac, act.session);
       continue;
     }
@@ -409,12 +389,13 @@ async function cleanupStale() {
     else if (!started.has(key)) setStarted(key, "");
     startedAtMap.set(key, act.startedAt);
     if (!current) {
+      const of = row ? comp?.projects.find((p) => p.id === row.project) : undefined;
       current = {
         mac: act.mac,
         session: act.session,
         title: act.title,
         project: act.project,
-        iconSig: "",
+        iconSig: of ? iconOf(act.mac, of).iconSig : `${act.projectIcon ?? ""}|`,
         sig: "",
         startedAt: act.startedAt,
         token: act.token,
@@ -446,11 +427,8 @@ export function forgetLiveActivity(pk: string) {
   for (const k of [...started.keys()]) if (k.startsWith(prefix)) clearStarted(k);
   for (const k of [...dismissed.keys()]) if (k.startsWith(prefix)) removeDismissed(k);
   enqueue(async () => {
-    if (current?.mac === pk) {
-      const prev = current;
-      current = null;
-      await Notify.liveActivityEnd?.(prev.session, null, "immediate");
-    }
+    if (current?.mac === pk) current = null;
+    await Notify.liveActivityEnd?.("*", null, "immediate", pk);
   });
 }
 
@@ -465,7 +443,7 @@ export function initLiveActivity(): () => void {
     if (current && current.mac === e.mac && current.session === e.session) {
       current.token = e.token;
     }
-    if (liveActivitiesEnabled.get() && started.has(key)) {
+    if (liveActivitiesEnabled.get() && (started.has(key) || startingKeys.has(key))) {
       const startedAt = startedAtMap.get(key) ?? current?.startedAt;
       void registerActivity(e.mac, e.session, e.token, startedAt);
     }
@@ -480,12 +458,13 @@ export function initLiveActivity(): () => void {
     scheduleSync();
   });
   const appSub = AppState.addEventListener("change", (state) => {
+    // Keep Live Activities alive in the background (real iOS behavior: APNs updates or staleDate handles them).
     if (state === "active") enqueue(async () => { await cleanupStale(); await sync(); });
-    else if (state === "background") enqueue(endOnBackground);
   });
   enqueue(async () => { await cleanupStale(); await sync(); });
   return () => {
     initialized = false;
+    if (syncTimer !== null) (clearTimeout(syncTimer), (syncTimer = null));
     unsubComputers();
     unsubThread();
     unsubLogos();

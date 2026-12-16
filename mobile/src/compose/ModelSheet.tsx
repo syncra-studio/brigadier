@@ -1,19 +1,16 @@
-// The model picker, both the session's and New chat's: the desktop's model-columns.tsx as an iOS sheet [D84, D89, D134].
-// Its search over every agent's models; the agents as pills with Favorites first; the model in use's effort as a
-// segmented control and Fast as a switch, at hand on top; the agent's logins to switch between, each with what it has
-// used of its limits; then its models, starred ones marked, older ones folded. A model or a login picks and closes;
-// a level, Fast and a star keep it open.
+// Mobile-native model picker sheet: search + compact provider tabs + models front-and-center,
+// followed by clean effort pills, conditional Fast toggle (only when supported), and compact account/usage rows.
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { accountName, activeLimits, countdown, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { accountName, activeLimits, countdown, isBurned, limitsOf, primaryLimit, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
 import { effortOf, favorites, isOld as old, type Model, type ModelChoice, type ModelGroup, type Quota, star } from "../../../app/shared/session/model";
-import { effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
+import { effortLabel, MODEL_WORDS, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import { haptic } from "../haptics";
 import { Card, Input, Switch } from "../kit";
 import { InView, Sheet } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
-import { color, opacity, space, spacing, text, touch } from "../theme";
+import { color, fontWeight, opacity, space, spacing, text, touch } from "../theme";
 import { ProviderMark } from "./KindIcons";
 import { fuzzyMatch, MatchedText } from "./Menus";
 
@@ -23,56 +20,58 @@ type Row = { group: ModelGroup; model: Model };
 const FAVORITES = "favorites";
 const keyOf = ({ group, model }: Row) => `${group.provider}/${model.id}`;
 
-/** What each signed-in login of `group`'s agent has used, as the desktop's picker strip reads it; else the list's own. */
 function quotaOf(group: ModelGroup, accounts: readonly SwitchAgent[] | null): Quota[] {
   const found = accounts?.find((each) => each.name === group.provider);
-  if (found?.accounts) return visibleAccounts(found).filter((each) => each.check.signed_in === true).map((each) => ({ account: each.id, name: accountName(each), limits: each.usage ?? each.check.usage ?? [] }));
+  if (found?.accounts) {
+    return visibleAccounts(found)
+      .filter((each) => each.check.signed_in === true)
+      .map((each) => ({ account: each.id, name: accountName(each), limits: [...(limitsOf(each) ?? [])] }));
+  }
   if (found?.usage?.length) return [{ account: "", name: found.label, limits: found.usage }];
   return group.usage ?? [];
 }
 
 const TONE = { destructive: color.destructive, warning: color.warning, normal: color.foreground } as const;
-/** Each live limit: its name, a short bar, the share used and the time to its reset ("5-hour 37% · 2h 14m"). */
-function Limits({ limits }: { limits: Quota["limits"] }) {
+
+/** Compact single-line meter for an account's tightest live limit ("Weekly 84% · 1d 19h" or "Full · 1d 16h"). */
+function CompactLimit({ limits, burned }: { limits: Quota["limits"]; burned?: boolean }) {
   const now = Date.now();
   const live = activeLimits(limits.filter((each): each is { name: string; used: number; resets: number | null } => each.used !== null), now);
-  if (live.length === 0) return <Text style={g.detail}>No recent reading</Text>;
+  const top = primaryLimit(live, now);
+  if (!top) return <Text style={st.limitMuted}>No recent reading</Text>;
+  const pct = Math.min(100, top.used);
+  const tone = TONE[usageTone(top.used)];
   return (
-    <View style={st.limits}>
-      {live.map((limit) => (
-        <View key={limit.name} style={st.limit} accessible accessibilityLabel={`${limit.name}: ${limit.used}% used${limit.resets ? `, resets in ${countdown(limit.resets, now)}` : ""}`}>
-          <Text style={st.limitName} numberOfLines={1}>{limit.name}</Text>
-          <View style={st.bar}><View style={[st.fill, { width: `${Math.min(100, limit.used)}%`, backgroundColor: TONE[usageTone(limit.used)] }]} /></View>
-          <Text style={[st.limitName, { color: TONE[usageTone(limit.used)] }]}>{limit.used}%</Text>
-          {limit.resets ? <Text style={st.limitName} numberOfLines={1}>· {countdown(limit.resets, now)}</Text> : null}
-        </View>
-      ))}
+    <View style={st.limitRow} accessible accessibilityLabel={`${top.name}: ${top.used}% used${top.resets ? `, resets in ${countdown(top.resets, now)}` : ""}`}>
+      <View style={st.bar}><View style={[st.fill, { width: `${pct}%`, backgroundColor: tone }]} /></View>
+      <Text style={[st.limitText, { color: tone }]} numberOfLines={1}>
+        {burned || pct >= 100 ? "Full" : `${top.name} ${top.used}%`}
+      </Text>
+      {top.resets ? <Text style={st.limitMuted} numberOfLines={1}>· {countdown(top.resets, now)}</Text> : null}
     </View>
   );
 }
 
-export function ModelSheet({ groups, value, accounts, logins = () => [], on, onLogin, onPick, onClose }: {
+export function ModelSheet({ groups, value: saved, accounts, logins = () => [], on, onLogin, onPick, onClose }: {
   groups: ModelGroup[];
   value: ModelChoice;
-  /** The Mac's agents and their logins, for what each has used; null till read. */
   accounts: readonly SwitchAgent[] | null;
-  /** An agent's logins to switch between, where it can switch. */
   logins?: (provider: string) => Login[];
-  /** The login the chat is on, for its agent. */
   on?: (provider: string) => string | undefined;
-  onLogin?: (provider: string, account: string) => void;
+  onLogin?: (provider: string, account: string, choice?: ModelChoice) => void;
   onPick: (choice: ModelChoice) => void;
   onClose: () => void;
 }) {
+  const [draft, setDraft] = useState<ModelChoice | null>(null);
+  const [login, setLogin] = useState<{ provider: string; account: string } | null>(null);
+  const value = draft ?? saved;
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
-  const inUseKey = `${value.provider}/${value.model}`;
+  const inUseKey = login && login.provider !== value.provider ? null : `${value.provider}/${value.model}`;
   const used = all.find((row) => keyOf(row) === inUseKey);
-  // It opens on the chat's agent, an older model in use with Older models open [D134].
   const [tab, setTab] = useState(() => (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider ?? FAVORITES);
   const [opened, setOpened] = useState<readonly string[]>(() => (used?.model.legacy ? [value.provider] : []));
   const [query, setQuery] = useState("");
-  const [after, setAfter] = useState<(() => void) | null>(null);
   const needle = query.trim();
   const group = groups.find((each) => each.provider === tab);
   const mixed = Boolean(needle) || tab === FAVORITES;
@@ -85,164 +84,215 @@ export function ModelSheet({ groups, value, accounts, logins = () => [], on, onL
   const hidden = rows.filter(isOld).length;
   const older = opened.includes(tab);
   const shown = older ? rows : rows.filter((row) => !isOld(row));
-  /** A model, with a level or Fast where one was set: a model closes the sheet first, a level or Fast (`stay`) keeps it. */
-  const pick = ({ group, model }: Row, also: { effort?: string; fast?: boolean } = {}, stay = false) => {
-    const inUse = keyOf({ group, model }) === inUseKey;
-    const effort = effortOf(model, group.provider, value, inUse, also.effort);
-    const choice = { provider: group.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) };
+
+  const pick = ({ group, model }: Row) => {
     haptic.select();
-    if (stay) return onPick(choice);
-    setAfter(() => () => onPick(choice));
+    Keyboard.dismiss();
+    setQuery("");
+    if (tab !== FAVORITES || needle) setTab(group.provider);
+    if (login && login.provider !== group.provider) setLogin(null);
+    if (keyOf({ group, model }) === inUseKey) return;
+    if (group.provider === saved.provider && model.id === saved.model) return setDraft(null);
+    const effort = effortOf(model, group.provider, value, false);
+    setDraft({ provider: group.provider, model: model.id, effort, fast: Boolean(model.fast && value.fast) });
+  };
+  const close = () => {
+    onClose();
+    if (login && (login.provider !== saved.provider || login.account !== on?.(login.provider))) {
+      return onLogin?.(login.provider, login.account, draft ?? undefined);
+    }
+    if (!draft) return;
+    const fallback = used?.model.defaultEffort;
+    const changed = draft.provider !== saved.provider || draft.model !== saved.model ||
+      (draft.effort ?? fallback) !== (saved.effort ?? fallback) || !!draft.fast !== !!saved.fast;
+    if (changed) onPick(draft);
   };
   const browse = (next: string) => (haptic.select(), setTab(next), setQuery(""));
-  // The logins of the agent browsed (or the one in use, over Favorites), and what each has used.
+
   const about = (!mixed && group) || used?.group;
+  const aboutAgent = about ? accounts?.find((each) => each.name === about.provider) : undefined;
   const switchable = about ? logins(about.provider) : [];
-  const current = about ? on?.(about.provider) : undefined;
+  const current = about && (login?.provider === about.provider ? login.account : on?.(about.provider));
   const quota = about ? quotaOf(about, accounts) : [];
   const level = value.effort ?? used?.model.defaultEffort;
   const fastOn = Boolean(value.fast && used?.model.fast);
+  const now = Date.now();
 
-  const item = (row: Row) => {
+  const renderModel = (row: Row) => {
     const key = keyOf(row);
     const inUse = key === inUseKey;
     const starred = stars.includes(key);
     const line = (
       <Pressable key={key} accessibilityRole="radio" accessibilityState={{ checked: inUse }} onPress={() => pick(row)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
-        <ProviderMark mark={row.group.mark} size={20} />
+        <ProviderMark mark={row.group.mark} size={18} />
         <View style={st.grow}>
-          <Text style={st.name} numberOfLines={2}>{needle ? <MatchedText words={row.model.name} query={needle} /> : row.model.name}</Text>
-          {mixed ? <Text style={g.detail} numberOfLines={1}>{row.group.short ?? row.group.label}{row.model.legacy ? ` · ${MODEL_WORDS.older}` : ""}</Text> : null}
+          <Text style={[st.name, inUse && st.nameOn]} numberOfLines={1}>{needle ? <MatchedText words={row.model.name} query={needle} /> : row.model.name}</Text>
+          {mixed ? <Text style={st.sub} numberOfLines={1}>{row.group.short ?? row.group.label}{row.model.legacy ? ` · ${MODEL_WORDS.older}` : ""}</Text> : null}
         </View>
-        {inUse ? <View accessible accessibilityLabel={MODEL_WORDS.inUse}><Check width={17} height={17} color={color.link} /></View> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={starred ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: starred }} onPress={() => (haptic.light(), star(key))} hitSlop={space(3)} style={st.star}>
-          {starred ? <StarFilled width={19} height={19} color={color.glyph5} /> : <Star width={19} height={19} color={color.mutedForeground} />}
+        {inUse ? <Check width={16} height={16} color={color.link} /> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={starred ? MODEL_WORDS.unstar : MODEL_WORDS.star} accessibilityState={{ selected: starred }} onPress={() => (haptic.light(), star(key))} hitSlop={space(2.5)} style={st.star}>
+          {starred ? <StarFilled width={17} height={17} color={color.glyph5} /> : <Star width={17} height={17} color={color.faintForeground} />}
         </Pressable>
       </Pressable>
     );
-    // The model in use opens in view [D134].
     return inUse && !mixed ? <InView key={key}>{line}</InView> : line;
   };
 
   return (
-    <Sheet title={MODEL_WORDS.title} shut={after !== null} onClose={() => (onClose(), after?.())}>
-      <Input label={MODEL_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="while-editing" />
+    <Sheet title={MODEL_WORDS.title} onClose={close}>
+      {/* Compact search + provider tabs at the very top */}
+      <Input label={MODEL_WORDS.search} icon={<MagnifyingGlassSmSearch width={15} height={15} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="while-editing" />
       {needle ? null : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={st.tabs} style={st.tabsRow}>
           {[{ provider: FAVORITES, label: MODEL_WORDS.favorites, short: null, mark: null, unavailable: null } as Pick<ModelGroup, "provider" | "label" | "short" | "mark" | "unavailable">, ...groups].map((each) => {
-            const on = each.provider === tab;
+            const active = each.provider === tab;
             return (
-              <Pressable key={each.provider} accessibilityRole="tab" accessibilityLabel={each.label} accessibilityState={{ selected: on }} onPress={() => browse(each.provider)} style={({ pressed }) => [st.tab, on && st.tabOn, pressed && !on && st.pressed]}>
-                {each.provider === FAVORITES ? <StarFilled width={15} height={15} color={on ? color.glyph5 : color.mutedForeground} /> : <View style={each.unavailable ? { opacity: opacity.pickerDim } : undefined}><ProviderMark mark={each.mark} size={16} /></View>}
-                <Text style={[st.tabText, on && { color: color.foreground }]} numberOfLines={1}>{each.short ?? each.label}</Text>
+              <Pressable key={each.provider} accessibilityRole="tab" accessibilityLabel={each.label} accessibilityState={{ selected: active }} onPress={() => browse(each.provider)} style={({ pressed }) => [st.tab, active && st.tabOn, pressed && !active && st.pressed]}>
+                {each.provider === FAVORITES ? <StarFilled width={13} height={13} color={active ? color.glyph5 : color.mutedForeground} /> : <View style={each.unavailable ? { opacity: opacity.pickerDim } : undefined}><ProviderMark mark={each.mark} size={15} /></View>}
+                <Text style={[st.tabText, active && st.tabTextOn]} numberOfLines={1}>{each.short ?? each.label}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
       )}
-      {used && !needle ? (
-        // The model in use's level and Fast, at hand on top: each goes at once and keeps the sheet open.
-        <>
-          <Text style={g.heading}>{MODEL_WORDS.effort} · {used.model.name}</Text>
-          {used.model.efforts.length === 0 ? (
-            <Text style={g.empty}>{MODEL_WORDS.noEfforts}</Text>
+
+      {/* Models front-and-center */}
+      {!needle && tab !== FAVORITES && (!group || group.unavailable || group.loading) ? (
+        <View style={st.notSetUp}>
+          {group ? <View style={{ opacity: group.unavailable ? opacity.pickerDim : 1 }}><ProviderMark mark={group.mark} size={spacing.iconMark} /></View> : null}
+          <Text style={[g.detail, { textAlign: "center" }]}>
+            {group?.loading ? MODEL_WORDS.checking : group ? notSetUp(group.label, group.unavailable) : MODEL_WORDS.noneListed}
+          </Text>
+          {group?.unavailable ? <Text style={[g.detail, { textAlign: "center" }]}>Set up in Settings › Agents on your computer.</Text> : null}
+        </View>
+      ) : (
+        <Card inset={46}>
+          {shown.length === 0 ? (
+            <View style={st.emptyWrap}><Text style={g.empty}>{needle ? noMatch(needle) : tab === FAVORITES ? MODEL_WORDS.noFavorites : MODEL_WORDS.noneListed}</Text></View>
           ) : (
-            <View style={st.segments} accessibilityRole="radiogroup" accessibilityLabel={MODEL_WORDS.effort}>
-              {used.model.efforts.map((each) => (
-                <Pressable key={each} accessibilityRole="radio" accessibilityState={{ checked: level === each }} onPress={() => level !== each && pick(used, { effort: each }, true)} style={[st.segment, level === each && st.segmentOn]}>
-                  <Text style={[st.segmentText, level === each && { color: color.foreground, fontWeight: "600" }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{effortLabel(each)}</Text>
-                  {each === used.model.defaultEffort ? <Text style={st.segmentNote} numberOfLines={1}>{MODEL_WORDS.defaultEffort}</Text> : null}
+            <>
+              {shown.map(renderModel)}
+              {hidden > 0 ? (
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => (haptic.soft(), setOpened(older ? opened.filter((each) => each !== tab) : [...opened, tab]))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                  <Text style={[st.olderText, st.grow]}>{showOlder(hidden)}</Text>
+                  {older ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronDown width={13} height={13} color={color.mutedForeground} />}
                 </Pressable>
-              ))}
-            </View>
+              ) : null}
+            </>
           )}
-          <Card>
-            <View style={st.item}>
-              <Bolt width={17} height={17} color={fastOn ? color.glyph5 : color.placeholder} />
-              <View style={[st.grow, { paddingVertical: space(2) }]}>
-                <Text style={[st.name, !used.model.fast && { color: color.placeholder }]}>{MODEL_WORDS.fast}</Text>
-                {/* The desktop's tip on Fast, which a phone has no hover for. */}
-                <Text style={g.detail}>{used.model.fast ?? noFast(used.model.name)}</Text>
+        </Card>
+      )}
+
+      {/* Effort pills + Fast (only when supported) */}
+      {used && !needle && about?.provider === value.provider && (used.model.efforts.length > 0 || used.model.fast) ? (
+        <View style={st.section}>
+          {used.model.efforts.length > 0 ? (
+            <>
+              <View style={st.sectionHead}>
+                <Text style={st.sectionLabel}>{MODEL_WORDS.effort}</Text>
+                <Text style={st.sectionMeta} numberOfLines={1}>{used.model.name}</Text>
               </View>
-              <Switch label={MODEL_WORDS.fast} on={fastOn} disabled={!used.model.fast} onChange={(fast) => pick(used, { fast }, true)} />
-            </View>
-          </Card>
-        </>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={st.efforts}>
+                {used.model.efforts.map((each) => {
+                  const active = level === each;
+                  return (
+                    <Pressable key={each} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => !active && (haptic.select(), setDraft({ ...value, effort: each }))} style={({ pressed }) => [st.effortPill, active && st.effortPillOn, pressed && !active && st.pressed]}>
+                      <Text style={[st.effortText, active && st.effortTextOn]} numberOfLines={1}>{effortLabel(each)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </>
+          ) : null}
+          {used.model.fast ? (
+            <Card>
+              <View style={st.fastRow}>
+                <Bolt width={16} height={16} color={fastOn ? color.glyph5 : color.mutedForeground} />
+                <View style={st.grow}>
+                  <Text style={st.name}>{MODEL_WORDS.fast}</Text>
+                  <Text style={st.sub} numberOfLines={1}>{used.model.fast}</Text>
+                </View>
+                <Switch label={MODEL_WORDS.fast} on={fastOn} onChange={(fast) => (haptic.select(), setDraft({ ...value, fast }))} />
+              </View>
+            </Card>
+          ) : null}
+        </View>
       ) : null}
+
+      {/* Compact Account & Usage */}
       {about && (switchable.length > 1 || quota.length > 0) && !needle ? (
-        // The agent's logins, the one in use checked, each with what it has used; one login only says what it has used.
-        <>
-          <Text style={g.heading}>{switchable.length > 1 ? MODEL_WORDS.account : "Usage"} · {about.short ?? about.label}</Text>
+        <View style={st.section}>
+          <View style={st.sectionHead}>
+            <Text style={st.sectionLabel}>{switchable.length > 1 ? MODEL_WORDS.account : "Usage"}</Text>
+            <Text style={st.sectionMeta}>{about.short ?? about.label}</Text>
+          </View>
           <Card>
             {switchable.length > 1
-              ? switchable.map((each) => (
-                  <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === current, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== current && (haptic.select(), setAfter(() => () => onLogin?.(about.provider, each.value)))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
-                    <View style={[st.grow, { paddingVertical: space(2), gap: space(1) }]}>
-                      <Text style={[st.name, each.disabled && { color: color.placeholder }]} numberOfLines={1}>{each.label}</Text>
-                      {quota.find((q) => q.account === each.value) ? <Limits limits={quota.find((q) => q.account === each.value)!.limits} /> : each.hint ? <Text style={g.detail}>{each.hint}</Text> : null}
-                    </View>
-                    {each.value === current ? <Check width={17} height={17} color={color.link} /> : null}
-                  </Pressable>
-                ))
+              ? switchable.map((each) => {
+                  const q = quota.find((item) => item.account === each.value);
+                  const acc = aboutAgent?.accounts?.list.find((item) => item.id === each.value);
+                  const burned = isBurned(acc, now);
+                  const active = each.value === current;
+                  return (
+                    <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: active, disabled: each.disabled }} disabled={each.disabled} onPress={() => {
+                      haptic.select();
+                      if (about.provider !== value.provider) setDraft(null);
+                      setLogin({ provider: about.provider, account: each.value });
+                    }} style={({ pressed }) => [st.accountRow, pressed && st.pressed]}>
+                      <View style={[st.grow, { gap: 4 }]}>
+                        <Text style={[st.name, (each.disabled || burned) && !active && { color: color.mutedForeground }]} numberOfLines={1}>{each.label}</Text>
+                        {q ? <CompactLimit limits={q.limits} burned={burned} /> : each.hint ? <Text style={st.limitMuted}>{each.hint}</Text> : null}
+                      </View>
+                      {active ? <Check width={16} height={16} color={color.link} /> : null}
+                    </Pressable>
+                  );
+                })
               : quota.map((each) => (
-                  <View key={each.account} style={[st.grow, st.item, { paddingVertical: space(2) }]}>
-                    <View style={[st.grow, { gap: space(1) }]}>
+                  <View key={each.account} style={st.accountRow}>
+                    <View style={[st.grow, { gap: 4 }]}>
                       <Text style={st.name} numberOfLines={1}>{each.name}</Text>
-                      <Limits limits={each.limits} />
+                      <CompactLimit limits={each.limits} />
                     </View>
                   </View>
                 ))}
           </Card>
-        </>
-      ) : null}
-      {!needle && tab !== FAVORITES && (!group || group.unavailable) ? (
-        <View style={st.notSetUp}>
-          {group ? <View style={{ opacity: opacity.pickerDim }}><ProviderMark mark={group.mark} size={spacing.iconMark} /></View> : null}
-          <Text style={[g.detail, { textAlign: "center" }]}>{group ? notSetUp(group.label, group.unavailable) : MODEL_WORDS.noneListed}</Text>
         </View>
-      ) : (
-        <>
-          <Text style={g.heading}>{needle ? "All agents" : tab === FAVORITES ? MODEL_WORDS.favorites : group?.label}</Text>
-          {shown.length === 0 ? (
-            <Text style={g.empty}>{needle ? noMatch(needle) : tab === FAVORITES ? MODEL_WORDS.noFavorites : MODEL_WORDS.noneListed}</Text>
-          ) : (
-            <Card inset={48}>
-              {shown.map(item)}
-              {hidden > 0 ? (
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: older }} onPress={() => (haptic.soft(), setOpened(older ? opened.filter((each) => each !== tab) : [...opened, tab]))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
-                  <Text style={[st.name, st.grow, { color: color.link }]}>{showOlder(hidden)}</Text>
-                  {older ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronDown width={13} height={13} color={color.mutedForeground} />}
-                </Pressable>
-              ) : null}
-            </Card>
-          )}
-        </>
-      )}
+      ) : null}
     </Sheet>
   );
 }
 
-// iOS's inset-grouped rows: 17 pt, a finger tall; the agents as capsules and the levels as a segmented control.
 const st = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
-  item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
+  item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 14 },
   pressed: { backgroundColor: color.fillHover },
-  name: { fontSize: 17, color: color.foreground, flexShrink: 1, paddingVertical: 4 },
-  star: { width: touch, height: touch, marginRight: -space(3), alignItems: "center", justifyContent: "center" },
+  name: { fontSize: 15.5, color: color.foreground, flexShrink: 1 },
+  nameOn: { fontWeight: fontWeight.semibold },
+  sub: { fontSize: 12, color: color.mutedForeground, marginTop: 1 },
+  olderText: { fontSize: 14.5, color: color.link, fontWeight: fontWeight.medium },
+  star: { width: 40, height: 40, marginRight: -8, alignItems: "center", justifyContent: "center" },
   tabsRow: { flexGrow: 0, marginHorizontal: -space(4) },
-  tabs: { gap: space(2), paddingHorizontal: space(4) },
-  tab: { height: spacing.controlLg, flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3.5), borderRadius: 999, backgroundColor: color.fill },
+  tabs: { gap: 6, paddingHorizontal: space(4) },
+  tab: { height: 34, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: color.fill },
   tabOn: { backgroundColor: color.selection },
-  tabText: { ...text.sm, color: color.mutedForeground },
-  segments: { flexDirection: "row", padding: 2, borderRadius: 10, backgroundColor: color.fill },
-  segment: { flex: 1, minHeight: touch - 4, alignItems: "center", justifyContent: "center", borderRadius: 8, paddingHorizontal: 2 },
-  segmentOn: { backgroundColor: color.control },
-  segmentText: { ...text.sm, color: color.mutedForeground },
-  segmentNote: { fontSize: 10, color: color.placeholder },
-  limits: { gap: 2 },
-  limit: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
-  limitName: { ...text.xs, color: color.mutedForeground, flexShrink: 1 },
-  bar: { width: 40, height: 4, borderRadius: 2, backgroundColor: color.border, overflow: "hidden" },
+  tabText: { fontSize: 13.5, fontWeight: fontWeight.medium, color: color.mutedForeground },
+  tabTextOn: { color: color.foreground, fontWeight: fontWeight.semibold },
+  section: { gap: 8 },
+  sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: 4 },
+  sectionLabel: { fontSize: 12, fontWeight: fontWeight.semibold, letterSpacing: 0.5, textTransform: "uppercase", color: color.faintForeground },
+  sectionMeta: { fontSize: 12, color: color.mutedForeground },
+  efforts: { gap: 6, paddingVertical: 1 },
+  effortPill: { height: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
+  effortPillOn: { backgroundColor: color.selection },
+  effortText: { fontSize: 13.5, fontWeight: fontWeight.medium, color: color.mutedForeground },
+  effortTextOn: { color: color.foreground, fontWeight: fontWeight.semibold },
+  fastRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 10 },
+  accountRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 10, minHeight: touch },
+  limitRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  limitText: { ...text.xs, fontWeight: fontWeight.medium, flexShrink: 1 },
+  limitMuted: { ...text.xs, color: color.mutedForeground, flexShrink: 1 },
+  bar: { width: 44, height: 4, borderRadius: 2, backgroundColor: color.border, overflow: "hidden" },
   fill: { height: 4, borderRadius: 2 },
-  notSetUp: { alignItems: "center", gap: space(3), paddingHorizontal: space(4) },
+  emptyWrap: { paddingVertical: 18, paddingHorizontal: 14 },
+  notSetUp: { alignItems: "center", gap: space(3), paddingVertical: space(4), paddingHorizontal: space(4) },
 });

@@ -12,6 +12,7 @@ import { startFork } from "../home/start";
 import { errorText, run } from "../onboarding/api";
 import type { Item } from "../thread/item";
 import type { SessionRow } from "../sidebar/words";
+import { leavePlace } from "../sidebar/in-place";
 import { asGroups } from "./model";
 import { SetUpAgentDialog } from "./set-up";
 
@@ -36,7 +37,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
   const read = () =>
     ask({ op: "run", args: ["fork", row.id, "--latest"] }, (reply) => {
       setOffer(reply.ok ? (reply as unknown as Latest) : undefined);
-      setError(reply.ok ? undefined : String(reply.message ?? reply.error ?? "Couldn't check this session"));
+      setError(reply.ok ? undefined : String(reply.message ?? reply.error ?? "Couldn't check this chat"));
     });
   return (
     <DropdownMenuSub onOpenChange={(open) => open && read()}>
@@ -59,7 +60,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
             <ErrorLine size="sm" error={error} />
           </div>
         ) : (
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem disabled aria-busy>
             <MenuRow icon={<Spinner className="animate-spin" />} title="Checking its latest answer" />
           </DropdownMenuItem>
         )}
@@ -141,7 +142,7 @@ export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }
     <ForkedFrom
       origin={{ source: source ? { id: source.id, title: source.title } : null, where: item.where, summary: item.summary, leftOut: item.leftOut ?? [] }}
       chat={item.where === null}
-      onOpen={(id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)}
+      onOpen={(id) => (leavePlace(), (window.location.hash = `#thread/${encodeURIComponent(id)}`))}
     />
   );
 }

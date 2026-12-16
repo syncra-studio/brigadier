@@ -1,7 +1,7 @@
 //! The sessions list a subscriber gets: the snapshot on subscribe and each pass's update after it.
 
 use super::{Shared, State, git, prs, switch};
-use brigadier_core::{host::accounts, projects};
+use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,17 +21,26 @@ pub(crate) fn publish(
 ) {
     switch::hold(data, &mut rows);
     let mut s = state.lock().unwrap();
+    let read = spaces::read(data);
+    // Every row and project says its space; a damaged file keeps the last records read.
+    let saved = read.unwrap_or_else(|e| {
+        eprintln!("brigadierd: spaces: {e}");
+        s.spaces.clone()
+    });
     let (mut projects, mut projects_gone) = (vec![], vec![]);
     match projects::list(data) {
         Ok(list) => {
-            let shown = |p: projects::Project| {
+            // `place`: its spot in projects.json, the order dragged, so a move is a change to send.
+            let shown = |(place, p): (usize, projects::Project)| {
                 let mut shown = json!(p);
+                shown["place"] = json!(place);
                 shown["github"] = accounts::known(data, &p);
                 // Its folder's icon, looked for off this pass and sent by the one after [D505].
                 shown["logo"] = projects::logo::known(&p);
+                saved.mark_project(&mut shown);
                 (p.id, shown)
             };
-            let list: BTreeMap<String, Value> = list.into_iter().map(shown).collect();
+            let list: BTreeMap<String, Value> = list.into_iter().enumerate().map(shown).collect();
             // One just added, by the app or a CLI, or whose account was cleared, finds its account [D631].
             for p in list
                 .values()
@@ -59,6 +68,31 @@ pub(crate) fn publish(
         // A damaged file keeps the last list it read.
         Err(e) => eprintln!("brigadierd: projects: {e}"),
     }
+    for row in &mut rows {
+        saved.mark_row(row);
+    }
+    // A move of spaces or folders sends again each row it moved.
+    if saved != s.spaces {
+        let sent: std::collections::HashSet<String> = (rows.iter())
+            .filter_map(|r| r["id"].as_str().map(String::from))
+            .chain(gone.iter().cloned())
+            .collect();
+        for old in s
+            .rows
+            .iter()
+            .filter(|(id, _)| !sent.contains(*id))
+            .map(|(_, r)| r)
+        {
+            let mut row = old.clone();
+            saved.mark_row(&mut row);
+            if row != *old {
+                rows.push(row);
+            }
+        }
+    }
+    let spaces_moved = saved.spaces != s.spaces.spaces;
+    let inbox_moved = saved.inbox != s.spaces.inbox;
+    let folders_moved = saved.folders != s.spaces.folders;
     // A turn's start or end reads its session's checkout again [D48]: `running` is whether the fold
     // has a turn open, and `finished` moves at each end, so a turn begun and ended within one pass
     // still counts.
@@ -79,6 +113,7 @@ pub(crate) fn publish(
     // The accounts as kept moved (a check, a run's report, an account added or used): readers read
     // them again, from the cache, at once [D213].
     let usage = brigadier::usage::stamp(data);
+    let routing = brigadier::routing::stamp(data);
     let flipped = indexing.is_some_and(|i| i != s.indexing);
     s.indexing = indexing.unwrap_or(s.indexing);
     let delta = flipped
@@ -86,9 +121,14 @@ pub(crate) fn publish(
         || !gone.is_empty()
         || !projects.is_empty()
         || !projects_gone.is_empty()
+        || spaces_moved
+        || inbox_moved
+        || folders_moved
         || lid.as_ref().is_some_and(|lid| s.lid != *lid)
-        || usage != s.usage;
+        || usage != s.usage
+        || routing != s.routing;
     s.usage = usage;
+    s.routing = routing;
     if let Some(lid) = lid {
         s.lid = lid;
     }
@@ -101,29 +141,31 @@ pub(crate) fn publish(
     }
     s.n += delta as u64;
     s.ready = true;
-    let State {
-        n,
-        rows: all,
-        projects: all_projects,
-        lid,
-        subs,
-        indexing,
-        usage,
-        ..
-    } = &mut *s;
-    let update = json!({"n": *n, "rows": rows, "gone": gone, "projects": projects,
-        "projects_gone": projects_gone, "lid": lid, "indexing": indexing, "usage": usage});
+    let mut update = json!({"n": s.n, "rows": rows, "gone": gone, "projects": projects,
+        "projects_gone": projects_gone, "lid": s.lid, "indexing": s.indexing, "usage": s.usage,
+        "routing": s.routing});
+    // Each whole when it changed (spaces.ts).
+    if spaces_moved {
+        update["spaces"] = json!(saved.spaces);
+    }
+    if inbox_moved {
+        update["inbox"] = json!(saved.inbox());
+    }
+    if folders_moved {
+        update["folders"] = json!(saved.folders);
+    }
+    s.spaces = saved;
     let update = update.to_string();
+    let mut subs = std::mem::take(&mut s.subs);
     subs.retain(|_, sub| match sub.waiting.take() {
-        Some(re) if *indexing && !sub.partial => {
+        Some(re) if s.indexing && !sub.partial => {
             sub.waiting = Some(re);
             true
         }
-        Some(re) => (sub.out)
-            .send(snapshot(&re, *n, all, all_projects, lid, *indexing, *usage))
-            .is_ok(),
+        Some(re) => sub.out.send(snapshot(&re, &s)).is_ok(),
         None => !delta || sub.out.send(update.clone()).is_ok(),
     });
+    s.subs = subs;
     // Release `state.lock()` before running git/filesystem lookups in `git::turned` and `prs::turned`.
     drop(s);
     if !turned.is_empty() {
@@ -136,16 +178,10 @@ pub(crate) fn publish(
     }
 }
 
-pub(crate) fn snapshot(
-    re: &Value,
-    n: u64,
-    rows: &BTreeMap<String, Value>,
-    projects: &BTreeMap<String, Value>,
-    lid: &Value,
-    indexing: bool,
-    usage: u64,
-) -> String {
-    let (rows, projects) = (rows.values(), projects.values());
-    json!({"re": re, "n": n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(), "lid": lid, "indexing": indexing, "usage": usage})
-        .to_string()
+pub(crate) fn snapshot(re: &Value, s: &State) -> String {
+    let (rows, projects) = (s.rows.values(), s.projects.values());
+    json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
+        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox(), "folders": s.spaces.folders, "lid": s.lid,
+        "indexing": s.indexing, "usage": s.usage, "routing": s.routing})
+    .to_string()
 }

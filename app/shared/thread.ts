@@ -339,13 +339,15 @@ export type Item = Base &
         ms: number;
         /** The user's I'm back ended it; false where the night ended by itself. Absent on an older report: theirs. */
         back?: boolean;
+        /** Does it work, in the words of the agent that used it. */
         summary: string;
-        /** The facts under the summary, each in a few words: the diff, the research, the usage spent. */
-        facts: string[];
         /** Where the work can be tried. */
         url?: string | null;
-        done: { title: string; proof: string; more?: string | null }[];
-        left: { title: string; why: string; next?: string | null }[];
+        /** What that agent saw, kept with the session's attachments; none on an older report. */
+        pictures?: { attachment: string; name: string; width: number; height: number; caption: string }[];
+        done: { title: string; proof: string }[];
+        /** What isn't done: a part given up, one that was broken or couldn't be tried, or a check that fails. No `how` on an older report. */
+        left: { title: string; why: string; how?: "left" | "broken" | "couldnt" | "check" }[];
         decided: { title: string; why: string; /** What it could be instead. */ other?: string | null }[];
       }
     /**
@@ -356,8 +358,6 @@ export type Item = Base &
     /** An event the UI can't draw yet, kept as it came. */
     | { kind: "unknown"; raw: unknown }
   );
-
-export type Kind = Item["kind"];
 
 /** Whether a finished worker merged its branch back into its parent's, by Rust's result [D97]. */
 export type Merge = { into: string; ok: boolean };
@@ -387,7 +387,8 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     ...session,
     items,
     turns,
-    work: work.length ? [...(session.work ?? []), ...work] : session.work,
+    // A block carried on comes again by its turn id: its new work replaces its old.
+    work: work.length ? [...(session.work ?? []).filter((each) => !work.some((w) => w.turnId === each.turnId)), ...work] : session.work,
     setup: "setup" in frame ? frame.setup : session.setup,
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,
@@ -425,27 +426,25 @@ export function mergePage(session: Session, frame: Record<string, any>, before: 
   return { session: { ...session, before, after, items, turns, work: join(session.work ?? [], frame.work as Work[], (each) => each.turnId) }, touch };
 }
 
-/** The morning report's lists: what is done and how it's known, what isn't, each decision taken for the user; their rows' words. */
-export const MORNING_WORDS = {
-  done: "Done, with proof",
-  left: "Not done",
-  decided: "Decided for you",
-  decisions: (count: number) => `${count} ${count === 1 ? "decision" : "decisions"} made while you were away`,
-  changing: "Changing",
-  changingCount: (count: number) => `${count} changing`,
-  next: "Next step",
-  ask: "Ask for it",
-  asked: "In the composer · Take out",
-  instead: "Instead, it could",
-  change: "Change to this",
-  keep: "Keep as decided",
-} as const;
-
-/** The report's outcome: its summary's first sentence (to a stop, ! or ? before the next capital), the rest being the agent's last message above the card. */
-export const morningOutcome = (summary: string): string => summary.match(/^.+?[.!?](?=\s+\p{Lu})/su)?.[0] ?? summary;
-
 type Report = Extract<Item, { kind: "overnight"; moment: "report" }>;
+
+/** What the morning's own buttons say. */
+export const MORNING_WORDS = { tryIt: "Try it", review: "Review changes", instead: "Instead:", change: "Change to this", keep: "Keep as it is" } as const;
+
+const LEFT = { left: "isn’t done", broken: "doesn’t work yet", couldnt: "couldn’t be tried" };
+const leftLine = ({ title, why, how = "left" }: Report["left"][number]): string => (how === "check" ? `${title}.` : `“${title}” ${LEFT[how]}: ${why}`);
+/** What is left, as a reply says it: one thing in a sentence, more in a list; nothing when nothing is. */
+export const leftWords = ({ left }: Report): string =>
+  left.length > 1 ? `${left.length} things are left:\n\n${left.map((each) => `- ${leftLine(each)}`).join("\n")}` : left.map((each) => `One thing is left. ${leftLine(each)}`).join("");
+
+/** The one line its parts done and the choices made open from: "3 of 4 done · 2 choices made for you". */
+export const morningTally = ({ done, left, decided }: Report): string =>
+  [
+    done.length > 0 && `${done.length} of ${done.length + left.filter((each) => each.how !== "check").length} done`,
+    decided.length > 0 && `${decided.length} ${decided.length === 1 ? "choice" : "choices"} made for you`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 /** What changing a decision puts in the composer: readable on its own. */
 export const changeWords = (each: Report["decided"][number]): string => `Change last night's decision\nWas: ${each.title}\nNow: ${each.other}`;
-/** What asking for a part not done puts there. */
-export const nextWords = (each: Report["left"][number]): string => `Finish: ${each.title}\n${each.next}`;

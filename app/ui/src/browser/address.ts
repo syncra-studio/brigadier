@@ -1,3 +1,6 @@
+/** Local development hosts: http there is the norm, not a warning. */
+export const isLocalHost = (host: string): boolean => /^(localhost|.+\.localhost|.+\.test|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i.test(host);
+
 /** Only web URLs belong in the embedded browser. Local servers default to HTTP. */
 export function webAddress(typed: string): string | null {
   const text = typed.trim();
@@ -5,9 +8,8 @@ export function webAddress(typed: string): string | null {
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text)?.[1]?.toLowerCase();
   if (scheme) return scheme === "http" || scheme === "https" ? text : null;
   const host = text.split(/[/?#]/)[0] ?? "";
-  if (
-    /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])(:\d+)?$/i.test(host)
-  ) {
+  const bareHost = host.startsWith("[") ? host.replace(/:\d+$/, "") : host.split(":")[0] ?? "";
+  if (isLocalHost(bareHost)) {
     return `http://${text}`;
   }
   if (host.includes(".")) return `https://${text}`;
@@ -42,9 +44,6 @@ export function shownAddress(url: string, full: boolean): string {
   return rest === "/" ? site : site + rest;
 }
 
-/** Local development hosts: http there is the norm, not a warning. */
-const LOCAL_HOST = /^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
-
 /**
  * How the site information button reads a page: https is secure; http is not, unless the page
  * is on this computer; anything else (the New tab page, about:blank) has no site to describe.
@@ -53,7 +52,7 @@ export function siteSecurity(url: string): "secure" | "insecure" | "local" | nul
   try {
     const { protocol, hostname } = new URL(url);
     if (protocol === "https:") return "secure";
-    if (protocol === "http:") return LOCAL_HOST.test(hostname) ? "local" : "insecure";
+    if (protocol === "http:") return isLocalHost(hostname) ? "local" : "insecure";
     return null;
   } catch {
     return null;

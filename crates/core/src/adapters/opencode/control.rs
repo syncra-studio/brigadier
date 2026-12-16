@@ -18,7 +18,7 @@ pub fn rule_files(spec: &Spec) -> String {
         home(".claude/CLAUDE.md"),
     ];
     let on = crate::writer::switch;
-    let own = rules::project(std::path::Path::new(&spec.cwd), &["AGENTS.md", "CLAUDE.md"]);
+    let own = rules::project(&rules::home(spec).0, &["AGENTS.md", "CLAUDE.md"]);
     let own = own.into_iter().filter(|_| on("project_rules"));
     let global = global
         .into_iter()
@@ -139,9 +139,13 @@ pub fn model_info(m: &Value, local: &impl Fn(&str) -> bool, images: Option<bool>
     let id = format!("{}/{}", s(m, &["providerID"]), s(m, &["id"]));
     let input = m["capabilities"]["input"].as_array();
     let variants = m["variants"].as_array().into_iter().flatten();
+    let mut efforts: Vec<String> = variants
+        .filter_map(|v| v["id"].as_str().map(String::from))
+        .collect();
+    super::super::sort_efforts(&mut efforts);
     ModelInfo {
         name: m["name"].as_str().unwrap_or(&id).into(),
-        efforts: (variants.filter_map(|v| v["id"].as_str().map(String::from))).collect(),
+        efforts,
         images: Some(input.is_none_or(|i| i.is_empty() || i.iter().any(|x| x == "image"))),
         // The window OpenCode's own compaction measures: its input limit where smaller (gpt-6-luna:
         // 922k of 1.05M), so the buffer left above the line is left where it counts [D31].

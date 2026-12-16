@@ -48,6 +48,7 @@ impl Thread {
         if let Some(o) = self.open.as_mut().filter(|_| user) {
             o.answers.asked.get_or_insert(n);
             o.answers.followed |= row["cid"] != o.id.as_str();
+            o.wake = false;
         }
     }
 

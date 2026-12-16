@@ -210,7 +210,7 @@ export function PrDialogHost() {
 }
 
 /** Merge from a row or ⌘K: a fresh read, then the reason it can't or the PR tab's Merge dialog. */
-export function mergePr(host: string, target: string, ref: string | null) {
+function mergePr(host: string, target: string, ref: string | null) {
   run(["host", host, "view", target])
     .then((reply) => {
       const live = reply.pr as PullRequest;

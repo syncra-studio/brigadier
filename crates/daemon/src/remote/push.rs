@@ -12,7 +12,7 @@ use hpke::kdf::HkdfSha256;
 use hpke::kem::X25519HkdfSha256;
 use hpke::{Deserializable, Kem, OpModeS, Serializable};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -29,6 +29,8 @@ pub(super) struct Push {
     seen: Option<HashMap<String, String>>,
     /// The push sender's last answer, for `remote status`.
     last: Option<Value>,
+    /// FIFO metadata for in-flight pushes `(token, is_activity)` so 410/400/200 answers prune/settle cleanly.
+    in_flight: VecDeque<(String, bool)>,
 }
 
 pub(super) fn on(data: &Path) -> bool {
@@ -61,9 +63,24 @@ pub(super) fn shown(s: &State, data: &Path) -> Value {
 /// The `push` row: `{id, op, n, token}`, `n` the phone's notification key (X25519, base64) and
 /// `token` its APNs device token (hex), kept with the device; a revoke drops them with it.
 pub(super) fn register(data: &Path, device: &str, req: &Value) -> Value {
-    let n = req["n"].as_str().and_then(|n| B64.decode(n).ok());
     let token = req["token"].as_str().unwrap_or("");
+    let n_str = req["n"].as_str().unwrap_or("");
     let fields = req.as_object().is_some_and(|o| o.len() == 4);
+    if fields && token.is_empty() && n_str.is_empty() {
+        let saved = devices::list(data).and_then(|mut all| {
+            for d in all.iter_mut().filter(|d| d["id"] == device) {
+                if let Some(obj) = d.as_object_mut() {
+                    obj.remove("push");
+                }
+            }
+            devices::save(data, &all)
+        });
+        return match saved {
+            Ok(()) => json!({"re": req["id"], "ok": true}),
+            Err(e) => json!({"re": req["id"], "ok": false, "error": e.to_string()}),
+        };
+    }
+    let n = B64.decode(n_str).ok();
     let hex = token.len().is_multiple_of(2) && (64..=200).contains(&token.len());
     let ok = fields
         && n.is_some_and(|n| n.len() == 32)
@@ -91,12 +108,21 @@ pub(super) fn register(data: &Path, device: &str, req: &Value) -> Value {
 /// while an automatic switch may carry the work on goes once it isn't, as the desktop's does.
 pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     let mut now: HashMap<String, String> = (rows.iter())
+        .filter(|(_, r)| {
+            r["archived"].is_null() && r["lifecycle"].is_null() && r["noteChat"] != true
+        })
         .filter_map(|(id, r)| Some((id.clone(), r["notice"]["id"].as_str()?.to_string())))
         .collect();
     let Some(seen) = s.push.seen.take() else {
         s.push.seen = Some(now);
         return;
     };
+    let allowed = data.join("remote/on").exists();
+    // Don't swallow notices during a brief gateway restart; keep previous `seen` until gateway is back.
+    if allowed && on(data) && s.out.is_none() {
+        s.push.seen = Some(seen);
+        return;
+    }
     let (mut new, mut held) = (vec![], vec![]);
     for (id, notice) in &now {
         if seen.get(id) == Some(notice) {
@@ -116,7 +142,6 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
         };
     }
     s.push.seen = Some(now);
-    let allowed = data.join("remote/on").exists();
     if new.is_empty() || s.out.is_none() || !allowed || !on(data) || !away() {
         return;
     }
@@ -189,7 +214,10 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
                 .map(|s| clip(&s, 240))
                 .unwrap_or_else(|| clip(&fallback, 240))
         };
+        let kind = clip(&kind, 160);
         let note = json!({"t": title, "sub": sub, "b": body, "k": kind, "s": id, "n": counter(data), "m": mac}).to_string();
+        let collapse = devices::id_of(id.as_bytes());
+        let collapse = &collapse[..32.min(collapse.len())];
         for d in &all {
             let (Some(n), Some(token)) = (d["push"]["n"].as_str(), d["push"]["token"].as_str())
             else {
@@ -198,8 +226,12 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             let Some(sealed) = seal(n, d["id"].as_str().unwrap_or(""), note.as_bytes()) else {
                 continue;
             };
-            let payload = json!({"t": "push", "token": token, "e": B64.encode(sealed)});
-            send_to_relay(s, data, &payload);
+            let encoded = B64.encode(sealed);
+            if encoded.len() > 3000 {
+                continue;
+            }
+            let payload = json!({"t": "push", "token": token, "e": encoded, "c": collapse});
+            send_to_relay(s, data, &payload, token.to_string(), false);
         }
     }
 }
@@ -210,20 +242,39 @@ fn one_line(raw: &str) -> String {
 
 fn clip(raw: &str, max: usize) -> String {
     let clean = one_line(raw);
-    if clean.chars().count() <= max {
+    let max_bytes = max.saturating_mul(2);
+    if clean.chars().count() <= max && clean.len() <= max_bytes {
         return clean;
     }
-    let head: String = clean.chars().take(max.saturating_sub(1)).collect();
+    let mut head = String::new();
+    for (chars, ch) in clean.chars().enumerate() {
+        if chars + 1 >= max || head.len() + ch.len_utf8() + 3 > max_bytes {
+            break;
+        }
+        head.push(ch);
+    }
     format!("{}…", head.trim_end())
 }
 
-pub(super) fn send_to_relay(s: &State, data: &Path, payload: &Value) {
+pub(super) fn send_to_relay(
+    s: &mut State,
+    data: &Path,
+    payload: &Value,
+    token: String,
+    is_activity: bool,
+) {
     let Some(sender) = sender() else {
         return;
     };
     let text = payload.to_string();
     match relay::push_url(data, &sender, text.as_bytes()) {
-        Ok(url) => gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes()),
+        Ok(url) => {
+            if s.push.in_flight.len() >= 128 {
+                s.push.in_flight.pop_front();
+            }
+            s.push.in_flight.push_back((token, is_activity));
+            gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes());
+        }
         Err(e) => eprintln!("brigadierd: push: the relay key: {e}"),
     }
 }
@@ -261,11 +312,34 @@ fn away() -> bool {
 /// The gateway's answer for one push: the sender's `{"t":"pushed","status"}`, or `code` when its
 /// socket closed first (0: unreachable).
 pub(super) fn answer(s: &mut State, bytes: &[u8]) {
+    let meta = s.push.in_flight.pop_front();
     let Ok(answer) = serde_json::from_slice::<Value>(bytes) else {
         return;
     };
-    if answer["status"] != 200 {
+    let status = answer["status"].as_u64().unwrap_or(0);
+    if status != 200 {
         eprintln!("brigadierd: push: {answer}");
+    }
+    if let Some((token, is_activity)) = meta {
+        if is_activity {
+            super::activity::on_answer(s, &token, status);
+        } else if (status == 410 || status == 400)
+            && !s.data.as_os_str().is_empty()
+            && let Ok(mut all) = devices::list(&s.data)
+        {
+            let mut changed = false;
+            for d in all.iter_mut() {
+                if d["push"]["token"].as_str() == Some(token.as_str())
+                    && let Some(obj) = d.as_object_mut()
+                {
+                    obj.remove("push");
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = devices::save(&s.data, &all);
+            }
+        }
     }
     s.push.last = Some(answer);
 }

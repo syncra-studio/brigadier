@@ -4,7 +4,7 @@
 
 use super::cards::{CARDS, Card};
 use super::parse::Words;
-use super::{held, lock, owner, tab_of, who};
+use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
 use crate::browser::vault;
 use crate::owner as host_owner;
@@ -167,7 +167,7 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
             session: me.into(),
             key: None,
             site: None,
-            approved: json!({}),
+            approved: json!({"secureForm": true}),
             question: prompt.to_owned(),
             tab: String::new(),
             waiter: Some(to),
@@ -184,6 +184,11 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
         match answer.recv_timeout(Duration::from_millis(500)) {
             Ok((true, cred_id, _)) => {
                 let cred_id = cred_id.trim();
+                if cred_id.is_empty() {
+                    return refuse(
+                        "No secret was saved. Open Brigadier on desktop to enter secrets securely.",
+                    );
+                }
                 let summary = vault::get_item(data, cred_id)
                     .ok()
                     .flatten()
@@ -257,9 +262,12 @@ fn fill_credential(
         return refuse(VAULT_OFF);
     }
     // Logins fill automatically in Full access or with a 30-day site grant (unless the user chose
-    // "always ask"); cards and standalone secrets ALWAYS ask.
+    // "always ask"); cards and standalone secrets ALWAYS ask. One-shot late approval consumes its key.
+    let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
+    let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
     let grants = policy == "grants" && item.kind == "login";
-    let allowed = grants && (level == "full" || vault::has_site_grant(data, &item.id, &site));
+    let allowed =
+        one_shot || (grants && (level == "full" || vault::has_site_grant(data, &item.id, &site)));
     if !allowed {
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)
@@ -282,7 +290,7 @@ fn fill_credential(
             Card {
                 data: data.into(),
                 session: me.into(),
-                key: None,
+                key: Some(fill_key.clone()),
                 site: (grants && !site.is_empty()).then(|| site.clone()),
                 approved: json!({"credId": item.id, "label": item.label, "site": site}),
                 question: question.clone(),
@@ -301,6 +309,7 @@ fn fill_credential(
         while here() && Instant::now() < until {
             match answer.recv_timeout(Duration::from_millis(500)) {
                 Ok((true, _, _)) => {
+                    lock(&HUB.grants).remove(&fill_key);
                     granted_now = true;
                     break;
                 }
@@ -341,6 +350,7 @@ fn fill_credential(
         "field": field,
         "username": item.username,
         "value": item.secret,
+        "expectedSite": site,
         "submit": w.flags.contains("--submit"),
     });
     let result = held(&owner_session, me, &agent_name, &op, here);
@@ -374,8 +384,14 @@ fn subprofile(w: &Words<'_>) -> Value {
             let name = w.rest.get(1).copied().unwrap_or("session");
             let mins = w
                 .values
-                .get("--ms")
+                .get("--mins")
                 .and_then(|s| s.parse::<u64>().ok())
+                .or_else(|| {
+                    w.values
+                        .get("--ms")
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .map(|ms| if ms >= 60_000 { ms / 60_000 } else { ms })
+                })
                 .map(|m| m.clamp(1, MAX_TTL_MINS))
                 .unwrap_or(DEFAULT_TTL_MINS);
             let id = format!("sp-{}", &core::adapters::uuid()[..8]);

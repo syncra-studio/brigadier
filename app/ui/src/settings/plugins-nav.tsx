@@ -1,20 +1,19 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
-import { CommandKindIcon } from "../components/composer/kind-icons";
-import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
-import { FolderOpen, Grid, Link, MagnifyingGlassSearch, Mcp, Plug, Plugin } from "../icons";
-import { BackToApp } from "./shell";
+import { Cursor, Phone, Plug, Plugin } from "../icons";
+import { Mic } from "../icons/browser";
+import { store } from "../onboarding/api";
+import { openInPlace } from "../sidebar/in-place";
+import { openSettingsRoute } from "./shell";
 
-/*
- * Capabilities' own sidebar, in place of Settings' while it's open: what to show (each kind, with its count), the
- * ways to add, and Back to app. The page and the composer's Browse and add read and set the same view.
- */
+/* What the Extensions sheet shows and the way to add it is on, which the composer's Browse and add set too. */
 
-export type Show = "all" | "service" | "skill" | "server" | "extension";
+// "mcp": the main window's sheet's MCP servers, a service's server among them.
+export type Show = "all" | "service" | "skill" | "server" | "extension" | "mcp";
 export type Way = "catalog" | "folder" | "server" | "extension";
-type View = { show: Show; add: Way | null; counts: Partial<Record<Show, number>> };
+type View = { show: Show; add: Way | null };
 
-let view: View = { show: "all", add: null, counts: {} };
+let view: View = { show: "all", add: null };
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
@@ -24,59 +23,28 @@ export function setCapsView(change: Partial<View>): void {
   for (const listener of listeners) listener();
 }
 
-/** Opens Capabilities, on Add's `way` where given. */
-export function openCapabilities(way?: Way): void {
-  if (way) setCapsView({ add: way });
-  window.location.hash = "#settings/plugins";
+/** The main window's Extensions sheet (plugins-sheet): open, and the detail of the `plugins/<detail>` route it shows. */
+export const sheet = store<{ open: boolean; detail: string | null }>({ open: false, detail: null });
+/** Opens the sheet at a `plugins` route, on Add's `way` where given; under Skills for a skill, else MCP servers unless it last
+ *  showed Skills. The Library's pane takes it where it shows Extensions. */
+export function openExtensionsSheet(route: string, way?: string): void {
+  const detail = route.startsWith("plugins/") ? decodeURIComponent(route.slice("plugins/".length)) : null;
+  const skill = detail?.startsWith("skill:") || (!detail?.startsWith("server:") && view.show === "skill");
+  setCapsView({ add: (way as Way | undefined) ?? null, show: skill ? "skill" : "mcp" });
+  if (!sheet.get().open && openInPlace("extensions", detail)) return;
+  sheet.set({ open: true, detail });
 }
 
-const KINDS: { value: Show; label: string; icon: ReactNode }[] = [
-  { value: "all", label: "Everything", icon: <Grid /> },
-  { value: "service", label: "Services", icon: <Plug /> },
-  { value: "skill", label: "Skills", icon: <CommandKindIcon kind="skill" /> },
-  { value: "server", label: "MCP servers", icon: <Mcp /> },
-  { value: "extension", label: "Extensions", icon: <Plugin /> },
-];
-const WAYS: { value: Way; label: string; icon: ReactNode }[] = [
-  { value: "catalog", label: "Browse the catalog", icon: <MagnifyingGlassSearch /> },
-  { value: "folder", label: "Skill from a folder", icon: <FolderOpen /> },
-  { value: "server", label: "Paste an MCP server", icon: <Link /> },
-  { value: "extension", label: "Extension from a folder or GitHub", icon: <Plugin /> },
-];
-
-export function CapabilitiesNav() {
-  const { show, counts } = useCapsView();
-  return (
-    <>
-      <NavHeader title="Capabilities" />
-      <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pt-1 pb-2">
-        <NavSection>
-          <NavList>
-            {KINDS.map((each) => (
-              <li key={each.value}>
-                <NavRow aria-current={show === each.value ? "page" : undefined} onClick={() => (setCapsView({ show: each.value }), openCapabilities())}>
-                  {each.icon}
-                  <span className="min-w-0 flex-1 truncate">{each.label}</span>
-                  {counts[each.value] !== undefined && <span className="text-xs text-faint-foreground">{counts[each.value]}</span>}
-                </NavRow>
-              </li>
-            ))}
-          </NavList>
-        </NavSection>
-        <NavSection title="Add">
-          <NavList>
-            {WAYS.map((each) => (
-              <li key={each.value}>
-                <NavRow onClick={() => openCapabilities(each.value)}>
-                  {each.icon}
-                  <span className="truncate">{each.label}</span>
-                </NavRow>
-              </li>
-            ))}
-          </NavList>
-        </NavSection>
-      </div>
-      <BackToApp />
-    </>
-  );
+/** Opens the Extensions sheet, on Add's `way` where given: in the main window, brought forward from a device's. */
+export function openExtensions(way?: Way): void {
+  openSettingsRoute("plugins", undefined, way);
 }
+
+const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
+  voice: { icon: Mic, tone: "bg-group-pink" },
+  "computer-use": { icon: Cursor, tone: "bg-group-blue" },
+  simulators: { icon: Phone, tone: "bg-group-green" },
+  connections: { icon: Plug, tone: "bg-group-teal" },
+};
+/** An extension's picture and colour, the same on its row, its page and its pinned tile. */
+export const modStyle = (id: string) => MOD_STYLE[id] ?? { icon: Plugin, tone: "bg-group-orange" };

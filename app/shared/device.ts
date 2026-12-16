@@ -98,7 +98,7 @@ export type Control =
   | { control: "button"; name: DeviceButton };
 /** The Conditions rows the device has, and its toggles as it has them (Rust's control/state.rs); a read that failed is absent. */
 export type Conditions = { names: string[]; state: Toggles };
-export type Toggles = { [toggle: string]: boolean | Battery | undefined; battery?: Battery };
+export type Toggles = { [toggle: string]: boolean | Battery | "light" | "dark" | undefined; battery?: Battery; appearance?: "light" | "dark" };
 type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
 export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
@@ -113,14 +113,10 @@ export type Setup = { kind: "checking" } | { kind: "absent" } | { kind: "going";
 /** What Remove leaves: the Android SDK, or Brigadier's own emulator, with its size and folder. */
 export type Kept = { what: "sdk" | "avd"; name?: string; path: string; size: number };
 
-export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 export const percent = (done: number, size: number) => `${Math.floor((done * 100) / size)}%`;
 
 export const DEVICE_WORDS = {
-  name: "Device",
-  device: "Device",
-  app: "App",
-  noApp: "No app open",
   rotate: "Rotate right",
   home: "Home",
   back: "Back",
@@ -128,7 +124,7 @@ export const DEVICE_WORDS = {
   noLogs: "No logs yet",
   finding: "Finding devices…",
   none: "No simulators or emulators",
-  noneLine: "Set them up in Settings › Simulators.",
+  noneLine: "Set them up in Extensions › Simulators.",
   gone: "This device is gone",
   goneLine: "It was deleted outside Brigadier.",
   agent: "An agent",
@@ -141,7 +137,6 @@ export const DEVICE_WORDS = {
   unnamed: "Device",
   starting: "Starting up",
   startingLine: "The device is settling. Agent calls wait until it's ready.",
-  working: (driver: string) => `${driver} is working here`,
   stop: "Stop",
   paused: (driver: string) => `You're using this device, so ${driver} is waiting.`,
   continue: "Continue",
@@ -168,23 +163,21 @@ export const DEVICE_WORDS = {
     androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
   inUse: (session: string) => `“${session}” is using this device`,
-  inUseLine: "Each session keeps its own device lease. Switch it here, pick another device, or open that session.",
+  inUseLine: "Each chat keeps its own device lease. Switch it here, pick another device, or open that chat.",
   inUseBy: (session: string) => `In use · ${session}`,
   useHere: "Use here",
-  openSession: "Open session",
+  openSession: "Open chat",
   manageSimulators: "Manage simulators…",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
-  addDevice: "Add a device",
   booted: "Booted",
   available: "Available (will boot)",
-  addSimulator: "Add simulator…",
-  addEmulator: "Add emulator…",
   // Add's chooser: what to make, then Create.
   newSimulator: "New simulator",
   newEmulator: "New emulator",
-  newLine: "Available to all sessions once created.",
+  newLine: "Available to all chats once created.",
   model: "Model",
+  name: "Name",
   system: "OS",
   create: "Create",
   creating: "Creating…",
@@ -286,10 +279,6 @@ export const DEVICE_WORDS = {
   zoomFit: "Zoom to fit",
   physical: "Point accurate",
   pixelAccurate: "Pixel accurate",
-  fit: "Fit",
-  point: "Point",
-  pixel: "Pixel",
-  toPanel: "Show in the Devices panel",
   screenshot: "Save screenshot",
   record: "Record video",
   stopRecording: "Stop recording",
@@ -307,7 +296,6 @@ export const DEVICE_WORDS = {
   backToPanel: "Back to the panel",
   openIn: "Open in",
   inPanel: "Devices panel",
-  inTab: "Tab",
   inWindow: "New window",
   backToBrigadier: "Back to Brigadier",
   close: "Close",
@@ -316,23 +304,32 @@ export const DEVICE_WORDS = {
   keepRunning: "Keep running",
   dontAskAgain: "Don't ask again",
   expand: "Expand",
-  collapse: "Collapse",
   shownElsewhere: "Shown in its own window",
   shownElsewhereLine: (name: string) => `${name} is open in a window of its own.`,
   showHere: "Show here",
   shutDownTitle: "Shut down",
-  shutDownLine: (name: string) => `${name} isn't running. Agents can boot it too.`,
   noDevices: "No devices here yet",
-  noMore: "Every device is open",
-  noDevicesLine: "Add one with +, or from an agent's brigadier sim boot.",
+  noDevicesLine: "Add one with +, or ask an agent to boot one.",
+  stillRunning: "Still running",
+  show: "Show",
 };
 
 export const SIMULATOR_WORDS = {
   title: "Simulators",
-  description: "iOS Simulators and Android emulators in a session's Device tab, for you and its agents.",
+  description: "iOS Simulators and Android emulators in a chat's Device tab, for you and its agents.",
+  gets: "What you get",
+  getsRows: [
+    ["iPhone and iPad simulators", "Boot one and watch it in the chat's Device tab"],
+    ["Android emulators", "Add the Android SDK here once it's installed"],
+    ["Agents can drive them", "Tap, type, change conditions and read logs"],
+  ] as const,
+  beforeInstall: "Before you install",
+  installed: "Installed",
+  later: "Later",
+  androidLater: "Optional · about 7 GB, you can add it later",
   outsideHint: "Run iOS Simulators and Android emulators inside Brigadier's Devices panel.",
   installExtension: "Install Simulators",
-  installOnMac: "Install Simulators in Capabilities › Extensions on your Mac.",
+  installOnMac: "Install Simulators in Extensions on your Mac.",
   download: "Download",
   downloading: "Downloading Brigadier Simulator…",
   helper: "Brigadier Simulator",
@@ -340,7 +337,10 @@ export const SIMULATOR_WORDS = {
   helperReady: (size: number) => `Downloaded · ${mb(size)}`,
   remove: "Remove",
   removeTitle: "Remove Brigadier Simulator?",
-  removeBody: (kept: string) => `Its devices stop, and the download and Brigadier's Android tool and JDK are deleted. Xcode, its iOS runtimes and the Android SDK stay: they're your tools, ${kept}.`,
+  removeBody: (kept: string, mac: boolean) =>
+    mac
+      ? `Its devices stop, and the download and Brigadier's Android tool and JDK are deleted. Xcode, its iOS runtimes and the Android SDK stay: they're your tools, ${kept}.`
+      : `Its devices stop, and Brigadier's Android tool and JDK are deleted. The Android SDK and its emulators stay: they're your tools, ${kept}.`,
   xcode: "Xcode",
   runtime: "iOS runtime",
   androidSdk: "Android SDK",
@@ -358,7 +358,7 @@ export const SIMULATOR_WORDS = {
   installXcode: "Open App Store",
   androidInstall: "Install · about 7 GB",
   androidAbsent: "Platform-tools, the emulator, one Google APIs image and a phone to run it, in the standard SDK folder.",
-  androidTools: "Brigadier's Android tools, kept in its data folder",
+  androidTools: "Installed in Brigadier's data folder",
   buildTools: "Build tools",
   buildToolsAbsent: "A JDK for Gradle builds: JetBrains Runtime 21, the one Android Studio uses, in Brigadier's data folder. Gradle fetches the rest under the SDK licence.",
   buildToolsInstall: "Install · about 300 MB",

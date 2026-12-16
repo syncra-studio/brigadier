@@ -10,7 +10,11 @@ use std::path::PathBuf;
 pub fn echoed(v: &Value) -> Vec<Event> {
     let documented = match s(v, &["type"]) {
         "stream_event" | "assistant" | "result" => true,
-        "system" => v["subtype"] == "thinking_tokens",
+        // A `requesting` status names the inputs a turn took mid-turn, a steer among them.
+        "system" => {
+            v["subtype"] == "thinking_tokens"
+                || (v["subtype"] == "status" && v["status"] == "requesting")
+        }
         _ => false,
     };
     let one = v["user_message_uuid"].as_str();

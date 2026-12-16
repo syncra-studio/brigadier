@@ -1,13 +1,12 @@
 import { type ReactNode, useContext, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
-import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
-import { cx } from "../components/cx";
-import { SettingsCard } from "../components/settings-card";
+import { SeenImages } from "../components/thread/image";
 import { ThreadLine } from "../components/thread/line";
-import { Check, ChevronRightAlt, Moon, Shuffle, Sun, XCircleFilled } from "../icons";
+import { AssistantMessage } from "../components/thread/message";
+import { Check, ChevronRightAlt, Moon, Shuffle, Sun } from "../icons";
 import { openReview } from "../panel/open";
 import { draftOf, onDraft } from "../session/draft";
 import { putBack } from "../session/side";
@@ -17,158 +16,111 @@ import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
 import { duration, hhmm } from "../thread/words";
 import { plainText } from "../../../shared/draft";
-import { changeWords, MORNING_WORDS, morningOutcome, nextWords } from "../../../shared/thread";
+import { tidy } from "../../../shared/markdown";
+import { changeWords, leftWords, MORNING_WORDS, morningTally } from "../../../shared/thread";
 
 type OvernightItem = Extract<Item, { kind: "overnight" }>;
 type Report = Extract<OvernightItem, { moment: "report" }>;
 
-const MARK = "mt-0.5 size-icon-md shrink-0";
-
-/**
- * A part of the card in one line: its mark, its title cut to one line, opening to the whole title and its proof.
- * `end` is a few words after the title, never a sentence; `flush` leaves the opened part its own padding.
- */
-function Row({ keep, mark, title, end, flush, children }: { keep: string; mark?: ReactNode; title: ReactNode; end?: ReactNode; flush?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useKept(keep);
+/** The morning's words, drawn as any answer's. */
+function Words({ text, keep }: { text: string; keep: string }) {
+  const shaped = tidy(text);
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="group flex w-full cursor-pointer items-start gap-3 px-4 py-2.5 text-start hover:bg-fill-subtle focus-visible:focus-ring">
-        {mark}
-        <span className={cx("min-w-0 flex-1 text-label", open ? "font-medium wrap-anywhere" : "truncate")}>{title}</span>
-        {end}
-        <ChevronRightAlt className="mt-0.5 size-icon-sm shrink-0 text-muted-foreground chevron-motion group-hover:text-foreground group-aria-expanded:rotate-90" />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className={cx("flex min-w-0 flex-col text-label text-muted-foreground wrap-anywhere", flush ? "pb-2" : cx("gap-3 pe-4 pb-3", mark ? "ps-11" : "ps-4"))}>{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
+    <AnswerRefs text={shaped} done>
+      <Markdown text={shaped} keep={keep} />
+    </AnswerRefs>
   );
 }
 
-/** A list's heading in the card: its words and count. */
-function Heading({ children, count }: { children: ReactNode; count?: number }) {
+/** A part done, or a choice made, in the list its last line opens. */
+function Part({ mark, title, children }: { mark: ReactNode; title: string; children: ReactNode }) {
   return (
-    <p className="px-4 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">
-      {children} {count !== undefined && <span className="tabular-nums">{count}</span>}
-    </p>
-  );
-}
-
-/** What could be done about a part, labelled, with its button under it. */
-function Then({ label, words, children }: { label: string; words: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-row bg-fill-subtle p-3">
-      <p className="text-xs font-medium text-foreground">{label}</p>
-      <p>{words}</p>
-      {children && <div>{children}</div>}
-    </div>
+    <li className="flex gap-3">
+      {mark}
+      <div className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
+        <p>{title}</p>
+        <div className="text-muted-foreground">{children}</div>
+      </div>
+    </li>
   );
 }
 
 /**
- * The morning: the outcome in a sentence, then what isn't done, the night's decisions folded into one row, and what's
- * done, each part one line opening to its proof; a decision opens to what it could be instead and Change to this.
+ * The morning, as any answer: does it work, with what was seen; what is left; Try it and Review changes; and one line
+ * opening to the parts done and the choices made, each of which can be changed.
  */
 function Morning({ item, session }: { item: Report; session: string | undefined }) {
+  const [open, setOpen] = useKept(`${item.id}:more`);
   // Into the composer, never sent: the user says more or sends it. Taken out, its words leave the composer.
   const put = (words: string) => session && putBack(session, words, true);
   const take = (words: string) => session && putBack(session, "", true, null, { was: words, now: "" });
-  // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
+  // What's changed is what the composer holds now: edited, sent or cleared, it's no longer.
   const draft = useSyncExternalStore(onDraft, () => (session ? draftOf(session) : undefined));
   const typed = draft ? plainText(draft.parts) : "";
-  const holds = (words: string) => typed.includes(words);
-  const flip = (words: string) => (holds(words) ? take(words) : put(words));
-  const changed = item.decided.filter((each) => holds(changeWords(each))).length;
+  const left = leftWords(item);
+  const tally = morningTally(item);
   return (
     <>
       <ThreadLine icon={Sun}>
         {item.back === false ? "Ended" : "Back"} at {hhmm(item.at)}, after {duration(item.ms)}
       </ThreadLine>
-      <SettingsCard split={false} className="mt-5 rounded-overlay pb-2">
-        <div className="sunrise flex flex-col gap-3 px-4 pt-6 pb-4">
-          <div className="flex flex-col gap-1">
-            <p className="font-display text-2xl">Good morning</p>
-            <p className="text-sm text-timeline-title">{morningOutcome(item.summary)}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {session && <Button size="sm" onClick={() => openReview(session, undefined, `night:${item.at - item.ms}-${item.at}`)}>Review changes</Button>}
-            {item.url && (
-              <Button size="sm" variant="outline" nativeButton={false} render={<a href={item.url} target="_blank" rel="noreferrer" />}>
-                Try it
-              </Button>
-            )}
-          </div>
-          {item.facts.length > 0 && <p className="text-xs text-muted-foreground">{item.facts.join(" · ")}</p>}
-        </div>
-        {item.left.length > 0 && (
-          <>
-            <Heading count={item.left.length}>{MORNING_WORDS.left}</Heading>
-            {item.left.map((each, at) => (
-              <Row key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={cx(MARK, "text-warning")} />} title={each.title}>
-                <p>{each.why}</p>
-                {each.next && (
-                  <Then label={MORNING_WORDS.next} words={each.next}>
-                    {session && (
-                      <Button size="sm" variant={holds(nextWords(each)) ? "ghost" : "soft"} onClick={() => flip(nextWords(each))}>
-                        {holds(nextWords(each)) ? (
-                          <>
-                            <Check /> {MORNING_WORDS.asked}
-                          </>
-                        ) : (
-                          MORNING_WORDS.ask
-                        )}
-                      </Button>
-                    )}
-                  </Then>
+      <div className="pt-3">
+        <AssistantMessage text={item.summary} final={false}>
+          <div className="flex flex-col gap-3">
+            <Words text={item.summary} keep={item.id} />
+            <SeenImages pictures={item.pictures ?? []} />
+            {left && <Words text={left} keep={`${item.id}:left`} />}
+            <Collapsible open={open} onOpenChange={setOpen}>
+              <div className="flex flex-wrap items-center gap-2">
+                {item.url && (
+                  <Button size="sm" nativeButton={false} render={<a href={item.url} target="_blank" rel="noreferrer" />}>
+                    {MORNING_WORDS.tryIt}
+                  </Button>
                 )}
-              </Row>
-            ))}
-          </>
-        )}
-        {item.decided.length > 0 && (
-          <>
-            <Heading>{MORNING_WORDS.decided}</Heading>
-            <Row
-              flush
-              keep={`${item.id}:decided`}
-              mark={<Shuffle className={cx(MARK, "text-muted-foreground")} />}
-              title={MORNING_WORDS.decisions(item.decided.length)}
-              end={changed > 0 && <Badge variant="warning">{MORNING_WORDS.changingCount(changed)}</Badge>}
-            >
-              <div className="mx-4 mt-1 rounded-row border border-divider settings-rows">
-                {item.decided.map((each, at) => {
-                  const on = holds(changeWords(each));
-                  return (
-                    <Row key={at} keep={`${item.id}:decided:${at}`} title={<span className="text-foreground">{each.title}</span>} end={on && <Badge variant="warning">{MORNING_WORDS.changing}</Badge>}>
-                      <p>{each.why}</p>
-                      {each.other && (
-                        <Then label={MORNING_WORDS.instead} words={each.other}>
-                          {session && (
-                            <Button size="sm" variant={on ? "ghost" : "soft"} onClick={() => flip(changeWords(each))}>
-                              {on ? MORNING_WORDS.keep : MORNING_WORDS.change}
-                            </Button>
-                          )}
-                        </Then>
-                      )}
-                    </Row>
-                  );
-                })}
+                {session && (
+                  <Button size="sm" variant="outline" onClick={() => openReview(session, undefined, `night:${item.at - item.ms}-${item.at}`)}>
+                    {MORNING_WORDS.review}
+                  </Button>
+                )}
+                {tally && (
+                  <CollapsibleTrigger className="group ms-auto flex cursor-pointer items-center gap-1 rounded-control text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring">
+                    {tally}
+                    <ChevronRightAlt className="size-icon-sm shrink-0 chevron-motion group-aria-expanded:rotate-90" />
+                  </CollapsibleTrigger>
+                )}
               </div>
-            </Row>
-          </>
-        )}
-        {item.done.length > 0 && (
-          <>
-            <Heading count={item.done.length}>{MORNING_WORDS.done}</Heading>
-            {item.done.map((each, at) => (
-              <Row key={at} keep={`${item.id}:done:${at}`} mark={<Check className={cx(MARK, "text-success")} />} title={each.title}>
-                <p>{each.proof}</p>
-                {each.more && <AnswerRefs text={each.more} done><Markdown text={each.more} keep={`${item.id}:done:${at}:more`} /></AnswerRefs>}
-              </Row>
-            ))}
-          </>
-        )}
-      </SettingsCard>
+              <CollapsibleContent>
+                <ul className="flex flex-col gap-3 pt-3 text-label">
+                  {item.done.map((each, at) => (
+                    <Part key={`done:${at}`} mark={<Check className="mt-0.5 size-icon-md shrink-0 text-success" />} title={each.title}>
+                      {each.proof}
+                    </Part>
+                  ))}
+                  {item.decided.map((each, at) => {
+                    const words = changeWords(each);
+                    const changed = typed.includes(words);
+                    return (
+                      <Part key={`decided:${at}`} mark={<Shuffle className="mt-0.5 size-icon-md shrink-0 text-muted-foreground" />} title={each.title}>
+                        {each.why}
+                        {each.other && (
+                          <p>
+                            {MORNING_WORDS.instead} {each.other}{" "}
+                            {session && (
+                              <Button size="inline" variant="link-blue" onClick={() => (changed ? take(words) : put(words))}>
+                                {changed ? MORNING_WORDS.keep : MORNING_WORDS.change}
+                              </Button>
+                            )}
+                          </p>
+                        )}
+                      </Part>
+                    );
+                  })}
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </AssistantMessage>
+      </div>
     </>
   );
 }

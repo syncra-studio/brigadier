@@ -7,11 +7,11 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
+import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Phone, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
 import { DragDots, MinimizeRight } from "../icons/note";
 import { Cursor } from "../icons/settings";
-import { Terminal, Undo } from "../icons/thread";
+import { RecordCircle, Stop, Terminal, Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Captures, Elapsed } from "./capture";
 import { DriverTag, type Driving } from "./driver";
@@ -20,7 +20,7 @@ import { useDeviceDrop } from "./drop";
 import { DeviceLogs } from "./logs";
 import { MenuDevice } from "./permissions";
 import { type BodyButton, DeviceFrame, PLAIN, type Shape } from "./frame";
-import { DeviceMenu, EditMenu, KEYS, type KeyName, MAC, OpenIn, Picker, SHOWN, ViewMenu } from "./menus";
+import { KEYS, type KeyName, MAC, MoreMenu, OpenIn, Picker, SHOWN } from "./menus";
 import { useDensity } from "./picture";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
@@ -84,9 +84,9 @@ const EDIT: Record<"undo" | "redo" | "cut" | "copy" | "selectAll", [string, Mod[
 
 /**
  * A device card: one iOS Simulator or Android emulator, its screen in a device frame (simulator.md "The tab", D65).
- * Its header holds the picker and where it can go; then who holds it, the Edit, Device and View menus with zoom, the
- * phone, and a floating pill: Back (Android), Home, Rotate, Screenshot, Record. A PiP shows the phone with a bar above it
- * on hover; a window has its own header (D67). live.tsx puts the helper's frames on a canvas where `screen` is.
+ * A pill floats over the phone (brigadier.pen bkCTf): the picker, Back (Android), Home, Rotate, logs, point, and More
+ * with Screenshot, Record and the Edit, Device and View menus; who holds it under the phone. A PiP shows the phone with
+ * a bar above it on hover; a window has its own header with the picker (D67). live.tsx puts the helper's frames on a canvas where `screen` is.
  */
 export function DeviceTab({
   devices,
@@ -131,7 +131,7 @@ export function DeviceTab({
   /** The screen's native pixels to a device point, for Pixel accurate. */
   scale?: number;
   flags?: Flags;
-  point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
+  point?: { available: boolean; pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
@@ -146,7 +146,7 @@ export function DeviceTab({
   const onButton = live ? on.bodyButton : undefined;
   const [showLogs, setShowLogs] = useState(false);
   const logsButton = (
-    <Icon tip={showLogs ? T.hideLogs : T.showLogs} pressed={showLogs} onClick={() => setShowLogs(!showLogs)}>
+    <Icon round tip={showLogs ? T.hideLogs : T.showLogs} pressed={showLogs} onClick={() => setShowLogs(!showLogs)}>
       <Terminal />
     </Icon>
   );
@@ -219,6 +219,15 @@ export function DeviceTab({
         <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
+        {flags.recording && (
+          <span data-slot="device-recording" className="flex max-w-full shrink-0 items-center gap-1.5 rounded-capsule border border-border bg-menu py-0.5 ps-2.5 pe-0.5 text-xs text-destructive shadow-overlay">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse" />
+            <Elapsed since={flags.recording} />
+            <TooltipIconButton tooltip={W.stopRecording} shortcut={SHOWN.record} side="top" size="icon-round" variant="destructive" onClick={() => run("record")}>
+              <Stop />
+            </TooltipIconButton>
+          </span>
+        )}
         <DriverTag driving={driving} small onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
         {showLogs && <DeviceLogs logs={logs} pip />}
         <Captures device={device.id} />
@@ -251,93 +260,94 @@ export function DeviceTab({
           {/* Windows and Linux draw their own buttons over the header's end. */}
           {!MAC && <div className="w-34 shrink-0" />}
         </div>
-      ) : (
-        <div data-slot="device-toolbar" className="flex h-9 shrink-0 items-center gap-1 border-b border-divider px-1.5">
-          {driven && <AgentCursor />}
-          <Picker devices={devices} device={device} place={place} on={on} />
-          <div className="flex-1" />
-          {point?.pointing && (
-            <span className={cx("flex min-w-0 items-center gap-2 text-xs text-muted-foreground", point.count > 0 && "shrink-0")}>
-              <span aria-live="polite" className={point.count > 0 ? "whitespace-nowrap" : "truncate"}>{point.count > 0 ? `${point.count} picked` : "Click or drag on the screen"}</span>
-              <Button size="sm" onClick={point.stop}>Done</Button>
-            </span>
-          )}
-          <OpenIn place={place} on={on} />
-          {place === "panel" && (
-            <Icon tip={W.close} onClick={on.close}>
-              <X />
-            </Icon>
-          )}
-        </div>
-      )}
-      <div className={cx("flex h-8 shrink-0 items-center gap-0.5 px-1.5 text-label", grey)}>
-        <EditMenu ios={ios} flags={flags} on={on} run={run} />
-        <DeviceMenu ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} on={on} run={run} />
-        <ViewMenu place={place} on={on} run={run} />
-        <div className="flex-1" />
-        {logsButton}
-        <Icon tip={W.zoomOut} keys={SHOWN.zoomOut} onClick={() => on.zoom?.("out")}>
-          <Minus />
-        </Icon>
-        <button type="button" onClick={() => on.zoom?.("fit")} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === "fit" ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
-          {W.fit}
-        </button>
-        <button type="button" onClick={() => on.zoom?.(1)} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === 1 ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
-          {W.point}
-        </button>
-        <button type="button" onClick={() => on.zoom?.("pixel")} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === "pixel" ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
-          {W.pixel}
-        </button>
-        <Icon tip={W.zoomIn} keys={SHOWN.zoomIn} onClick={() => on.zoom?.("in")}>
-          <Plus />
-        </Icon>
-      </div>
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
-        <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 flex-col items-center gap-3 p-4", width ? "overflow-auto" : "justify-center")}>
-          {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
-          <DeviceFrame
-            shape={shape}
-            ios={ios}
-            turns={turns}
-            live={live}
-            width={width}
-            onButton={onButton}
-            className={width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full")}
-          >
-            {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
-          </DeviceFrame>
-          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
-          <div className={cx("flex shrink-0 items-center gap-0.5 rounded-capsule border border-border bg-menu p-0.5 shadow-overlay", grey)}>
-            {!ios && (
-              <Icon tip={W.back} round onClick={() => on.button?.("back")}>
-                <ArrowLeft />
-              </Icon>
-            )}
-            <Icon tip={W.home} keys={SHOWN.home} round onClick={() => run("home")}>
-              <House />
-            </Icon>
-            <Icon tip={W.rotate} keys={SHOWN.rotate} round onClick={() => run("rotate")}>
-              <ArrowRotateCw />
-            </Icon>
-            <Icon tip={W.screenshot} keys={SHOWN.screenshot} round onClick={() => run("screenshot")}>
-              <Camera />
-            </Icon>
-            <Icon tip={flags.recording ? W.stopRecording : W.record} keys={SHOWN.record} round onClick={() => run("record")}>
-              <svg viewBox="0 0 16 16" aria-hidden>
-                {flags.recording ? <rect x="4" y="4" width="8" height="8" rx="1.5" className="fill-destructive" /> : <circle cx="8" cy="8" r="5" className="fill-destructive" />}
-              </svg>
-            </Icon>
-            {flags.recording && <Elapsed since={flags.recording} />}
-            {point && (
+        <div data-slot="device-screen" className="relative flex min-h-0 min-w-0 flex-1 flex-col items-center gap-3 p-3 pb-3.5">
+          {/* The pen's device pill (brigadier.pen ZPdqd): the picker, the device's buttons, More, and close, floating over the stage. */}
+          <div data-slot="device-toolbar" className="glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5">
+            {place === "panel" && (
               <>
-                <span aria-hidden className="mx-0.5 h-icon-md w-px bg-input" />
-                <TooltipIconButton tooltip={point.pointing ? "Stop pointing" : "Point at things for the chat"} shortcut={SHOWN.point} size="icon-md" pressed={point.pointing} className={cx("rounded-capsule", point.pointing && "bg-fill text-link")} onClick={point.toggle}>
+                {driven && <AgentCursor />}
+                <Picker devices={devices} device={device} place={place} on={on} />
+                <Line />
+              </>
+            )}
+            {logsButton}
+            {point && (
+              <span className={cx("flex shrink-0", !point.available && "pointer-events-none opacity-disabled")}>
+                <Icon round tip={point.pointing ? "Stop pointing" : "Point at things for the chat"} keys={SHOWN.point} pressed={point.pointing} className={cx(point.pointing && "text-link")} onClick={point.toggle}>
                   <Cursor />
-                </TooltipIconButton>
+                </Icon>
+              </span>
+            )}
+            <MoreMenu live={live} ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} place={place} on={on} run={run} className="rounded-capsule" />
+            {place === "panel" && (
+              <>
+                <Line />
+                <Icon round tip={W.close} onClick={on.close}>
+                  <X />
+                </Icon>
               </>
             )}
           </div>
-          <Captures device={device.id} />
+          {point?.pointing && (
+            <span className="glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule ps-3 pe-1 text-xs text-muted-foreground">
+              <span aria-live="polite" className={point.count > 0 ? "whitespace-nowrap" : "truncate"}>{point.count > 0 ? `${point.count} picked` : "Click or drag on the screen"}</span>
+              <Button size="xs" onClick={point.stop}>Done</Button>
+            </span>
+          )}
+          {/* Only the device scrolls when zoomed past the card; the toolbar, dock, captures and agent bar stay put. */}
+          <div className="relative flex min-h-0 w-full flex-1 flex-col">
+            <div className={cx("flex min-h-0 w-full flex-1 flex-col items-center gap-3", width ? "overflow-auto" : "justify-center")}>
+              {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
+              <DeviceFrame
+                shape={shape}
+                ios={ios}
+                turns={turns}
+                live={live}
+                width={width}
+                onButton={onButton}
+                className={width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full")}
+              >
+                {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
+              </DeviceFrame>
+            </div>
+            <Captures device={device.id} className="end-0 bottom-0" />
+          </div>
+          {/* Bottom simulator dock: hardware buttons and capture controls; expands in place while recording. */}
+          <div data-slot="device-dock" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5", grey)}>
+            {!ios && (
+              <Icon round side="top" tip={W.back} onClick={() => on.button?.("back")}>
+                <ArrowLeft />
+              </Icon>
+            )}
+            <Icon round side="top" tip={W.home} keys={SHOWN.home} onClick={() => run("home")}>
+              <House />
+            </Icon>
+            <Icon round side="top" tip={W.rotate} keys={SHOWN.rotate} onClick={() => run("rotate")}>
+              <ArrowRotateCw />
+            </Icon>
+            <Line />
+            <Icon round side="top" tip={W.screenshot} keys={SHOWN.screenshot} onClick={() => run("screenshot")}>
+              <Camera />
+            </Icon>
+            {flags.recording ? (
+              <>
+                <span className="ms-0.5 flex h-control-xs shrink-0 items-center gap-1.5 rounded-capsule bg-destructive-wash px-2 text-xs font-medium text-destructive">
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse" />
+                  <Elapsed since={flags.recording} />
+                </span>
+                <Icon round side="top" tip={W.stopRecording} keys={SHOWN.record} variant="destructive" onClick={() => run("record")}>
+                  <Stop />
+                </Icon>
+              </>
+            ) : (
+              <Icon round side="top" tip={W.record} keys={SHOWN.record} onClick={() => run("record")}>
+                <RecordCircle />
+              </Icon>
+            )}
+          </div>
+          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
           {drop.overlay}
         </div>
         {showLogs && <DeviceLogs logs={logs} />}
@@ -347,13 +357,17 @@ export function DeviceTab({
   );
 }
 
-function Icon({ tip, keys, round, pressed, className, onClick, children }: { tip: string; keys?: string; round?: boolean; pressed?: boolean; className?: string; onClick?: () => void; children: ReactNode }) {
+function Icon({ tip, keys, side, round, pressed, variant, className, onClick, children }: { tip: string; keys?: string; side?: "top" | "bottom" | "left" | "right"; round?: boolean; pressed?: boolean; variant?: "ghost" | "destructive"; className?: string; onClick?: () => void; children: ReactNode }) {
   return (
-    <TooltipIconButton tooltip={tip} shortcut={keys} size="icon-md" pressed={pressed} className={cx(round && "rounded-capsule", pressed && "bg-fill", className)} onClick={onClick}>
+    <TooltipIconButton tooltip={tip} shortcut={keys} side={side} size="icon-md" variant={variant} pressed={pressed} className={cx(round && "rounded-capsule", pressed && "bg-fill", className)} onClick={onClick}>
       {children}
     </TooltipIconButton>
   );
 }
+
+/** The pill's rule between its groups, as the browser's capsule has. */
+// Thin margins so the pill fits the narrowest panel (320) with Android's Back and the chat's Point.
+const Line = () => <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />;
 
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner className={cx(className, "motion-safe:animate-spin")} />;
 

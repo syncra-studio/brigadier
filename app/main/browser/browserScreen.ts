@@ -162,9 +162,9 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 
 /** One phone input, checked again here: pointer, keys, text, scroll, dialog answers and the tab's own navigation. */
 export async function phoneInput(guest: WebContents, op: Record<string, any>, send: Send, mark: (type: "mouseDown" | "keyDown") => void, keys: (key: string, modifiers: string[]) => Electron.KeyboardInputEvent[]): Promise<void> {
-  const zoom = guest.getZoomFactor();
+  // CDP ScreencastFrameMetadata deviceWidth/deviceHeight and Input.dispatchMouseEvent both use DIP coordinates.
   const pointer = (type: string, button: "none" | "left" | "right", buttons: number) =>
-    send("Input.dispatchMouseEvent", { type, x: op.x / zoom, y: op.y / zoom, button, buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+    send("Input.dispatchMouseEvent", { type, x: op.x, y: op.y, button, buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
   const at = finite(op.x) && finite(op.y);
   if ((op.kind === "click" || op.kind === "rightclick") && at) {
     const [button, buttons] = op.kind === "click" ? ["left", 1] as const : ["right", 2] as const;
@@ -181,7 +181,7 @@ export async function phoneInput(guest: WebContents, op: Record<string, any>, se
     mark("keyDown");
     for (const each of events) guest.sendInputEvent(each);
   } else if (op.kind === "scroll" && at && finite(op.dx) && finite(op.dy)) {
-    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x / zoom, y: op.y / zoom, deltaX: op.dx / zoom, deltaY: op.dy / zoom });
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: op.x, y: op.y, deltaX: op.dx, deltaY: op.dy });
   } else if (op.kind === "dialog" && typeof op.accept === "boolean" && typeof op.prompt === "string" && op.prompt.length <= 65_536) {
     await send("Page.handleJavaScriptDialog", { accept: op.accept, promptText: op.prompt });
     setImmediate(() => guest.isDestroyed() || guest.emit("-cancel-dialogs"));

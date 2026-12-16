@@ -23,24 +23,35 @@ const USAGE_MIN_VERSION: &str = "1.5.22";
 const EFFORT_ORDER: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
 
 pub const SEEDS: &[Seed] = &[
-    ("Write code", "gemini-4-neon", Some("high")),
-    ("Research the web", "gemini-4-carbon", Some("medium")),
-    ("Review", "gemini-4-neon", Some("high")),
+    ("code", "gemini-4-neon", None, 30),
+    ("debug", "gemini-4-neon", None, 10),
+    ("web", "gemini-4-carbon", None, 10),
+    ("drive", "gemini-4-hydrogen", None, 30),
+    ("review", "gemini-4-neon", None, 10),
 ];
 
-/// Vendor owning `model`, for cross-company review routing.
+/// Vendor owning `model`, for cross-company review routing (Title Case, matching every adapter;
+/// `None` when unknown so an unidentifiable model is never treated as another company).
 pub fn maker(model: &str) -> Option<&'static str> {
     let m = model.to_ascii_lowercase();
-    if m.starts_with("claude") {
-        Some("anthropic")
+    if m.starts_with("claude") || m.contains("opus") || m.contains("sonnet") || m.contains("haiku")
+    {
+        Some("Anthropic")
     } else if m.starts_with("gpt")
         || m.starts_with("o1")
         || m.starts_with("o3")
         || m.starts_with("o4")
     {
-        Some("openai")
+        Some("OpenAI")
+    } else if m.starts_with("gemini")
+        || m.starts_with("gemma")
+        || m.starts_with("imagen")
+        || m.starts_with("veo")
+        || m.starts_with("nano")
+    {
+        Some("Google")
     } else {
-        Some("google")
+        None
     }
 }
 
@@ -292,9 +303,9 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
             });
             efforts.dedup();
             let is_default = id == current_model || current_model.starts_with(&prefix);
-            let default_effort = if efforts.is_empty() {
+            let default_effort = if efforts.is_empty() || !is_default {
                 None
-            } else if is_default {
+            } else {
                 current_thought
                     .clone()
                     .filter(|t| efforts.contains(t))
@@ -303,21 +314,9 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
                             .iter()
                             .find(|&&a| a == current_model)
                             .and_then(|a| a.strip_prefix(&prefix))
+                            .filter(|s| efforts.iter().any(|e| e == s))
                             .map(String::from)
                     })
-                    .or_else(|| {
-                        efforts
-                            .iter()
-                            .find(|e| *e == "high" || *e == "medium")
-                            .cloned()
-                    })
-                    .or_else(|| efforts.first().cloned())
-            } else {
-                efforts
-                    .iter()
-                    .find(|e| *e == "high" || *e == "medium")
-                    .cloned()
-                    .or_else(|| efforts.first().cloned())
             };
             ModelInfo {
                 name: if name.is_empty() { id.clone() } else { name },

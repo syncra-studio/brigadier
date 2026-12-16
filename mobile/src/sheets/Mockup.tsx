@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
-  buildOptionMessage,
   type Mockup as MockupRecord,
   type MockupOption,
   optionPicture,
@@ -19,7 +18,9 @@ import { Glass } from "../Glass";
 import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { Round, ThreadImage } from "../thread/Image";
+import { sendBuild } from "../thread/rows/moments";
 import { sheet } from "./open";
+import { useSheetHold } from "./Sheet";
 
 function attachmentId(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -30,6 +31,7 @@ function attachmentId(url: string | null | undefined): string | null {
 }
 
 export function Mockup({ target, onBack, onClose }: { target: string; onBack?: () => void; onClose: () => void }) {
+  useSheetHold();
   const owner = sheet.get()?.id ?? thread.get()?.id ?? "";
   const parsed = parseMockupTarget(target);
   const site = useRef<SiteViewHandle>(null);
@@ -84,8 +86,7 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
 
   const build = () => {
     if (!mockup || !option || !owner) return;
-    const { run, sends } = forMac();
-    void sends.sendMessage(run, owner, buildOptionMessage(mockup, option));
+    sendBuild(owner, mockup, option);
     onClose();
   };
 
@@ -139,7 +140,7 @@ export function Mockup({ target, onBack, onClose }: { target: string; onBack?: (
               <Round icon={EyeOff} label="Hide controls" onPress={() => setChrome(false)} />
             </View>
             {mockup && option && mockup.items.length > 1 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.pills}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={st.pills}>
                 {mockup.items.map((item) => {
                   const on = item.key === option.key;
                   return (

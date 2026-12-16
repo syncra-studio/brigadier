@@ -11,8 +11,10 @@ import { ProgressLine } from "../components/progress-line";
 import { Radio, RadioGroup } from "../components/radio";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Copy, Cursor, DotsHorizontal, Folder, Phone, Plug, Plugin, Trash } from "../icons";
-import { Mic } from "../icons/browser";
+import { Copy, DotsHorizontal, Download, Folder, Pin, PinFilled, Trash } from "../icons";
+import { TooltipIconButton } from "../components/icon-button";
+import { togglePin, usePins } from "../sidebar/pin-store";
+import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
 import { errorText } from "../onboarding/api";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
 import type { Scope } from "../../../shared/plugins";
@@ -20,6 +22,7 @@ import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
 import { SettingsPage, SettingsSection } from "./parts";
 import { Information } from "./plugins-details";
+import { modStyle } from "./plugins-nav";
 import { SimulatorsPage } from "./simulators";
 
 export { AddIntegrationDialog } from "./plugins-add-mod";
@@ -33,17 +36,10 @@ export type ModActions = {
   pickFolder: () => Promise<string | null>;
 };
 
-const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
-  voice: { icon: Mic, tone: "bg-group-pink" },
-  "computer-use": { icon: Cursor, tone: "bg-group-blue" },
-  simulators: { icon: Phone, tone: "bg-group-indigo" },
-  connections: { icon: Plug, tone: "bg-group-teal" },
-};
-
 export function ModMark({ mod, large = false }: { mod: Pick<ModItem, "id" | "tier">; large?: boolean }) {
-  const size = large ? "size-11 rounded-nav" : "size-9 rounded-control";
-  const glyph = large ? "size-5.5" : "size-4.5";
-  const style = MOD_STYLE[mod.id] ?? { icon: Plugin, tone: "bg-group-orange" };
+  const size = large ? "size-14 rounded-settings" : "size-9 rounded-control";
+  const glyph = large ? "size-7" : "size-4.5";
+  const style = modStyle(mod.id);
   const Icon = style.icon;
   return (
     <span data-slot="plugin-mark" className={cx("flex shrink-0 items-center justify-center text-chat-title", style.tone, size)}>
@@ -75,9 +71,12 @@ function statusBadge(mod: ModItem): ReactNode {
 function removeCopy(mod: ModItem): string {
   if (mod.id === "voice") return "Removes the Voice extension and its 549 MB speech model from this computer. You can install it again any time.";
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
-  if (mod.id === "simulators") return "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay.";
+  if (mod.id === "simulators")
+    return window.brigadier?.platform === "darwin"
+      ? "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay."
+      : "Stops booted devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
-  return `Removes ${mod.name} and all files inside its extension folder. Sessions already running keep it until they end.`;
+  return `Removes ${mod.name} and all files inside its extension folder. Chats already running keep it until they end.`;
 }
 
 /** Detail page for one integration (`mod:<id>`): status, download progress, native setup sections, scope, remove. */
@@ -109,6 +108,7 @@ export function IntegrationDetailsPage({
       .catch((cause: unknown) => setError(errorText(cause)))
       .finally(() => setBusy(false));
   };
+  const pinPlace = { kind: "settings", route: `plugins/${encodeURIComponent(`mod:${mod.id}`)}`, label: mod.name } as const;
   const info: [string, ReactNode][] = [
     ["Developer", mod.maker || (mod.tier === "first_party" ? "Brigadier" : "External")],
     ["Version", mod.version],
@@ -132,16 +132,30 @@ export function IntegrationDetailsPage({
     <>
       <SettingsPage
         title={mod.name}
-        description={`By ${mod.maker || "Brigadier"} · ${mod.line}`}
+        hero
+        description={
+          <span className="flex flex-col gap-1.5">
+            {`By ${mod.maker || "Brigadier"} · ${mod.line}`}
+            <span className="flex items-center gap-2 font-medium text-foreground">
+              <span className={cx("size-1.5 rounded-full", mod.installed && mod.on ? "bg-success" : "bg-quiet-foreground")} />
+              {!mod.installed ? "Not installed" : mod.on ? "On" : "Off"}
+            </span>
+          </span>
+        }
         mark={<ModMark mod={mod} large />}
         actions={
           !mod.installed ? (
-            <Button size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
-              Install
-            </Button>
+            <span className="flex items-center gap-3">
+              <PinButton place={pinPlace} />
+              <Button size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
+                <Download aria-hidden />
+                {mod.size ? `Install · ${modSizeText(mod.size)}` : "Install"}
+              </Button>
+            </span>
           ) : (
             <span className="flex items-center gap-3">
               {statusBadge(mod)}
+              <PinButton place={pinPlace} />
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button variant="ghost" size="icon-md" aria-label="More" />}>
                   <DotsHorizontal aria-hidden />
@@ -189,10 +203,10 @@ export function IntegrationDetailsPage({
           </div>
         )}
         {mod.installed && mod.id === "computer-use" && <ComputerUsePage embedded on={mod.on} />}
-        {mod.installed && mod.id === "simulators" && <SimulatorsPage embedded />}
+        {mod.id === "simulators" && <SimulatorsPage embedded before={!mod.installed} />}
         {mod.installed && mod.id === "connections" && <ConnectionsPage embedded enabled={mod.on} />}
         {mod.installed && !mod.global && (
-          <SettingsSection title="Projects" description="Where it's on. New sessions pick up changes." setting="Projects">
+          <SettingsSection title="Projects" description="Where it's on. New chats pick up changes." setting="Projects">
             <RadioGroup
               aria-label="Where it's on"
               value={some ? "some" : "all"}
@@ -242,7 +256,7 @@ export function IntegrationDetailsPage({
             )}
           </SettingsSection>
         )}
-        <Information rows={info} />
+        <Information rows={info} title={window.brigadier?.platform === "darwin" ? "On this Mac" : "On this computer"} card />
       </SettingsPage>
       <ConfirmDialog
         open={removing}
@@ -258,5 +272,15 @@ export function IntegrationDetailsPage({
         }}
       />
     </>
+  );
+}
+
+/** The page's own Add to favorites, as its row's menu offers it. */
+function PinButton({ place }: { place: Place }) {
+  const pinned = findPin(usePins(), place);
+  return (
+    <TooltipIconButton tooltip={pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} pressed={!!pinned} onClick={() => togglePin(place)}>
+      {pinned ? <PinFilled aria-hidden /> : <Pin aria-hidden />}
+    </TooltipIconButton>
   );
 }

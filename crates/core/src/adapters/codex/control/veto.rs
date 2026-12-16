@@ -16,13 +16,19 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     if !crate::summary::vetoes(spec, "codex") {
         return;
     }
-    let me = me.display().to_string().replace('\'', r"'\''");
+    let q = |p: &Path| p.display().to_string().replace('\'', r"'\''");
+    let (me, flag) = (q(me), q(&crate::summary::flag(&spec.dir)));
     let (mut groups, mut state) = (vec![], serde_json::Map::new());
-    // `codex`: the shell guard's Codex part, `codex::rules::drive`.
-    for (at, verb) in ["tool", "drive codex"].into_iter().enumerate() {
-        // The shell guard waits while the build output copies in (D56), under 10 minutes.
-        let timeout = if verb == "tool" { 3 } else { 600 };
-        let handler = json!({"async": false, "command": format!("'{me}' hook {verb}"), "onFailure": "block", "timeout": timeout, "type": "command"});
+    // `tool` is skipped under skeleton renewal (no summary turn runs) and guarded by the flag
+    // otherwise; `drive codex` is the shell guard every Codex run needs (`codex::rules::drive`).
+    let mut specs = vec![];
+    if !crate::handoff::skeleton::on() {
+        specs.push((3, format!("test ! -e '{flag}' || '{me}' hook tool")));
+    }
+    // The shell guard waits while the build output copies in (D56), under 10 minutes.
+    specs.push((600, format!("'{me}' hook drive codex")));
+    for (at, (timeout, command)) in specs.into_iter().enumerate() {
+        let handler = json!({"async": false, "command": command, "onFailure": "block", "timeout": timeout, "type": "command"});
         // Codex trusts a hook by its definition's hash: keys sorted, compact (codex-rs `hook_hash`).
         let hashed = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": "*"});
         let hash: String = (Sha256::digest(hashed.to_string()).iter())
@@ -36,4 +42,23 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     }
     open["config"]["hooks"] = json!({"PreToolUse": groups});
     open["config"]["hooks"]["state"] = state.into();
+}
+
+/// A code-mode-only model (gpt-6.2-sol) otherwise gets the blocking question tool only inside
+/// `exec`, and its async one top-level, which asks in text and sleeps (0.177.4). Only a Codex known
+/// to be 0.150 or later gets the flag: an older one may not know this table under `features`.
+pub(super) fn direct(spec: &Spec, open: &mut Value) {
+    let v = crate::cli_version(spec, &super::super::Codex);
+    if crate::adapters::setup::newer("0.150.0", &v) || !crate::adapters::setup::newer(&v, "0") {
+        return;
+    }
+    let mut launch = open["launch"].as_array().cloned().unwrap_or_default();
+    launch.extend(
+        [
+            "-c",
+            "features.code_mode.direct_only_tool_namespaces=[\"message_user\"]",
+        ]
+        .map(Value::from),
+    );
+    open["launch"] = launch.into();
 }

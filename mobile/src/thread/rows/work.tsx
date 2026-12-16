@@ -4,11 +4,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { shutKey, workKey } from "../../../../app/shared/lines";
-import { retryWords } from "../../../../app/shared/rows";
+import { finished, reviewer } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
-import { lists } from "../../mac/mac";
+import { lists, thread } from "../../mac/mac";
 import { color } from "../../theme";
-import { Chevron, Live, s } from "./parts";
+import { Chevron, s } from "./parts";
 
 /** Now, each second while `live`, as the desktop's useSecond. */
 export function useSecond(live: boolean) {
@@ -30,7 +30,28 @@ export function useSecond(live: boolean) {
 export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: Work | undefined; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  const label = workHeaderWords(turn, work, now, 0, 0, turn.heardAt ?? turn.endedAt ?? now);
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id ?? "");
+  // Narrow derived summary (no Workers.tsx import, avoids require cycle and skips re-renders on unrelated list updates).
+  const stats = useSyncExternalStore(lists.subscribe, () => {
+    if (!live || !owner) return "0:0:0";
+    let activeCount = 0;
+    let pausedCount = 0;
+    let lastHeard = 0;
+    for (const row of lists.get().rows) {
+      const w = row.worker;
+      if (!w || w.parent !== owner || reviewer(w)) continue;
+      if (w.kind === "paused") pausedCount++;
+      if (!finished(w)) {
+        activeCount++;
+        const t = w.ended ?? row.updated ?? 0;
+        if (t > lastHeard) lastHeard = t;
+      }
+    }
+    return `${activeCount}:${pausedCount}:${lastHeard}`;
+  });
+  const [activeCount, pausedCount, lastHeard] = stats.split(":").map(Number);
+  const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard ?? 0);
+  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard);
   const words = <Text style={st.label}>{label}</Text>;
   if (open === null) return <View style={st.rule}>{words}</View>;
   return (
@@ -39,12 +60,6 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
       <Chevron open={open} faint />
     </Pressable>
   );
-}
-
-/** Under the thread's newest row while its agent's CLI retries, its first request too: "Rate-limited · retrying · try 2 of 5", as the desktop's line (D487, D209). */
-export function RetryLine({ id }: { id: string }) {
-  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id));
-  return row?.state === "retrying" ? <Live>{retryWords(row.reason)}</Live> : null;
 }
 
 const st = StyleSheet.create({

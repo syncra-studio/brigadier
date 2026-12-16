@@ -1,6 +1,7 @@
 // Each computer's project logos, kept for good on the device so a badge draws its logo on the first frame, before any
 // sign-in [D27 D98]: under Paths.document (iOS never purges it), one folder per computer, the image itself beside a small
-// index.json of project → pick, kind, file and hash. Written as each comes, read in memory after the first.
+// index.json of project → pick, kind, file and hash. Written as each comes, read in memory after the first. A space's
+// picked image is kept beside them, by its own id.
 import { Directory, File, Paths } from "expo-file-system";
 import type { Project } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
@@ -24,6 +25,15 @@ const tried = new Set<string>();
 /** Changes each time a logo is kept or forgotten, for `useSyncExternalStore` and the Live Activity. */
 const changed = store(0);
 export const subscribeLogos = changed.subscribe;
+let notifyQueued = false;
+function bumpChanged() {
+  if (notifyQueued) return;
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    changed.set(changed.get() + 1);
+  });
+}
 
 function indexOf(pk: string): Index {
   let index = indexes.get(pk);
@@ -96,21 +106,21 @@ function save(pk: string, id: string, logo: Logo | null, data?: string) {
       new File(dirOf(pk), was.file).delete();
     } catch {}
   }
-  changed.set(changed.get() + 1);
+  bumpChanged();
 }
 
 /**
  * Asks computer `pk` for a project's logo, as the desktop's `/project-icon/` gives it, and keeps it at once. Without
  * `fresh`, only when none is kept for its pick; a refusal, or none where one is kept, leaves the kept one.
  */
-export function ensureProjectLogo(pk: string, project: Pick<Project, "id" | "icon">, fresh = false): Promise<void> {
+export function ensureProjectLogo(pk: string, project: Pick<Project, "id" | "icon">, fresh = false, of: "projects" | "space" = "projects"): Promise<void> {
   const pick = pickOf(project);
   if (pick === null || !computers.get()[pk]?.ready || (!fresh && getProjectLogo(pk, project))) return Promise.resolve();
   const key = `${pk}\n${project.id}\n${pick}`;
   if (!fresh && tried.has(key) && !asking.has(key)) return Promise.resolve();
   tried.add(key);
   if (!asking.has(key)) {
-    asking.set(key, forMac(pk).run(["projects", "icon", project.id]).then((reply) => {
+    asking.set(key, forMac(pk).run([of, "icon", project.id]).then((reply) => {
       const icon = reply.ok ? (reply.icon as { kind: string; data: string } | null) : undefined;
       const kept = getProjectLogo(pk, project);
       if (icon === undefined || (!icon && kept)) return;
@@ -142,9 +152,12 @@ export const keepLogos = () => computers.subscribe(() => {
     for (const project of list.projects) {
       const key = `${pk}\n${project.id}`;
       const pick = pickOf(project);
-      if (fresh || picks.get(key) !== pick) void ensureProjectLogo(pk, project, true);
+      const changedPick = picks.has(key) && picks.get(key) !== pick;
+      if (changedPick || (fresh && !getProjectLogo(pk, project))) void ensureProjectLogo(pk, project, changedPick);
       picks.set(key, pick);
     }
+    // Only an image needs asking for; a new one has a new name, so none is kept under it yet.
+    for (const space of [...(list.spaces ?? []), ...(list.inbox ? [list.inbox] : [])]) if (space.icon?.startsWith("image:")) void ensureProjectLogo(pk, { id: space.id, icon: space.icon }, false, "space");
   }
 });
 
@@ -158,5 +171,5 @@ onForget.add((pk) => {
   } catch (e) {
     console.warn("logos forget:", e);
   }
-  changed.set(changed.get() + 1);
+  bumpChanged();
 });

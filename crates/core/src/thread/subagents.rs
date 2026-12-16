@@ -53,12 +53,6 @@ impl Thread {
         }
     }
 
-    pub(super) fn helpers(&self, turn: &str) -> usize {
-        (self.children.values())
-            .filter(|&&c| self.items[c]["turnId"] == turn)
-            .count()
-    }
-
     /// A worker ended, by its result or an End: a block held meanwhile counts its time up to now,
     /// and no longer waits on the user for it [D551].
     pub(super) fn worker_ended(&mut self, ts: u64) {
@@ -282,11 +276,6 @@ impl Thread {
             }
         }
         self.open = Some(o);
-    }
-
-    fn push_work(&mut self, mut work: Value, ms: u64) {
-        work["ms"] = ms.into();
-        self.work.push(work);
     }
 
     /// A step the subagent at row `at` began; a repeated start only fills in its input.

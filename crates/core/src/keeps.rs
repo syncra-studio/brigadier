@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// The most a line, and the whole list, may hold, in estimated tokens; and its lines.
 pub const LINE: usize = 100;
-pub const ALL: usize = 650;
+pub const ALL: usize = 2_000;
 pub const LINES: usize = 20;
 
 /// One kept line: its immutable id, its words, and when they were written (ms; 0 unknown).
@@ -68,8 +68,14 @@ pub fn refused(list: &[Line], replacing: Option<&str>, text: &str) -> Option<Str
         ));
     }
     let others = list.iter().filter(|l| Some(l.id.as_str()) != replacing);
-    let (count, sum) = others.fold((1, n), |(c, s), l| (c + 1, s + tokens(&l.text)));
-    (count > LINES || sum > ALL).then(|| {
-        format!("the kept list is full ({LINES} lines, {ALL} estimated tokens in all): drop or shorten a line first")
+    let (count, sum) = others.fold((0, 0), |(c, s), l| (c + 1, s + tokens(&l.text)));
+    let usage = format!("{count}/{LINES} lines, {sum}/{ALL} estimated tokens in use");
+    if count + 1 > LINES {
+        return Some(format!(
+            "the kept list is at its line limit ({usage}): drop a line first"
+        ));
+    }
+    (sum + n > ALL).then(|| {
+        format!("the kept list would pass its token limit ({usage}; this line adds {n}): drop or shorten a line first")
     })
 }

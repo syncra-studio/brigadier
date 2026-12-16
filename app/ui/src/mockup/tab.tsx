@@ -1,10 +1,9 @@
 // Clean Preview tab for lightweight visual mockups (HTML or static images).
 // One quiet header bar (title, All | A | B | C, Annotate, Build), full-bleed live preview
 // respecting the mockup's own viewport, and numbered pin annotations sent straight to chat.
-import { useEffect, useState } from "react";
+import { type SyntheticEvent, useEffect, useId, useState } from "react";
 
 import {
-  buildOptionMessage,
   type Mockup,
   type MockupOption,
   mockupTarget,
@@ -16,18 +15,27 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "../components/menu";
 import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
+import { MAC } from "../device/menus";
 import { Grid } from "../icons/tab";
+import { useDaemon } from "../daemon";
 import { intoQuestion } from "../components/composer/question-kept";
 import { daemonRun } from "../session/composer";
-import { answerWith, openQuestion } from "../session/decisions";
+import { openQuestion } from "../session/decisions";
 import { base64 } from "../session/files";
 import { sendMessage } from "../session/sent";
 import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
-import { clearMockupPins, formatNotesMessage, type MockupPin, updateMockupPins, useMockupPins } from "./notes";
+import { pressOf } from "../shortcuts";
+import { clearMockupPins, formatNotesMessage, type MockupPin, notePicture, updateMockupPins, useMockupPins } from "./notes";
 import { PinLayer } from "./pins";
+import { sendBuild } from "./card";
 import { useMockupById, useSessionMockups } from "./store";
+
+/** The size each viewport's saved picture is taken at; a live page is laid out at it too, so a pin stays on its element. */
+const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 393, height: 852 } };
+
+const FRAME = "rounded-surface border border-border bg-background shadow-mockup-control";
 
 function listed(letters: readonly string[]): string {
   if (letters.length <= 1) return letters[0] ?? "";
@@ -40,7 +48,7 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
     const pin = pins[i]!;
     if (!pin.crop) continue;
     const aid = crypto.randomUUID();
-    const name = `Note ${i + 1} (${pin.variant}).png`;
+    const name = notePicture(i + 1, pin.variant);
     try {
       const b64 = base64(await pin.crop.arrayBuffer());
       const reply = await daemonRun(["attach", owner, "add", aid, name, "--data", b64]);
@@ -61,25 +69,71 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
   selectTab(owner, CHAT);
 }
 
+/**
+ * Whether a local preview's server still answers, asked before its page mounts so a dead one never shows Chromium's
+ * error page. `stopped` stays on through a retry, `checking` is that retry's or the first ask's. The session that made
+ * the mockup holds its record, not a fork showing it.
+ */
+function useLivePreview(mockup: Mockup | null, option: MockupOption | null, active: boolean) {
+  const { daemon } = useDaemon();
+  const [session, id] = [mockup?.session, mockup?.id];
+  const letter = option?.kind === "url" ? option.key : null;
+  const key = letter && `${id}:${letter}:${option?.url}`;
+  const [probe, setProbe] = useState<{ key: string; state: "checking" | "live" | "snapshot" } | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  // Coming back to an option asks again.
+  useEffect(() => () => setProbe(null), [key]);
+  useEffect(() => {
+    if (!active || !key || !letter || !session || !id || !daemon) return;
+    let current = true;
+    void daemonRun(["mockup", session, "alive", id, letter]).then((reply) => {
+      // A lost connection says nothing about the server: reconnecting asks again.
+      if (!current || reply.error === "disconnected") return;
+      setProbe({ key, state: reply.ok && reply.alive ? "live" : "snapshot" });
+    });
+    return () => void (current = false);
+  }, [active, session, id, letter, key, retryTick, daemon]);
+  const asked = probe?.key === key ? probe : null;
+  const state = key ? (asked?.state ?? "checking") : "live";
+  return {
+    state,
+    stopped: Boolean(key && asked) && state !== "live",
+    retry: () => {
+      if (key) setProbe({ key, state: "checking" });
+      setRetryTick((tick) => tick + 1);
+    },
+  };
+}
+
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const parsed = parseMockupTarget(tab.target);
   const all = useSessionMockups(owner);
   const mockup = useMockupById(owner, parsed.id);
   const pins = useMockupPins(mockup?.id ?? "");
+  const frame = useId();
 
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
+  // Each saved picture's own shape, once loaded, by its address.
+  const [ratios, setRatios] = useState<Readonly<Record<string, number>>>({});
+
+  const singleOnly = mockup?.items.length === 1;
+  const effective = (singleOnly ? mockup?.items[0]?.key : parsed.key) ?? "compare";
+  const activeOption = effective === "compare" ? null : (mockup?.items.find((o) => o.key === effective) ?? mockup?.items[0] ?? null);
+  const preview = useLivePreview(mockup, activeOption, active);
 
   useEffect(() => {
     if (!active) setAnnotating(false);
   }, [active]);
 
-  // Escape leaves Annotate mode; ⌘↩ sends waiting notes from anywhere in the active tab.
+  // Escape leaves Annotate mode, after closing the open note; ⌘↩ sends waiting notes from anywhere in the active tab.
   useEffect(() => {
     if (!active || !mockup) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && annotating && !document.querySelector("[data-slot=mockup-note]")) {
-        setAnnotating(false);
+      if (event.key === "Escape" && !event.defaultPrevented && annotating) {
+        const note = document.querySelector("[data-slot=mockup-note]");
+        if (note) note.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        else setAnnotating(false);
       }
       if (
         event.key === "Enter" &&
@@ -109,19 +163,20 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     );
   }
 
-  const singleOnly = mockup.items.length === 1;
-  const effective = singleOnly ? mockup.items[0]!.key : (parsed.key ?? "compare");
-  const activeOption = effective === "compare" ? null : (mockup.items.find((o) => o.key === effective) ?? mockup.items[0] ?? null);
   const isMobile = mockup.viewport === "mobile";
+  const page = SIZES[isMobile ? "mobile" : "desktop"];
+  const ratioOf = (picture?: string | null) => (picture && ratios[picture]) || page.width / page.height;
+  const measure = (picture: string) => (event: SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (naturalWidth && naturalHeight) setRatios((now) => ({ ...now, [picture]: naturalWidth / naturalHeight }));
+  };
 
   const goTo = (id: string, key?: string) => {
     openTab(owner, "mockup", mockupTarget(id, key));
   };
 
-  // A question waiting with answers given takes it as its open question's answer, so they aren't lost.
   const build = (option: MockupOption) => {
-    const text = buildOptionMessage(mockup, option);
-    if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] })) void sendMessage(daemonRun, owner, text);
+    sendBuild(owner, mockup, option);
     selectTab(owner, CHAT);
   };
 
@@ -133,6 +188,15 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     setAnnotating(false);
     void sendNotesToChat(owner, mockup, pins).finally(() => setSending(false));
   };
+
+  const activePicture = activeOption && optionPicture(activeOption);
+  const snapshot = preview.state !== "live" && Boolean(activePicture);
+  const live = preview.state === "live" && activeOption?.kind !== "image";
+  const retryLive = (
+    <Button size="xs" variant="outline" disabled={preview.state === "checking"} onClick={preview.retry}>
+      {preview.state === "checking" ? "Checking…" : "Retry live"}
+    </Button>
+  );
 
   const letters = [...new Set(pins.map((pin) => pin.variant))];
 
@@ -191,13 +255,23 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         <span className="flex-1" />
 
         {activeOption?.warnings && activeOption.warnings.length > 0 && (
-          <span
-            className="flex shrink-0 items-center gap-1 text-xs text-warning-foreground"
-            title={activeOption.warnings.join("\n")}
-          >
-            <Warning className="size-icon-xs" />
-            {activeOption.warnings.length}
-          </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={activeOption.warnings.length === 1 ? "1 warning" : `${activeOption.warnings.length} warnings`}
+              render={<Button variant="ghost" size="xs" className="shrink-0" />}
+            >
+              <Warning className="size-icon-xs text-warning" />
+              {activeOption.warnings.length}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-96 max-w-available">
+              <DropdownMenuLabel variant="heading">Warnings from this preview</DropdownMenuLabel>
+              <ul className="flex flex-col gap-2 px-2 pb-1.5 text-xs text-foreground select-text">
+                {activeOption.warnings.map((warning, index) => (
+                  <li key={index} className="whitespace-pre-wrap wrap-anywhere">{warning}</li>
+                ))}
+              </ul>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
 
         <Button
@@ -219,6 +293,13 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
         )}
       </header>
 
+      {preview.stopped && activePicture && (
+        <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-border bg-popover px-4 py-1.5 text-xs text-muted-foreground">
+          Preview server stopped · Saved snapshot
+          {retryLive}
+        </div>
+      )}
+
       {!activeOption ? (
         <div className="@container min-h-0 flex-1 overflow-y-auto p-6 pb-20">
           <div
@@ -236,20 +317,21 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                 >
                   <div
                     className={cx(
-                      "relative block w-full overflow-hidden rounded-control border border-border",
-                      isMobile ? "aspect-9/16 max-h-96 bg-fill-subtle" : "aspect-16/10 bg-mockup-shot",
+                      "relative block w-full rounded-control border border-border",
+                      isMobile ? "device-pips aspect-9/16 max-h-96 bg-fill-subtle" : "aspect-16/10 bg-mockup-shot",
                     )}
                   >
                     <button
                       type="button"
                       onClick={() => !annotating && goTo(mockup.id, option.key)}
-                      className="block size-full cursor-pointer focus-visible:focus-ring"
+                      className="block size-full cursor-pointer overflow-hidden rounded-control focus-visible:focus-ring"
                     >
                       {picture ? (
                         <img
                           src={picture}
                           alt={`${option.key} · ${option.name}`}
                           draggable={false}
+                          onLoad={measure(picture)}
                           className={cx("size-full select-none", isMobile ? "object-contain" : "object-cover object-top")}
                         />
                       ) : (
@@ -263,13 +345,19 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
                       <span>{option.key}</span>
                       {option.recommended && <span className="text-muted-foreground">· Recommended</span>}
                     </span>
-                    <PinLayer
-                      variant={option.key}
-                      picture={picture}
-                      pins={pins}
-                      annotating={annotating}
-                      onPins={onPins}
-                    />
+                    {/* On the phone picture's own box, not the space beside it. */}
+                    <div
+                      data-ratio={ratioOf(picture)}
+                      className={isMobile ? "pointer-events-none device-point-plane absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" : "contents"}
+                    >
+                      <PinLayer
+                        variant={option.key}
+                        picture={picture}
+                        pins={pins}
+                        annotating={annotating}
+                        onPins={onPins}
+                      />
+                    </div>
                   </div>
                   <div className="flex min-w-0 flex-col gap-1">
                     <h3 className="truncate text-sm font-medium text-foreground">{option.name}</h3>
@@ -289,41 +377,75 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
             })}
           </div>
         </div>
+      ) : preview.stopped && !activePicture ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
+          <EmptyState
+            variant="centered"
+            icon={ImageSquare}
+            title="Preview server stopped"
+            detail="Start the preview server again to view this live option."
+          />
+          {retryLive}
+        </div>
       ) : (
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 pb-20">
           <div
             className={cx(
-              "relative flex min-h-0 overflow-hidden rounded-surface border border-border bg-background shadow-mockup-control",
+              "relative flex min-h-0",
               activeOption.kind !== "image"
                 ? isMobile
                   ? "h-full w-full max-w-100"
                   : "size-full"
                 : "max-h-full max-w-full",
+              snapshot || live ? "device-pips items-center justify-center" : cx("overflow-hidden", FRAME),
             )}
           >
-            {activeOption.kind !== "image" ? (
-              <iframe
-                key={activeOption.url}
-                src={activeOption.url}
-                title={`${activeOption.key} · ${activeOption.name}`}
-                sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
-                className="size-full border-0 bg-background"
+            {/* A live page's box and its snapshot's are the picture's own, so its pins and crops stay on it and the frame hugs it; a note may reach past it. */}
+            <div data-ratio={ratioOf(snapshot ? activePicture : null)} className={snapshot || live ? cx("device-point-plane relative box-content shrink-0", FRAME) : "contents"}>
+              {preview.state !== "live" ? (
+                activePicture ? (
+                  <img
+                    src={activePicture}
+                    alt={`${activeOption.key} · ${activeOption.name}`}
+                    draggable={false}
+                    onLoad={measure(activePicture)}
+                    className="size-full rounded-surface object-contain select-none"
+                  />
+                ) : (
+                  <span role="status" className="m-auto text-xs text-muted-foreground">
+                    Loading preview…
+                  </span>
+                )
+              ) : live ? (
+                <div className="absolute inset-0 overflow-hidden rounded-surface">
+                  <iframe
+                    key={activeOption.url}
+                    name={frame + activeOption.url}
+                    src={activeOption.url}
+                    title={`${activeOption.key} · ${activeOption.name}`}
+                    sandbox={activeOption.kind === "url" ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
+                    data-width={page.width}
+                    data-height={page.height}
+                    className="mockup-page absolute top-0 left-0 border-0 bg-background"
+                  />
+                </div>
+              ) : (
+                <img
+                  src={activeOption.url}
+                  alt={`${activeOption.key} · ${activeOption.name}`}
+                  draggable={false}
+                  className="max-h-full max-w-full object-contain select-none"
+                />
+              )}
+              <PinLayer
+                variant={activeOption.key}
+                picture={activePicture}
+                live={live && active ? { name: frame + activeOption.url, width: page.width } : null}
+                pins={pins}
+                annotating={annotating}
+                onPins={onPins}
               />
-            ) : (
-              <img
-                src={activeOption.url}
-                alt={`${activeOption.key} · ${activeOption.name}`}
-                draggable={false}
-                className="max-h-full max-w-full object-contain select-none"
-              />
-            )}
-            <PinLayer
-              variant={activeOption.key}
-              picture={optionPicture(activeOption)}
-              pins={pins}
-              annotating={annotating}
-              onPins={onPins}
-            />
+            </div>
           </div>
         </div>
       )}
@@ -339,7 +461,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
             </span>
             <Button size="xs" disabled={sending} onClick={sendAll}>
               {sending ? "Sending…" : "Send notes"}
-              {!sending && <Kbd variant="chip">⌘↩</Kbd>}
+              {!sending && <Kbd variant="chip">{MAC ? "⌘↩" : pressOf("CmdOrCtrl+Enter")}</Kbd>}
             </Button>
             <TooltipIconButton
               tooltip="Discard notes"

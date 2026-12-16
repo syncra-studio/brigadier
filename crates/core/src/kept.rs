@@ -8,7 +8,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const CHECKPOINT_EVERY: u64 = 16 << 20;
+const CHECKPOINT_EVERY: u64 = 2 << 20;
+const IDLE_CHECKPOINT: u64 = 256 << 10;
 
 /// A session's last clean fold, its log's inode, and how far its checkpoint had got. The fold is
 /// the index's own where it made it, so a daemon holds each session's once [O111].
@@ -66,7 +67,14 @@ pub fn fold(dir: &Path, use_checkpoint: bool) -> io::Result<Folded> {
     let f = fold_from(dir, f, |_| {})?;
     // Only a fold that ended clean has its state and offset at the same frame.
     if f.norm.clean() {
-        if f.pos - saved >= CHECKPOINT_EVERY {
+        let gap = if f.fold.turn.is_none() && dir.join("archived").exists() {
+            1
+        } else if f.fold.turn.is_none() {
+            IDLE_CHECKPOINT
+        } else {
+            CHECKPOINT_EVERY
+        };
+        if f.pos - saved >= gap {
             let _ = write_atomic(&ckpt, &serde_json::to_vec(&f)?);
             saved = f.pos;
         }

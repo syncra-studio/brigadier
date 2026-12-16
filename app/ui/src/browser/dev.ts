@@ -52,9 +52,9 @@ export type PickedElement = {
   styles: Record<string, string>;
 };
 
-export type DevDock = "right" | "bottom";
+type DevDock = "right" | "bottom";
 
-export type TabDev = {
+type TabDev = {
   devtools: boolean;
   dock: DevDock;
   /** DevTools' share of the tab's area along its dock. */
@@ -64,9 +64,11 @@ export type TabDev = {
   /** Main's picker is on: until then, as the agent lets go, the layer neither covers the page nor asks it anything. */
   pickReady: boolean;
   device: DeviceSize | null;
+  /** Fit scale currently applied to the emulated device viewport (1 when not scaled). */
+  deviceScale: number;
 };
 
-const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, pickReady: false, device: null };
+const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, pickReady: false, device: null, deviceScale: 1 };
 
 const tabs = store<Record<string, TabDev>>({});
 
@@ -75,6 +77,13 @@ export const useBrowserDev = (id: string): TabDev => tabs.use()[id] ?? NONE;
 
 export function changeDev(id: string, change: Partial<TabDev>): void {
   tabs.set({ ...tabs.get(), [id]: { ...devOf(id), ...change } });
+}
+
+export function forgetDev(id: string): void {
+  const all = tabs.get();
+  if (!(id in all)) return;
+  const { [id]: _gone, ...rest } = all;
+  tabs.set(rest);
 }
 
 const devtools = <T>(op: string, id: string, args: Record<string, unknown> = {}) =>

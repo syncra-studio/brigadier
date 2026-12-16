@@ -16,11 +16,47 @@ import { cx } from "../components/cx";
 import { ROW } from "../components/thread/activity-row";
 import { ArrowUpRight, Check, ImageSquare } from "../icons";
 import { Grid } from "../icons/tab";
+import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
-import { answerWith } from "../session/decisions";
+import { answerWith, openQuestion } from "../session/decisions";
 import { sendMessage } from "../session/sent";
 import { openTab } from "../shell/tab-store";
 import { rememberMockup } from "./store";
+
+/** An option's picture with its key, opening it: the card's and the Mockups tab's. */
+export function OptionPicture({ mockup, option, onOpen }: { mockup: Mockup; option: MockupOption; onOpen: () => void }) {
+  const picture = optionPicture(option);
+  const mobile = mockup.viewport === "mobile";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open option ${option.key}: ${option.name}`}
+      className={cx(
+        "group relative block w-full cursor-pointer overflow-hidden rounded-control border border-border bg-fill-subtle focus-visible:focus-ring",
+        mobile ? "aspect-9/16 max-h-72" : "aspect-16/10",
+      )}
+    >
+      {picture ? (
+        <img
+          src={picture}
+          alt={`${option.key} · ${option.name}`}
+          draggable={false}
+          className={cx("size-full select-none", mobile ? "object-contain bg-fill-subtle" : "object-cover object-top bg-mockup-shot")}
+        />
+      ) : (
+        <span className="flex size-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground">
+          <ImageSquare className="size-icon-md" />
+          <span>Open live preview</span>
+        </span>
+      )}
+      <span className="absolute start-2 top-2 flex items-center gap-1 rounded-capsule bg-popover px-1.5 py-0.5 text-2xs font-medium text-foreground shadow-mockup-control">
+        <span>{option.key}</span>
+        {option.recommended && <span className="text-muted-foreground">· Recommended</span>}
+      </span>
+    </button>
+  );
+}
 
 function OptionThumb({
   mockup,
@@ -37,37 +73,9 @@ function OptionThumb({
   onOpen: () => void;
   onBuild: () => void;
 }) {
-  const picture = optionPicture(option);
-  const mobile = mockup.viewport === "mobile";
   return (
     <div className={cx("flex min-w-0 flex-col gap-2 rounded-surface border border-border bg-background p-2", single && "max-w-120")}>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Open option ${option.key}: ${option.name}`}
-        className={cx(
-          "group relative block w-full cursor-pointer overflow-hidden rounded-control border border-border bg-fill-subtle focus-visible:focus-ring",
-          mobile ? "aspect-9/16 max-h-72" : "aspect-16/10",
-        )}
-      >
-        {picture ? (
-          <img
-            src={picture}
-            alt={`${option.key} · ${option.name}`}
-            draggable={false}
-            className={cx("size-full select-none", mobile ? "object-contain bg-fill-subtle" : "object-cover object-top bg-mockup-shot")}
-          />
-        ) : (
-          <span className="flex size-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground">
-            <ImageSquare className="size-icon-md" />
-            <span>Open live preview</span>
-          </span>
-        )}
-        <span className="absolute start-2 top-2 flex items-center gap-1 rounded-capsule bg-popover px-1.5 py-0.5 text-2xs font-medium text-foreground shadow-mockup-control">
-          <span>{option.key}</span>
-          {option.recommended && <span className="text-muted-foreground">· Recommended</span>}
-        </span>
-      </button>
+      <OptionPicture mockup={mockup} option={option} onOpen={onOpen} />
       <div className="flex min-w-0 flex-col gap-0.5 px-0.5">
         <span className="truncate text-sm font-medium text-foreground">{option.name}</span>
         {option.why && <span className="line-clamp-2 text-xs text-muted-foreground">{option.why}</span>}
@@ -85,6 +93,18 @@ function OptionThumb({
       </div>
     </div>
   );
+}
+
+/** Build's message: the answer to a question waiting on its card, keeping any given there; else, or the card closed meanwhile, a plain send. */
+export function sendBuild(owner: string, mockup: Mockup, option: MockupOption) {
+  const text = buildOptionMessage(mockup, option);
+  const fallback = () => void sendMessage(daemonRun, owner, text);
+  const refused = (error: string) => {
+    const card = openQuestion(owner);
+    if (card) card.show();
+    else showToast(error, { tone: "error" });
+  };
+  if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] }, refused, { any: true, onStale: fallback })) fallback();
 }
 
 /** Inline mockup card rendered directly in the thread (or a quiet text line for legacy logs). */
@@ -123,9 +143,7 @@ export function MockupCard({
   };
   const build = (option: MockupOption) => {
     if (!owner || !canBuild) return;
-    // A question waiting with answers given takes it as its open question's answer, so they aren't lost.
-    const text = buildOptionMessage(mockup, option);
-    if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] })) void sendMessage(daemonRun, owner, text);
+    sendBuild(owner, mockup, option);
   };
 
   const gridCols = single

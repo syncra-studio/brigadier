@@ -35,7 +35,8 @@
 //!
 //! The app starts one at every launch: it leaves at once if this build or a newer one runs, and
 //! replaces an older one (`replace_older`). A packaged app starts it with `--install` (`install`), as
-//! a launchd job of its own, so quitting the app leaves it and every session running [D60, D606].
+//! a launchd job of its own, so an update's restart leaves it and every session running [D60, D606];
+//! a real Quit stops it last (`brigadier quit`).
 //! While it runs it keeps the Mac awake as `brigadier awake` says: off, while a session works, or
 //! always (`awake`) [D30, D36], and with the lid closed too when set (`lid`) [D333].
 //!
@@ -99,9 +100,13 @@ struct State {
     indexing: bool,
     rows: BTreeMap<String, Value>,
     projects: BTreeMap<String, Value>,
+    /// The spaces and folders as last sent, and what marks the rows and projects.
+    spaces: brigadier_core::spaces::Saved,
     lid: Value,
     /// When the accounts as kept last changed (`usage::stamp`).
     usage: u64,
+    /// When `routing.json` last changed (`routing::stamp`).
+    routing: u64,
     subs: HashMap<u64, Sub>,
 }
 
@@ -365,11 +370,14 @@ fn main() -> io::Result<()> {
         brigadier::control::hush(&data, &index.rows);
         brigadier::control::unchecked(&data, &index.rows);
         brigadier::workers::pass(&data, &index.rows, &index.looked);
+        brigadier::routing::pass(&data, &index.rows);
         brigadier::usage::pass(&data, &index.rows);
         brigadier::usage::keep(&data, &index.rows);
         brigadier::peers::pass(&data, &index.rows);
         brigadier::signin::pass(&data);
         brigadier::overnight::pass(&data, &index.rows);
+        brigadier::schedules::pass(&data);
+        brigadier::schedules::tidy(&data, &index.rows);
         // A failed pass keeps its folded rows.
         let on = awake::wanted(&data, &index.rows);
         // The phone's Keep this Mac awake holds too, apart from the setting (remote design §4.6).

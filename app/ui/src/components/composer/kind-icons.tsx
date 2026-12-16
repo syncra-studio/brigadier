@@ -19,7 +19,7 @@ const GLYPHS: [RegExp, typeof File, string][] = [
  * A file's icon in a menu: its kind's glyph in its colour, or for code and config a grey badge with its
  * extension ("TS", "JSON"); a file with no extension, a plain page.
  */
-export function FileBadge({ name, className }: { name: string; className?: string }) {
+function FileBadge({ name, className }: { name: string; className?: string }) {
   const extension = extensionOf(name);
   const glyph = GLYPHS.find(([pattern]) => pattern.test(extension));
   if (glyph) {

@@ -10,8 +10,10 @@ use std::path::Path;
 /// when read.
 pub const HISTORY: &str = "background";
 
-/// What each session's jobs were at the last look, by its folder.
-static NOTED: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Vec<Job>>> =
+/// Each session's jobs at the last look, by its folder: `(pid, start_us)`, the name noted for it
+/// and whether that was its CLI's own.
+type Noted = Vec<(i32, u64, String, bool)>;
+static NOTED: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Noted>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Evicts a deleted session from the background job history cache.
@@ -19,32 +21,53 @@ pub fn evict(dir: &Path) {
     NOTED.lock().unwrap_or_else(|e| e.into_inner()).remove(dir);
 }
 
-/// Keeps what changed since the last look at a session's jobs: those new started, those gone ended.
+/// Keeps what changed since the last look at a session's jobs: those new started, those gone
+/// ended, and a better name: one for a job that had none, or its CLI's words once they come. Its
+/// label otherwise follows whatever its tree runs now (a watcher's `sleep 15`, then `git rev-parse
+/// HEAD`, then nothing): none of that is news.
 /// Says whether anything has run in its background, so its card keeps the history's button.
 pub(super) fn note_jobs(dir: &Path, now: &[Job]) -> bool {
     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
     let was = noted.entry(dir.to_path_buf()).or_default();
-    if was.as_slice() != now {
-        let at = log::now_ms();
-        let lines: Vec<String> = (now.iter().filter(|j| !was.contains(j)))
-            .map(|j| {
+    let at = log::now_ms();
+    let mut lines = String::new();
+    let mut next: Noted = Vec::with_capacity(now.len());
+    for j in now {
+        // As its row's name (`jobName` in app/shared/rows.ts).
+        let label = if j.copy.is_none() {
+            j.label.as_str()
+        } else {
+            "Brigadier test copy"
+        };
+        let seen = was.iter().find(|w| (w.0, w.1) == (j.pid, j.start_us));
+        let line = match seen {
+            None => {
                 let started = procs::wall_us(j.start_us) / 1000;
-                // As its row's name (`jobName` in app/shared/rows.ts).
-                let label = if j.copy.is_none() { j.label.as_str() } else { "Brigadier test copy" };
-                serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": label, "started": started})
-            })
-            .chain(
-                (was.iter().filter(|j| {
-                    now.iter()
-                        .all(|n| (n.pid, n.start_us) != (j.pid, j.start_us))
-                }))
-                .map(|j| serde_json::json!({"pid": j.pid, "start_us": j.start_us, "end": at})),
-            )
-            .map(|line| format!("{line}\n"))
-            .collect();
-        note(dir, &lines.concat());
-        *was = now.to_vec();
+                Some(
+                    serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": label, "started": started}),
+                )
+            }
+            Some(w)
+                if !label.is_empty() && (w.2.is_empty() || (j.named && !w.3 && w.2 != label)) =>
+            {
+                Some(serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": label}))
+            }
+            _ => None,
+        };
+        lines.extend(line.map(|l| format!("{l}\n")));
+        let kept = seen.filter(|w| !w.2.is_empty() && (w.3 || !j.named));
+        let (name, named) = kept.map_or((label, j.named), |w| (w.2.as_str(), w.3));
+        next.push((j.pid, j.start_us, name.into(), named));
     }
+    for w in was
+        .iter()
+        .filter(|w| !next.iter().any(|n| (n.0, n.1) == (w.0, w.1)))
+    {
+        let line = serde_json::json!({"pid": w.0, "start_us": w.1, "end": at});
+        lines += &format!("{line}\n");
+    }
+    note(dir, &lines);
+    *was = next;
     !now.is_empty() || dir.join(HISTORY).exists()
 }
 
@@ -82,8 +105,11 @@ pub fn history(dir: &Path, left: &[Job]) -> Vec<serde_json::Value> {
             .position(|r| r["pid"] == v["pid"] && r["start_us"] == v["start_us"]);
         match (at, v.get("label")) {
             (None, Some(_)) => runs.push(v),
-            // Its CLI's words for it can come after the process: the latest names it.
-            (Some(i), Some(label)) => runs[i]["label"] = label.clone(),
+            // Its CLI's words for it can come after the process: the latest named one names it.
+            (Some(i), Some(label)) if label.as_str().is_some_and(|l| !l.is_empty()) => {
+                runs[i]["label"] = label.clone()
+            }
+            (Some(_), Some(_)) => {}
             (Some(i), _) if v["stopped"] == "user" => runs[i]["stopped"] = true.into(),
             (Some(i), _) if runs[i]["end"].is_null() && !v["end"].is_null() => {
                 runs[i]["end"] = v["end"].clone()

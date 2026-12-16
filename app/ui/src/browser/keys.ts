@@ -2,6 +2,7 @@
  * The Browser tab's keys, and its page zoom's steps. A key pressed in a page comes from main (browser/guestKeys.ts)
  * by name and goes on as the press the app's views listen for, as the old app's MENU_KEYS did.
  */
+import { pressShortcut } from "../shortcuts";
 
 export type BrowserKey =
   | "address"
@@ -75,11 +76,14 @@ export function zoomLabel(zoom: number): string {
   return `${Math.round(zoom * 100)}%`;
 }
 
+const MAC = window.brigadier?.platform === "darwin";
+
 /**
- * Main's names for the keys a page gave up, as the presses the app's views listen for (⌘ and the key). ⌘W, ⌘[ and ⌘]
+ * Main's names for the keys a page gave up, as the presses the app's views listen for (⌘, Ctrl off macOS, and the key;
+ * `control` is ⌃ itself, `alone` neither); a name not here is a shortcut's own id. ⌘W, ⌘[ and ⌘]
  * are the menu's, sent on as its commands (preload.ts); the old app's New browser, Side chat and New page aren't built.
  */
-const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: boolean; alt?: boolean }> = {
+const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: boolean; alt?: boolean; alone?: boolean }> = {
   new: { code: "KeyT" },
   reopen: { code: "KeyT", shift: true },
   address: { code: "KeyL" },
@@ -91,8 +95,9 @@ const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: bool
   "cycle-next": { code: "Tab", control: true },
   "cycle-previous": { code: "Tab", control: true, shift: true },
   "terminal-alternate": { code: "Backquote", control: true },
-  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`tab-${index + 1}`, { code: `Digit${index + 1}` }])),
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`session-${index + 1}`, { code: `Digit${index + 1}` }])),
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`profile-${index + 1}`, { code: `Digit${index + 1}`, alt: true }])),
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`space-${index + 1}`, { code: `Digit${index + 1}`, ...(MAC ? { control: true } : { alt: true, alone: true }) }])),
   reload: { code: "KeyR" },
   "force-reload": { code: "KeyR", shift: true },
   find: { code: "KeyF" },
@@ -104,21 +109,21 @@ const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: bool
 };
 
 /** What `key` (`a`, `[`, `0`) types, for a view that reads `event.key`. */
-const KEY_OF: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Equal: "=", Minus: "-", Backquote: "`", Tab: "Tab", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
+const KEY_OF: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Equal: "=", Minus: "-", Backquote: "`" };
 
 /** Presses `name` in the app, where the keyboard is now. */
 export function pressGuestKey(name: string): void {
   const key = GUEST_KEYS[name];
-  if (!key) return;
-  const typed = KEY_OF[key.code] ?? key.code.replace(/^(Key|Digit)/, "").toLowerCase();
+  if (!key) return pressShortcut(name);
+  const typed = KEY_OF[key.code] ?? (/^(?:Key|Digit)(.)$/.exec(key.code)?.[1]?.toLowerCase() ?? key.code);
   (document.activeElement ?? window).dispatchEvent(
     new KeyboardEvent("keydown", {
       bubbles: true,
       cancelable: true,
       code: key.code,
       key: typed,
-      metaKey: !key.control,
-      ctrlKey: key.control ?? false,
+      metaKey: MAC && !key.control,
+      ctrlKey: key.control ?? (!MAC && !key.alone),
       shiftKey: key.shift ?? false,
       altKey: key.alt ?? false,
     }),

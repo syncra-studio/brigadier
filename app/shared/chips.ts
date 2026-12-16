@@ -1,6 +1,8 @@
 // The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
 // pick), for both apps [D58].
 
+import { plural } from "./words";
+
 /** `on`: the diff it was made on (the Review tab, or a commit's), which alone draws it. */
 /**
  * `agent`: a PR card's Fix or Resolve with agent [D1093, D1290]: the chip's face, what the agent reads, and `key`, what
@@ -50,7 +52,6 @@ export type AgentChip =
   | { id: string; kind: "resolve"; conflicts: number; files: number; operation: "merging" | "rebasing" | "pulling"; onto: string }
   | { id: string; kind: "run"; run: string; failed: string };
 
-const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
 
 /** An agent chip's tile words, for both apps. */
 export const agentChipWords = (chip: AgentChip): { title: string; detail: string } =>
@@ -60,7 +61,7 @@ export const agentChipWords = (chip: AgentChip): { title: string; detail: string
 export const commentAt = (comment: DiffComment) => `${comment.path.slice(comment.path.lastIndexOf("/") + 1)}:${comment.start === comment.end ? comment.start : `${comment.start}–${comment.end}`}`;
 
 /** "line 19", "lines 29–31". */
-export const commentLines = (start: number, end: number) => (start === end ? `line ${start}` : `lines ${start}–${end}`);
+const commentLines = (start: number, end: number) => (start === end ? `line ${start}` : `lines ${start}–${end}`);
 
 /** The Review tab's comment words, for both apps. */
 export const COMMENT_WORDS = {

@@ -2,19 +2,19 @@ import { useEffect } from "react";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Plus } from "../icons";
-import { setPanelOpen, setPanelView } from "../panel/memory";
+import { setPanelDevice } from "../panel/memory";
 import { openSettings } from "../settings/shell";
 import { own } from "../shell/tab-store";
 import { DEVICE_WORDS as W } from "../../../shared/device";
 import { bootOnShow } from "./live";
-import { BootingRow, KEEP, SURFACE, Unbooted } from "./menus";
+import { BootingRow, DeviceRow, KEEP, SURFACE, Unbooted } from "./menus";
 import { showTab, toPanel, useDeviceList, useDeviceName, useEveryWindow, useViews, whereIs, type Where } from "./views";
 
 /** Every device on this machine, listed afresh when asked. */
-function useDevices(active: boolean) {
+export function useDevices(active: boolean) {
   const { daemon } = useDaemon();
   const [listed, list] = useDeviceList();
   useEffect(() => {
@@ -32,12 +32,7 @@ const OPEN_PLACEMENT: Record<Where, string> = { panel: W.inPanel, pip: W.pip, wi
 
 function OpenDeviceRow({ id, name, placement, reveal }: { id: string; name?: string; placement: string; reveal: () => void }) {
   const known = useDeviceName(id);
-  return (
-    <DropdownMenuItem onClick={reveal} className="gap-3">
-      <span className="min-w-0 flex-1 truncate">{name ?? known ?? W.unnamed}</span>
-      <DropdownMenuShortcut className="max-w-44 truncate" title={placement}>{placement}</DropdownMenuShortcut>
-    </DropdownMenuItem>
-  );
+  return <DeviceRow name={name ?? known ?? W.unnamed} detail={placement} onClick={reveal} />;
 }
 
 /** Show an open device from the Devices panel, or attach/boot an existing one from the shared pool. */
@@ -74,10 +69,10 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
     if (place === "window") return window.brigadier?.focusDeviceWindow(device);
     if (place === "panel") {
       showTab(device);
-      setPanelView(owner, "device");
+      setPanelDevice(owner, true);
       return;
     }
-    if (views.expanded) setPanelOpen(owner, false);
+    if (views.expanded) setPanelDevice(owner, false);
   };
 
   return (
@@ -101,24 +96,12 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
           />
         ))}
         {status && <DropdownMenuLabel>{status}</DropdownMenuLabel>}
-        {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
         {booting.map((each) => (
           <BootingRow key={each.id} device={each} onClick={() => toPanel(each.id)} />
         ))}
-        {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
         {booted.map((each) => {
           const otherLease = each.lease && each.lease !== key ? sessionTitle(each.lease) : undefined;
-          return (
-            <DropdownMenuItem key={each.id} onClick={() => toPanel(each.id)}>
-              <span className="flex w-4 shrink-0 justify-center">
-                <span className={cx("size-1.5 rounded-full", otherLease ? "bg-warning" : "bg-success")} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">{each.name}</span>
-              <DropdownMenuShortcut className="max-w-36 truncate" title={otherLease ? W.inUseBy(otherLease) : each.os}>
-                {otherLease ? W.inUseBy(otherLease) : each.os}
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          );
+          return <DeviceRow key={each.id} name={each.name} detail={otherLease ? W.inUseBy(otherLease) : `${each.os} · ${W.booted}`} warn={Boolean(otherLease)} onClick={() => toPanel(each.id)} />;
         })}
         {resting.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
         <Unbooted devices={resting} pick={(id) => (bootOnShow.add(id), toPanel(id))} />

@@ -6,7 +6,7 @@ import { Globe, Link, Search } from "../icons";
 import { run } from "../onboarding/api";
 import { useTabs } from "../shell/tab-store";
 import { browserAddress, webAddress } from "./address";
-import { useBrowserPages } from "./pages";
+import { browserPage } from "./pages";
 
 /**
  * What the Browser tab's address field suggests while it is typed in: going to the address or
@@ -80,10 +80,12 @@ export function stepSuggestion(at: number, step: 1 | -1, count: number): number 
 
 const EMPTY_STORED: StoredSuggestions = { bookmarks: [], history: [] };
 
-/** What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing). */
+/**
+ * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing).
+ * Only subscribes to `useBrowserPages()` while actually typing so idle/inactive tabs don't re-render on every tab event.
+ */
 export function useAddressSuggestions(owner: string, self: string, typed: string | null) {
   const { tabs: all } = useTabs(owner);
-  const pages = useBrowserPages();
   const [stored, setStored] = useState<StoredSuggestions>(EMPTY_STORED);
   const seq = useRef(0);
   const query = typed?.trim() ?? "";
@@ -109,8 +111,9 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
     return () => clearTimeout(timer);
   }, [owner, self, query]);
 
-  const tabs = all.flatMap((tab) => (tab.kind === "browser" ? [{ id: tab.id, url: pages.get(tab.id)?.url || tab.target || "", title: pages.get(tab.id)?.title ?? "" }] : []));
-  return addressSuggestions(query, tabs, self, query.length >= 1 ? stored : EMPTY_STORED);
+  if (query.length < 1) return [];
+  const tabs = all.flatMap((tab) => (tab.kind === "browser" ? [{ id: tab.id, url: browserPage(tab.id)?.url || tab.target || "", title: browserPage(tab.id)?.title ?? "" }] : []));
+  return addressSuggestions(query, tabs, self, stored);
 }
 
 const label = (row: Suggestion) => (row.kind === "go" ? (row.search ? `Search the web for “${row.text}”` : row.url) : row.title || row.url);
@@ -151,7 +154,7 @@ export function AddressSuggestions({
         if (!next && !(reason === "outside-press" && event.target instanceof Node && anchor.current?.contains(event.target))) onClose();
       }}
     >
-      <PopoverContent anchor={anchor} align="start" data-slot="browser-suggestions" initialFocus={false} finalFocus={false} className="w-anchor">
+      <PopoverContent anchor={anchor} align="start" data-slot="browser-suggestions" initialFocus={false} finalFocus={false} className="w-anchor rounded-menu p-1">
         <div id="browser-suggestions" role="listbox" aria-label="Suggestions">
           {rows.map((row, index) => {
             const Icon = row.kind === "go" && row.search ? Search : row.kind === "bookmark" ? Link : Globe;
@@ -169,7 +172,7 @@ export function AddressSuggestions({
                 onMouseMove={() => index !== highlight && onHighlight(index)}
                 onClick={() => onPick(row)}
                 onKeyDown={(event) => event.key === "Enter" && onPick(row)}
-                className={cx("group/suggestion flex h-browser-menu-item cursor-default items-center gap-2 rounded-capsule ps-2 pe-1 text-label", index === highlight && "bg-fill")}
+                className={cx("group/suggestion flex h-browser-menu-item cursor-pointer items-center gap-2 rounded-menu-item px-2 text-label", index === highlight && "bg-fill")}
               >
                 <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">

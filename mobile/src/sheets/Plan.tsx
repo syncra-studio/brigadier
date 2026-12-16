@@ -40,7 +40,7 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
   const total = plan.filter((step) => step.status !== "cancelled").length;
   const over = plan.length > 0 && left.length === 0;
   return (
-    <Sheet title={over ? PLAN_DONE : PLAN_TITLE} description={plan.length === 0 ? "The agent hasn't made a plan in this session." : planCount(done, total, left.length, over)} onClose={onClose}>
+    <Sheet title={over ? PLAN_DONE : PLAN_TITLE} description={plan.length === 0 ? "The agent hasn't made a plan in this chat." : planCount(done, total, left.length, over)} onClose={onClose}>
       {plan.length > 0 && (
         <Card>
           {ended.length > 0 && !over && (
@@ -48,13 +48,13 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
               <Text style={[st.lineText, { color: color.mutedForeground }]}>{planEnded(done, ended.length)}</Text>
             </Line>
           )}
-          {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e${at}`} step={step} />)}
+          {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e:${step.status}:${step.text}:${at}`} step={step} />)}
           {(over || earlier) && ended.length > shown && (
             <Line onPress={() => setShown(shown + FINISHED)}>
               <Text style={[st.lineText, { color: color.mutedForeground }]}>Show {ended.length - shown} more</Text>
             </Line>
           )}
-          {left.map((step, at) => <StepRow key={at} step={step} />)}
+          {left.map((step, at) => <StepRow key={`l:${step.status}:${step.text}:${at}`} step={step} />)}
         </Card>
       )}
     </Sheet>

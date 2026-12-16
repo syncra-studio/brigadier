@@ -13,7 +13,7 @@ import { keepLeft, left, toPlace, type Left, type Mode } from "./left";
 import { reduced, slide, slid, toEndEased } from "./slide";
 
 /** Within this of the end counts as at the end. */
-export const AT_END = 24;
+const AT_END = 24;
 /** Older rows load this near the top. */
 export const OLDER = 64;
 /** A wheel, key, scrollbar or touch counts as the user's for this long after their last scroll. */

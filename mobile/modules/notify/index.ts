@@ -19,6 +19,7 @@ export type LiveActivityState = {
   detail: string;
   startedAt: number;
   pendingCount: number;
+  title?: string;
 };
 
 export type LiveActivityInfo = Omit<LiveActivityAttrs, "projectIconUri" | "projectIconKind"> &
@@ -46,8 +47,8 @@ declare class Notify extends NativeModule<{
   liveActivitySupported(): boolean;
   liveActivityList(): LiveActivityInfo[];
   liveActivityStart(attrs: LiveActivityAttrs, state: LiveActivityState): Promise<LiveActivityStartResult>;
-  liveActivityUpdate(session: string, state: LiveActivityState): Promise<boolean>;
-  liveActivityEnd(session: string, state?: LiveActivityState | null, dismissalPolicy?: string | null): Promise<boolean>;
+  liveActivityUpdate(session: string, state: LiveActivityState, mac?: string | null): Promise<boolean>;
+  liveActivityEnd(session: string, state?: LiveActivityState | null, dismissalPolicy?: string | null, mac?: string | null): Promise<boolean>;
 }
 
 export default requireNativeModule<Notify>("Notify");

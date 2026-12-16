@@ -89,7 +89,7 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
     </View></Card> : null}
     {truth?.missing ? <Action title="Restore checkout" disabled={busy || !truth.restorable} onPress={() => void move("restore-checkout")} /> : null}
     {open ? <>
-      {worktree ? <Text style={st.muted}>This session works on its own branch, so it doesn't switch.</Text> : null}
+      {worktree ? <Text style={st.muted}>This chat works on its own branch, so it doesn't switch.</Text> : null}
       {!worktree && working ? <Text style={st.muted}>Branches can't switch while the agent is working.</Text> : null}
       {!worktree ? <>
         <Field label="Find a branch" value={filter} onChange={setFilter} />

@@ -2,7 +2,7 @@
 // [D80, D3010, D3041]: its own workers, at work first, each opening its thread here (read only, live), with
 // Pause or Resume and End; Pause all and End all while two or more are on hand; then its agent CLI's own subagents, each
 // opening its steps and answer here.
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row as ListRow, WorkerRow } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
@@ -115,18 +115,31 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   );
 }
 
-/** A worker on one line: its glyph, name and time; Pause or Resume and End while on hand. What it does stays off the phone [mobile-fixes D6]. */
-export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Worker; busy?: boolean; onOpen?: () => void; onAct?: (how: How) => void }) {
+/** A worker on one line: its glyph, name and time; Pause or Resume and End while on hand. `compact` fits the slim strip above the composer [desktop workers/strip.tsx]. */
+export function WorkerLine({ worker, busy = false, compact = false, onOpen, onAct }: { worker: Worker; busy?: boolean; compact?: boolean; onOpen?: () => void; onAct?: (how: How) => void }) {
   const done = finished(worker);
   const tick = useSecond(!done);
   const time = done ? (worker.lastAt ? ago(worker.lastAt, tick) : null) : duration(tick - worker.startedAt);
   const paused = worker.kind === "paused";
+  const glyphSize = compact ? 17 : 20;
   const controls = onAct && onHand(worker) && (
-    <View style={styles.controls}>
-      {worker.kind !== "limit" && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} busy={busy} onPress={() => onAct(paused ? "resume" : "pause")} />}
-      <Icon label={`End ${worker.name}`} icon={X} busy={busy} onPress={() => onAct("stop")} />
+    <View style={[styles.controls, compact && styles.compactControls]}>
+      {worker.kind !== "limit" && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct(paused ? "resume" : "pause")} />}
+      <Icon label={`End ${worker.name}`} icon={X} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct("stop")} />
     </View>
   );
+  if (compact) {
+    return (
+      <View style={styles.compactWrap}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${worker.name}, ${worker.word}`} onPress={onOpen} style={({ pressed }) => [styles.compactMain, pressed && { opacity: 0.7 }]}>
+          <WorkerGlyph id={worker.id} className="size-4" />
+          <Text style={styles.compactName} numberOfLines={1}>{worker.name}</Text>
+          {time ? <Text style={styles.compactTime}>{time}</Text> : null}
+        </Pressable>
+        {controls || null}
+      </View>
+    );
+  }
   return (
     <Line icon={<WorkerGlyph id={worker.id} className="size-5" />} label={`${worker.name}, ${worker.word}`} onPress={onOpen} end={controls || undefined}>
       <View style={styles.top}>
@@ -141,9 +154,16 @@ export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Wo
 
 type IconType = typeof X;
 
-const Icon = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconType; busy: boolean; onPress: () => void }) => (
-  <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} hitSlop={{ left: SLOP, right: SLOP }} style={({ pressed }) => [styles.icon, pressed && { backgroundColor: color.fill }]}>
-    <Glyph width={20} height={20} color={busy ? color.placeholder : color.mutedForeground} />
+const Icon = ({ label, icon: Glyph, size = 20, compact = false, busy, onPress }: { label: string; icon: IconType; size?: number; compact?: boolean; busy: boolean; onPress: () => void }) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    disabled={busy}
+    onPress={onPress}
+    hitSlop={compact ? { top: 7, bottom: 7, left: 6, right: 6 } : { top: 6, bottom: 6, left: SLOP, right: SLOP }}
+    style={({ pressed }) => [compact ? styles.compactIcon : styles.icon, pressed && { backgroundColor: color.fill }]}
+  >
+    <Glyph width={size} height={size} color={busy ? color.placeholder : color.mutedForeground} />
   </Pressable>
 );
 
@@ -165,7 +185,7 @@ function WorkerPage({ lead, worker, busy, error, onAct, onBack, onClose }: { lea
   const work = useMemo(() => new Map((session?.work ?? []).map((each) => [each.turnId, each])), [session?.work]);
   // shortcut: the rows the phone holds (the newest page), no older pages; page back as the thread does if workers' threads grow long.
   const lines = session ? make(session.items, turns, work, opened) : [];
-  const toggle = (id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id)));
+  const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
   return (
     <Sheet title={worker.name} follow onBack={onBack} onClose={onClose}>
       <Card><WorkerLine worker={worker} busy={busy} onAct={onAct} /></Card>
@@ -182,7 +202,7 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const items = useMemo<Item[]>(() => [...(item.log ?? []), ...(item.answer ? [{ id: `${item.id}:answer`, turnId: item.turnId, kind: "message" as const, role: "assistant" as const, text: item.answer, streaming: false }] : [])], [item]);
   const lines = make(items, NO_TURNS, NO_WORK, opened);
-  const toggle = (id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id)));
+  const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
   const { name, word } = subagentOf(item);
   return (
     <Sheet title={name} description={word} onBack={onBack} onClose={onClose}>
@@ -199,8 +219,14 @@ const styles = StyleSheet.create({
   all: { flexDirection: "row", gap: space(2), flexWrap: "wrap" },
   // The buttons' padding takes the row's gaps, so the glyphs sit close to the time and the row's edge.
   controls: { flexDirection: "row", alignItems: "center", marginStart: -space(2), marginEnd: -space(2) },
-  // Narrower than a finger, the slop makes it one: the name gets the width.
-  icon: { width: touch - 2 * SLOP, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+  compactControls: { marginStart: 0, marginEnd: -space(1), gap: 2 },
+  // Narrower than a finger, the slop makes it one: the name gets the width without bloating Line's height.
+  icon: { width: touch - 2 * SLOP, height: 32, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+  compactIcon: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+  compactWrap: { flexDirection: "row", alignItems: "center", minHeight: 38, paddingHorizontal: space(3), paddingVertical: space(1), gap: space(1.5) },
+  compactMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(2), minWidth: 0 },
+  compactName: { flex: 1, flexShrink: 1, fontSize: 14, color: color.foreground },
+  compactTime: { fontSize: 12.5, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   top: { flexDirection: "row", alignItems: "center", gap: space(2) },
   shrink: { flexShrink: 1, flex: 1 },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },

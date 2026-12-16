@@ -1,5 +1,6 @@
 import { view } from "../daemon";
 import { store } from "../onboarding/api";
+import { openInPlace } from "../sidebar/in-place";
 
 /*
  * The Pull Requests page [D159 D194]: `#pull-requests`, and `#pull-requests/<ref>` with a PR open, its
@@ -20,6 +21,17 @@ export const prPageHash = (ref = "") => (ref ? `${PREFIX}/${encodeURIComponent(r
 import type { PrRow } from "../../../shared/pull-requests";
 export type { PrRow } from "../../../shared/pull-requests";
 
+/** The PR open in the Library's pane, "" with none; null while that page isn't showing there. */
+export const prInPane = store<string | null>(null);
+/** The same of the page wherever it's in front: its sheet, else the Library's pane. */
+export const prInFront = (): string | null => prPageOf(window.location.hash) ?? prInPane.get();
+
+/** Shows PR `ref`, or the list alone: in the Library's pane where it shows, else on the sheet. */
+export function showPr(ref = ""): void {
+  if (prPageOf(window.location.hash) === null && openInPlace("pulls", ref)) return;
+  window.location.hash = prPageHash(ref);
+}
+
 /** `owner/name #n` from a ref. */
 export function prName(ref: string): string {
   const [repo, n] = ref.split("#");
@@ -36,12 +48,14 @@ function kept<T>(key: string, initial: T) {
     localStorage.setItem(key, JSON.stringify(next));
     set(next);
   };
+  // Another window's change is this one's too, so its next write doesn't undo it.
+  addEventListener("storage", (event) => event.key === key && event.newValue !== null && set(JSON.parse(event.newValue) as T));
   return value;
 }
 
 export const pinned = kept<PrRow[]>("pullRequests.pinned", []);
 /** The PRs open as the page's tabs, in their order; a pasted link's is its bare ref until its row is known. */
-export const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
+const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
 /** Each PR's review chat, by ref: the session its first message started [D162]. */
 export const reviewChats = kept<Record<string, string>>("pullRequests.chats", {});
 
@@ -61,15 +75,7 @@ export function openPrPage(row: PrRow | string): void {
   const now = prTabs.get();
   if (!open) prTabs.set([...now, tab]);
   else if (typeof row !== "string") prTabs.set(now.with(now.indexOf(open), tab));
-  window.location.hash = prPageHash(tab.ref);
-}
-
-/** Closes PR `ref`'s tab; the one in front shows its left neighbour, else the list, as the session tab bar does. */
-export function closePrTab(ref: string, front: string): void {
-  const now = prTabs.get();
-  const at = now.findIndex((each) => each.ref === ref);
-  prTabs.set(now.filter((each) => each.ref !== ref));
-  if (ref === front) window.location.hash = prPageHash(at > 0 ? now[at - 1]!.ref : "");
+  showPr(tab.ref);
 }
 
 export function togglePin(row: PrRow): void {

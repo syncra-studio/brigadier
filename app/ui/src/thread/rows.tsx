@@ -26,7 +26,7 @@ import "./markdown.css";
 // the user's message: 64 from the answer's words, its actions between.
 const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-3" };
 
-export type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
+type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
 
 /**
  * The one place a line becomes a row component: the kit's thread rows plug in here. The list owns the column and

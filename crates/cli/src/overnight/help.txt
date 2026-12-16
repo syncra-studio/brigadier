@@ -1,38 +1,19 @@
-brigadier help overnight: the user hands you this job and goes. They come back to finished,
-reviewed work, or to a plain word on what isn't done and why.
+brigadier help overnight: the user hands you this job and goes. Work as you do by day; then one
+fresh agent uses the result as they would, and they read what works in the morning.
 
-Before the night (only the user starts it; asking for it or starting on your own does nothing):
-1. Read what the job touches, then ask everything still open with your question tool, in one
-   round: what is unclear, what done means, part by part, and what you may do alone on the way:
-   push, open a PR, merge to main, deploy, message people, spend money, delete outside your
-   worktree. Ask nothing you can find out yourself.
-2. brigadier overnight ready "<what you do alone, in two sentences>" --item "<one part>" …
-   [--may "<one thing they allowed>" …]
-   Each --item is one part in the words of its result, what is seen when it's run ("sh add.sh 2 3
-   prints 5"); each --may is only what they said yes to. End your turn. If they change the job,
-   run it again with the whole list. The list is fixed once the night starts.
+Before, while they're still here: first read what the job touches. Then ask, in one round with your
+question tool, only what a wrong guess would spoil, such as a price, a rule or who it's for, and,
+only if the job calls for it, a yes to push, merge to main, deploy, message people or spend money.
+What has a sensible default is yours to pick. Nothing to ask, ask nothing. Then, to start the night:
+brigadier overnight ready --item "<one part>" … [--may "<one thing they said yes to>" …]
+  Each --item is one thing the user will be able to do or see; what must keep working is one more.
 
-The night: you decide everything, and nothing asks them.
-3. Research first: how it's done well, what users complain about and want, articles, posts,
-   studies, competitors. Then plan, and have the plan reviewed before code.
-4. Never ask or wait for an answer. Each choice you'd have asked about, decided by research:
-   brigadier overnight decided "<what you chose>" --why "<why>" --other "<the other option>"
-5. Right design and architecture before speed. Workers do separate parts on the user's jobs.
-   Commit and bring your workers' branches in, then have it attacked by another agent that runs it:
-   brigadier start --reviewing session "<the part, and how to run it>"
-   Fix what it finds, then prove the part (6).
-6. brigadier overnight proven <n> --by <reviewer id> --proof "<what it ran and saw>"
-   Taken only from your own finished reviewer that began at the commit your branch is at now
-   and found nothing (`Findings: 0`). One that found problems proves it with exceptions when each
-   finding, by its number, is fixed after the review (--fixed "<n>: <commit>") or rejected
-   (--rejected "<n>: <why>"). Run it after every review of the part, findings or not.
-   What can't be done: brigadier overnight left <n> --why "<why>" [--next "<what would>"]
-   Built but not reviewed isn't left: start its reviewer, also when the user wanted the work done
-   by you alone.
-7. Every part proven or left: brigadier overnight report "<how it went, two sentences>"
-   [--fact "<a few words>" …] [--url <where to try it>], then end your turn. The night ends.
-
-End a turn only to wait for workers or when you're done: otherwise Brigadier tells you what's left
-and you go on. The computer stays awake all night, but closing a laptop's lid still sleeps it
-unless the user set Brigadier to run with the lid closed. Their message in the night is theirs:
-follow it.
+In the night never ask or wait. Each choice they may want to change:
+brigadier overnight decided "<what you chose>" --why "<why>" --other "<the other option>"
+Reviews run as by day. Commit, bring your workers' branches in, run the project's checks with
+`brigadier check`, and leave a page running with `brigadier preview`, restarted after your last
+change. Then, once:
+brigadier overnight done "<how to open or run it>" [--left "<n>: <why it can't be done>" …]
+  End your turn. Brigadier runs the checks again at your last commit and a fresh agent uses each
+  part, so start none to try it. What is broken comes back to you once; then the night ends.
+Their message in the night is theirs: follow it.

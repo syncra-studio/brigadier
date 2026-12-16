@@ -13,6 +13,7 @@ import type { Going } from "../../../app/shared/session/uncertain";
 import { lists } from "../mac/mac";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
+import { modelSetSettled } from "./Model";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, type ToLost } from "./state";
 
@@ -118,6 +119,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   /** The field and the chips leave at once, the message kept first, so nothing is lost [D30, D363]. */
   const goes = (parts: Draft["parts"], sent: readonly PanelChip[], send: (pulled: Pulled, sub: Sub) => void) => {
     const sub: Sub = { draft: { parts, attachmentIds: readyNow() }, rev: drafts.revOf(id), chips: sent };
+    // Why the last one didn't go; this one brings its own if it's refused.
+    setError(null);
     send(editing.get(), sub);
     fileStore.sent(id);
     take();
@@ -131,7 +134,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const older = (pulled: NonNullable<Pulled>) => (steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)), ({ ok: true, result: "queued" }) as Record<string, any>);
     const changed = plainText(sub.draft.parts) !== pulled?.text || sub.draft.attachmentIds.length > 0 || inlineFiles(sub.draft.parts).length > 0;
     const send = (args: string[]) =>
-      waitingChips.written(id).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
+      Promise.all([waitingChips.written(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
         if (reply.gone && pulled && changed) drafts.takeBack(run, id, { cid, ...sub.draft, chips: sub.chips });
         return reply;
       });
@@ -214,10 +217,10 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     }
     if (waitsFor()) return;
     // A file or folder named by its Mac path goes signed, to this session only.
-    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError(`A file or folder from your computer goes only to this session from iPhone, with no To: or /new`) : submitWide(parts, tiles);
+    if (parts.some(isWide)) return toWorker || to || parts.some(isNew) ? setError(`A file or folder from your computer goes only to this chat from iPhone, with no To: or /new`) : submitWide(parts, tiles);
     if (toWorker && !isEmpty({ parts, attachmentIds: tiles })) return sendTo(toWorker, parts, tiles, other);
     // With a To:, nothing falls to this session's own send: what waits above the field is this session's.
-    if (to) return void (sent.length > 0 && setError("Clear the To: to send what waits to this session"));
+    if (to) return void (sent.length > 0 && setError("Clear the To: to send what waits to this chat"));
     if (inProject && parts.some(isNew)) return submitNew(parts, tiles);
     if (isEmpty({ parts, attachmentIds: tiles }) && sent.length === 0) {
       // Held with nothing typed, it steers the first queued message [D183].
@@ -307,9 +310,9 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
    */
   const submitNew = (parts: Draft["parts"], tiles: readonly string[]) => {
     const rest = parts.filter((part) => !isNew(part));
-    if (tiles.length > 0) return setError("Remove the files to send this as a new session");
+    if (tiles.length > 0) return setError("Remove the files to send this as a new chat");
     // `side` can't take what waits above the field from here [allow.rs], and they'd wait on here too.
-    if (waitingChips.of(id).length > 0) return setError("What waits above the field can't go to a new session from iPhone: send it here first");
+    if (waitingChips.of(id).length > 0) return setError("What waits above the field can't go to a new chat from iPhone: send it here first");
     if (isEmpty({ parts: rest, attachmentIds: [] })) return;
     // One string, signed as it is.
     const message = plainText(rest).trim();

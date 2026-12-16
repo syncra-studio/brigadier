@@ -50,6 +50,11 @@ pub fn prune(dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a project's session works in a scratch folder of its own (`--scratch`): no checkout there.
+pub fn apart(spec: &Spec) -> bool {
+    spec.project.is_some() && Path::new(&spec.cwd) == spec.dir.join("scratch")
+}
+
 /// Refuses new session `spec` in its project's own folder while another unarchived session works
 /// there: one Local checkout session at a time [D306].
 pub fn one_local(data: &Path, project: Option<&Project>, spec: &Spec) -> io::Result<()> {
@@ -139,5 +144,5 @@ pub fn title(spec: &Spec) -> String {
             });
             (!found.is_empty()).then_some(found)
         })
-        .unwrap_or_else(|| "Another session".into())
+        .unwrap_or_else(|| "Another chat".into())
 }

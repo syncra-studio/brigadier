@@ -1,16 +1,43 @@
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 import { handleFromApp } from "./browser/appPage";
-import { app, clipboard, ClipboardItem, ipcMain, nativeImage, shell } from "electron";
+import { app, clipboard, ClipboardItem, nativeImage, shell } from "electron";
 
 /*
  * A device's screenshots and recordings, as its capture thumbnail uses them (app/ui/src/device/capture.tsx, D131).
- * Rust names them "<device> <date> at <time>[ <n>].<png|mov|webm>" on the Desktop (crates/cli/src/sim/control.rs `desktop`);
+ * Rust names them "<Screenshot|Screen Recording> <device> <date> at <time>[ <n>].<png|mp4|webm>" on the Desktop;
  * the page names one by `/capture/<name>`, and nothing else on the Desktop can be read, dragged or trashed this way.
  */
-const NAME = /^[^./\\\0][^/\\\0]* (\d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mov|webm)$/;
+const NAME = /^[^./\\\0][^/\\\0]* (\d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mp4|mov|webm)$/;
+
+const MIME: Record<string, string> = { ".png": "image/png", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm" };
+
+/** Serves a capture file with byte-range support so `<video src="...#t=0.1">` seeks and decodes its first frame. */
+export function captureResponse(file: string, request: Request): Response {
+  const size = statSync(file).size;
+  const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+  const range = request.headers.get("range");
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (match && (match[1] || match[2])) {
+      const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+      const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+      if (start < size && start <= end) {
+        const body = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream;
+        return new Response(body, {
+          status: 206,
+          headers: { "Content-Type": type, "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) },
+        });
+      }
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+    }
+  }
+  const body = Readable.toWeb(createReadStream(file)) as ReadableStream;
+  return new Response(body, { status: 200, headers: { "Content-Type": type, "Accept-Ranges": "bytes", "Content-Length": String(size) } });
+}
 
 /** The capture's file, by `/capture/<name>`, if it's still there. */
 export function captureFile(pathname: string): string | null {
@@ -43,7 +70,7 @@ export function serveCaptures(): void {
     if (image.isEmpty()) throw new Error("The window screenshot was empty.");
     return image.toDataURL();
   });
-  ipcMain.handle("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
+  handleFromApp("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
     const file = captureFile(at);
     if (!file) throw new Error("This file is no longer here");
     if (what === "reveal") return shell.showItemInFolder(file);

@@ -5,13 +5,16 @@ import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
 import { chipsBack, chipWrites, type CommentRange, type Chip as PanelChip } from "../../../app/shared/chips";
 import { type Draft, isEmpty, swapWords } from "../../../app/shared/draft";
-import { draftState } from "../../../app/shared/session/draft";
+import { draftState, HOME_DRAFT } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
+import { inThread } from "../../../app/shared/session/queued";
 import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
 import { sentRows } from "../../../app/shared/session/sent-row";
 import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
+import type { Session } from "../../../app/shared/thread";
+import { cached } from "../cache";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
 import { computers } from "../mac/mac";
 import { prepareImage } from "./image-prep";
@@ -35,7 +38,7 @@ const NO_LOST: readonly ToLost[] = [];
 /** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
-/** Words a card puts in a session's composer, or takes back out of it (the morning card's Change to this). */
+/** Words a card puts in a session's composer, or takes back out of it (the morning's Change to this). */
 export const wordsInto = store<{ id: string; put?: string; take?: string } | null>(null);
 /** The field once a card's words are put above what's typed, or taken out where they still are; null when nothing changes. */
 export const withWords = (typed: Draft["parts"], given: { put?: string; take?: string }): Draft["parts"] | null =>
@@ -276,10 +279,21 @@ function macState(pk: string) {
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
     return reply;
   };
-  const uncertain = uncertainState(`brigadier.uncertain.${pk}.`);
+  const prefix = `brigadier.uncertain.${pk}.`;
+  const uncertain = uncertainState(prefix);
+  // A relaunch can leave a start pending after its turn arrived. Only the same Mac, chat and command count.
+  for (const storageKey of Object.keys(localStorage)) {
+    if (!storageKey.startsWith(prefix + HOME_DRAFT)) continue;
+    const key = storageKey.slice(prefix.length);
+    for (const entry of uncertain.goingOf(key)) {
+      if (entry.kind !== "start" || entry.left || entry.removing) continue;
+      const session = cached<Session>(pk, `thread:${entry.op[1]}`);
+      if (inThread(session).has(entry.cid)) uncertain.forget(key, entry.cid);
+    }
+  }
   const drafts = draftState(uncertain);
   const moving = sentRows(uncertain.goingOf);
-  const sends = sendState(uncertain, drafts, { connection: streamNow, sendFailed: moving.dropped });
+  const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: (cid, queued) => queued || moving.dropped(cid) });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
   const edits = new Map<string, { qid: string; slot: number; text: string }>();
   /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */

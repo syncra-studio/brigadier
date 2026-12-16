@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { FolderPlus } from "../icons";
-import { daemonSource, openFolders } from "../projects/store";
+import { openFolders } from "../projects/adding";
 
 /** Where a drop isn't a project's: the composer, the thread and a device's view, whose drops are their own [D2004, D2018]. */
 const OWN_DROP = "[data-slot=composer], [data-drop=attach], [data-drop=device]";
@@ -37,7 +37,7 @@ export function useFilesOver(zone: string | { current: Element | null }): boolea
 }
 
 /**
- * Folders dropped anywhere on the window but the composer become projects, through the path ⌘O takes: a repository is
+ * Folders dropped anywhere on the window but the composer become projects, through the path ⇧⌘O takes: a repository is
  * added, a known project opens, and any other folder opens Add project [D165, D2018, D2022]. While something is dragged
  * over the window, the old app's veil says so.
  */
@@ -53,7 +53,7 @@ export function FolderDrop() {
       if (!carriesFiles(event) || !elsewhere(event)) return;
       event.preventDefault();
       const paths = [...event.dataTransfer!.files].map((file) => window.brigadier?.pathForFile(file) ?? "").filter(Boolean);
-      if (paths.length > 0) void openFolders(daemonSource, paths);
+      if (paths.length > 0) void openFolders(paths);
     };
     window.addEventListener("dragover", hover);
     window.addEventListener("drop", drop);

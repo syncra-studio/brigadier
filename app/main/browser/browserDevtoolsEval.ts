@@ -44,12 +44,15 @@ async function run(guest: WebContents, script: string): Promise<{ text: string; 
       if (rect && (rect.width || rect.height)) __seen = { x: Math.min(Math.max(rect.left + rect.width / 2, 8), innerWidth - 8), y: Math.min(Math.max(rect.top + rect.height / 2, 8), innerHeight - 8) };
     };
     const __kinds = ["click", "focusin", "input", "change", "submit"];
+    const __clean = () => { for (const kind of __kinds) removeEventListener(kind, __note, true); };
+    const __cap = setTimeout(__clean, ${SCRIPT_WAIT_MS});
     for (const kind of __kinds) addEventListener(kind, __note, true);
     try {
       const __answer = await (async () => {${body}})();
       return { ...(${agentScriptBody})({ kind: "evalAnswer", value: __answer }), seen: __seen };
     } finally {
-      for (const kind of __kinds) removeEventListener(kind, __note, true);
+      clearTimeout(__cap);
+      __clean();
     }
   })()`;
   let timer: ReturnType<typeof setTimeout> | undefined;

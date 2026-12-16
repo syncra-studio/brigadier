@@ -1,6 +1,6 @@
 //! Reading and trimming the files a CLI keeps for itself.
 
-use super::{Done, Event, Tool};
+use super::{Done, Event, Tool, all, home_path, setup};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -9,6 +9,31 @@ pub fn question(id: &str, text: &str, options: &[String]) -> super::Event {
     let options: Vec<Value> = options.iter().map(|o| json!({"label": o})).collect();
     super::Event::Question(json!({"id": id, "title": null, "items": [
         {"text": text, "options": options, "recommended": null, "multiSelect": false}]}))
+}
+
+/// The computer's own login's home for the CLI whose default home is `default`: its home variable
+/// (Codex's `CODEX_HOME`) as the login shell has it, where the adapter passes that variable on to
+/// its CLI so both read one home; else `default` under HOME.
+pub fn own_home(default: &str) -> PathBuf {
+    let var = (all().into_iter())
+        .filter_map(|a| {
+            a.accounts()
+                .filter(|x| x.home == default)
+                .map(|x| (a, x.var))
+        })
+        .find(|(a, var)| a.keys().iter().any(|k| k == var));
+    var.and_then(|(_, var)| setup::login().vars.get(var).map(PathBuf::from))
+        .unwrap_or_else(|| home_path(default))
+}
+
+/// The computer's own login's `file`: in the home its variable points at, else `default` under HOME.
+pub fn own_file(home: &str, default: &str, file: &str) -> PathBuf {
+    let own = own_home(home);
+    if own == home_path(home) {
+        home_path(default)
+    } else {
+        own.join(file)
+    }
 }
 
 /// `dir` and each folder above it up to its repo's root, where every CLI looks for a project's

@@ -116,13 +116,13 @@ pub(super) fn act(
         Ok(Ok(done)) => done,
     };
     // A background drag drops only through a macOS drag-and-drop session: without one, the file
-    // it meant to drop wasn't moved, whatever the window shows [D129]. Cua 0.54 says a drop only in
-    // its text (and `summary`, its copy): its structured result has no drag_session.
-    // shortcut: matches Cua 0.54.0's drag.rs wording, so a reword makes every drop "nothing dropped"; upgrade: recheck at any Cua bump.
-    let dropped = ["_text", "summary"].iter().any(|k| {
-        (done[*k].as_str())
-            .is_some_and(|t| t.contains("held the drop point until the session ended"))
-    });
+    // it meant to drop wasn't moved, whatever the window shows [D129]. Cua 0.76.3 reports
+    // `drag_session` in its structured result; keep the 0.54.0 text fallback as well.
+    let dropped = done["drag_session"] == true
+        || ["_text", "summary"].iter().any(|k| {
+            (done[*k].as_str())
+                .is_some_and(|t| t.contains("held the drop point until the session ended"))
+        });
     let undropped = drop && !dropped && done["effect"] != "refused";
     if s.batch {
         return match done["effect"].as_str() {
@@ -205,7 +205,7 @@ pub(super) fn caret(keys: &str) -> bool {
         "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
     ]
     .contains(&last.as_str())
-        || (ctrl && ["a", "b", "e", "f", "n", "p", "v"].contains(&last.as_str()))
+        || (ctrl && ["a", "b", "c", "e", "f", "i", "n", "p", "u", "v"].contains(&last.as_str()))
         || (cmd && ["a", "b", "i", "u"].contains(&last.as_str()))
 }
 
@@ -299,6 +299,9 @@ pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> R
 /// Windows's input age is the helper's, as idle() can't see it there.
 #[cfg(windows)]
 pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
+    if super::front::in_front() {
+        return super::front::untouched(&s.app);
+    }
     super::actions_windows::wait(data, s, Instant::now(), here)
 }
 
@@ -347,7 +350,12 @@ pub(super) fn key(s: &Sess, me: &str, keys: &str) -> Result<(&'static str, Value
         ));
     }
     let cmd = mods.iter().any(|m| m == "cmd" || m == "command");
-    if cmd && last == "v" && !s.secure.is_empty() {
+    let ctrl = mods.iter().any(|m| m == "ctrl" || m == "control");
+    let shift = mods.iter().any(|m| m == "shift");
+    let paste = (cmd && last == "v")
+        || (cfg!(windows)
+            && ((ctrl && last == "v") || (shift && matches!(last.as_str(), "insert" | "ins"))));
+    if paste && !s.secure.is_empty() {
         return Err(refuse(
             "This window has a password field, so no pasting: ask the user.",
         ));
@@ -373,7 +381,7 @@ pub(super) fn need(data: &Path, screen: bool) -> Result<(), Value> {
     };
     let ask = |what: &str| {
         refuse(&format!(
-            "Computer use isn't set up: {what} isn't allowed for Brigadier Computer Use. Ask the user to open Capabilities › Computer Use."
+            "Computer use isn't set up: {what} isn't allowed for Brigadier Computer Use. Ask the user to open Extensions › Computer Use."
         ))
     };
     match (ax, sr || !screen) {

@@ -339,6 +339,25 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
     Ok(link)
 }
 
+/// The iOS helper ends now, not counted as a crash, so the next call starts a fresh one: at most once
+/// a minute. Whether it was ended.
+pub(super) fn restart_ios() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = lock(&LAST);
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
+        return false;
+    }
+    *last = Some(Instant::now());
+    let Some(mut l) = lock(&LINKS)[0].take() else {
+        return false;
+    };
+    eprintln!("sim: the iOS helper named no front app twice; restarting it");
+    l.quit.store(true, Ordering::SeqCst);
+    let _ = l.child.kill();
+    let _ = l.child.wait();
+    true
+}
+
 /// Remove: the helper ends now; a later call would start it again.
 pub(super) fn stop() {
     for l in lock(&LINKS).iter_mut().filter_map(Option::take) {

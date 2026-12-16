@@ -27,6 +27,8 @@ pub struct Entry {
     pub answer: bool,
     /// An answer's card: each question with its options, as `read` shows it [D43].
     pub asked: String,
+    /// The ids of the pasted texts it carries, under the session's sent files.
+    pub pasted: Vec<String>,
 }
 
 fn capped(s: &str) -> String {
@@ -107,6 +109,10 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         out: String::new(),
         answer: item["control"].is_object(),
         asked: String::new(),
+        pasted: (item["parts"]["parts"].as_array().into_iter().flatten())
+            .filter(|p| p["kind"] == "paste")
+            .filter_map(|p| p["attachmentId"].as_str().map(String::from))
+            .collect(),
     })
 }
 
@@ -153,6 +159,7 @@ pub fn noted(item: &Value, at: &str) -> Option<Entry> {
         out: String::new(),
         answer: false,
         asked: String::new(),
+        pasted: vec![],
     })
 }
 
@@ -278,7 +285,12 @@ pub fn answers_by(dir: &Path) -> Vec<Entry> {
 pub fn decision(item: &Value) -> Option<String> {
     let note = item["kind"] == "note" && item["event"] == "overnight";
     let d = item["decided"].as_object().filter(|_| note)?;
-    let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("");
+    let s = |k: &str| {
+        d.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim_end_matches('.')
+    };
     let (title, why, other) = (s("title"), s("why"), s("other"));
     Some(format!("{title}. Why: {why}. The other option: {other}"))
 }
@@ -302,6 +314,7 @@ fn answer_entry(item: &Value, at: String) -> Option<Entry> {
         out: String::new(),
         answer: true,
         asked: String::new(),
+        pasted: vec![],
     })
 }
 

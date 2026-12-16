@@ -1,68 +1,66 @@
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
-import { RestrictToElement } from "@dnd-kit/dom/modifiers";
-import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
+import { ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
-import { keysOf, matches, pressOf } from "../shortcuts";
+import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
 import { OtherTab } from "./other-tab";
-import { useCommandHeld, useTabKeys } from "./tab-keys";
+import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
+import { useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
-import { blocked } from "./titlebar";
-import { usePanelShown } from "./right-panel";
+import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
-
-/** The closing slide, --duration-session-tab-close: 0.1s [D49]. */
-const CLOSING_MS = 100;
 
 // The titlebar row: across the window's top from its start edge, everything on its middle
 // line, its last button 8 from the window's end [D43 D44 D48 D823 D40].
-export const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
-// A press is a click until it moves: a drag that started on the press would take the click.
+const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
+// The Devices panel's tabs': a press is a click until it moves, as a drag that started on the press would take the click.
 export const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 type Ask = (group: { name: string; key: string }) => void;
-/** The strip's sortable items in order: each tab, and before each group's first, the group's chip by its key. */
-type Item = Tab | string;
-const CHIP = "group:";
 
 /**
- * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, cut at 120 and whole
- * in a tip on hover, left of its tabs, and its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
+ * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, cut in a crowd and whole
+ * in a tip on hover, left of its tabs, folded with how many it hides, and after them its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
  * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
  * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
-function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; index: number; onAsk: Ask; onMove: (forward: boolean) => void }) {
+function GroupChip({ owner, driver, tabs, group, separator, closing, entering, onFold, onAsk, onMove }: { owner: string; driver: string; tabs: readonly Tab[]; group: TabGroup; separator: boolean; closing: boolean; entering: boolean; onFold: () => void; onAsk: Ask; onMove: (forward: boolean) => void }) {
   const { name, state } = useTabGroup(tabs);
   const folded = Boolean(group.folded);
-  const { ref, handleRef } = useSortable({ id: CHIP + driver, index, transition: SLIDE });
-  // Its whole name under it, only while the chip's 120 cuts it.
+  // The state it last showed, which stays in its room while that shuts.
+  const [mark, setMark] = useState(state);
+  if (state && state !== mark) setMark(state);
+  // It grows in once, as a tab (other-tab.tsx).
+  const [fresh, setFresh] = useState(entering);
+  // Its whole name under it, only while the chip cuts it.
   const label = useRef<HTMLSpanElement>(null);
   const [tip, setTip] = useState(false);
   const cut = () => (label.current ? label.current.scrollWidth > label.current.clientWidth : false);
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<span ref={ref} data-slot="tab-group-chip" data-group={driver} data-group-color={group.color} data-folded={folded || undefined} className="tab-group-chip" />}>
+      <ContextMenuTrigger render={<span data-slot="tab-group-chip" data-group={driver} data-start={startOf(driver)} data-end={endOf(driver)} data-group-color={group.color} data-folded={folded || undefined} data-fresh={fresh || undefined} data-separator={separator || undefined} data-closing={closing || undefined} inert={closing} onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)} className="tab-group-chip" />}>
         <Tooltip open={tip} onOpenChange={(open) => setTip(open && cut())}>
           <TooltipTrigger
             render={
               <button
-                ref={handleRef}
                 type="button"
                 aria-expanded={!folded}
                 onMouseDown={noAutoscroll}
-                onClick={() => foldGroup(owner, driver, !folded)}
+                onClick={() => {
+                  onFold();
+                  foldGroup(owner, driver, !folded);
+                }}
                 onKeyDown={(event) => {
                   const right = matches(event.nativeEvent, "group-right");
                   if (!right && !matches(event.nativeEvent, "group-left")) return;
@@ -71,11 +69,16 @@ function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner
                 }}
                 className="focus-visible:focus-ring"
               >
-                {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
-                <span ref={label} className="truncate">
+                <span ref={label} className="min-w-0 truncate">
                   {name}
                 </span>
-                {state && state !== "working" && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-chip-dot" />}
+                <span data-shown={folded || undefined} className="tab-group-chip-extra">
+                  <span className="font-normal opacity-70">{tabs.length}</span>
+                </span>
+                <span data-shown={state || undefined} className="tab-group-chip-extra">
+                  {mark === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
+                  {mark && mark !== "working" && <span aria-label={mark === "failed" ? "Failed" : "Your turn"} data-failed={mark === "failed" || undefined} className="tab-group-chip-dot" />}
+                </span>
               </button>
             }
           />
@@ -107,28 +110,31 @@ function GroupMenuItems({ owner, tabs, onClose }: { owner: string; tabs: readonl
   );
 }
 
-/** Keeps a removed tab only for its closing slide; one that wasn't there before grows in, as another set's tabs do
- *  when Home changes project [D836]. */
-function useTabPresence<T extends { id: string }>(tabs: readonly T[]) {
-  const [state, setState] = useState({ source: tabs, tabs, closing: new Set<string>(), entering: new Set<string>() });
-  if (state.source !== tabs) {
+/** Keeps a removed tab or chip only for its closing slide; one that wasn't there before grows in, as another set's tabs
+ *  do when Home changes project [D836]. */
+function useTabPresence(now: Item[]) {
+  const [state, setState] = useState(() => ({ source: now, items: now, closing: new Set<string>(), entering: new Set<string>() }));
+  if (state.source !== now) {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const shown = [...tabs];
+    const items = [...now];
+    const here = new Set(items.map((item) => item.id));
+    const was = new Set(state.items.map((item) => item.id));
+    const entering = new Set([...here].filter((id) => !was.has(id)));
     const closing = new Set<string>();
-    const entering = new Set(tabs.filter((tab) => !state.tabs.some((before) => before.id === tab.id)).map((tab) => tab.id));
     if (!reduced) {
-      state.tabs.forEach((tab, index) => {
-        if (!tabs.some((current) => current.id === tab.id)) {
-          shown.splice(Math.min(index, shown.length), 0, tab);
-          closing.add(tab.id);
-        }
+      state.items.forEach((item, index) => {
+        if (here.has(item.id)) return;
+        // After the one it followed: a drag may have moved the rest.
+        items.splice(index ? items.findIndex((each) => each.id === state.items[index - 1]!.id) + 1 : 0, 0, item);
+        closing.add(item.id);
       });
     }
-    setState({ source: tabs, tabs: shown, closing, entering });
+    setState({ source: now, items, closing, entering });
   }
   useEffect(() => {
     if (!state.closing.size) return;
-    const timer = setTimeout(() => setState((now) => ({ ...now, tabs: now.source, closing: new Set<string>() })), CLOSING_MS);
+    // A little after the slide, which starts a frame or more after this: gone sooner, its last pixels would jump.
+    const timer = setTimeout(() => setState((latest) => ({ ...latest, items: latest.items.filter((item) => !latest.closing.has(item.id)), closing: new Set<string>() })), SLIDE.duration + 100);
     return () => clearTimeout(timer);
   }, [state]);
   return state;
@@ -158,8 +164,8 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. */
-export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
+/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `under`: a page is over it, its sheet or a pull request open in the Library. */
+export function TabBar({ owner, row, offline, title, under }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string; under?: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   const now = useTabs(owner);
@@ -167,73 +173,97 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   useTabsFromRust(owner);
   const archived = Boolean(row?.archived);
   useTabKeys(owner, archived);
-  const presence = useTabPresence(tabs);
-  // The open right panel takes the row's end, its own head there (mockup A).
-  const panel = usePanelShown(owner);
+  const strip = useRef<HTMLDivElement>(null);
+  const { held: carried, onPointerDown, follow } = useTabDrag(owner, strip);
+  const presence = useTabPresence(useMemo(() => itemsOf(now, carried), [now, carried]));
+  const { open: sidebarOpen, library } = useSidebar();
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
   // no other tab there's no chip: the chat's title plain, none for New chat, and "+" at the
   // row's end with the chat's buttons [D831 D196].
   const bare = tabs.length === 0;
-  // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer.
+  // What's read on opening shows at its size [D423]: nothing slides until a frame after Rust's first answer,
+  // nor as one session's tabs take another's place.
   const read = useTabsRead(owner);
-  const [settled, setSettled] = useState(false);
+  const [settledFor, setSettledFor] = useState<string | null>(null);
+  const settled = settledFor === owner;
   useEffect(() => {
     if (!read) return;
-    const frame = requestAnimationFrame(() => setSettled(true));
+    const frame = requestAnimationFrame(() => setSettledFor(owner));
     return () => cancelAnimationFrame(frame);
-  }, [read]);
-  const order = tabOrder(now);
-  const strip = useRef<HTMLDivElement>(null);
-  // Holding ⌘: each tab ⌘1…⌘8 in the strip's order, the last ⌘9, as ⌘1–9 pick them (selectNumber) [D48].
-  const held = useCommandHeld();
-  const keycap = (id: string) => {
-    if (!held) return undefined;
-    const at = order.indexOf(id);
-    return at === order.length - 1 ? pressOf("CmdOrCtrl+9") : at >= 0 && at < 8 ? pressOf(`CmdOrCtrl+${at + 1}`) : undefined;
-  };
+  }, [read, owner]);
   const list = useRef<HTMLDivElement>(null);
+  // The first tab opening: the pill and Chat's tab grow from the plain title's widths, which CSS can't know from here.
+  const plain = useRef<number[] | null>(null);
+  useLayoutEffect(() => {
+    const parts = [list.current!, list.current!.querySelector(`[data-tab-id="${CHAT}"]`)];
+    if (bare) {
+      plain.current = parts.map((part) => part?.getBoundingClientRect().width ?? 0);
+      return;
+    }
+    const widths = plain.current;
+    plain.current = null;
+    if (!widths || !settled || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    parts.forEach((part, at) => part?.animate({ flexGrow: [0, at ? 100 : 1], flexBasis: [`${widths[at]}px`, "0px"], minWidth: ["0px", "0px"] }, SLIDE));
+  });
+  const order = tabOrder(now);
   // Safari's and Chrome's: a tab closed with the pointer leaves each other tab its width until the pointer leaves the
-  // row, so the next tab's × comes under it, even where closing the front puts its opener in front elsewhere [D848 D3113].
-  const tabsHere = () => list.current?.querySelectorAll<HTMLElement>(".session-tab") ?? [];
+  // row, so the next tab's × comes under it, even where closing the front puts its opener in front elsewhere [D848 D3113]:
+  // its place is held empty after the last tab. The last tab's isn't: the rest grow until their end is where it was.
+  const [sweep, setSweep] = useState<number | null>(null);
+  const held = sweep ?? 0;
+  const closedHere = useRef(false);
   const closeHere = (id: string) => {
-    // Not a folded tab: held at 0, it would stay shut when its group unfolds under the pointer.
-    for (const tab of tabsHere()) if (tab.dataset.folded === undefined) tab.dataset.frozen ??= String(tab.getBoundingClientRect().width);
+    const others = shownOrder.length - 2;
+    setSweep(others < 1 ? 0 : shownOrder.at(-1) === id ? (held * (others + 1)) / (others + 2) : shownOrder.includes(id) ? held + 1 : held);
+    closedHere.current = true;
     closeTab(owner, id);
   };
-  const thaw = () => tabsHere().forEach((tab) => delete tab.dataset.frozen);
-  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main closes the window.
-  const closes = !(owner === HOME && active === CHAT);
+  const thaw = () => setSweep(null);
+  // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main
+  // closes the window. A page over it takes ⌘W itself.
+  const closes = under || !(owner === HOME && active === CHAT);
   useEffect(() => window.brigadier?.closesTab(closes), [closes]);
   useEffect(() => () => window.brigadier?.closesTab(false), []);
   useEffect(
     () =>
       window.brigadier?.onMenu((command) => {
-        if (command !== "close-tab" || blocked()) return;
+        if (command !== "close-tab" || under || tabsBlocked()) return;
         const front = tabsOf(owner).active;
         if (front === CHAT) leave(row);
         else closeTab(owner, front);
       }),
-    [owner, row],
+    [owner, row, under],
   );
 
-  // The tab in front comes into view as it changes, as it finishes growing in, and as the strip's own room changes
-  // [D44]; never as another group folds or unfolds, which would pull the strip off the chip just clicked.
+  // The tab in front comes into view as it changes, with the tabs' own slide, and as the strip's own room changes [D44];
+  // never as another group folds or unfolds, which would pull the strip off the chip just clicked.
   const count = tabs.length;
   useEffect(() => {
     const list = strip.current;
     if (!list || count === 0) return;
-    const front = () => list.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
-    const reveal = () => front()?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    const grown = (event: TransitionEvent) => event.target === front() && reveal();
-    reveal();
-    const observer = new ResizeObserver(reveal);
+    const still = !settled || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const [from, start] = [list.scrollLeft, performance.now()];
+    let frame = 0;
+    const reveal = (now: number) => {
+      const front = list.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
+      if (!front) return;
+      // --ease-session-tab, as SLIDE.
+      const left = still ? 0 : Math.max(0, 1 - (now - start) / SLIDE.duration) ** 2;
+      const at = left ? from : list.scrollLeft;
+      const [box, room] = [front.getBoundingClientRect(), list.getBoundingClientRect()];
+      const edge = box.left - room.left + list.scrollLeft;
+      const goal = Math.min(Math.max(at, edge + box.width - room.width), edge);
+      list.scrollLeft = goal + (at - goal) * left;
+      frame = left ? requestAnimationFrame(reveal) : 0;
+    };
+    reveal(start);
+    const observer = new ResizeObserver(() => frame || reveal(performance.now()));
     observer.observe(list);
-    list.addEventListener("transitionend", grown);
     return () => {
       observer.disconnect();
-      list.removeEventListener("transitionend", grown);
+      cancelAnimationFrame(frame);
     };
-  }, [active, count]);
+  }, [active, count, settled]);
 
   const keysOver = (ids: string[]) => keysAlong(ids, active, (id) => selectTab(owner, id), (id) => closeTab(owner, id), () => tabsOf(owner).active);
 
@@ -250,8 +280,28 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   // The strip's tabs, each agent's group inline with its chip first [mockup-rebuild D12]; a folded one's tabs shrink away.
   const live = (tab: Tab) => !presence.closing.has(tab.id);
   const shown = (tab: Tab) => live(tab) && !isFolded(now, tab);
-  const liveTabs = presence.tabs.filter(live);
-  const shownOrder = [CHAT, ...presence.tabs.filter(shown).map((tab) => tab.id)];
+  const items = presence.items;
+  const liveTabs = items.filter((item): item is Tab => !isChip(item) && live(item));
+  const shownOrder = [CHAT, ...liveTabs.filter(shown).map((tab) => tab.id)];
+  // Tabs that came, went or folded but by the pointer's own close slide under a resting pointer: no × shows there, next
+  // to "+" or over another tab, until it moves; nor do the places of tabs closed before them stay held.
+  const shownKey = [owner, ...shownOrder].join();
+  const [still, setStill] = useState({ key: shownKey, on: false });
+  useLayoutEffect(() => {
+    if (still.key === shownKey) return;
+    setStill({ key: shownKey, on: !closedHere.current });
+    if (!closedHere.current) thaw();
+    closedHere.current = false;
+  }, [still, shownKey]);
+  // The group chips' room, which comes out of the strip's tabs' shares: the front one's width counts it (session-tab).
+  useLayoutEffect(() => {
+    const chips = [...(strip.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]') ?? [])];
+    const measure = () => list.current?.setAttribute("data-chips", String(chips.reduce((sum, chip) => sum + chip.offsetWidth, 0)));
+    const observer = new ResizeObserver(measure);
+    chips.forEach((chip) => observer.observe(chip));
+    measure();
+    return () => observer.disconnect();
+  }, [items]);
   // Alt+←/→: a step along the tabs, over a whole group for a tab in none, as nothing lands inside one (tabs/group.rs).
   const step = (tab: Tab, forward: boolean) => {
     const by = forward ? 1 : -1;
@@ -271,124 +321,53 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     moveGroup(owner, key, to);
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(key)}"] > button`)?.focus());
   };
-  // The group whose chip is dragged: folded while it's carried, as Chrome's, open again where it lands (tab_strip.cc).
-  const [carried, setCarried] = useState<string | null>(null);
-  // Where in the dragged tab the pointer took it.
-  const grab = useRef(0);
-  // One chip a group, before its first tab: a closing tab kept where it was can split a group, and a second chip by the
-  // same key leaves React a node it never removes, in every session after.
-  const chipped = new Set<string>();
-  const items: Item[] = presence.tabs.flatMap((tab) => {
-    const key = groupOf(tab);
-    if (!key || !now.groups[key] || chipped.has(key)) return [tab];
-    chipped.add(key);
-    return [key, tab];
-  });
-  const tabsIn = (list: Item[]) => list.filter((each): each is Tab => typeof each !== "string" && live(each));
-  const rectOf = (id: string) => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
-  // The group a tab dropped at `at` of `moved` is in, as Chrome's (dragging_tabs_session.cc): between two of one group's
-  // tabs, that group; at a group's edge, the one its left edge leans toward by a quarter of its width, its own group
-  // holding it a quarter more so the edge doesn't flicker; none centred, nor at the strip's end. Never a folded one.
-  const groupFor = (moved: Item[], at: number, dragged: Tab, x: number) => {
-    const left = tabsIn(moved.slice(0, at)).at(-1);
-    const right = tabsIn(moved.slice(at + 1))[0];
-    const [l, r, mine] = [groupOf(left), groupOf(right), groupOf(dragged)];
-    const open = (key: string | undefined) => (key && !now.groups[key]?.folded ? key : undefined);
-    // Right after a chip is its group's first place, so a group's only tab let go where it was stays the agent's.
-    const prior = moved[at - 1];
-    if (typeof prior === "string") return open(prior);
-    if (l === r) return open(l);
-    const width = rectOf(dragged.id)?.offsetWidth ?? 0;
-    const buffer = width / 4;
-    const area = strip.current!.getBoundingClientRect();
-    let edge = left ? (rectOf(left.id)?.getBoundingClientRect().right ?? area.left) : area.left;
-    if (l && l === mine) edge += buffer;
-    if (r && r === mine && left) edge -= buffer;
-    if (open(l)) {
-      if (x + width >= area.right - 1) return undefined;
-      if (x <= edge - buffer) return l;
-    }
-    return x >= edge + buffer ? open(r) : undefined;
-  };
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
   const newTab = (
-    <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => openTab(owner, "new")}>
+    <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => {
+        thaw();
+        openTab(owner, "new");
+      }}>
       <Plus />
     </TooltipIconButton>
   );
-  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={active !== CHAT && tabs[0]?.id !== active} order={order} keycap={bare ? undefined : keycap(CHAT)} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && active !== CHAT && tabs[0]?.id !== active} keycap={bare ? undefined : keycap(CHAT)} />;
+  const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
+  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} order={order} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
   // A pill on the row [D71].
   const reconnecting = offline && <span role="status" className="flex h-7 shrink-0 items-center rounded-capsule bg-fill px-3 text-label text-warning">Reconnecting…</span>;
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
   return (
     <>
-      <header data-slot="session-tabs" data-settled={settled || undefined} data-ruled={!bare || owner !== HOME || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded"} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
+      <header data-slot="session-tabs" data-settled={settled || undefined} inert={sidebarOpen && library} onPointerLeave={thaw} onPointerMove={({ movementX, movementY }) => still.on && (movementX || movementY) && setStill({ key: shownKey, on: false })} className={cx(BAR, "session-tab-bar")}>
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-bare={bare || undefined} data-still={still.on || undefined} data-sweep={sweep !== null || undefined} data-count={shownOrder.length + held} data-groups={Math.max(1, Object.keys(now.groups).length)} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
-            <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
-              {/* Held inside the strip, which is a tab high: it moves along the row only. */}
-              <DragDropProvider
-                sensors={SENSORS}
-                modifiers={[RestrictToElement.configure({ element: () => strip.current })]}
-                onDragStart={({ operation }) => {
-                  const id = String(operation.source?.id);
-                  if (id.startsWith(CHIP)) return setCarried(id.slice(CHIP.length));
-                  grab.current = operation.position.current.x - (rectOf(id)?.getBoundingClientRect().left ?? 0);
-                }}
-                onDragEnd={({ operation, canceled }) => {
-                  setCarried(null);
-                  const { source } = operation;
-                  const id = String(source?.id);
-                  // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
-                  const { x, y } = operation.position.current;
-                  const dropped = tabs.find((each) => each.id === id);
-                  if (!canceled && dropped?.kind === "browser" && !dropped.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) {
-                    return giveTabToChat(owner, dropped.id);
-                  }
-                  if (canceled || !isSortable(source)) return;
-                  // Its place among the tabs still open; Rust keeps each group in one piece.
-                  const moved = items.toSpliced(source.initialIndex, 1).toSpliced(source.index, 0, items[source.initialIndex]!);
-                  const before = tabsIn(moved.slice(0, source.index));
-                  if (id.startsWith(CHIP)) {
-                    const key = id.slice(CHIP.length);
-                    if (source.index !== source.initialIndex) moveGroup(owner, key, before.filter((tab) => groupOf(tab) !== key).length);
-                    return;
-                  }
-                  if (!dropped) return;
-                  // A browser tab brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
-                  const into = dropped.kind === "browser" ? groupFor(moved, source.index, dropped, x - grab.current) : undefined;
-                  const regroup = dropped.kind === "browser" && into !== groupOf(dropped);
-                  if (regroup && into) bringTab(owner, id, into);
-                  if (regroup && !into) takeBackTab(owner, id);
-                  if (regroup || source.index !== source.initialIndex) moveTab(owner, id, before.length);
-                }}
-              >
+            <div ref={strip} data-count={shownOrder.length - 1 + held} data-held={held} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex items-center self-stretch overflow-x-auto empty:hidden" onPointerDown={onPointerDown} onDragStart={(event) => event.preventDefault()}>
+              <TabSlides strip={strip} order={items.map((item) => `${item.id} ${!isChip(item) && now.groups[groupOf(item) ?? ""] ? groupOf(item) : ""}`).join()} held={carried} still={!settled} follow={follow}>
                 {items.map((item, index) => {
-                  if (typeof item === "string") {
-                    const group = now.groups[item]!;
-                    const tabsOfGroup = presence.tabs.filter((each) => groupOf(each) === item);
-                    return <GroupChip key={CHIP + item} owner={owner} driver={item} tabs={tabsOfGroup} group={carried === item ? { ...group, folded: true } : group} index={index} onAsk={setAsking} onMove={(forward) => stepGroup(item, forward)} />;
-                  }
-                  const tab = item;
-                  const at = presence.tabs.indexOf(tab);
-                  const key = groupOf(tab);
+                  const closing = presence.closing.has(item.id);
+                  // Not what's read on opening: with no slide to end, it would stay new, and grow in at its first drag.
+                  const entering = settled && presence.entering.has(item.id);
+                  // What shows after it: a tab, or a folded group's chip.
+                  const next = items.slice(index + 1).find((each) => (isChip(each) ? each.group.folded && !presence.closing.has(each.id) : shown(each)));
+                  // None beside what's held, as beside the front tab.
+                  const separator = item.id !== active && !closing && Boolean(next) && next?.id !== active && isHeld(carried, item) === isHeld(carried, next);
+                  if (isChip(item)) return <GroupChip key={item.id} owner={owner} driver={item.key} tabs={item.tabs} group={item.group} separator={separator} closing={closing} entering={entering} onFold={thaw} onAsk={setAsking} onMove={(forward) => stepGroup(item.key, forward)} />;
+                  const key = groupOf(item);
                   const group = key ? now.groups[key] : undefined;
-                  const selected = tab.id === active;
-                  const closing = presence.closing.has(tab.id);
-                  const next = presence.tabs.slice(at + 1).find(shown);
-                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
+                  return <OtherTab key={item.id} owner={owner} tab={item} onStep={(forward) => step(item, forward)} selected={item.id === active} separator={separator} closing={closing} entering={entering} order={order} onClose={() => closeHere(item.id)} group={group} />;
                 })}
-              </DragDropProvider>
+                {/* Each group's outline, from its chip to its last tab, wherever they are. */}
+                {items.filter(isChip).map(({ id, key, group }) => (
+                  <span key={`${id} outline`} aria-hidden data-wash={key} data-start={startOf(key)} data-end={endOf(key)} data-group-color={group.color} className="tab-group-wash" />
+                ))}
+              </TabSlides>
             </div>
           </div>
-          {/* With only the chat, "+" slides to the end, with the chat's buttons [D39 D831 D836 D196]. */}
-          <span aria-hidden data-bare={bare || undefined} className="session-tab-spacer" />
           {newTab}
           {reconnecting}
         </div>

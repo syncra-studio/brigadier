@@ -1,8 +1,4 @@
-// A sheet over the thread: the desktop's dialog card (components/dialog.tsx, confirm-dialog.tsx) as iOS's own bottom
-// sheet, laid out as Maps' and Find My's: its bold title and line from the left, ✕ level with the title, what it shows
-// under them, its buttons full width at the end, the main one on top [phone-polish D29]. And a menu
-// (components/menu.tsx) as a bottom sheet: the desktop's menu surface, its rows a finger tall. Both see-through over a
-// blur, as the desktop's [D109].
+// Bottom sheets and menus over the thread, glass on iOS 26.
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "../haptics";
@@ -17,14 +13,8 @@ import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
 import { color, opacity, radius, space, spacing, text, touch } from "../theme";
 
-/**
- * iOS's own sheet (SwiftUI's, glass on iOS 26): a grabber, half or full height, dragged down to close. Closing waits
- * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
- * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
- */
-export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, start = "medium", children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** How far down its top fade ends: a bar's bottom, so nothing reads sharp under its title [D177]. */ top?: number; /** The desktop palette's solid fill, not glass [phone-polish D65]; none: iOS's glass [D103]. */ fill?: string; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; /** Initial detent when not `fit`. */ start?: "medium" | "large"; children: ReactNode }) {
-  // iOS hides a half-height sheet that a confirm, picker or menu comes up over; at full height it stays behind. So the
-  // sheet under one goes full first, and back once it has gone [D166].
+/** iOS native SwiftUI BottomSheet with detent coordination and keyboard hold. */
+export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, start = "medium", children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; top?: number; fill?: string; rest?: number; start?: "medium" | "large"; children: ReactNode }) {
   const under = useContext(Under);
   const wait = useRef(fit && open && !!under?.low.current);
   const [shown, setShown] = useState(open && !wait.current);
@@ -37,18 +27,37 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const snap = (to: "medium" | "large") => to !== detent && (haptic.light(), setDetent(to));
   const lowNow = useRef(true);
   lowNow.current = !over && detent !== "large";
+  const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const later = (fn: () => void, ms: number) => {
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      if (kept.current.live) fn();
+    }, ms);
+    timers.current.add(t);
+    return t;
+  };
   // Let go a moment late, so a confirm right after a menu finds it still up.
-  const me = useMemo(() => ({ low: lowNow, cover: () => (setOver((n) => n + 1), () => void setTimeout(() => setOver((n) => n - 1), 300)) }), []);
+  const me = useMemo(() => ({ low: lowNow, cover: () => (setOver((n) => n + 1), () => void later(() => setOver((n) => Math.max(0, n - 1)), 300)) }), []);
   const kept = useRef({ open, live: true });
   kept.current.open = open;
   useEffect(() => (fit && under && open ? under.cover() : undefined), [fit, under, open]);
   useEffect(() => {
     if (!wait.current) return setShown(open);
-    const t = setTimeout(() => ((wait.current = false), setShown(open)), 350);
-    return () => clearTimeout(t);
+    const t = later(() => ((wait.current = false), setShown(open)), 350);
+    return () => {
+      clearTimeout(t);
+      timers.current.delete(t);
+    };
   }, [open]);
   const release = useSheetHold(shown);
-  useEffect(() => () => void (kept.current.live = false), []);
+  useEffect(
+    () => () => {
+      kept.current.live = false;
+      for (const t of timers.current) clearTimeout(t);
+      timers.current.clear();
+    },
+    [],
+  );
   const dismissed = () => {
     try {
       onClose();
@@ -56,7 +65,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
       release();
     }
     // Still here a moment later: the owner refused to close.
-    setTimeout(() => kept.current.live && kept.current.open && setShown(true), 300);
+    later(() => kept.current.open && setShown(true), 300);
   };
   const [bar, setBar] = useState<ReactNode>(null);
   const [wide, setWide] = useState<number | null>(null);
@@ -110,19 +119,26 @@ let heldSheets = 0;
 export const sheetHeld = makeMutable(0);
 
 /** The keyboard's current position, held while a sheet has focus. */
-export function useHeldKeyboardStyle(lift: number) {
+export function useHeldKeyboard(lift: number) {
   const { height, progress } = useReanimatedKeyboardAnimation();
-  const at = useSharedValue(0);
+  const at = useSharedValue({ shift: 0, progress: 0 });
   useAnimatedReaction(
-    () => sheetHeld.value === 0 ? height.value + progress.value * lift : null,
+    () => sheetHeld.value === 0 ? { shift: height.value + progress.value * lift, progress: progress.value } : null,
     (position) => { if (position !== null) at.value = position; },
   );
-  return useAnimatedStyle(() => ({ transform: [{ translateY: at.value }] }));
+  const ride = useAnimatedStyle(() => ({ transform: [{ translateY: at.value.shift }] }));
+  return { at, ride };
 }
 
 function holdSheet() {
+  let released = false;
   sheetHeld.value = ++heldSheets;
-  return () => { sheetHeld.value = --heldSheets; };
+  return () => {
+    if (released) return;
+    released = true;
+    heldSheets = Math.max(0, heldSheets - 1);
+    sheetHeld.value = heldSheets;
+  };
 }
 
 /** A system picker presents outside React's sheet tree. */
@@ -203,13 +219,8 @@ const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
   <Rectangle modifiers={[frame({ height }), foregroundStyle({ type: "linearGradient", colors: down ? [color.foreground, "clear"] : [...Array<string>(Math.round(height / 24)).fill("clear"), color.foreground], startPoint: { x: 0, y: 0 }, endPoint: { x: 0, y: 1 } })]} />
 );
 
-/**
- * The app's one sheet [phone-polish D144 D150]: plain glass where iOS has it, solid where it hasn't (D141, D4); a small
- * centred title between nothing and a round ✕, both floating; under them what it shows, then its one button. `fit`: as
- * tall as what it holds (a confirm, a prompt); else iOS's half and full heights. `hero`: a confirm's coloured icon over
- * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
- */
-export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, start = "large", onBack, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; /** Opens at its end and stays there as rows come, while the reader is there (a live thread). */ follow?: boolean; start?: "medium" | "large"; onBack?: () => void; onClose: () => void; children?: ReactNode }) {
+/** Standard sheet: glass where available, centered title + close bar, scrolling content + optional footer. */
+export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, start = "large", onBack, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; footer?: ReactNode; fit?: boolean; pin?: boolean; shut?: boolean; follow?: boolean; start?: "medium" | "large"; onBack?: () => void; onClose: () => void; children?: ReactNode }) {
   const { height } = useWindowDimensions();
   const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
@@ -387,25 +398,27 @@ export function MenuSheet({ visible = true, onClose, onDismiss, children }: { vi
   );
 }
 
-// Warm Reduce Transparency at module load, defaulting to false (standard iOS) so first Thread open never remounts Rows.
+// Shared Reduce Transparency store (one native bridge query + listener for the entire app, never per Glass/Sheet mount).
 let reduced = false;
-void AccessibilityInfo.isReduceTransparencyEnabled().then((now) => {
+let reduceWatching = false;
+const reduceListeners = new Set<() => void>();
+const setReduced = (now: boolean) => {
+  if (now === reduced) return;
   reduced = now;
-}).catch(() => {});
+  reduceListeners.forEach((fn) => fn());
+};
+void AccessibilityInfo.isReduceTransparencyEnabled().then(setReduced).catch(() => {});
+function subscribeReduceTransparency(cb: () => void) {
+  reduceListeners.add(cb);
+  if (!reduceWatching) {
+    reduceWatching = true;
+    AccessibilityInfo.addEventListener("reduceTransparencyChanged", setReduced);
+  }
+  return () => void reduceListeners.delete(cb);
+}
 /** Whether iOS's Reduce Transparency is on, kept as it changes. */
 export function useReduceTransparency() {
-  const [on, setOn] = useState(reduced);
-  useEffect(() => {
-    let live = true;
-    const set = (now: boolean) => ((reduced = now), live && setOn(now));
-    void AccessibilityInfo.isReduceTransparencyEnabled().then(set);
-    const changed = AccessibilityInfo.addEventListener("reduceTransparencyChanged", set);
-    return () => {
-      live = false;
-      changed.remove();
-    };
-  }, []);
-  return on;
+  return useSyncExternalStore(subscribeReduceTransparency, () => reduced);
 }
 
 
@@ -433,7 +446,7 @@ export function Line({ icon, end, onPress, onPressIn, label, children }: { icon?
     </>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} onPressIn={onPressIn} style={({ pressed }) => [st.line, pressed && { backgroundColor: color.summaryRowHover }]}>{row}</Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} onPressIn={onPressIn} style={({ pressed }) => [st.line, pressed && { backgroundColor: color.fill }]}>{row}</Pressable>
   ) : (
     <View accessibilityLabel={label} style={st.line}>{row}</View>
   );
@@ -474,7 +487,7 @@ export const st = StyleSheet.create({
   itemText: { fontSize: 17, color: color.foreground, flex: 1 },
   hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 1 },
   label: { fontSize: 13, color: color.mutedForeground, paddingVertical: 6, paddingHorizontal: 12 },
-  line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, borderRadius: 12 },
+  line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12 },
   slot: { minWidth: 24, alignItems: "center", justifyContent: "center" },
   lineText: { fontSize: 17, color: color.foreground },
 });

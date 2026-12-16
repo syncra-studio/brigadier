@@ -7,7 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { Switch } from "../kit";
 import { countdown, type UsageEntry as Entry, usageEntries } from "../../../app/shared/accounts";
-import { KEEP_AWAKE, type Settings } from "../../../app/shared/settings";
+import { KEEP_AWAKE, keptAwakeTip, type Settings } from "../../../app/shared/settings";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { cached, keep } from "../cache";
@@ -27,12 +27,14 @@ const SETTLE_MS = 300;
 
 /** `pk`: the computer in front, whose row this grows. */
 export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go: () => void) => void }) {
-  const { run } = forMac();
+  const { run } = forMac(pk);
   const [entries, setEntries] = useState<Entry[]>(() => cached<Entry[]>(pk, "usage") ?? []);
   // The live Settings store is the front computer's only once its reply lands: this computer's kept copy until then.
   useSyncExternalStore(saved.subscribe, saved.get);
   const settings = cached<Settings>(pk, "settings");
-  const { rows = [], usage: stamp } = useSyncExternalStore(computers.subscribe, computers.get)[pk] ?? {};
+  const stamp = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.usage);
+  const night = useSyncExternalStore(computers.subscribe, () => Boolean(computers.get()[pk]?.rows.some((row) => row.overnight?.state === "night")));
+  const working = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.rows.filter((row) => row.works).length ?? 0);
   // Read as it opens, and again while open each time the computer says its accounts changed [D213].
   useEffect(() => {
     if (!open || (stamp !== undefined && read.get(pk) === stamp)) return;
@@ -61,10 +63,9 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   const resets = top?.limit?.resets != null ? countdown(top.limit.resets, Date.now()) : null;
   // A night holds it whatever the setting, as the daemon does.
   const mode = settings?.awake;
-  const night = rows.some((row) => row.overnight?.state === "night");
-  const on = night || mode === "always" || (mode !== undefined && mode !== "off" && rows.some((row) => row.works));
+  const on = night || mode === "always" || (mode !== undefined && mode !== "off" && working > 0);
   const option = KEEP_AWAKE.find((each) => each.value === mode);
-  const awake = on ? "Awake" : mode === "off" ? "Sleeps" : "Not working";
+  const awake = (mode ? keptAwakeTip(mode, working, night) : null) ?? (on ? "Awake" : "Sleeps");
   // Keep awake is set on the computer in front, which must still be this one.
   const set = (value: Settings["awake"]) =>
     macNow() === pk && void signed(["awake", value]).then((reply) => {

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
-use store::{delete_text, fold_into, open_db, reset};
+use store::{delete_text, fold_into, load, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
 /// whether `index.db` is still ours, or is rebuilt from the logs.
@@ -204,7 +204,12 @@ impl Index {
             }
             let f = e.ahead.as_ref().unwrap_or(&e.done);
             let all = all.get_or_insert_with(procs::all);
-            let live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
+            let mut live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
+            // Its agent started after this pass's snapshot: read again with one that has it.
+            if (live.child).is_some_and(|c| !all.iter().any(|p| p.pid == c.pid)) {
+                *all = procs::all();
+                live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
+            }
             let status = fold::status(&f.fold, &live);
             let (state, reason) = match &e.error {
                 Some(_) => ("error".into(), Value::Null),
@@ -226,8 +231,16 @@ impl Index {
             });
             let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
             let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
-            // A worker's mark says working as its row does.
-            let held = holds || worker["kind"] == "working";
+            // A worker's mark says working as its row does, and one between turns whose queue sends
+            // next stays there, never quiet for a moment.
+            let held = holds
+                || worker["kind"] == "working"
+                || !e.marks.queue.is_null()
+                    && crate::queue::will_go(
+                        &self.data,
+                        id,
+                        &json!({"holding": holds, "dealt": f.fold.dealt, "state": state}),
+                    );
             let shell_bg = crate::tabs::terminal::shell::backgrounded(
                 &self.data,
                 id,
@@ -315,8 +328,14 @@ impl Index {
                              "worker": worker,
                              "stalled": f.fold.last.as_ref().filter(|_| core::rebirth::stalled(&f.fold)).map(|l| &l["id"])}); // the turn the loop guard stopped: its line offers Continue [D144]
             row["account_label"] = login.into();
-            // A worker's images, which its parent's thread shows too [D289].
-            row["images"] = json!(f.fold.images);
+            // A drag's place, till a later send moves it up.
+            row["placed"] = json!(
+                e.marks
+                    .placed
+                    .filter(|&(_, at)| at > sent)
+                    .map(|(key, _)| key)
+            );
+            row["images"] = json!(f.fold.images); // a worker's images, which its parent's thread shows too [D289]
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.
             let waits = |m: &&Value| crate::peers::held::kept(&self.data, m);
             row["arriving"] = json!(e.held.1.iter().filter(waits).collect::<Vec<_>>());
@@ -345,6 +364,9 @@ impl Index {
                 &self.projects.list
             ));
             row["noteChat"] = json!(e.spec.as_ref().is_some_and(|s| s.opts.contains_key("note"))); // in its note's tab, not the sidebar [D281]
+            // The schedule whose run it is, while it's kept: a deleted one's are chats like any other.
+            let schedule = e.spec.as_ref().and_then(|s| s.opts.get("schedule"));
+            row["schedule"] = json!(schedule.filter(|id| crate::schedules::kept(&self.data, id)));
             row["limits"] = json!(f.fold.limits); // its CLI's newest usage report, for the store [D2039]
             // A summary turn's end, which `finished` leaves out: the daemon's turn-end work sees it.
             let summary = (f.fold.last.as_ref()).filter(|l| l["origin"] == "summary");
@@ -453,28 +475,6 @@ impl Index {
         }
         tx.commit()
     }
-}
-
-/// Each session's stored fold and title: where the next pass carries on from.
-fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
-    let mut q = db.prepare("SELECT id, title, folded FROM sessions")?;
-    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let mut entries = BTreeMap::new();
-    for row in rows {
-        let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
-        let done = folded
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        entries.insert(
-            id,
-            Entry {
-                done: Arc::new(done),
-                title,
-                ..Default::default()
-            },
-        );
-    }
-    Ok(entries)
 }
 
 /// `index [--cold]`: the index brought up to date, or built afresh.

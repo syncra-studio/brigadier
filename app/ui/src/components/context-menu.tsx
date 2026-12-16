@@ -1,5 +1,6 @@
 import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 
+import { matches } from "../shortcuts";
 import { cx } from "./cx";
 import { menuSurface, type MenuContentProps } from "./menu";
 
@@ -11,8 +12,16 @@ export {
 
 /** A menu opened by a right-click (or the context-menu key) on its trigger, styled like the others. */
 export const ContextMenu = BaseContextMenu.Root;
-export type ContextMenuActions = BaseContextMenu.Root.Actions;
 export const ContextMenuTrigger = BaseContextMenu.Trigger;
+
+// ⇧⌘. opens the menu of what has the keyboard, under it, as a right-click on it. ⇧F10 is Chromium's own to open, off macOS.
+addEventListener("keydown", (event) => {
+  const on = document.activeElement;
+  if (!matches(event, "open-menu") || event.key === "F10" || !on || on.closest("[role=menu]")) return;
+  event.preventDefault();
+  const { left, bottom } = on.getBoundingClientRect();
+  on.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left, clientY: bottom }));
+});
 
 export function ContextMenuContent({
   className,
@@ -23,6 +32,7 @@ export function ContextMenuContent({
   alignOffset,
   collisionAvoidance,
   anchor,
+  children,
   ...props
 }: MenuContentProps) {
   return (
@@ -40,7 +50,9 @@ export function ContextMenuContent({
           data-slot="context-menu-content"
           className={cx(menuSurface, "max-h-available overflow-x-hidden overflow-y-auto", className)}
           {...props}
-        />
+        >
+          {children}
+        </BaseContextMenu.Popup>
       </BaseContextMenu.Positioner>
     </BaseContextMenu.Portal>
   );

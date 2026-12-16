@@ -128,7 +128,13 @@ fn start(
     }
     let f = core::fold(&parent.dir, true).map_err(said)?.fold;
     let since = told(&parent.dir).map_err(said)?;
-    if since == 0 || f.turn.as_ref().is_some_and(|turn| since < turn.ts) {
+    // The turn Brigadier's own word of a failed start began may try it again: the user asked for it.
+    let failed = |cid: &str| {
+        (records(data, me).iter())
+            .any(|r| r.state == "failed" && r.at > since && cid == format!("{}-failed", r.mid))
+    };
+    let retry = (f.turn.as_ref()).is_some_and(|t| t.cid.as_deref().is_some_and(failed));
+    if since == 0 || (!retry && f.turn.as_ref().is_some_and(|turn| since < turn.ts)) {
         return Err(refuse(
             "Ask the user in this chat before starting a session.",
         ));
@@ -141,7 +147,8 @@ fn start(
         value("--title"),
         value("--model"),
         value("--agent"),
-        value("--effort")
+        value("--effort"),
+        value("--space")
     ]);
     let recent: Vec<Record> = (records(data, me).into_iter())
         .filter(|r| r.at > since && r.state != "failed")
@@ -248,6 +255,15 @@ fn reserve(
             break id;
         }
     };
+    // A loose chat's space; a project's chats live in its project's space.
+    let space = value("--space").map(|word| match (fork, &parent.project) {
+        (true, _) => Err(refuse("--space is for a fresh chat: leave it out of a fork.")),
+        (_, Some(_)) => Err(refuse(
+            "This chat is in a project, and a project's chats live in its project's space: leave out --space.",
+        )),
+        _ => (core::spaces::read(data).map_err(said)).and_then(|s| super::spaces::space_id(&s, &word)),
+    });
+    let space = space.transpose()?;
     let given = value("--title")
         .map(|t| title::clean(&t).map_err(|e| refuse(&e)))
         .transpose()?;
@@ -300,6 +316,7 @@ fn reserve(
             push("--model", run.model.clone());
             push("--effort", run.effort.clone());
             push("--level", level.clone());
+            push("--space", space);
             if branch {
                 let on = workers::git(&parent.cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
                     .filter(|_| parent.project.is_some())
@@ -357,8 +374,10 @@ fn finish(data: &Path, me: &str, mut r: Record) -> io::Result<()> {
     owner::call(data, me, json!({"op": "note", "data": note}))?;
     if let Some(error) = &r.error {
         let text = format!(
-            "[Brigadier] Couldn't start session {} ({}): {error}. The user can put its first message back from the failed start row.",
-            r.title, r.id
+            "[Brigadier] Couldn't start session {} ({}): {}. The user can put its first message back from the failed start row.",
+            r.title,
+            r.id,
+            error.trim_end_matches('.')
         );
         queue::add_peer(
             &src.dir,

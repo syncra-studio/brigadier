@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -45,6 +45,9 @@ impl Left {
 pub(super) const IDLE: Duration = Duration::from_secs(30 * 60);
 /// One closes at a time.
 pub(super) static CLOSING: Mutex<()> = Mutex::new(());
+/// Throttles `end` retries while a worker still has live waking tasks.
+static END_TRY: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+const END_GAP: Duration = Duration::from_secs(10);
 
 /// Ends what its finished worker left running, then, idle, its agent.
 pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
@@ -61,14 +64,31 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         d.flatten()
             .any(|e| e.path().extension().is_some_and(|x| x == "json"))
     };
-    let held = false;
-    if finished && !held && fs::read_dir(&previews).is_ok_and(started) {
-        let dir = core::session_dir(data, wid);
-        std::thread::spawn(move || crate::preview::end_all(&dir));
+    if finished && fs::read_dir(&previews).is_ok_and(started) {
+        let (data, wid) = (data.to_path_buf(), wid.to_string());
+        std::thread::spawn(move || {
+            if !holds(&data, &wid) {
+                crate::preview::end_all(&core::session_dir(&data, &wid));
+            }
+        });
     }
     let mut jobs = (row["background"].as_array().into_iter().flatten())
         .filter_map(|j| Some((j["pid"].as_i64()? as i32, j["start_us"].as_u64()?)));
     if finished && !jobs.all(|j| left.leaves(j)) {
+        let recent = END_TRY
+            .lock()
+            .unwrap()
+            .get_or_insert_default()
+            .get(wid)
+            .is_some_and(|at| at.elapsed() < END_GAP);
+        if recent {
+            return;
+        }
+        END_TRY
+            .lock()
+            .unwrap()
+            .get_or_insert_default()
+            .insert(wid.into(), Instant::now());
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
             if let Err(e) = end(&data, &wid, &path) {
@@ -76,6 +96,9 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
             }
         });
         return;
+    }
+    if let Some(m) = END_TRY.lock().unwrap().as_mut() {
+        m.remove(wid);
     }
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let running = row["background"].as_array().is_some_and(|l| !l.is_empty());
@@ -313,11 +336,57 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
     Ok(over.then_some((queue, fence)))
 }
 
+/// Whether a mockup it drew still needs its server and worktree: one with a live page open in a
+/// tab on its parent's chat, or its latest set there not picked yet.
+fn holds(data: &Path, wid: &str) -> bool {
+    let Some(l) = link(data, wid) else {
+        return false;
+    };
+    let parent = core::session_dir(data, &l.parent);
+    let mine: Vec<_> = (core::mockup::all(&parent).into_iter())
+        .filter(|m| m.worker.as_deref() == Some(wid))
+        .collect();
+    let live: Vec<_> = mine
+        .iter()
+        .filter(|m| m.items.iter().any(|o| o.kind == core::mockup::Kind::Url))
+        .collect();
+    if live.is_empty() {
+        return false;
+    }
+    let open = |m: &&core::mockup::Mockup| crate::tabs::mockup_open(data, &l.parent, &m.id);
+    live.iter().any(open)
+        || unpicked(&parent).is_none_or(|ids| mine.last().is_some_and(|m| ids.contains(&m.id)))
+}
+
+/// The mockups on `parent`'s chat not picked yet, worked out again only once its log moved: a long
+/// one takes seconds to read. None when it can't be read: it may still wait on a pick.
+fn unpicked(parent: &Path) -> Option<Vec<String>> {
+    type UnpickedCache = HashMap<PathBuf, (u64, Vec<String>)>;
+    static READ: Mutex<Option<UnpickedCache>> = Mutex::new(None);
+    let len = fs::metadata(parent.join("log")).ok()?.len();
+    let mut read = READ.lock().unwrap();
+    let read = read.get_or_insert_default();
+    if let Some((_, ids)) = read.get(parent).filter(|(at, _)| *at == len) {
+        return Some(ids.clone());
+    }
+    let thread = crate::a2ui::read(parent).ok()?;
+    let ids: Vec<String> = (thread.mockup_marks().iter())
+        .filter(|(_, mark)| mark.picked.is_none())
+        .map(|(id, _)| id.clone())
+        .collect();
+    read.insert(parent.into(), (len, ids.clone()));
+    Some(ids)
+}
+
 fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
-    if l.paused {
+    if l.paused || holds(data, wid) {
         return false;
     }
     if !result::told(data, &l.parent, wid, l) {
+        return false;
+    }
+    // Live background tasks or subagents that will wake the worker keep it open (:wakes).
+    if core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| result::wakes(&f.fold)) {
         return false;
     }
     // Written isn't in: a parent at work or waiting on the user takes it after. A held one is.

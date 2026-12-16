@@ -110,8 +110,7 @@ struct Sess {
     page: Option<lane::Page>,
 }
 
-pub(super) const OFF: &str =
-    "Computer use is off: ask the user to turn it on in Capabilities › Extensions.";
+pub(super) const OFF: &str = "Computer use is off: ask the user to turn it on in Extensions.";
 
 static SESSIONS: LazyLock<Mutex<HashMap<String, Sess>>> = LazyLock::new(Mutex::default);
 

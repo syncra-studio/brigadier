@@ -1,4 +1,4 @@
-//! First-party optional integrations surfaced in Settings › Capabilities › Integrations:
+//! First-party optional integrations surfaced in Extensions:
 //! Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
 
 use brigadier_core::mods::{self, State};
@@ -118,6 +118,12 @@ fn simulators_entry(data: &Path) -> Value {
     let installed = has_files || marker.exists();
     let on = installed && simulators_on(data);
     let disk: u64 = dirs.iter().map(|d| mods::disk_bytes(&data.join(d))).sum();
+    // iOS Simulators run on a Mac alone.
+    let what = if cfg!(target_os = "macos") {
+        "iOS Simulators and Android emulators"
+    } else {
+        "Android emulators"
+    };
     let path = data
         .join("simulator")
         .exists()
@@ -128,8 +134,8 @@ fn simulators_entry(data: &Path) -> Value {
         "name": "Simulators",
         "version": env!("CARGO_PKG_VERSION"),
         "tier": "first_party",
-        "line": "Drive iOS Simulators and Android emulators live.",
-        "about": "Streams iOS Simulators and Android emulators inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds.",
+        "line": format!("Drive {what} live."),
+        "about": format!("Streams {what} inside Brigadier and lets agents tap, type, inspect accessibility trees and install builds."),
         "maker": "Brigadier",
         "installed": installed,
         "on": on,
@@ -162,7 +168,7 @@ fn connections_entry(data: &Path) -> Value {
         "name": "Phone Connections",
         "version": env!("CARGO_PKG_VERSION"),
         "tier": "first_party",
-        "line": "Pair your phone to monitor and drive sessions from anywhere.",
+        "line": "Pair your phone to monitor and drive chats from anywhere.",
         "about": "Connect an iPhone on your Wi-Fi, Tailscale tailnet or Brigadier relay to review approvals, send prompts and receive push notifications while away from your desk.",
         "maker": "Brigadier",
         "installed": installed,

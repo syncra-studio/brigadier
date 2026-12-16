@@ -96,6 +96,17 @@
     return ids.map((id) => element.getRootNode().getElementById?.(id)?.textContent || "").join(" ");
   };
 
+  /** Visible text of `element`, expanding open `<slot>` projections (Web Components). */
+  const deepText = (node) => {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent || "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    if (node.localName === "slot") return node.assignedNodes({ flatten: true }).map(deepText).join(" ");
+    if (node.shadowRoot) return [...node.shadowRoot.childNodes].map(deepText).join(" ");
+    if (node.querySelector?.("slot")) return [...node.childNodes].map(deepText).join(" ");
+    return node.innerText || node.textContent || "";
+  };
+
   /** The control's name, as a screen reader would say it. */
   const nameOf = (element) => {
     const candidates = [
@@ -104,7 +115,7 @@
       element.labels?.[0]?.innerText,
       element.localName === "input" && ["button", "submit", "reset"].includes(element.type) ? element.value : "",
       element.localName === "iframe" ? element.title : "",
-      element.localName === "textarea" || element.localName === "input" || element.isContentEditable ? "" : element.innerText,
+      element.localName === "textarea" || element.localName === "input" || element.isContentEditable ? "" : (element.querySelector?.("slot") || element.shadowRoot ? deepText(element) : element.innerText),
       element.getAttribute("placeholder"),
       element.getAttribute("alt"),
       element.querySelector?.("img[alt]")?.getAttribute("alt"),
@@ -316,41 +327,47 @@
     // A label's own text is its control's name, read with the control.
     // A display: contents wrapper passes `shown` with no box: its own text shows only while it's
     // visible (its elements check their own).
+    const visit = (child, labelling, quiet) => {
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (!quiet) line += ` ${child.textContent}`;
+        return;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) return;
+      const tag = child.localName;
+      if (SKIP.has(tag) || !shown(child)) return;
+      const role = roleOf(child);
+      if (role) {
+        flush();
+        // Nothing of a password field but that it is there: no ref to use, no name or value.
+        lines.push(isPassword(child) ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
+        return;
+      }
+      const block = BLOCK.test(tag);
+      if (block) flush();
+      // What it holds is read too: a card's own buttons are controls of theirs.
+      if (!labelling && isClickable(child)) {
+        flush();
+        lines.push(describe(child, "clickable"));
+      }
+      const heading = /^h[1-6]$/.test(tag) && !child.querySelector("a, button, input");
+      if (heading) {
+        const text = clean(child.querySelector("slot") ? deepText(child) : child.innerText);
+        if (text) lines.push(`${"#".repeat(Number(tag[1]))} ${text}`);
+        return;
+      }
+      if (tag === "slot") {
+        for (const assigned of child.assignedNodes({ flatten: true })) visit(assigned, labelling, quiet);
+        return;
+      }
+      if (tag === "img" && child.alt) line += ` [image: ${cut(clean(child.alt))}]`;
+      if (child.shadowRoot) walk(child.shadowRoot, labelling);
+      else walk(child, labelling || (tag === "label" && child.control !== null && child.contains(child.control)));
+      if (block) flush();
+    };
     const walk = (node, labelling = false) => {
       const quiet = labelling || (node.nodeType === Node.ELEMENT_NODE &&
         getComputedStyle(node).display === "contents" && getComputedStyle(node).visibility !== "visible");
-      for (const child of node.childNodes) {
-        if (child.nodeType === Node.TEXT_NODE) {
-          if (!quiet) line += ` ${child.textContent}`;
-          continue;
-        }
-        if (child.nodeType !== Node.ELEMENT_NODE) continue;
-        const tag = child.localName;
-        if (SKIP.has(tag) || !shown(child)) continue;
-        const role = roleOf(child);
-        if (role) {
-          flush();
-          // Nothing of a password field but that it is there: no ref to use, no name or value.
-          lines.push(isPassword(child) ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
-          continue;
-        }
-        const block = BLOCK.test(tag);
-        if (block) flush();
-        // What it holds is read too: a card's own buttons are controls of theirs.
-        if (!labelling && isClickable(child)) {
-          flush();
-          lines.push(describe(child, "clickable"));
-        }
-        const heading = /^h[1-6]$/.test(tag) && !child.querySelector("a, button, input");
-        if (heading) {
-          lines.push(`${"#".repeat(Number(tag[1]))} ${clean(child.innerText)}`);
-          continue;
-        }
-        if (tag === "img" && child.alt) line += ` [image: ${cut(clean(child.alt))}]`;
-        walk(child, labelling || (tag === "label" && child.control !== null && child.contains(child.control)));
-        if (child.shadowRoot) walk(child.shadowRoot);
-        if (block) flush();
-      }
+      for (const child of node.childNodes) visit(child, labelling, quiet);
     };
     if (document.body) walk(document.body);
     flush();
@@ -410,7 +427,9 @@
   const later = (error, waits) => (op.waits ? { error, waits, modals: modals(), page } : { error });
   /** Takes no input, by its own attribute, its fieldset's, or an aria-disabled on it or around it. */
   const disabled = (element) => {
-    for (let at = element; at; at = around(at)) if (at.getAttribute("aria-disabled") === "true") return true;
+    for (let at = element; at; at = around(at)) {
+      if (at.getAttribute("aria-disabled") === "true" || at.hasAttribute("inert")) return true;
+    }
     return Boolean(element.disabled) || element.matches(":disabled");
   };
   /** What keeps a control from being used that may pass: it doesn't show, or it's disabled. */
@@ -582,9 +601,10 @@
     if (stop) return stop;
     if (op.trusted) {
       element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-      // With no box it only takes the page's own click below.
       const place = placeOf(element);
       if (place) return place;
+      // Don't silently bypass trusted input / --confirm with a synthetic click when element is off-screen or zero-rect.
+      return later(`${op.target} has no clickable area in view now.`, "it to be clickable");
     }
     element.scrollIntoView({ block: "center", inline: "center" });
     watchEffect();
@@ -685,8 +705,8 @@
       element.value = option.value;
       element.dispatchEvent(new Event("input", { bubbles: true }));
       element.dispatchEvent(new Event("change", { bubbles: true }));
-    } else if (op.trusted && op.text) {
-      // Only where it is: the cursor goes there first, then { kind: "insert" }.
+    } else if (op.trusted && typeof op.text === "string") {
+      // Only where it is: the cursor goes there first, then { kind: "insert" } (works for clearing to "" too).
       const rect = element.getBoundingClientRect();
       return { point: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } };
     } else if (element.isContentEditable) {
@@ -752,9 +772,20 @@
       return siblings.length > 1 ? `${node.localName}:nth-of-type(${siblings.indexOf(node) + 1})` : node.localName;
     };
     const parts = [];
-    for (let node = element; node && node.nodeType === 1 && node.localName !== "html"; node = node.parentElement) {
+    for (let node = element; node && node.nodeType === 1 && node.localName !== "html"; ) {
       parts.unshift(piece(node));
       if (parts[0].startsWith("#")) break;
+      if (node.parentElement) {
+        node = node.parentElement;
+      } else {
+        const root = node.getRootNode();
+        if (root instanceof ShadowRoot && root.host) {
+          parts.unshift("::shadow");
+          node = root.host;
+        } else {
+          break;
+        }
+      }
     }
     const shortFile = (file) => String(file).replace(/^[a-z]+:\/\/[^/]*\//, "").replace(/[?#].*$/, "").split(/[\\/]/).slice(-3).join("/");
     const fiberKey = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
@@ -779,7 +810,10 @@
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     const styles = {};
-    for (const name of ["display", "position", "color", "background-color", "font-size", "font-family", "margin", "padding", "border-radius"]) styles[name] = style.getPropertyValue(name);
+    for (const name of ["display", "position", "flex-direction", "gap", "color", "background-color", "border", "font-size", "font-weight", "line-height", "font-family", "margin", "padding", "border-radius", "opacity", "z-index"]) {
+      const v = style.getPropertyValue(name);
+      if (v) styles[name] = v;
+    }
     return {
       url: location.href,
       selector: parts.join(" > "),
@@ -826,6 +860,8 @@
           if (!isPassword(element)) continue;
           const value = element.isContentEditable ? element.innerText : element.value;
           if (value) answer.values.push(value);
+          // Skip hidden/off-tile fixed elements (e.g. shotMarks visibility:hidden on tiles 2+) so they don't stamp phantom boxes.
+          if (getComputedStyle(element).visibility === "hidden") continue;
           for (const rect of element.getClientRects()) answer.fields.push(plain(rect));
         }
         return answer;
@@ -916,9 +952,10 @@
         const sentAt = Date.now();
         if (element.isContentEditable) document.getSelection()?.selectAllChildren(element);
         else element.select?.();
-        if (!document.execCommand("insertText", false, op.text)) {
+        const inserted = op.text === "" ? document.execCommand("delete", false) : document.execCommand("insertText", false, op.text);
+        if (!inserted) {
           setValue(element, op.text);
-          element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: op.text }));
+          element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: op.text === "" ? "deleteContentBackward" : "insertText", data: op.text }));
           element.dispatchEvent(new Event("change", { bubbles: true }));
         }
         // The edit itself and its synchronous updates are already in place. Watch for the work it scheduled next.
@@ -930,21 +967,39 @@
         const shows = (e) => {
           const r = e.getBoundingClientRect();
           const s = getComputedStyle(e);
-          return r.width >= 6 && r.height >= 6 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0;
+          // An own aria-hidden box is a decoy for password managers, as name-first pages keep.
+          return e.getAttribute("aria-hidden") !== "true" && r.width >= 6 && r.height >= 6 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0;
         };
         const findInput = (want) => {
           if (op.target && want !== "username") {
             const found = target();
-            if (!found.error) return found.element;
+            if (!found.error && (op.field !== "both" || isPassword(found.element))) return found.element;
           }
           const inputs = [...each(document)].filter((e) => e.localName === "input" && !e.disabled && !e.readOnly && shows(e));
           if (want === "password") return inputs.find((e) => isPassword(e)) ?? null;
           if (want === "username") {
             const passIdx = inputs.findIndex((e) => isPassword(e));
-            const before = passIdx > 0 ? inputs.slice(0, passIdx).reverse() : inputs;
-            return before.find((e) => ["email", "text", "tel", ""].includes(e.type) && !isPassword(e)) ?? null;
+            const texts = (passIdx > 0 ? inputs.slice(0, passIdx).reverse() : inputs).filter((e) => ["email", "text", "tel", ""].includes(e.type) && !isPassword(e));
+            // With no password box after it, only a box that says it takes a name: never a page's search.
+            const named = texts.find((e) => /\busername\b/.test(e.autocomplete)) ?? texts.find((e) => e.type === "email" || /user|login|email|identifier|account/i.test(`${e.name} ${e.id}`));
+            return passIdx > 0 ? texts[0] ?? null : named ?? (op.field === "username" ? texts[0] : null) ?? null;
           }
           return null;
+        };
+        /** The boxes a one-time code goes in: one for each digit, or one for all. */
+        const codeBoxes = () => {
+          const texts = [...each(document)].filter((e) => e.localName === "input" && !e.disabled && !e.readOnly && shows(e) && ["text", "tel", "number", "password"].includes(e.type));
+          const single = texts.filter((e) => e.maxLength === 1);
+          if (single.length === op.value.length) return single;
+          const hint = (e) => [e.name, e.id, e.getAttribute("aria-label"), e.placeholder].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
+          const other = /zip|postal|post.?code|promo|coupon|discount|country|csrf|search/i;
+          const named = (words) => texts.find((e) => words.test(hint(e)) && !other.test(hint(e)));
+          const focused = deepFocused();
+          const one = texts.find((e) => /\bone-time-code\b/.test(e.autocomplete))
+            ?? named(/otp|mfa|2fa|two.?factor|one.?time|verif|auth\w*.?code|passcode/i)
+            ?? named(/(^|[^a-z])(code|pin|token)([^a-z]|$)/i)
+            ?? (texts.includes(focused) && focused.type !== "password" && !other.test(hint(focused)) && !/user|e-?mail|login|account/i.test(hint(focused)) && !texts.some(isPassword) ? focused : null);
+          return one ? [one] : [];
         };
         const fillOne = (el, text) => {
           el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
@@ -959,10 +1014,26 @@
         };
         const sentAt = Date.now();
         let filled = false;
+        if (op.field === "totp") {
+          const boxes = codeBoxes();
+          if (!op.value || !boxes.length) return { error: "Could not find a one-time code field on this page." };
+          if (boxes.length === 1) fillOne(boxes[0], op.value);
+          else boxes.forEach((box, at) => fillOne(box, op.value[at]));
+          watchEffect();
+          return { done: true, sentAt };
+        }
+        // Looked for before the username goes in, so a page without one is left alone unless it's a name-first step.
+        const noPassword = op.field === "both" && op.value && !findInput("password");
+        if (noPassword && !op.nameStep) return { error: "Could not find a password or secret field on this page." };
         if ((op.field === "username" || op.field === "both") && op.username) {
           const userEl = op.field === "username" && op.target ? (() => { const f = target(); return f.error ? null : f.element; })() : findInput("username");
           if (userEl) { fillOne(userEl, op.username); filled = true; }
-          else if (op.field === "username") return { error: "Could not find a username field on this page." };
+          else if (op.field === "username" || noPassword) return { error: "Could not find a username field on this page." };
+        }
+        if (noPassword) {
+          if (!filled) return { error: "Could not find a password or secret field on this page." };
+          watchEffect();
+          return { done: true, partial: "username", sentAt };
         }
         if ((op.field === "password" || op.field === "both") && op.value) {
           const passEl = findInput("password");

@@ -15,10 +15,14 @@ use std::env;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Condvar, LazyLock, Mutex};
+use std::sync::{Condvar, LazyLock, Mutex, mpsc};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod kept;
 mod seen;
+use kept::list;
+pub use kept::{broke, kept_at, kept_for, kept_for_worker};
 use seen::seen;
 
 pub const HELP: &str = include_str!("check.txt");
@@ -47,6 +51,7 @@ enum Slot {
         log: String,
         by: String,
         at: u64,
+        top: PathBuf,
         head: String,
         what: What,
     },
@@ -115,7 +120,7 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
     // It runs on the worktree's build output: once that's copied in [D56].
     brigadier_core::worktree_setup::copied(Path::new(&here), Duration::from_secs(1800));
     let log = log_path();
-    let (exit, output) = match shell(&cmd, &log) {
+    let (exit, output) = match shell(&cmd, &log, None) {
         Ok(ran) => ran,
         Err(e) => return json!({"ok": false, "error": format!("`{cmd}` didn't start: {e}")}),
     };
@@ -157,7 +162,9 @@ fn log_path() -> PathBuf {
 }
 
 /// Runs `cmd` in the caller's shell, its whole output to `log`: its exit and its output's end.
-fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
+/// `alone`: the daemon's own run, in this folder, ended with all it started once it has printed
+/// nothing for so long, as nobody is there to stop it.
+fn shell(cmd: &str, log: &Path, alone: Option<(&Path, Duration)>) -> io::Result<(i64, String)> {
     let (shell, flag) = if cfg!(windows) {
         ("cmd", "/C")
     } else {
@@ -166,15 +173,47 @@ fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
     // Made before it starts: a log that can't be written never leaves a check running untold.
     let mut out = std::fs::File::create(log)?;
     let (mut read, write) = io::pipe()?;
-    let mut child = Command::new(shell)
-        .args([flag, cmd])
+    // The login shell's PATH after the caller's own, so `cargo` in `~/.cargo/bin` is found.
+    let mut path = env::var_os("PATH").unwrap_or_default();
+    let login = brigadier_core::adapters::setup::login().path;
+    if !login.is_empty() {
+        path = env::join_paths(env::split_paths(&path).chain(env::split_paths(&login)))
+            .unwrap_or(path);
+    }
+    let mut command = Command::new(shell);
+    (command.args([flag, cmd]).env("PATH", path))
         .stdin(Stdio::null())
         .stdout(write.try_clone()?)
-        .stderr(write)
-        .spawn()?;
+        .stderr(write);
+    let mut child = match alone {
+        None => command.spawn()?,
+        // Its session's temp folder is the log's, as its agent's own run has it.
+        Some((dir, _)) => {
+            spawn::grouped((command.current_dir(dir)).env("TMPDIR", log.parent().unwrap_or(dir)))?
+        }
+    };
+    drop(command); // It holds the pipe's other end.
+    let heard = alone.map(|(_, quiet)| {
+        let (heard, hears) = mpsc::channel();
+        let pid = child.id();
+        thread::spawn(move || {
+            let mut said = Ok(());
+            while said.is_ok() {
+                said = hears.recv_timeout(quiet);
+            }
+            // Else it ended by itself.
+            if said == Err(mpsc::RecvTimeoutError::Timeout) {
+                spawn::kill_tree(pid);
+            }
+        });
+        heard
+    });
     let (mut kept, mut buf) = (Vec::new(), [0u8; 8192]);
     // Read to its end whatever the log does, so the check is always waited for.
     while let Ok(n @ 1..) = read.read(&mut buf) {
+        if let Some(heard) = &heard {
+            let _ = heard.send(());
+        }
         let _ = out.write_all(&buf[..n]);
         kept.extend_from_slice(&buf[..n]);
         if kept.len() > 2 * KEPT {
@@ -370,6 +409,11 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
     let head = top_and_head(&top).map(|(_, h, _)| h).filter(|_| held);
     let mut cache = lock.lock().unwrap();
     let said = match (ours(cache.get(key)), head) {
+        // A command not found says nothing of the tree: never kept, so the next run tries again.
+        (true, Some(_)) if exit == 127 => {
+            cache.remove(key);
+            "Not credited: exit 127, a command wasn't found; nothing is kept.".to_string()
+        }
         (true, Some(head)) => {
             let head10 = &head[..head.len().min(10)];
             // A failure is kept too, so it isn't run again, but it's no credit.
@@ -390,6 +434,7 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
                     log: log.into(),
                     by,
                     at,
+                    top,
                     head,
                     what,
                 },
@@ -406,55 +451,6 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
     };
     ready.notify_all();
     json!({"ok": true, "said": said})
-}
-
-/// `check --list`: the checks kept for `dir`'s commit, for a lead or reviewer before it reports [D23].
-fn list(dir: &Path) -> Value {
-    let Some((_, head, _)) = top_and_head(dir) else {
-        return json!({"ok": false, "error": "This folder isn't in a git checkout, so no check is kept for it."});
-    };
-    let head10 = &head[..head.len().min(10)];
-    let kept = kept_at(dir, &head);
-    let text = match kept.is_empty() {
-        true => format!(
-            "No check is kept for HEAD {head10} in this repository. Results are kept a day, for a clean tree only."
-        ),
-        false => format!(
-            "Kept for HEAD {head10} in this repository:\n- {}",
-            kept.join("\n- ")
-        ),
-    };
-    json!({"ok": true, "head": head, "kept": kept, "text": text})
-}
-
-/// The checks kept for `dir`'s repository at commit `head`, each by its command, its folder in the
-/// checkout and its exit: for a reviewer's brief [D45, D149].
-pub fn kept_at(dir: &Path, head: &str) -> Vec<String> {
-    let Some((_, _, repo)) = top_and_head(dir) else {
-        return vec![];
-    };
-    let cache = CACHE.0.lock().unwrap();
-    let mut lines: Vec<String> = (cache.values())
-        .filter_map(|s| match s {
-            Slot::Done {
-                head: h,
-                what: (r, place, cmd),
-                exit,
-                ..
-            } if *r == repo && h == head => {
-                let at = match place.as_os_str().is_empty() {
-                    true => "its top folder".to_string(),
-                    false => format!("`{}`", place.display()),
-                };
-                // The command as it was, not a shell line: each CLI's shell quotes it its own way.
-                Some(format!("`{cmd}` in {at}, which exited {exit}"))
-            }
-            _ => None,
-        })
-        .collect();
-    lines.sort();
-    lines.dedup();
-    lines
 }
 
 /// The checkout's top folder, its HEAD and its repository (the git folder its worktrees share), for

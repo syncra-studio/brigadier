@@ -6,7 +6,7 @@
 // agent's has (browserAgentSecrets.ts).
 import { clipboard, ClipboardItem, nativeImage, type WebContents } from "electron";
 
-import { oneCapture } from "./browserAgent";
+import { devToolsOpen, oneCapture } from "./browserAgent";
 import { agentScriptBody, captureClipped, keepAwake, pictureForAgent, pictureOf, sweptAndScrubbed } from "./browserAgentSecrets";
 import { stopWatching } from "./browserScreen";
 
@@ -27,6 +27,8 @@ const send = (guest: WebContents): Send => (method, params) => guest.debugger.se
 export async function pickOn(guest: WebContents): Promise<void> {
   if (picking.has(guest.id)) return;
   await stopWatching(guest.id);
+  if (guest.isDestroyed()) return;
+  if (devToolsOpen(guest)) throw new Error("devtools_open");
   const protocol = guest.debugger;
   if (!protocol.isAttached()) protocol.attach("1.3");
   const finish = () => {
@@ -38,7 +40,13 @@ export async function pickOn(guest: WebContents): Promise<void> {
   const onDetach = () => finish();
   picking.set(guest.id, finish);
   protocol.on("detach", onDetach);
-  await send(guest)("DOM.enable");
+  guest.once("destroyed", finish);
+  try {
+    await send(guest)("DOM.enable");
+  } catch (error) {
+    finish();
+    throw error;
+  }
 }
 
 export const pickOff = (guest: WebContents) => picking.get(guest.id)?.();
@@ -58,30 +66,44 @@ export async function scrollOf(guest: WebContents) {
   return scrolled(own(guest));
 }
 
+/** Reads an attribute from CDP's flat `[name, value, name, value, ...]` array without matching odd-index values. */
+function cdpAttr(attrs: readonly string[], name: string): string | null {
+  for (let i = 0; i + 1 < attrs.length; i += 2) {
+    if (attrs[i] === name) return attrs[i + 1] ?? "";
+  }
+  return null;
+}
+
 /** The element under point `x`, `y`: its node, a short name and its box on screen, and the page's scroll. */
-export async function spotAt(guest: WebContents, x: number, y: number) {
+export async function spotAt(guest: WebContents, x: number, y: number, deviceScale = 1) {
   const call = own(guest);
-  const zoom = guest.getZoomFactor();
+  const scale = guest.getZoomFactor() * (deviceScale || 1);
   // The debugger finds by the document's point, the screen's moved by the scroll; the box it gives is on the screen.
   const scroll = await scrolled(call);
-  const found = await call("DOM.getNodeForLocation", { x: Math.round(x / zoom + scroll.x), y: Math.round(y / zoom + scroll.y), ignorePointerEventsNone: true }).catch(() => null);
+  const found = await call("DOM.getNodeForLocation", { x: Math.round(x / scale + scroll.x), y: Math.round(y / scale + scroll.y), ignorePointerEventsNone: true }).catch(() => null);
   if (!found?.backendNodeId) return null;
-  const [{ model }, { node }] = await Promise.all([call("DOM.getBoxModel", { backendNodeId: found.backendNodeId }), call("DOM.describeNode", { backendNodeId: found.backendNodeId })]);
+  const looked = await Promise.all([
+    call("DOM.getBoxModel", { backendNodeId: found.backendNodeId }),
+    call("DOM.describeNode", { backendNodeId: found.backendNodeId }),
+  ]).catch(() => null);
+  if (!looked) return null;
+  const [{ model }, { node }] = looked;
   const quad: number[] = model.border;
   const xs = [quad[0], quad[2], quad[4], quad[6]];
   const ys = [quad[1], quad[3], quad[5], quad[7]];
-  const box = { x: Math.min(...xs) * zoom, y: Math.min(...ys) * zoom, width: (Math.max(...xs) - Math.min(...xs)) * zoom, height: (Math.max(...ys) - Math.min(...ys)) * zoom };
+  const box = { x: Math.min(...xs) * scale, y: Math.min(...ys) * scale, width: (Math.max(...xs) - Math.min(...xs)) * scale, height: (Math.max(...ys) - Math.min(...ys)) * scale };
   const attrs: string[] = node.attributes ?? [];
-  const attr = (name: string) => attrs[attrs.indexOf(name) + 1];
-  const id = attrs.includes("id") ? `#${attr("id")}` : "";
-  const classes = attrs.includes("class") ? attr("class").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((each: string) => `.${each}`).join("") : "";
+  const rawId = cdpAttr(attrs, "id");
+  const rawClass = cdpAttr(attrs, "class");
+  const id = rawId ? `#${rawId}` : "";
+  const classes = rawClass ? rawClass.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((each: string) => `.${each}`).join("") : "";
   return { node: found.backendNodeId as number, name: `${String(node.localName || node.nodeName).toLowerCase()}${id || classes}`, box, scroll };
 }
 
 /** The picked node through the agent's own script, which leaves out what fields hold, and section 3's scrubbing after it. */
 export async function describe(guest: WebContents, backendNodeId: number, call: Send = send(guest)): Promise<unknown> {
   const { object } = await call("DOM.resolveNode", { backendNodeId });
-  const functionDeclaration = `function () { return (${agentScriptBody})({ kind: "describe", element: this.nodeType === 1 ? this : this.parentElement }); }`;
+  const functionDeclaration = `function () { const target = this.nodeType === 1 ? this : this.nodeType === 9 ? this.documentElement : this.parentElement; return target ? (${agentScriptBody})({ kind: "describe", element: target }) : { error: "Nothing pickable here." }; }`;
   const { result, exceptionDetails } = await call("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, returnByValue: true });
   if (exceptionDetails) throw new Error(exceptionDetails.text);
   if (result.value.error) throw new Error(result.value.error);
@@ -91,19 +113,25 @@ export async function describe(guest: WebContents, backendNodeId: number, call: 
 export const describePicked = (guest: WebContents, node: number) => describe(guest, node, own(guest));
 
 /** A picture of part `box` of what shows, as PNG, password fields painted out. */
-export async function crop(guest: WebContents, box: Box): Promise<Uint8Array> {
+export async function crop(guest: WebContents, box: Box, deviceScale = 1): Promise<Uint8Array> {
   const { png } = await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }));
   const painted = nativeImage.createFromBuffer(png);
+  const { width: maxW, height: maxH } = painted.getSize();
   // The picture is in CSS pixels, the box in the page's pixels on screen.
-  const zoom = guest.getZoomFactor();
-  const at = (value: number) => Math.max(0, Math.round(value / zoom));
-  return painted.crop({ x: at(box.x), y: at(box.y), width: Math.max(1, at(box.width)), height: Math.max(1, at(box.height)) }).toPNG();
+  const scale = guest.getZoomFactor() * (deviceScale || 1);
+  const x = Math.min(Math.max(0, Math.round(box.x / scale)), Math.max(0, maxW - 1));
+  const y = Math.min(Math.max(0, Math.round(box.y / scale)), Math.max(0, maxH - 1));
+  const width = Math.min(Math.max(1, Math.round(box.width / scale)), Math.max(1, maxW - x));
+  const height = Math.min(Math.max(1, Math.round(box.height / scale)), Math.max(1, maxH - y));
+  return painted.crop({ x, y, width, height }).toPNG();
 }
 
 /** The whole page, down to `most`, through the debugger: the pick's or the agent's when one holds it, else its own. */
-function wholePage(guest: WebContents, most: number): Promise<{ png: Buffer; cut: boolean }> {
+function wholePage(guest: WebContents, most: number, keepRetina: boolean): Promise<{ png: Buffer; cut: boolean }> {
   keepAwake(guest);
   return oneCapture(guest, async () => {
+    if (devToolsOpen(guest)) throw new Error("devtools_open");
+    await stopWatching(guest.id);
     const protocol = guest.debugger;
     const mine = !protocol.isAttached();
     if (mine) protocol.attach("1.3");
@@ -114,9 +142,10 @@ function wholePage(guest: WebContents, most: number): Promise<{ png: Buffer; cut
         const { cssContentSize, cssVisualViewport } = await call("Page.getLayoutMetrics");
         const tall = Math.ceil(cssContentSize.height);
         cut = tall > most;
-        const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(most, tall), scale: 1 };
+        const dpr = await guest.executeJavaScript("window.devicePixelRatio || 1").catch(() => 1) as number;
+        const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(most, tall), scale: keepRetina ? 1 : 1 / Math.max(1, dpr) };
         const viewport = { width: Math.floor(cssVisualViewport.clientWidth), height: Math.floor(cssVisualViewport.clientHeight) };
-        return { ...(await captureClipped(guest, clip, viewport)), width: clip.width, origin: { x: 0, y: 0 } };
+        return { ...(await captureClipped(guest, clip, viewport)), width: clip.width, origin: { x: 0, y: 0 }, keepRetina };
       });
       return { png, cut };
     } finally {
@@ -127,10 +156,13 @@ function wholePage(guest: WebContents, most: number): Promise<{ png: Buffer; cut
 
 /**
  * A screenshot of what shows or of the whole page, password fields painted out: its PNG for the chat, or, with `copy`,
- * put on the clipboard; `cut` when the page was longer than the chat's CHAT_MOST, or the clipboard's WHOLE_MOST.
+ * put on the clipboard (preserving crisp Retina resolution); `cut` when the page was longer than the chat's CHAT_MOST,
+ * or the clipboard's WHOLE_MOST.
  */
 export async function shot(guest: WebContents, whole: boolean, copy: boolean): Promise<{ png?: Uint8Array; cut: boolean }> {
-  const { png, cut } = whole ? await wholePage(guest, copy ? WHOLE_MOST : CHAT_MOST) : { png: (await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }))).png, cut: false };
+  const { png, cut } = whole
+    ? await wholePage(guest, copy ? WHOLE_MOST : CHAT_MOST, copy)
+    : { png: (await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width, keepRetina: copy }))).png, cut: false };
   if (!copy) return { png, cut };
   await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
   return { cut };

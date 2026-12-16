@@ -18,7 +18,7 @@ pub fn update(
 ) -> io::Result<Option<&'static str>> {
     crate::check_id(id)?;
     let spec = load(data, id)?;
-    let none = || io::Error::other("This session has no branch of its own.");
+    let none = || io::Error::other("This chat has no branch of its own.");
     let holder = share::holder(data, &spec).ok_or_else(none)?;
     let _one = super::lock(&holder.dir)?;
     let Some(_fence) = super::names::turn_fence(data, Path::new(&spec.cwd))? else {
@@ -26,7 +26,7 @@ pub fn update(
     };
     let owned = read(&holder.dir)?.filter(|o| !o.failed).ok_or_else(none)?;
     let Some(path) = live(&owned) else {
-        return err("This session's folder is gone.".into());
+        return err("This chat's folder is gone.".into());
     };
     // Started from an upstream itself (origin/main): rebased onto it as it is, nothing to move.
     let repo = Path::new(&owned.repo);

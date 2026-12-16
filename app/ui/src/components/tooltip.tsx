@@ -54,13 +54,13 @@ export function tokenMs(name: string): number {
 }
 
 type TooltipContentProps = Omit<BaseTooltip.Popup.Props, "className"> &
-  Pick<BaseTooltip.Positioner.Props, "side" | "align" | "collisionAvoidance" | "sideOffset"> & {
+  Pick<BaseTooltip.Positioner.Props, "side" | "align" | "collisionAvoidance" | "sideOffset" | "anchor"> & {
     className?: string;
     /** Where the tip is placed in the page; the body by default. */
     container?: BaseTooltip.Portal.Props["container"];
   };
 
-export function TooltipContent({ className, side = "top", align, collisionAvoidance, sideOffset = spacingPx, container, ...props }: TooltipContentProps) {
+export function TooltipContent({ className, side = "top", align, collisionAvoidance, sideOffset = spacingPx, anchor, container, ...props }: TooltipContentProps) {
   return (
     <BaseTooltip.Portal container={container}>
       <BaseTooltip.Positioner
@@ -68,6 +68,7 @@ export function TooltipContent({ className, side = "top", align, collisionAvoida
         align={align}
         collisionAvoidance={collisionAvoidance}
         sideOffset={sideOffset}
+        anchor={anchor}
         className="z-popup"
       >
         <BaseTooltip.Popup
@@ -75,8 +76,8 @@ export function TooltipContent({ className, side = "top", align, collisionAvoida
           className={cx(
             // Never under the pointer: a tip sliding in over its own control would close it.
             "pointer-events-none popup-motion",
-            "inline-flex w-fit max-w-80 items-center gap-1.5 rounded-tooltip border border-border bg-popover px-3 py-1.25",
-            "text-center text-label tracking-tooltip text-foreground shadow-tooltip has-kbd:pe-1.5",
+            "inline-flex w-fit max-w-80 items-center gap-1.5 rounded-tooltip px-3 py-1.25 glass",
+            "text-center text-label tracking-tooltip text-foreground has-kbd:pe-1.5",
             className,
           )}
           {...props}

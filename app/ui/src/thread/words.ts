@@ -1,7 +1,7 @@
 // The one clock for every live time on screen; the words rows say are app/shared/words.ts [D58].
 import { useSyncExternalStore } from "react";
 
-export { connectorName, duration, groupWords, hhmm, ORDER, workWords } from "../../../shared/words";
+export { duration, groupWords, hhmm, ORDER } from "../../../shared/words";
 
 let second = Date.now();
 const ticking = new Set<() => void>();

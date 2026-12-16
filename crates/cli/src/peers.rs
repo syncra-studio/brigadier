@@ -31,6 +31,8 @@ use std::thread;
 
 /// The most hops a chain between sessions takes; the 9th stops [D2034].
 const HOPS: u64 = 8;
+/// Older hops than this aren't part of a tight autonomous loop: normal multi-hour work resets.
+const HOP_WINDOW_MS: u64 = 15 * 60_000;
 /// Proposed: the most messages a session sends in a minute (the old plan's 20).
 const RATE: usize = 20;
 /// Proposed: the longest message, as the longest reply.
@@ -110,11 +112,21 @@ fn note(data: &Path, id: &str, mut v: Value) {
 }
 
 /// The hop a session's turn carries: the most of what started or joined it, from another session
-/// or a worker's result; a turn the user started is 0.
+/// or a worker's result; a turn the user started, spoke into, or answered since is 0, and messages
+/// older than `HOP_WINDOW_MS` don't carry an old chain across hours of normal work.
 pub(crate) fn hop_of(data: &Path, id: &str, turn: &str) -> u64 {
+    let heard = core::fold(&core::session_dir(data, id), true).map_or(0, |f| f.fold.heard);
+    hop_of_at(data, id, turn, heard)
+}
+
+fn hop_of_at(data: &Path, id: &str, turn: &str, heard: u64) -> u64 {
+    let now = log::now_ms();
+    let live = |at: u64| at >= heard && now.saturating_sub(at) <= HOP_WINDOW_MS;
     let ins = all::<In>(data, id, "in").into_iter();
-    let joined = ins.filter(|i| i.mid == turn || i.turn.as_deref() == Some(turn));
-    let result = workers::result_hop(data, id, turn).unwrap_or(0);
+    let joined = ins.filter(|i| (i.mid == turn || i.turn.as_deref() == Some(turn)) && live(i.at));
+    let result = workers::result_hop(data, id, turn)
+        .filter(|&(_, at)| live(at))
+        .map_or(0, |(h, _)| h);
     joined.map(|i| i.hop).max().unwrap_or(0).max(result)
 }
 
@@ -158,9 +170,10 @@ pub fn send(
     // One send at a time is counted and recorded, so parallel ones can't pass the rate together.
     let one = COUNTING.lock().unwrap_or_else(|e| e.into_inner());
     let now = log::now_ms();
-    let turn = core::fold(&core::session_dir(data, me), true).ok();
-    let turn = turn.and_then(|f| f.fold.turn.as_ref().map(|t| t.id.clone()));
-    let hop = turn.map_or(0, |t| hop_of(data, me, &t)) + 1;
+    let folded = core::fold(&core::session_dir(data, me), true).ok();
+    let heard = folded.as_ref().map_or(0, |f| f.fold.heard);
+    let turn = folded.and_then(|f| f.fold.turn.as_ref().map(|t| t.id.clone()));
+    let hop = turn.map_or(0, |t| hop_of_at(data, me, &t, heard)) + 1;
     let recent = (all::<Out>(data, me, "out").iter())
         .filter(|o| o.state != "stopped" && o.at + 60_000 > now)
         .count();

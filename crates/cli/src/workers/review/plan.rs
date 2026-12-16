@@ -105,6 +105,13 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
         }
         return;
     }
+    // Check the live Adversarial review setting before launching a reviewer: turning it off
+    // mid-session lets held plans through immediately.
+    if !crate::routing::review_on(data) {
+        let n = json!({"phase": "off", "why": "Adversarial review is off in Settings › Routing"});
+        plan_note(data, id, request, n);
+        return;
+    }
     // One a restart cut short is reserved already: taken, never a second [D54].
     let (lead, made) = of_plan(data, id, Some(request));
     let by = match made.into_iter().next() {

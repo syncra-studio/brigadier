@@ -2,7 +2,7 @@ import catalog from "./catalog.json";
 
 export type Fields = Record<string, unknown>;
 export type WidgetNode = Fields & { id: string; component: string };
-export type Surface = { nodes: ReadonlyMap<string, WidgetNode>; model: unknown };
+type Surface = { nodes: ReadonlyMap<string, WidgetNode>; model: unknown };
 
 export function fields(value: unknown): Fields {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};
@@ -69,7 +69,7 @@ export function resolveValue(value: unknown, model: unknown) {
   return path ? lookup(model, path) : value;
 }
 
-export function childIds(node: WidgetNode, model: unknown) {
+function childIds(node: WidgetNode, model: unknown) {
   const value = (key: string) => resolveValue(node[key], model);
   switch (node.component) {
     case "Column":
@@ -162,6 +162,6 @@ export function attachmentId(value: unknown): string | undefined {
   return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(value) ? value : undefined;
 }
 
-export type CalloutTone = "info" | "success" | "warning" | "error";
+type CalloutTone = "info" | "success" | "warning" | "error";
 export const calloutTone = (value: unknown): CalloutTone =>
   value === "success" || value === "warning" || value === "error" ? value : "info";

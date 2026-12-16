@@ -261,7 +261,7 @@ fn note(dir: &Path, line: &Value) -> Result<(), String> {
         .append(true)
         .open(records(dir))
         .map_err(|e| e.to_string())?;
-    writeln!(file, "{line}")
+    file.write_all(format!("{line}\n").as_bytes())
         .and_then(|_| file.sync_data())
         .map_err(|e| e.to_string())
 }

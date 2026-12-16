@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { HandRaised, Play } from "../icons";
-import { Stop } from "../icons/thread";
+import { Chat, Stop } from "../icons/thread";
 import { useDaemon } from "../daemon";
 import { RowMark, TAGS } from "../sidebar/row";
 import { hueOf } from "../sidebar/words";
@@ -31,7 +31,7 @@ export function useDriving(holder: string | null | undefined, waiting: boolean):
   const row = rows?.find((each) => each.id === holder);
   const project = row?.project ? projects?.find((each) => each.id === row.project) : undefined;
   // The hue its badge shows: one picked in its settings, else its name's.
-  const hue = project ? (project.icon?.startsWith("tag:") ? Number(project.icon.slice(4)) : hueOf(project.name, TAGS.length)) : undefined;
+  const hue = project ? (project.colour ?? hueOf(project.name, TAGS.length)) : undefined;
   return { session: holder, title: row?.title || W.agent, project: project?.name, hue, working: row?.mark === "working", waiting, here: shown === holder };
 }
 
@@ -82,26 +82,27 @@ export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { 
       </span>
     );
   return (
-    <span data-slot="device-driver" className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-menu border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
+    // The pen's agent pill (brigadier.pen Q5726): one glass capsule, the hand back as blue words.
+    <span data-slot="device-driver" className="glass flex max-w-full min-h-control-md shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-capsule py-1 ps-3 pe-1 text-xs">
       <span className="flex min-w-0 items-center gap-1.5 pe-1">
         <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
         <span className="min-w-12 truncate font-medium">{driving.title}</span>
         {driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
         {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
       </span>
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex shrink-0 items-center gap-0.5">
         {!driving.here && (
-          <Button size="xs" variant="ghost" onClick={() => openChat(driving.session)}>
-            {W.openChat}
-          </Button>
+          <TooltipIconButton tooltip={W.openChat} size="icon-round" onClick={() => openChat(driving.session)}>
+            <Chat />
+          </TooltipIconButton>
         )}
         {stop && (
-          <Button size="xs" variant="ghost" onClick={onStop}>
-            {W.stop}
-          </Button>
+          <TooltipIconButton tooltip={W.stop} size="icon-round" onClick={onStop}>
+            <Stop />
+          </TooltipIconButton>
         )}
         {hand && (
-          <Button size="xs" onClick={hand}>
+          <Button size="xs" variant="link-blue" className="font-semibold" onClick={hand}>
             {driving.waiting ? W.continue : W.takeOver}
           </Button>
         )}

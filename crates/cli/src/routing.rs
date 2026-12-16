@@ -23,16 +23,21 @@ mod receipt;
 mod renamed;
 mod retry;
 mod rules;
+mod sync;
+mod words;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
-pub(crate) use jobs::{REVIEW, picked, said, updated as jobs_updated};
+pub(crate) use jobs::{REVIEW, picked};
 pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
-use rules::{FULL, NO_EFFORT, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, unusable};
+use rules::{FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable};
 pub(crate) use rules::{launch, picks};
+pub(crate) use sync::{on_start_note, record_launch, updated as jobs_updated};
+pub use sync::{pass, stamp};
+pub(crate) use words::said;
 
 const FILE: &str = "routing.json";
 const RESERVED: &str = "reservations.json";
@@ -47,15 +52,23 @@ fn read(path: &Path) -> Value {
 }
 
 /// The job whose line names the first of `words` that one names (custom jobs checked before
-/// seeded defaults), else a list of the real jobs to pick from; None when the user has none.
+/// seeded defaults), falling back to built-in `drive` for browser/simulator/computer driving,
+/// else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
-    let all = jobs::custom_first(t["jobs"].as_array().map_or(&[], Vec::as_slice));
+    let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    let all = jobs::custom_first(jobs);
     let line = |j: &Value| str_of(j, "for").to_lowercase();
-    let found = (words.iter()).find_map(|w| all.iter().find(|j| line(j).contains(w)));
+    let found = (words.iter())
+        .find_map(|w| all.iter().find(|j| line(j).contains(w)).copied())
+        .or_else(|| {
+            let driving = words
+                .iter()
+                .any(|w| matches!(*w, "computer" | "simulator" | "browser"));
+            driving.then(|| jobs::by_id(jobs, jobs::DRIVE_ID)).flatten()
+        });
     match found {
         Some(j) => Some(str_of(j, "name").into()),
-        // No line names it: the lead picks one of the real jobs, not a placeholder.
         None if !all.is_empty() => Some(format!(
             "<one of: {}>",
             all.iter()
@@ -68,16 +81,18 @@ pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
 }
 
 /// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
-/// names look-ups (custom jobs checked before seeded defaults), else its cheapest.
+/// names look-ups (custom jobs first, falling back to built-in `drive`), else its cheapest.
 fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
     let names = |j: &&&Value| {
         let line = str_of(j, "for").to_lowercase();
         line.contains("lookup") || line.contains("look-up")
     };
-    let entries = jobs::custom_first(all)
+    let job = jobs::custom_first(all)
         .iter()
         .find(names)
-        .and_then(|j| j["entries"].as_array());
+        .copied()
+        .or_else(|| jobs::by_id(all, jobs::DRIVE_ID));
+    let entries = job.and_then(|j| j["entries"].as_array());
     (adapters::all().into_iter())
         .filter_map(|a| {
             let on = (entries.into_iter().flatten()).find(|e| e["agent"] == a.name());
@@ -103,7 +118,7 @@ pub(crate) fn review_on(data: &Path) -> bool {
 }
 
 /// An effort as the picker words it: "Extra high" for "xhigh", "High" for "high".
-fn level(effort: &str) -> String {
+pub(crate) fn level(effort: &str) -> String {
     match effort {
         "xhigh" => "Extra high".into(),
         e => capital(e),
@@ -245,11 +260,11 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
         spec.lookups = lookups(data, all);
         spec.jobs = jobs::pairs(all);
-        jobs::seed_told(data, &spec.id, &spec.jobs);
+        spec.rule_lines = rules::lines(data);
+        sync::seed_told(data, &spec.id, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
-    // A night's plans are reviewed whatever the switch says.
-    spec.review = (review_on(data) || crate::overnight::of(data, &spec.id).is_some())
+    spec.review = review_on(data)
         && crate::workers::link(data, &spec.id).is_none_or(|l| l.review["of"].is_null());
     spec
 }
@@ -295,12 +310,15 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         Value::Object(_) => saved.clone(),
         _ => json!({}),
     };
+    let rules = rules::checked(groups, v, now)?;
     if let Some(list) = v["jobs"].as_array() {
         let list = jobs::limits(list, now["jobs"].as_array().map_or(&[], Vec::as_slice))?;
         if let Some(why) = (list.iter())
             .flat_map(|j| j["entries"].as_array().cloned().unwrap_or_default())
             .filter(|e| !kept(e))
-            .find_map(|e| entry_error(groups, &e))
+            .find_map(|e| {
+                entry_error(groups, &e).or_else(|| rules::barred_error(groups, &rules, &e))
+            })
         {
             return Err(why);
         }
@@ -324,37 +342,38 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
     }
     // Left out, the switch stays as it is.
     let review = v.get("review").unwrap_or(&now["review"]) == true;
-    (out["rules"], out["reviews"]) = (json!([]), review.into());
+    (out["rules"], out["reviews"]) = (rules.into(), review.into());
     if let Some(o) = out.as_object_mut() {
         o.remove("review"); // the old key, no longer read [beat-competitors D49]
     }
     Ok(out)
 }
 
-/// Saves a new table checked against `now`, the table as it stands, or says why not; the caller
-/// holds the lock.
+/// Saves a new table checked against `now`, or says why not; the caller holds the lock.
 fn save(data: &Path, groups: &[Value], v: &Value, now: &Value) -> io::Result<Option<String>> {
     match checked(groups, v, now, &read(&data.join(FILE))) {
-        Ok(kept) => core::write_atomic(&data.join(FILE), kept.to_string().as_bytes()).map(|_| None),
+        Ok(kept) => {
+            core::write_atomic(&data.join(FILE), kept.to_string().as_bytes())?;
+            crate::queue::wake::now();
+            Ok(None)
+        }
         Err(why) => Ok(Some(why)),
     }
 }
 
-/// `routing [--json]`, `routing set <json>`, `routing results` and the daemon's and app's own
-/// `routing resume <wid>` and `routing answer <wid> <request> <choice>` [C5, D30].
+/// `routing [--json]`, `routing set <json>`, `routing results`, `routing resume`, `routing answer`.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
-    let groups = || groups(data, None);
     match arg(1) {
         "" | "--json" => {
-            let groups = groups();
+            let groups = groups(data, None);
             let _one = lock(data)?;
             Ok(shown(data, &groups, None))
         }
         "set" => {
             let v: Value = serde_json::from_str(arg(2))
                 .map_err(|e| io::Error::other(format!("routing set: {e}")))?;
-            let groups = groups();
+            let groups = groups(data, None);
             let _one = lock(data)?;
             let why = save(data, &groups, &v, &table(data, &groups))?;
             Ok(shown(data, &groups, why))
@@ -368,24 +387,18 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// The table as the page reads it [C5], with the page's grey lines; `why` a refused change's.
-/// The caller holds the lock.
+/// The table as the page reads it [C5], with its grey lines; `why` a refused change's. Caller holds lock.
 fn shown(data: &Path, groups: &[Value], why: Option<String>) -> Value {
     let _ = renamed::remember(data, groups);
     let mut t = table(data, groups);
     // An older app reads `offers`; there are none now.
-    (t["offers"], t["notes"]) = (json!([]), jobs::notes(groups));
+    (t["offers"], t["notes"]) = (json!([]), words::notes(groups));
     t["now"] = now::now(data, groups, &t);
     t["ok"] = why.is_none().into();
     if let Some(why) = why {
         (t["error"], t["message"]) = ("invalid".into(), why.into());
     }
     t
-}
-
-/// Rules were removed from Settings › Routing; always empty so no invisible saved rule traps work.
-fn rules_of(_saved: &Value) -> Vec<Value> {
-    vec![]
 }
 
 /// Why a start ran on what it did, in a line, for its reply and start outcome [D2037]: the
@@ -411,7 +424,20 @@ pub(crate) fn why(asked: &Value, ran: &Value, retry: &Value) -> String {
         },
         _ => "the model asked for".into(),
     };
-    (ran["note"].as_str().or(ran["capped"].as_str()).or(step)).map_or(named, String::from)
+    let base =
+        (ran["note"].as_str().or(ran["capped"].as_str()).or(step)).map_or(named, String::from);
+    match ran["effort_source"].as_str() {
+        Some("pinned") if ran["effort"].is_string() => {
+            format!("{base}; effort pinned in Routing")
+        }
+        Some("orchestrator") if ran["effort"].is_string() => {
+            format!("{base}; effort chosen by lead")
+        }
+        Some("review_size") if ran["effort"].is_string() => {
+            format!("{base}; effort scaled by diff size")
+        }
+        _ => base,
+    }
 }
 
 /// What was asked, in words, where it isn't what ran: "Asked for Write code · fake-large" [D2037].
@@ -440,8 +466,9 @@ pub(crate) fn after(
     let named = (model_of(&groups, agent, model).and_then(|m| m["name"].as_str()))
         .unwrap_or(model)
         .to_string();
-    let Some(job) = (t["jobs"].as_array().into_iter().flatten())
-        .filter(|j| j["name"] != jobs::IMAGES)
+    let all_jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    let Some(job) = jobs::startable(all_jobs)
+        .chain(all_jobs.iter().filter(|j| j["id"] == jobs::REVIEW_ID))
         .find(|j| j["entries"].as_array().is_some_and(|l| l.iter().any(it)))
     else {
         return Err(format!(

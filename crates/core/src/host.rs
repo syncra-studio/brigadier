@@ -372,7 +372,7 @@ pub fn pr(data: &Path, id: &str) -> io::Result<Pr> {
         &["symbolic-ref", "--quiet", "--short", "HEAD"],
         &never,
     )
-    .or_else(|_| err("The session isn't on a branch."))?;
+    .or_else(|_| err("The chat isn't on a branch."))?;
     let branch = String::from_utf8_lossy(&out).trim().to_string();
     let remote = push::remote(&checkout, &branch)?;
     // A base taken from a remote branch lands into that branch's name on the host, whichever

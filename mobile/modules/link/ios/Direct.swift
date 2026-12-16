@@ -112,10 +112,12 @@ enum Direct {
                 default: break
                 }
             }
-            c.start(queue: queue)
-            let timeout = DispatchWorkItem { finish(nil) }
-            retries.append(timeout)
-            queue.asyncAfter(deadline: .now() + 2, execute: timeout)
+            queue.async {
+                let timeout = DispatchWorkItem { finish(nil) }
+                retries.append(timeout)
+                queue.asyncAfter(deadline: .now() + 2, execute: timeout)
+                c.start(queue: queue)
+            }
         }
         guard let answer else { return nil }
         let b = [UInt8](answer), mask = [0x21, 0x12, 0xa4, 0x42] + [UInt8](txn)

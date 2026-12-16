@@ -6,6 +6,7 @@ use crate::setup;
 use brigadier_core::adapters;
 use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Spec};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, io};
@@ -20,8 +21,6 @@ pub(crate) fn start_cwd(
     let worktree = project.is_some() && !has_opt(args, "--local");
     opt(args, "--cwd")
         .map(String::from)
-        .or_else(|| worktree.then(|| core::worktrees::path(data, id).display().to_string()))
-        .or_else(|| project.map(|p| p.folder.clone()))
         .or_else(|| {
             has_opt(args, "--scratch").then(|| {
                 core::session_dir(data, id)
@@ -30,6 +29,8 @@ pub(crate) fn start_cwd(
                     .to_string()
             })
         })
+        .or_else(|| worktree.then(|| core::worktrees::path(data, id).display().to_string()))
+        .or_else(|| project.map(|p| p.folder.clone()))
         .unwrap_or_else(|| env::current_dir().unwrap_or_default().display().to_string())
 }
 
@@ -241,14 +242,13 @@ pub(crate) fn check_start(
     if spec.model.is_none() && spec.effort.is_none() {
         return Ok(());
     }
-    let model = check["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let models = || check["models"].as_array().into_iter().flatten();
+    let model = models()
         .find(|m| match &spec.model {
             Some(id) => m["id"] == *id,
             None => m["default"] == true,
         })
+        .or_else(|| spec.model.as_deref().and_then(|id| ran_as(models(), id)))
         .ok_or_else(|| io::Error::other("Choose a model available to this account."))?;
     if spec
         .effort
@@ -258,4 +258,22 @@ pub(crate) fn check_start(
         return Err(io::Error::other("That effort isn't one this model has."));
     }
     Ok(())
+}
+
+/// The one listed model a running session's own id for it names ("claude-fable-5-2" is "Fable 5.2"),
+/// where its catalogue lists it under a short id ("fable"), so a model inherited from it starts.
+fn ran_as<'a>(models: impl Iterator<Item = &'a Value>, id: &str) -> Option<&'a Value> {
+    let bare = |s: &str| -> String {
+        let s = s.split('[').next().unwrap_or(s);
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
+    let id = bare(id);
+    let mut named = models.filter(|m| {
+        let name = bare(m["name"].as_str().unwrap_or(""));
+        !name.is_empty() && id.ends_with(&name)
+    });
+    named.next().filter(|_| named.next().is_none())
 }

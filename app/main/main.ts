@@ -9,20 +9,21 @@ import { pathToFileURL } from "node:url";
 
 import { attachmentFile, noteImage, PLAIN, projectLogo, sentRaster } from "./assets";
 
-import { installBrowserHost } from "./browser/browserHost";
+import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
-import { captureFile, serveCaptures } from "./captures";
+import { captureFile, captureResponse, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
-import { type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
+import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
+import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
@@ -60,6 +61,7 @@ const shortcuts: { id: string; keys: string[] }[] = JSON.parse(readFileSync(path
 const keysOf = (id: string) => shortcuts.find((shortcut) => shortcut.id === id)!.keys[0];
 
 app.setName(APP_NAME);
+usePlainAgent();
 // Windows ties notices and the taskbar's badge to the app by this id [D2].
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -79,7 +81,7 @@ protocol.registerSchemesAsPrivileged([
 // The app's addon (crates/panel), loaded once. Loading it readies the folder picker: the first open panel of a run
 // loads its frameworks, about half a second, paid off the user's click so Choose folder and Change open at once (the
 // old app's warm_folder_picker) [D389]. It also tells Settings what macOS lets notices do [D611].
-let addon: ({ notifications?: () => string | null } & ScrollAddon & LocationAddon & ScreensAddon) | undefined;
+let addon: ({ notifications?: () => string | null; haptic?: (pattern: number) => void } & ScrollAddon & LocationAddon & ScreensAddon) | undefined;
 function panel(): typeof addon {
   if (addon || process.platform !== "darwin") return addon;
   addon = {};
@@ -117,9 +119,9 @@ function serveUi(): void {
       return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
     if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
-      // A device's screenshot or recording on the Desktop; a video's player asks for parts of it.
+      // A device's screenshot or recording on the Desktop; serve ranges so <video> thumbnails seek cleanly.
       const file = captureFile(url.pathname);
-      return file ? net.fetch(pathToFileURL(file).toString(), { headers: request.headers }) : new Response(null, { status: 404 });
+      return file ? captureResponse(file, request) : new Response(null, { status: 404 });
     }
     if (url.host === APP_ID && url.pathname.startsWith("/note-image/")) {
       const file = await noteImage(dataDir, url.pathname);
@@ -131,11 +133,12 @@ function serveUi(): void {
       const file = path.join(dataDir, "avatars", `${login}.png`);
       return PLAIN.test(login) && existsSync(file) ? net.fetch(pathToFileURL(file).toString()) : new Response(null, { status: 404 });
     }
-    if (url.host === APP_ID && url.pathname.startsWith("/project-icon/")) {
-      // `/project-icon/<id>/<file>`: the image picked in its settings, as Rust copied it into the project's folder.
+    const space = url.pathname.startsWith("/space-icon/");
+    if (url.host === APP_ID && (space || url.pathname.startsWith("/project-icon/"))) {
+      // `/project-icon/<id>/<file>`, `/space-icon/<id>/<file>`: the image picked for it, as Rust copied it into its folder.
       const [, , id = "", picked] = url.pathname.split("/");
-      const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, "projects", id, picked) : null;
-      const file = own ? (existsSync(own) ? own : null) : projectLogo(dataDir, url);
+      const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, space ? "spaces" : "projects", id, picked) : null;
+      const file = own ? (existsSync(own) ? own : null) : space ? null : projectLogo(dataDir, url);
       // A logo found once may since have gone: a 404 too, with the same headers.
       const missing = () => new Response(null, { status: 404 });
       const fetched = file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing();
@@ -153,13 +156,15 @@ function serveUi(): void {
   });
 }
 
-function openWindow(route = ""): void {
-  // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
-  // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged.
-  const hold = process.platform === "darwin" && !introSeen(dataDir) && !behind;
+function openWindow(route = "", replay = false, near: BrowserWindow | null = null): void {
+  // On macOS a first launch holds the window clear for the intro.
+  // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
+  // a replay is the user's own press, so it stages there too. Only the first window plays it.
+  const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || (!behind && mainCount() === 0));
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
+    ...nextTo(near),
     minWidth: 900,
     minHeight: 560,
     title: APP_NAME,
@@ -167,7 +172,9 @@ function openWindow(route = ""): void {
     backgroundColor: hold ? introColours.clear : themeBackground,
     // Shown at its first paint, the launch screen, so an empty window never shows before it [D285].
     show: false,
-    ...(hold ? { transparent: true } : {}),
+    // Clear for the intro and under native screens (screens.ts), which needs it transparent from birth: an opaque
+    // macOS window isn't cleared over alpha=0 holes between frames, so shadows darken and flicker on every repaint.
+    ...(process.platform === "darwin" ? { transparent: true } : {}),
     titleBarStyle: "hidden",
     // The lights' centre is y + 7: this puts it on the titlebar's middle line (theme's --spacing-titlebar). The
     // sidebar moves them onto the tab bar's line once it shows (traffic-lights).
@@ -175,15 +182,16 @@ function openWindow(route = ""): void {
     // without it a click on the chat's "…" over a window already showing its tooltip did nothing [D211].
     ...(process.platform === "darwin" ? { trafficLightPosition: { x: 16, y: 13 }, acceptFirstMouse: true } : {}),
     // Windows draws its own caption buttons over the tab bar's end, in the theme's colours [new-design]; Linux the same. A pixel
-    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge.
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: themeBackground, symbolColor: themeForeground } } : {}),
+    // short of the bar, so its 1px line (session-tab-bar::after) runs on under them to the window's edge. Their buttons have no
+    // ground of their own, so the page's bar shows under them.
+    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: TAB_BAR - 1, color: introColours.clear, symbolColor: themeForeground } } : {}),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${platform}`],
       preload: path.join(__dirname, "preload.js"),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      // The browser's pages are <webview>s of this page, guarded by browser/browserHost.ts; plugins: the page's own PDF viewer, never a webview's [D146].
+      // The browser's pages are <webview>s of this page, guarded by browser/browserHost.ts; plugins: the page's own PDF viewer [D146].
       webviewTag: true, plugins: true,
     },
   });
@@ -192,13 +200,15 @@ function openWindow(route = ""): void {
     openLink(url);
     return { action: "deny" };
   });
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  // Only a reload of the page itself, the launch screen's Try again.
+  window.webContents.on("will-navigate", (event) => {
+    if (event.url !== window.webContents.getURL()) event.preventDefault();
+  });
   guardMockupFrames(window.webContents);
 
   connect(window, socketPath);
   window.webContents.once("did-finish-load", () => {
-    page = window.webContents;
-    if (opened.length > 0) page.send("menu", "open-folders", opened.splice(0));
+    if (opened.length > 0) window.webContents.send("menu", "open-folders", opened.splice(0));
   });
   window.webContents.once("did-finish-load", warmFolderPanel);
   // A crash leaves the window blank; reloading draws it again and reconnects to the daemon.
@@ -210,12 +220,8 @@ function openWindow(route = ""): void {
   window.on("enter-full-screen", tellFullScreen);
   window.on("leave-full-screen", tellFullScreen);
   window.webContents.on("did-finish-load", tellFullScreen);
-  // A scroll's news for swiping Back and Forward (shell/titlebar.tsx): a mouse's, the fingers' lift, its end [D3110].
-  watchScrolls(window.webContents, {
-    begin: (trackpad) => trackpad || window.webContents.send("scroll", "mouse"),
-    lift: () => window.webContents.send("scroll", "lift"),
-    end: () => window.webContents.send("scroll", "end"),
-  });
+  // Native NSEvent scroll phases for the sidebar's and Back and Forward's swipes [D3110].
+  forwardScrollWheel(window);
   // A reload starts with no tab bar until the new page says so.
   window.webContents.on("did-navigate", () => closesTab.delete(window.webContents));
   if (hold) holdForIntro(window, themeBackground, introColours);
@@ -234,12 +240,20 @@ function openWindow(route = ""): void {
   }
   // The Windows or Linux stand-in on a Mac has no traffic lights; the page draws its caption buttons.
   if (process.platform === "darwin" && platform !== "darwin") window.setWindowButtonVisibility(false);
+  addMain(window);
   keepOnClose(window);
   void window.loadURL(`${ORIGIN}/${route}`);
 }
 
 
 app.on("window-all-closed", () => app.quit());
+// Settings' replay, once Rust has reset the profile: the intro's staging needs a window transparent from birth, so a new
+// one opens held and the old one goes. Not a relaunch: a quit stops the sessions' agents (daemon.ts).
+ipcMain.on("replay-intro", (event) => {
+  const old = BrowserWindow.fromWebContents(event.sender);
+  openWindow("", true);
+  old?.destroy();
+});
 // A folder the user picks, or null; what it is for is checked in Rust.
 ipcMain.handle("pick-folder", async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
@@ -295,14 +309,39 @@ ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
 ipcMain.on("traffic-lights", (event, x: number) => {
   if (process.platform === "darwin" && platform === "darwin") BrowserWindow.fromWebContents(event.sender)?.setWindowButtonPosition({ x, y: LIGHTS_Y });
 });
+// The trackpad's tap as the sidebar lands on a space, hides or snaps, or a row moves (NSHapticFeedbackPattern's: 0
+// generic, 1 alignment, 2 level change); macOS only.
+ipcMain.on("haptic", (_event, pattern: "generic" | "alignment" | "level") => panel()?.haptic?.(pattern === "level" ? 2 : pattern === "alignment" ? 1 : 0));
 // The windows whose ⌘W closes a tab (the tab bar says so) [D360].
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
 
-// The standard menus plus File › New Chat (⌘N) [D184 D282] and Add project's: File › Open Folder… (⌘O, the
+/** What a menu or a device's window asks of the app: the front main window comes forward and does it; with none, a new one does. */
+function toMain(command: string, args?: string[]): void {
+  const main = frontMain();
+  if (main) {
+    bringForward(main);
+    return main.webContents.send("menu", command, args);
+  }
+  // Made inside openWindow; its page hears menu commands from its first script on.
+  app.once("browser-window-created", (_event, made) => made.webContents.once("did-finish-load", () => made.webContents.send("menu", command, args)));
+  openWindow();
+}
+ipcMain.on("to-main", (_event, command: string, args?: string[]) => toMain(command, args));
+// The first launch's window waits for its intro.
+const openSettings = () => introSeen(dataDir) && toMain("settings", ["general"]);
+
+// The standard menus plus File › New Chat (⌘N) [D184 D282] and Add project's: File › Open Folder… (⇧⌘O, the
 // picker, several at once) and View › Add project…, each told to the page, which does the rest [D165].
 function setMenu(): void {
   const tell = (window: BrowserWindow | undefined, command: string, paths?: string[]) => window?.webContents.send("menu", command, paths);
+  // The page asks for it with its space (windows.ts); one closed to the menu bar comes back instead, and the first launch's waits for its intro.
+  const newWindow = (window: BrowserWindow | undefined) => {
+    const main = isMain(window) ? window : frontMain();
+    if (main && !main.isVisible()) bringForward(main);
+    else if (!main) openWindow();
+    else if (introSeen(dataDir)) tell(main, "new-window");
+  };
   const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && closesTab.has(window.webContents) ? tell(window, "close-tab") : window?.close());
   const openFolder = async (window: BrowserWindow | undefined) => {
     const paths = await pickFolders(window ?? null, { multi: true });
@@ -314,7 +353,7 @@ function setMenu(): void {
     submenu: [
       { role: "about" },
       { type: "separator" },
-      { label: "Settings…", accelerator: keysOf("settings"), click: (_item, window) => tell(window as BrowserWindow | undefined, "settings") },
+      { label: "Settings…", accelerator: keysOf("settings"), click: openSettings },
       { type: "separator" },
       { role: "services" },
       { type: "separator" },
@@ -332,10 +371,13 @@ function setMenu(): void {
         label: "File",
         submenu: [
           { label: "New Chat", accelerator: keysOf("new-session"), click: (_item, window) => tell(window as BrowserWindow | undefined, "new-session") },
+          { label: "New Window", accelerator: keysOf("new-window"), click: (_item, window) => newWindow(window as BrowserWindow | undefined) },
           { type: "separator" },
           { label: "Open Folder…", accelerator: keysOf("open-folder"), click: (_item, window) => void openFolder(window as BrowserWindow | undefined) },
           { type: "separator" },
-          // A window with a tab to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
+          // Off the Mac there's no app menu: Settings… is here, on the same key.
+          ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
+          // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
           { label: "Close", accelerator: keysOf("close"), click: (_item, window) => closeTabOrWindow(window as BrowserWindow | undefined) },
           ...(process.platform === "darwin" ? [] : [{ role: "quit" as const }]),
         ],
@@ -380,30 +422,45 @@ function setMenu(): void {
           { label: "Forward", accelerator: keysOf("forward"), click: (_item, window) => tell(window as BrowserWindow | undefined, "forward") },
         ],
       },
-      // Off macOS the stock Window menu has its own Close on the same key.
-      process.platform === "darwin" ? { role: "windowMenu" as const } : { label: "Window", submenu: [{ role: "minimize" as const }, { role: "zoom" as const }] },
+      { role: "help", submenu: [{ label: "Keyboard Shortcuts", accelerator: keysOf("shortcuts"), click: () => introSeen(dataDir) && toMain("settings", ["shortcuts"]) }, { label: "Send Feedback…", click: (_item, window) => tell(window as BrowserWindow | undefined, "feedback") }] },
+      // macOS's own lists every window by its title, the page's "space · chat", the front one ticked; elsewhere the
+      // main windows are listed here. Off macOS the stock Window menu has its own Close on the same key.
+      process.platform === "darwin"
+        ? { role: "windowMenu" as const }
+        : {
+            label: "Window",
+            submenu: [
+              { role: "minimize" as const },
+              { role: "zoom" as const },
+              { type: "separator" as const },
+              ...mainWindows().map((each, at) => ({ label: each.getTitle(), type: "checkbox" as const, checked: at === 0, click: () => bringForward(each) })),
+            ],
+          },
     ]),
   );
 }
 
 // Folders opened with the app: Finder's Open With, the Dock, `open -a`; one that launches it comes before the window,
-// so it waits for the page. The page takes them as ⌘O's [D165, D2004].
+// so it waits for the page. The page takes them as ⇧⌘O's [D165, D2004], the front window's.
 const opened: string[] = [];
-let page: Electron.WebContents | null = null;
 app.on("open-file", (event, file) => {
   event.preventDefault();
-  if (page && !page.isDestroyed()) page.send("menu", "open-folders", [file]);
+  const page = frontMain()?.webContents;
+  if (page && !page.isLoading()) page.send("menu", "open-folders", [file]);
   else opened.push(file);
 });
 
 void app.whenReady().then(() => {
   startDaemon();
   setMenu();
+  // Off macOS the Window menu lists the windows, so it's made again as they change.
+  if (process.platform !== "darwin") onMains(setMenu);
+  serveWindows((route, near) => openWindow(route, false, near), () => introSeen(dataDir));
   serveNotices(panel);
   useLocationAddon(panel);
   serveTray();
   serveScreens(panel, introColours.clear);
-  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
+  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveCaptures();
   serveUpdates();
   serveUi();

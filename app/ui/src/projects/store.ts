@@ -1,7 +1,6 @@
-import { showToast } from "../components/toast";
-import { connected } from "../daemon";
-import { errorText, run, store } from "../onboarding/api";
-import { addProject, newProjectId } from "./projects";
+import { run, store } from "../onboarding/api";
+import { spaceToAdd } from "../sidebar/here";
+import { addProject } from "./projects";
 
 /** What a chosen folder is, as Rust checked it [D165]. */
 export type FolderCheck =
@@ -42,25 +41,21 @@ export type Source = {
   pick(at?: string): Promise<string | null>;
 };
 
-/** The dialog: open, with the folder it starts on ("" for none). Each opening starts over. */
-const dialog = store({ open: false, path: "", opening: 0 });
-export const useAddProject = dialog.use;
+/** The Add project sheet: open, on a path typed at a door, for the space it was opened from (sheet.tsx). */
+export const addSheet = store({ open: false, path: "", space: null as string | null });
 
-/** Opens Add project: from the sidebar's +, the empty page, the View menu [D165]. */
-export function openAddProject(path = ""): void {
-  dialog.set({ open: true, path, opening: dialog.get().opening + 1 });
+/** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill, the Library [D165]. */
+export function openAddProject(path = "", space = spaceToAdd()): void {
+  addSheet.set({ open: true, path, space });
 }
 
-export function closeAddProject(): void {
-  dialog.set({ ...dialog.get(), open: false });
-}
-
-/** Project settings: open, on which project; its own id stays while it closes. */
-const settings = store({ open: false, id: "" });
+export type ProjectGroup = "project" | "setup" | "remove";
+/** Project settings: open, on which project and group; its own id stays while it closes. */
+const settings = store({ open: false, id: "", group: "project" as ProjectGroup });
 export const useProjectSettings = settings.use;
 
-/** Opens a project's settings over the page in front. */
-export const openProject = (id: string) => settings.set({ open: true, id });
+/** Opens a project's settings, at `group`, over the page in front. */
+export const openProject = (id: string, group: ProjectGroup = "project") => settings.set({ open: true, id, group });
 /** Closes them; with `id`, only that project's. */
 export const closeProject = (id = settings.get().id) => id === settings.get().id && settings.set({ ...settings.get(), open: false });
 
@@ -68,40 +63,6 @@ export const closeProject = (id = settings.get().id) => id === settings.get().id
 let show: (id: string, group: boolean) => void = () => {};
 export const showProject = (id: string, group = true) => show(id, group);
 export const setShowProject = (next: (id: string, group: boolean) => void) => (show = next);
-
-/**
- * Folders picked with ⌘O: each repository is added at once, a project already added shows, and a
- * folder in no repository opens Add project on it, which says what adding it does (the old app's).
- */
-export async function openFolders(source: Source, paths: readonly string[]): Promise<void> {
-  let shown: string | null = null;
-  const added: string[] = [];
-  try {
-    for (const path of paths) {
-      const check = await source.check(path);
-      if (check.kind === "invalid") {
-        showToast(check.reason, { tone: "error" });
-        continue;
-      }
-      if (check.kind !== "repo") {
-        openAddProject(path);
-        break;
-      }
-      if (check.project_id) {
-        shown = check.project_id;
-        continue;
-      }
-      shown = newProjectId();
-      await source.add(shown, check.repo);
-      added.push(check.name);
-    }
-  } catch (cause) {
-    showToast(errorText(cause), { tone: "error" });
-  }
-  if (shown) showProject(shown);
-  if (added.length === 1) showToast(`Added ${added[0]}`);
-  else if (added.length > 1) showToast(`Added ${added.length} projects`);
-}
 
 /** Add project on the daemon: the commands in `crates/cli/src/setup.rs`, each add through `addProject` [D30]. */
 export const daemonSource: Source = {
@@ -114,7 +75,3 @@ export const daemonSource: Source = {
   identity: async (path, name, email) => (await run(["projects", "identity", "--to", path, ...(name === undefined ? [] : ["--name", name, "--email", email ?? ""])])) as GitIdentity,
   pick: async (at) => ((await window.brigadier?.pickFolders({ at })) ?? [])[0] ?? null,
 };
-
-/** The app menu's View › Add project… and File › Open Folder… (⌘O) [D165]; called once by the app. */
-export const listenToMenu = () =>
-  window.brigadier?.onMenu((command, paths) => (command === "add-project" ? openAddProject() : command === "open-folders" && void connected().then(() => openFolders(daemonSource, paths ?? []))));

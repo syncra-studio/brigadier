@@ -13,14 +13,15 @@ export type Shown = Project & { pending?: boolean; leaving?: boolean };
 // entry can go the moment its reply lands: the list already holds Rust's record [D30, D40].
 const overlay = store<ReadonlyMap<string, Shown>>(new Map());
 
-function hold(id: string, project?: Shown): void {
+/** Shows `project` under `id` till Rust's record, or with none takes it back [D30]. */
+export function holdProject(id: string, project?: Shown): void {
   const next = new Map(overlay.get());
   if (project) next.set(id, project);
   else next.delete(id);
   overlay.set(next);
 }
 
-const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 // This window's Removes in flight, by id: their projects leave at once [D30].
 const leaving = store<ReadonlySet<string>>(new Set());
@@ -39,16 +40,16 @@ export function useLeaving(): ReadonlySet<string> {
   return useMemo(() => new Set([...mine, ...(list ?? []).filter((each) => each.removing).map((each) => each.id)]), [list, mine]);
 }
 
-/** The projects, oldest first, with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
+/** The projects in Rust's order (oldest first till dragged), with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
 export function useAllProjects(): Shown[] | undefined {
   const list = useDaemon().projects;
   const mine = overlay.use();
   const gone = useLeaving();
   if (!list) return undefined;
   // A pending add gives way to Rust's record once the list holds it.
-  const shown: Shown[] = list.map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
+  const shown: Shown[] = list.toSorted((a, b) => (a.place ?? 0) - (b.place ?? 0)).map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
   for (const [id, project] of mine) if (!list.some((each) => each.id === id)) shown.push(project);
-  return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each)).toSorted((a, b) => a.added - b.added);
+  return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each));
 }
 
 /** useAllProjects without those leaving. */
@@ -64,15 +65,15 @@ export { newProjectId };
  * reason thrown [D30, D165]. Through a lost daemon it stays pending (the "disconnected" error is
  * still thrown) and settles when the list holds `id`.
  */
-export async function addProject(folder: string, args = ["add", folder], id = newProjectId()): Promise<Project> {
-  hold(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true });
+export async function addProject(folder: string, args = ["add", folder], id = newProjectId(), look: Partial<Shown> = {}): Promise<Project> {
+  holdProject(id, { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look });
   try {
     const reply = await run(["projects", ...args, "--id", id]);
-    hold(id);
+    holdProject(id);
     return reply.project as Project;
   } catch (cause) {
     // shortcut: an add that fails while the daemon is away stays pending until the app restarts; keep each run's outcome by id in the daemon if that shows up.
-    if (errorText(cause) !== "disconnected") hold(id);
+    if (errorText(cause) !== "disconnected") holdProject(id);
     throw cause;
   }
 }
@@ -83,7 +84,7 @@ export async function addProject(folder: string, args = ["add", folder], id = ne
  */
 export async function setProject(project: Project, change: Partial<Project>, args: string[]): Promise<void> {
   const shown = { ...project, ...change };
-  hold(project.id, shown);
+  holdProject(project.id, shown);
   try {
     const reply = await run(["projects", "set", project.id, ...args]);
     // The answer is saved even where a CLI's own trust entry couldn't be written [D166, D253].
@@ -94,19 +95,32 @@ export async function setProject(project: Project, change: Partial<Project>, arg
     }
   } finally {
     // A later change holds its own: only this one's overlay goes.
-    if (overlay.get().get(project.id) === shown) hold(project.id);
+    if (overlay.get().get(project.id) === shown) holdProject(project.id);
   }
 }
 
-/** Pins a project to the sidebar's Pinned by projects, or unpins it: shown at once, taken back with Rust's reason [D30, D808]. */
-export async function pinProject(project: Project, on: boolean): Promise<void> {
-  const shown = { ...project, pinned: on ? Date.now() : null };
-  hold(project.id, shown);
+/** Puts a project in the sidebar as one of its spaces, or takes it out, deleting nothing: shown at once, taken back with Rust's reason [D30]. */
+export async function keepInSidebar(project: Project, on: boolean): Promise<void> {
+  const shown = { ...project, out_of_sidebar: !on };
+  holdProject(project.id, shown);
   try {
-    await run(["projects", "pin", project.id, ...(on ? [] : ["--off"])]);
+    await run(["projects", "sidebar", project.id, ...(on ? [] : ["--off"])]);
+  } catch (cause) {
+    showToast(`Couldn't ${on ? "add" : "remove"} ${project.name} ${on ? "to" : "from"} the sidebar: ${errorText(cause)}`, { tone: "error" });
+  } finally {
+    if (overlay.get().get(project.id) === shown) holdProject(project.id);
+  }
+}
+
+/** Pins a project to the top of its space's pinned (`at`, the order a drop gives), or unpins it: shown at once, taken back with Rust's reason [D30, D808]. */
+export async function pinProject(project: Project, on: boolean, at = Date.now()): Promise<void> {
+  const shown = { ...project, pinned: on ? at : null };
+  holdProject(project.id, shown);
+  try {
+    await run(["projects", "pin", project.id, ...(on ? ["--at", String(at)] : ["--off"])]);
   } catch (cause) {
     showToast(`Couldn't ${on ? "pin" : "unpin"} ${project.name}: ${errorText(cause)}`, { tone: "error" });
   } finally {
-    if (overlay.get().get(project.id) === shown) hold(project.id);
+    if (overlay.get().get(project.id) === shown) holdProject(project.id);
   }
 }

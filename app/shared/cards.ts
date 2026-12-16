@@ -65,6 +65,20 @@ export type PendingQuestion = {
 /** One answer: an option's label or the user's words, those with images or files as their draft; null for a skipped one. */
 export type Given = string | Draft | null;
 
+const joined = (one: Given, two: Given): Given => {
+  if (one === null || two === null) return one ?? two;
+  if (typeof one === "string" && typeof two === "string") return `${one}\n\n${two}`;
+  const [a, b] = [one, two].map((each) => (typeof each === "string" ? { parts: [each], attachmentIds: [] } : each)) as [Draft, Draft];
+  return { parts: [...a.parts, "\n\n", ...b.parts], attachmentIds: [...a.attachmentIds, ...b.attachmentIds] };
+};
+/** A round as it stands (`all`, null for what's still open) with `message` in its open question: the one shown (`at`)
+ * if `answers` has none for it, else the first open one, else after the shown one's answer. */
+export function withMessage(all: readonly Given[], answers: readonly (Given | undefined)[], at: number, message: Given): Given[] {
+  const open = all.findIndex((_, index) => answers[index] === undefined);
+  const slot = answers[at] === undefined || open < 0 ? at : open;
+  return all.map((each, index) => (index === slot ? joined(each, message) : each));
+}
+
 /** What an approval asks, in words: its kind, the reason (or the plain question) as its title, a line under it, its buttons' words. */
 export type AskWords = { kind: string; title: string; detail?: string; allow?: string; deny?: string; noDeny?: boolean };
 export function askWords(approval: PendingApproval): AskWords {
@@ -92,7 +106,7 @@ export function askWords(approval: PendingApproval): AskWords {
       };
     // Who it goes to always shows; the agent's reason goes under it.
     case "message":
-      return { kind: "Message", title: `Send a message to ${approval.to ?? "another session"}?`, detail: reason ?? undefined, allow: "Send", deny: "Don't send" };
+      return { kind: "Message", title: `Send a message to ${approval.to ?? "another chat"}?`, detail: reason ?? undefined, allow: "Send", deny: "Don't send" };
     case "browser":
       return { kind: "Browser", title: reason || "Go ahead in the browser?", allow: "Go ahead", deny: "Don't" };
     case "computer":
@@ -111,7 +125,7 @@ export const approvalSubject = ({ command, host, paths, input }: PendingApproval
 export const APPROVAL_WORDS = {
   allowOnce: "Allow once",
   deny: "Deny",
-  allowSession: "Allow for this session",
+  allowSession: "Allow for this chat",
   allowThis: "Allow this?",
   send: "Send",
   sendInstead: "Send instead",
@@ -129,12 +143,12 @@ export const WAITING_FOR_YOU = "Waiting for you";
 export const ASKED = {
   cwd: (cwd: string) => `in ${cwd}`,
   paths: (paths: readonly string[]) => `with ${paths.join(", ")}`,
-  host: (host: string) => `${host} isn’t on this session’s list of allowed sites.`,
+  host: (host: string) => `${host} isn’t on this chat’s list of allowed sites.`,
 };
 
 /** The "Allow for this session" button's tip, from what the grant covers (D177); its words never change [D167]. */
 export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"]>): string {
-  const kept = "Not saved across sessions.";
+  const kept = "Not saved across chats.";
   if (scope === "edits") return `Allow file changes inside ${pattern} in this chat. Edits outside it still ask. ${kept}`;
   if (scope === "tool") return `Allow ${pattern} in this chat. ${kept}`;
   if (scope === "site") return `Allow scripts, clicks, typing, deletes and sends on ${pattern} in this chat. Paying, cards, passwords, codes and sign-in still ask. ${kept}`;
@@ -142,9 +156,9 @@ export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"
   return `Allow commands that start with ${pattern} in this chat. ${kept}`;
 }
 
-export const WITHDRAWN = "withdrawn";
+const WITHDRAWN = "withdrawn";
 /** Withdrawn because its agent stopped (its process gone), not by the agent: it may ask again. */
-export const CUT = "withdrawn: its agent stopped";
+const CUT = "withdrawn: its agent stopped";
 
 /** The session that started a worker, which a request it answers names [D131], until its title is known. */
 export const PARENT = "Its parent";
@@ -210,7 +224,7 @@ export function answersLine(items: QuestionItem[], answers: (string | null)[] | 
 const WHY: Record<string, string> = {
   answered: "Already answered",
   uncertain: "Your earlier answer may not have reached the agent",
-  not_running: "The session that asked has ended",
+  not_running: "The chat that asked has ended",
   disconnected: "Brigadier isn't running",
 };
 

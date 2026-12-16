@@ -1,46 +1,48 @@
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { EmptyState } from "../components/empty-state";
-import { TooltipIconButton } from "../components/icon-button";
-import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
-import { RowAction } from "../components/row-action";
-import { ScrollFade } from "../components/scroll-fade";
-import { SidebarPanel } from "../components/sidebar";
-import { Skeleton } from "../components/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ComposeEditSquare, MagnifyingGlassSearch, Plugin, Plus, PullRequestOpen } from "../icons";
-import { openSearch } from "../palette/palette";
-import { clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
-import { ArchivedSection, DeleteAsk } from "../sessions/archived";
-import { StickyNote } from "../icons/tab";
-import { openNote } from "../notes/route";
-import { FootArchived, StripFoot } from "./foot";
-import { LabelAsk } from "./labels";
-import { HomeMark } from "./strip";
+import { SidebarPanel, useSidebar } from "../components/sidebar";
 import { type Project, useLeaving } from "../projects/projects";
-import { newSession } from "../home/start";
-import { openAddProject, setShowProject } from "../projects/store";
-import { keysOf, matches } from "../shortcuts";
-import { askRename, pin, rename, useShown } from "./actions";
-import { ArchivedFlyout, attentionOf, ChatsFlyout, NoProjects, ProjectSquare, SessionSquare } from "./flyout";
+import { clickRow, typing, useArchiveKeys, useArchiveSplit, usePicked, archiveRows } from "../sessions/archive";
+import { DeleteAsk } from "../sessions/archived";
+import { matches, pressOf } from "../shortcuts";
+import { copyCurrent } from "../shell/copy-current";
+import { useCommandHeld } from "../shell/tab-keys";
+import { listedIn } from "../../../shared/rows";
+import { blocked, tabsBlocked } from "../shell/titlebar";
+import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
+import { SidebarBottom } from "./bottom";
+import { placeOf, useDropZones } from "./drop";
+import { useNewChatInFolder } from "./folders";
+import { expanded } from "./groups";
+import { HeldChip } from "./held";
+import { spaceToAdd } from "./here";
+import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
-import { ProjectAsk, ProjectRow } from "./project-row";
-import { SessionRowItem, SidebarMark } from "./row";
-import { type Grouping, type Sort, useShowFilter, ViewMenu, ViewTrigger } from "./view";
+import { useLanding } from "./landing";
+import { pinOut } from "./pin-drag";
+import { Pins } from "./pins";
+import { ProjectAsk } from "./project-row";
+import { SessionRowItem } from "./row";
+import { lay, Slide, snoozedOpen } from "./slide";
+import { ALL, finished, type Space, TopPill } from "./space";
+import { spaceTint } from "./space-mark";
+import { DeleteSpaceAsk } from "./space-menu";
+import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
+import { glide, press, SPRINGS } from "./motion";
+import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
+import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
-import { needsYou } from "../../../shared/rows";
-import { SIDEBAR_WORDS } from "../../../shared/words";
+import { nextProjectTint, useWarmProjects } from "../projects/adding";
+import { CreateSpace } from "./create-space";
 
 /*
- * The app's sidebar [D22–D33 D59–D66]: its name with View and ⌘K's search, New chat, then what View's Organize
- * sidebar picks [D806]. By projects: Pinned projects, Projects by name, each opening and closing its sessions under it
- * [D30], and Chats, the sessions in no project. By sessions: Pinned sessions, Recents, every live one with its project's
- * badge [D32], and Archived [D803]. Rows go by the user's last send, newest first, so a row never moves while it works; or,
- * picked in View, by anyone's last activity [D810]. Mode, order and folds are this window's view, kept in localStorage; a
- * pin is Rust's.
+ * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one slide under its header: the Inbox, every
+ * chat by what needs you, what works and the rest, each badged with its space; or one of the user's spaces, its chats and
+ * projects as groups (slide.tsx). The foot has the Library, the Inbox, every space's icon and +. Two fingers across the
+ * list, ⌃1–9 or a foot icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
+ * the space showing, width and fold are this window's.
  */
-
 
 /** A view choice kept across launches. */
 export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
@@ -61,151 +63,187 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
   return [value, update];
 }
 
-const NO_ROWS: SessionRow[] = [];
-const byLastSend = (a: SessionRow, b: SessionRow) => b.sent - a.sent || b.id.localeCompare(a.id);
-const byActivity = (a: SessionRow, b: SessionRow) => (b.updated ?? b.sent) - (a.updated ?? a.sent) || byLastSend(a, b);
-const LIST = "scroll-edge-fade edge-fade-sidebar scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pb-2";
 
-function groupByProject(rows: SessionRow[] | undefined): Map<string, SessionRow[]> {
-  const map = new Map<string, SessionRow[]>();
-  if (!rows) return map;
-  for (const row of rows) {
-    if (row.project === null) continue;
-    let bucket = map.get(row.project);
-    if (!bucket) map.set(row.project, (bucket = []));
-    bucket.push(row);
-  }
-  return map;
-}
+const NO_ROWS: SessionRow[] = [];
+// The window's tint while a swipe goes by, worked out on this.
+let tintProbe: HTMLElement | undefined;
 
 export function AppSidebar({
   rows,
   projects,
   active,
+  space,
+  onSpace,
   offline,
   onOpen,
   onNewSession,
-  onNewChat,
   rail,
   nav,
-  pulls = false,
 }: {
   /** undefined until the first list arrives. */
   rows: SessionRow[] | undefined;
-  /** Oldest first: a project's place here picks its badge's colour. */
+  /** In Rust's order. */
   projects: Project[];
   /** The open session's id. */
   active: string | null;
+  /** The space showing: ALL (the Inbox) or one of the user's. */
+  space: string;
+  onSpace: (space: string) => void;
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The New chat button: the draft last open. */
-  onNewChat: () => void;
-  /** The strip, given its squares and lists, which only the sidebar has the rows for. */
-  rail?: (squares: ReactNode) => ReactNode;
+  /** The Library shown while hidden, given every project (in the sidebar or not) with its chats and the rename, which only the sidebar has the rows for. */
+  rail?: (sidebar: { spaces: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
-  /** On the Pull Requests page: its row is lit. */
-  pulls?: boolean;
 }) {
-  const [grouping, setGrouping] = useStored<Grouping>("sidebar.grouping", "project");
-  const [sort, setSort] = useStored<Sort>("sidebar.sort", "sent");
-  const [folded, setFolded] = useStored<string[]>("sidebar.folded", []);
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
   // The last nav stays drawn while it fades out, then goes.
   const lastNav = useRef(nav);
   if (nav) lastNav.current = nav;
   const [navGone, setNavGone] = useState(!nav);
   if (nav && navGone) setNavGone(false);
-  const list = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const band = useRef<HTMLDivElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const previousRows = useRef(rows);
   useEffect(() => {
     // Deleting the open conversation returned Home in the old app.
     if (active && rows && previousRows.current?.some((row) => row.id === active) && !rows.some((row) => row.id === active)) onNewSession();
     previousRows.current = rows;
   }, [rows, active, onNewSession]);
-  const foldedSet = useMemo(() => new Set(folded), [folded]);
-  const isOpen = (key: string) => !foldedSet.has(key);
-  const setOpen = useCallback((key: string, open: boolean) => setFolded((prev) => (open ? prev.filter((each) => each !== key) : prev.includes(key) ? prev : [...prev, key])), [setFolded]);
-  const toggleProject = useCallback((id: string) => setFolded((prev) => {
-    const key = `project:${id}`;
-    return prev.includes(key) ? prev.filter((each) => each !== key) : [...prev, key];
-  }), [setFolded]);
-  // Archived rows dock below the list; the rest are the live ones [D198].
-  // A worker is its parent's, in its Workers tab, not a row of its own [D3012].
-  // A project's leaving takes its sessions with it, never into Chats.
+  // A worker is its parent's, in its Workers tab, not a row of its own [D3012]; a project's leaving takes its sessions.
   const leaving = useLeaving();
   const sessions = useMemo(
     () => rows?.filter((row) => !(row as { worker?: unknown }).worker && !(row as { noteChat?: boolean }).noteChat && !(row.project && leaving.has(row.project))),
     [rows, leaving],
   );
-  const { live: shown, archived } = useArchiveSplit(useShown(sessions));
-  const show = useShowFilter(projects);
+  const { live: shown } = useArchiveSplit(useShown(sessions));
   const pickedList = usePicked();
   const picks = useMemo(() => new Set(pickedList.map((each) => each.id)), [pickedList]);
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  // By projects pins projects, not sessions [D808].
-  const pinsSessions = grouping === "none";
-  // Single memoized O(R log R + P log P) partition for sections, projects, and ordering.
-  const { needs, working, pinned, rest, homeless, pinnedProjects, unpinnedProjects, restByProject, everyByProject, everyHomeless, sections, order } = useMemo(() => {
-    const kept = shown?.filter(show.keeps);
-    const bySort = sort === "activity" ? byActivity : byLastSend;
-    // What needs you sits on top, out of its project or Recents; by sessions, what works sits at the foot, with
-    // no snooze or settling [D79]. Each goes back to its place once its mark does.
-    const needs = kept?.filter(needsYou).toSorted(bySort) ?? NO_ROWS;
-    const working = pinsSessions && kept ? kept.filter((each) => each.mark === "working").toSorted(bySort) : NO_ROWS;
-    const pulled = new Set([...needs, ...working].map((each) => each.id));
-    const pinned = pinsSessions && kept ? kept.filter((each) => each.pinned && !pulled.has(each.id)).toSorted((a, b) => b.pinned! - a.pinned! || bySort(a, b)) : NO_ROWS;
-    // The strip and a project's menu still go by every one.
-    const everyChat = kept?.filter((each) => !(pinsSessions && each.pinned)).toSorted(bySort);
-    const rest = everyChat?.filter((each) => !pulled.has(each.id));
-    const homeless = rest?.filter(show.homeless) ?? NO_ROWS;
-    const everyHomeless = everyChat?.filter(show.homeless) ?? NO_ROWS;
-    const byName = projects.filter((project) => !show.hiddenProjects.has(project.id)).toSorted((a, b) => a.name.localeCompare(b.name));
-    const pinnedProjects = byName.filter((project) => project.pinned).toSorted((a, b) => b.pinned! - a.pinned!);
-    const unpinnedProjects = byName.filter((project) => !project.pinned);
-    const restByProject = groupByProject(rest);
-    const everyByProject = groupByProject(everyChat);
-    // Each section's rows top to bottom, keyed by what folds them: the order a picked range and ⌥⌘A go by.
-    const sections: [string[], SessionRow[]][] =
-      grouping === "none"
-        ? [
-            [["needs"], needs],
-            [["pinned"], pinned],
-            [["open"], rest ?? NO_ROWS],
-            [["working"], working],
-          ]
-        : [
-            [["needs"], needs],
-            ...pinnedProjects.map((project): [string[], SessionRow[]] => [["pinned", `project:${project.id}`], restByProject.get(project.id) ?? NO_ROWS]),
-            ...unpinnedProjects.map((project): [string[], SessionRow[]] => [["projects", `project:${project.id}`], restByProject.get(project.id) ?? NO_ROWS]),
-            [["none"], homeless],
-          ];
-    return { needs, working, pinned, rest, homeless, pinnedProjects, unpinnedProjects, restByProject, everyByProject, everyHomeless, sections, order: sections.flatMap(([, each]) => each) };
-  }, [shown, show, sort, pinsSessions, grouping, projects]);
-  // From every live session in it.
-  const attentionIn = (project: string) => attentionOf(everyByProject.get(project) ?? NO_ROWS, active);
-  // The open session's keys work even with its project left out by View.
+  const seen = useSpaces();
+  const draft = draftSpace.use();
+  const edited = editedSpace.use();
+  const more = expanded.use();
+  // Every project with its chats, in Rust's order: the Library's.
+  const everyProject = useMemo<Space[]>(() => {
+    const all = shown ?? NO_ROWS;
+    return projects.filter((project) => !leaving.has(project.id)).map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }));
+  }, [shown, projects, leaving]);
+  // The Inbox, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
+  const slides = useMemo<Space[]>(() => {
+    const all = shown ?? NO_ROWS;
+    const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
+    const hidden = (row: SessionRow) => row.project !== null && !listed.some((each) => each.id === row.project);
+    return [
+      { id: ALL, inbox: seen.inbox, rows: all.filter((row) => listedIn("inbox", row)) },
+      ...(draft ? [...seen.list, draft] : seen.list).map((each) => ({
+        id: each.id,
+        space: each,
+        projects: listed.filter((project) => seen.ofProject(project) === each.id),
+        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id && listedIn("space", row, seen.within(row))),
+      })),
+    ];
+  }, [shown, everyProject, seen, draft]);
+  const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
+  const creating = draft !== null && space === draft.id;
+  const editing = edited !== null && space === edited.id;
+  const current = slides[spaceAt]!;
+  // ⌘K and the Library list projects not added yet: looked for as the app starts.
+  useWarmProjects();
+  // Left untouched, a new space goes as soon as another shows.
+  const was = useRef(space);
+  useEffect(() => {
+    if (draft && was.current === draft.id && space !== draft.id) {
+      draftSpace.set(null);
+      draftPicks.set([]);
+    }
+    was.current = space;
+  }, [space, draft]);
+  // Space settings left for another space change nothing.
+  useEffect(() => {
+    if (edited && !editing) editedSpace.set(null);
+  }, [edited, editing]);
+  const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
+  // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
+  const snoozeOpen = snoozedOpen.use();
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
+  const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
+  const goSlide = useCallback(
+    (index: number) => {
+      if (slides[index]) onSpace(slides[index].id);
+    },
+    [slides, onSpace],
+  );
+  // As theme.css's [data-tint] works it out, the tile eased into the ground by the space's intensity: read off a probe.
+  const cssTint = useCallback((index: number, intensity?: number | null) => {
+    const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
+    probe.dataset.tint = String(index);
+    if (intensity == null) delete probe.dataset.intensity;
+    else probe.dataset.intensity = String(intensity);
+    return getComputedStyle(probe).getPropertyValue("--tint");
+  }, []);
+  const tintAt = useCallback(
+    (index: number) => {
+      if (index === slides.length) return cssTint(nextProjectTint(seen.list));
+      const own = slides[index]?.space ?? slides[index]?.inbox;
+      const hue = own && spaceTint(own);
+      return hue !== undefined ? cssTint(hue, own!.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
+    },
+    [slides, seen.list, cssTint],
+  );
+  const makeSpace = useCallback(() => newSpace(seen.list), [seen.list]);
+  // Past the last space a swipe makes a new one; while one is new, it's the last slide.
+  const newStep = useMemo(
+    () => ({ open: Boolean(draft), tint: () => cssTint(nextProjectTint(seen.list)), onOpen: makeSpace }),
+    [draft, cssTint, seen.list, makeSpace],
+  );
+  const { cancel: cancelSwipe } = useSpaceSwipe(column, viewport, track, band, edge, current.id, spaceAt, spaceIds, goSlide, tintAt, newStep);
+  useLanding(space, viewport, track);
+  const pickSpace = useCallback(
+    (id: string) => {
+      if (id === current.id) cancelSwipe(spaceAt);
+      else onSpace(id);
+    },
+    [current.id, spaceAt, cancelSwipe, onSpace],
+  );
+  const library = useRef<HTMLDivElement>(null);
+  useLibrarySwipe(library);
+  // Rows moving to their place or coming in inside the active space; not as the space changes.
+  useLayoutEffect(() => {
+    const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
+    if (el) glide(el, current.id);
+  });
 
-  // Unfolds what holds a row, then brings it into view.
-  const reveal = useCallback((id: string) => {
-    const keys = latestRef.current.sections.find(([, each]) => each.some((row) => row.id === id))?.[0] ?? [];
-    if (keys.length > 0) setFolded((prev) => (keys.some((key) => prev.includes(key)) ? prev.filter((key) => !keys.includes(key)) : prev));
-    requestAnimationFrame(() => list.current?.querySelector(`[data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
-  }, [setFolded]);
-  const latestRef = useRef({ sections, order, active, activeRow, pinsSessions, onOpen, show });
-  latestRef.current = { sections, order, active, activeRow, pinsSessions, onOpen, show };
-  // Opening a session unfolds what holds its row, as the old app's openConversation did.
+  const { setOpen, setLibrary } = useSidebar();
+  const { focusRows, walk } = useWalk(pickedList.length > 0);
+
+  // Holding ⌘: the first nine rows' ⌘1–9.
+  const commandHeld = useCommandHeld();
+  const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
+  latestRef.current = { order, active, activeRow, onOpen, current, slides, pickedList };
+  const reveal = useCallback((id: string) => requestAnimationFrame(() => viewport.current?.querySelector(`[data-space-active] [data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" })), []);
   useEffect(() => {
     if (activeRow) reveal(activeRow.id);
   }, [activeRow?.id, reveal]);
-  // ⌥⌘A: the next session waiting on you below the open one, wrapping once [D185].
+  // The sidebar's keys, each checked against the rest first (shortcuts.json).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
       const cur = latestRef.current;
+      const step = (by: number) => {
+        if (cur.order.length === 0) return;
+        const at = cur.order.findIndex((each) => each.id === cur.active);
+        const next = cur.order[at === -1 ? (by > 0 ? 0 : cur.order.length - 1) : (at + by + cur.order.length) % cur.order.length]!;
+        cur.onOpen(next.id);
+        reveal(next.id);
+      };
+      // ⌥⌘A: the next session waiting on you below the open one, wrapping once [D185].
       const nextNeedingYou = () => {
         const at = cur.order.findIndex((each) => each.id === cur.active);
         const next = [...cur.order.slice(at + 1), ...cur.order.slice(0, Math.max(at, 0))].find((each) => each.mark === "needs");
@@ -213,18 +251,58 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
       };
+      // U and E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
+      // the picked rows, else the focused one; never under the commander, a sheet, a dialog or a menu.
+      const focused = document.activeElement?.closest("[data-sidebar=sidebar] [data-row-id]")?.getAttribute("data-row-id");
+      const triage = !!focused && !typing(document.activeElement) && !tabsBlocked();
+      const targets = cur.pickedList.length > 0 ? cur.pickedList : cur.order.filter((each) => each.id === focused);
+      const markUnread = () => {
+        const done = targets.filter((each) => each.finished > 0);
+        const on = !done.every((each) => each.mark === "unread");
+        for (const each of done) unread(each, on);
+      };
+      // The row below the last of them, else above the first: the keyboard stays in the list.
+      const archiveNext = () => {
+        const gone = new Set(targets.map((each) => each.id));
+        const at = cur.order.findLastIndex((each) => gone.has(each.id));
+        const next = cur.order.slice(at + 1).find((each) => !gone.has(each.id)) ?? cur.order.slice(0, at).findLast((each) => !gone.has(each.id));
+        archiveRows(targets);
+        if (!next || at < 0) return;
+        cur.onOpen(next.id);
+        reveal(next.id);
+        // Focus follows, so the next E or U lands on it.
+        requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > [data-nav-row]`)?.focus());
+      };
+      // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
+      const digit = Number(event.code.slice(-1));
+      const stepSpace = (by: number) => {
+        const to = cur.slides[cur.slides.indexOf(cur.current) + by];
+        if (to) pickSpace(to.id);
+      };
+      const nth = cur.order[digit - 1];
       const action = Object.entries({
         "next-waiting": nextNeedingYou,
-        pin: cur.pinsSessions && cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
+        "next-session": () => step(1),
+        "previous-session": () => step(-1),
+        "show-session": nth && !blocked() && (() => (cur.onOpen(nth.id), reveal(nth.id))),
+        "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
+        "previous-space": () => stepSpace(-1),
+        "next-space": () => stepSpace(1),
+        clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
+        pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
+        "focus-sidebar": () => focusRows(),
+        "copy-current": copyCurrent,
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
-      }).find(([id]) => matches(event, id))?.[1];
+        "mark-unread": triage && targets.length > 0 && markUnread,
+        "archive-next": triage && targets.length > 0 && archiveNext,
+      }).find(([id, run]) => run && matches(event, id))?.[1];
       if (!action) return;
       event.preventDefault();
       action();
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [reveal]);
+  }, [reveal, pickSpace, focusRows]);
 
   // The open chat's /rename opens its form [D54].
   useEffect(() => {
@@ -233,216 +311,131 @@ export function AppSidebar({
     return () => askRename.removeEventListener("ask", open);
   }, []);
 
+  // ⌘K's New folder: the sidebar shown, and from the Inbox the space its adds go to.
+  useEffect(() => {
+    const add = () => {
+      const { current, slides } = latestRef.current;
+      const to = current.space ? current.id : (slides.find((each) => each.id === spaceToAdd()) ?? slides[1])!.id;
+      setLibrary(false);
+      setOpen(true);
+      onSpace(to);
+      void newFolder({ space: to, project: null, parent: null, place: Date.now() }, []);
+    };
+    askFolder.addEventListener("ask", add);
+    return () => askFolder.removeEventListener("ask", add);
+  }, [setOpen, setLibrary, onSpace]);
+
+  useNewChatInFolder(active, seen.ofRow);
+  // New Folder from a chat's menu: where the chat is, holding it.
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  const newFolderOf = useCallback((each: SessionRow) => {
+    const { ofRow, within, folders } = seenRef.current;
+    // A run in a live folder: the new one beside that folder, the run taken out.
+    const at = folders.find((one) => one.id === within(each));
+    const parent = at?.live ? folders.find((one) => one.id === at.parent) : at;
+    void newFolder({ space: ofRow(each), project: parent?.project ?? null, parent: parent?.id ?? null, place: placeOf(each) }, [each.id]);
+  }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
-  const row = (each: SessionRow, layout?: { badged?: boolean; indent?: boolean }) => (
+  const spaceOf = (each: SessionRow) => slides.find((slide) => slide.id === seen.ofRow(each))?.space;
+  const row = (each: SessionRow, badged: boolean, indent = 0) => (
     <SessionRowItem
       key={each.id}
       row={each}
+      indent={indent}
+      onNewFolder={current.space && !each.pinned && !each.archived ? newFolderOf : undefined}
       project={each.project === null ? undefined : projectOf.get(each.project)}
       active={each.id === active}
-      canPin={pinsSessions}
+      badged={badged}
+      badge={badged && !current.space ? spaceOf(each) : undefined}
       offline={offline}
       onOpen={onOpen}
       picked={picks.has(each.id)}
       onClick={handleRowClick}
       onRename={setRenaming}
-      {...layout}
+      keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined}
     />
   );
-  const listed = { active, offline, onOpen, onRename: setRenaming };
-  const projectRow = (project: Project) => {
-    const key = `project:${project.id}`;
-    const chats = restByProject.get(project.id) ?? NO_ROWS;
-    return (
-      <ProjectRow key={project.id} project={project} open={isOpen(key)} onToggle={toggleProject} attention={attentionIn(project.id)} chats={everyByProject.get(project.id) ?? NO_ROWS}>
-        {chats.map((each) => row(each, { indent: true }))}
-      </ProjectRow>
-    );
-  };
-  // Add project shows a project already added here: by projects, unfolded, in view [D165].
-  useEffect(() => {
-    setShowProject((id, group) => {
-      if (group) setGrouping("project");
-      const curShow = latestRef.current.show;
-      curShow.setHiddenProjects([...curShow.hiddenProjects].filter((each) => each !== id));
-      setFolded((prev) => prev.filter((key) => key !== "projects" && key !== "pinned"));
-      requestAnimationFrame(() => document.querySelector(`[data-project-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
-    });
-  }, [setGrouping, setFolded]);
-
+  const zone = useDropZones(current.rows);
+  // A new space is kept by what's moved into it.
+  const into = (to: string) => (to === draft?.id ? keepDraft() : Promise.resolve(true));
   return (
     <SidebarPanel
       rail={
-        <FootArchived.Provider value={pinsSessions && archived.length > 0 && <ArchivedFlyout archived={archived} {...listed} />}>
-          {rail?.(
-            <>
-              {pinsSessions
-                ? order.map((each) => (
-                    <SessionSquare
-                      key={each.id}
-                      row={each}
-                      project={each.project === null ? undefined : projectOf.get(each.project)}
-                      active={each.id === active}
-                      attention={attentionOf([each], active)}
-                      onOpen={onOpen}
-                      onRename={setRenaming}
-                    />
-                  ))
-                : [...pinnedProjects, ...unpinnedProjects].map((project) => (
-                    <ProjectSquare key={project.id} project={project} attention={attentionIn(project.id)} chats={everyByProject.get(project.id) ?? NO_ROWS} {...listed} />
-                  ))}
-              {!pinsSessions && !show.hideChats && <ChatsFlyout chats={everyHomeless} {...listed} />}
-            </>,
-          )}
-        </FootArchived.Provider>
+        <div ref={library} className="h-full">
+          {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], onRename: setRenaming })}
+        </div>
       }
+      onKeyDown={walk}
+      // A tile or a row's Pin or Archive gives as it's pressed, springing back.
+      onPointerDown={(event) => {
+        const target = event.target as Element;
+        const tile = target.closest<HTMLElement>(".sidebar-tile");
+        const action = target.closest<HTMLElement>("[data-row-id] > div > button");
+        if (event.button === 0 && (tile || action)) press((tile ?? action)!, tile ? SPRINGS.tile : SPRINGS.action);
+      }}
     >
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
-        <div inert={Boolean(nav)} className={cx("col-start-1 row-start-1 flex min-h-0 flex-col transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          {/* The header under the titlebar row: the mark (Home) and the name, no chevron, then ⌘K's search [D22 D23 D24 D59 D226]. */}
-          <NavHeader
-            start={<HomeMark />}
-            title="Brigadier"
-            actions={
-              <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} look="head" side="bottom" onClick={openSearch}>
-                <MagnifyingGlassSearch />
-              </TooltipIconButton>
-            }
-          />
-          {/* View sits on the Projects or Recents header, before its + [phone-polish D51]. */}
-          <ViewMenu grouping={grouping} onGrouping={setGrouping} sort={sort} onSort={setSort} projects={projects} rows={shown ?? []} show={show}>
-            <div ref={list} className={LIST}>
-            {/* New chat, the first row [D25], never lit: Home isn't a place in the list. */}
-            <NavList>
-              <li>
-                <NavRow onClick={onNewChat}>
-                  <ComposeEditSquare />
-                  New chat
-                </NavRow>
-              </li>
-              <li>
-                <NavRow onClick={() => openNote()}>
-                  <StickyNote />
-                  Notes
-                </NavRow>
-              </li>
-              <li>
-                <NavRow aria-current={pulls ? "page" : undefined} onClick={() => (window.location.hash = "#pull-requests")}>
-                  <PullRequestOpen />
-                  Pull Requests
-                </NavRow>
-              </li>
-              <li>
-                <NavRow onClick={() => (window.location.hash = "#settings/plugins")}>
-                  <Plugin />
-                  Capabilities
-                </NavRow>
-              </li>
-            </NavList>
-            {rest === undefined ? (
-              <Loading />
-            ) : (
-              <>
-                {needs.length > 0 && (
-                  <NavSection title={`${SIDEBAR_WORDS.needsYou} · ${needs.length}`} open={isOpen("needs")} onOpenChange={(open) => setOpen("needs", open)}>
-                    <NavList>{needs.map((each) => row(each, { badged: true }))}</NavList>
-                  </NavSection>
-                )}
-                {(pinned.length > 0 || (!pinsSessions && pinnedProjects.length > 0)) && (
-                  <NavSection title={SIDEBAR_WORDS.pinned} open={isOpen("pinned")} onOpenChange={(open) => setOpen("pinned", open)}>
-                    <NavList>{pinsSessions ? pinned.map((each) => row(each, { badged: true })) : pinnedProjects.map(projectRow)}</NavList>
-                  </NavSection>
-                )}
-                {grouping === "none" ? (
-                  <NavSection
-                    title="Recents"
-                    open={isOpen("open")}
-                    onOpenChange={(open) => setOpen("open", open)}
-                    steadyEnd={!isOpen("open") && attentionOf(rest, active) && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
-                    steadyActions={!show.all}
-                    actions={
-                      <>
-                        <ViewTrigger projects={projects} show={show} />
-                        <Tooltip>
-                          <TooltipTrigger render={<RowAction header aria-label="New session" onClick={onNewSession} />}>
-                            <Plus />
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">New session</TooltipContent>
-                        </Tooltip>
-                      </>
-                    }
-                  >
-                    <NavList>
-                      {rest.map((each) => row(each, { badged: true }))}
-                      {needs.length + pinned.length + working.length === 0 && rest.length === 0 && (!show.all || archived?.length === 0) && <EmptyState as="li" title={show.all ? "Sessions you start appear here." : "Nothing here with this view."} />}
-                    </NavList>
-                  </NavSection>
-                ) : (
-                  <NavSection
-                    title={SIDEBAR_WORDS.projects}
-                    open={isOpen("projects")}
-                    onOpenChange={(open) => setOpen("projects", open)}
-                    steadyActions={!show.all}
-                    actions={
-                      <>
-                        <ViewTrigger projects={projects} show={show} />
-                        <Tooltip>
-                          <TooltipTrigger render={<RowAction header aria-label="Add project" onClick={() => openAddProject()} />}>
-                            <Plus />
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">Add project</TooltipContent>
-                        </Tooltip>
-                      </>
-                    }
-                  >
-                    <NavList>
-                      {unpinnedProjects.map(projectRow)}
-                      {projects.length === 0 && <EmptyState as="li" title={<NoProjects onAdd={() => openAddProject()} />} />}
-                    </NavList>
-                  </NavSection>
-                )}
-                {working.length > 0 && (
-                  <NavSection title={`${SIDEBAR_WORDS.working} · ${working.length}`} open={isOpen("working")} onOpenChange={(open) => setOpen("working", open)}>
-                    <NavList>{working.map((each) => row(each, { badged: true }))}</NavList>
-                  </NavSection>
-                )}
-                {/* Sessions with no project; shown while ticked in View, empty or not [D224, D655, D812]. */}
-                {grouping === "project" && !show.hideChats && (
-                  <NavSection
-                    title={SIDEBAR_WORDS.chats}
-                    open={isOpen("none")}
-                    onOpenChange={(open) => setOpen("none", open)}
-                    actions={
-                      <Tooltip>
-                        <TooltipTrigger render={<RowAction header aria-label="New chat" onClick={() => newSession(null)} />}>
-                          <Plus />
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">New chat</TooltipContent>
-                      </Tooltip>
-                    }
-                  >
-                    {/* Ten rows at most; more scroll inside, faded at an end while there is more that way, as a project's five. */}
-                    <div className="scroll-fade-scope relative">
-                      <div className="project-chats chats-rows-10 scroll-fade-source hide-scrollbar">
-                        <NavList>
-                          {homeless.map((each) => row(each))}
-                          {homeless.length === 0 && <EmptyState as="li" title={SIDEBAR_WORDS.noChatsYet} />}
-                        </NavList>
-                      </div>
-                      <ScrollFade side="top" surface="sidebar" whileMore />
-                      <ScrollFade surface="sidebar" whileMore />
-                    </div>
-                  </NavSection>
-                )}
-              </>
-            )}
+        <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
+          {/* New space's Create page or Space settings, in the column the space lives in; its list kept under it for the swipe. */}
+          <div className="grid min-h-0 flex-1 grid-rows-1">
+            <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "invisible")}>
+              <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
+              <Pins active={active} rows={shown} />
+              <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
+                {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
+                <div className="sidebar-slides flex min-w-0 flex-1">
+                  <div ref={track} className="flex h-full w-full will-change-transform">
+                    {slides.map((each, index) => (
+                      <Slide
+                        key={each.id}
+                        each={each}
+                        laid={laid[index]!}
+                        here={index === spaceAt}
+                        slides={slides}
+                        active={active}
+                        loading={shown === undefined}
+                        row={row}
+                        zone={zone}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div ref={edge} aria-hidden className="sidebar-new-edge" />
+                <div ref={band} aria-hidden className="sidebar-new-band">
+                  <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                    <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                    <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+                  </svg>
+                </div>
+              </div>
             </div>
-          </ViewMenu>
-          {pinsSessions && <ArchivedSection rows={archived} projects={projects} active={active} offline={offline} onOpen={onOpen} />}
+            {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
+            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space ?? current.inbox} projects={projects} seen={seen} />}
+          </div>
+          <SidebarBottom
+            spaces={slides}
+            current={current.id}
+            draft={draft?.id ?? null}
+            active={active}
+            onSpace={pickSpace}
+            onNewSpace={makeSpace}
+            onChat={(id, to) => {
+              const held = shown?.find((each) => each.id === id);
+              if (!held) return undefined;
+              const from = seen.ofRow(held);
+              if (to && to !== ALL && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
+              return { at: from, loose: !held.project };
+            }}
+            onProject={(id, to) => {
+              const project = projectOf.get(id);
+              if (project && to !== ALL && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
+            }}
+          />
         </div>
         {!navGone && (
           <div
@@ -454,23 +447,17 @@ export function AppSidebar({
           </div>
         )}
       </div>
-      {/* The strip's foot as one row, so it never moves [D226 D227]; Settings' nav goes without it [D326]. */}
-      {!nav && <StripFoot row />}
+      <HeldChip />
       <DeleteAsk />
+      <DeleteSpaceAsk
+        counts={(id) => {
+          const slide = slides.find((each) => each.id === id);
+          return { projects: slide?.projects?.length ?? 0, chats: slide?.rows.filter((each) => !each.project).length ?? 0 };
+        }}
+      />
       <LabelAsk />
       <ProjectAsk />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>
-  );
-}
-
-/** Rows to come, until the first list arrives. */
-function Loading() {
-  return (
-    <div role="status" aria-label="Loading sessions" className="flex flex-col gap-1 px-2 pt-7">
-      {[0, 1, 2].map((each) => (
-        <Skeleton key={each} className="h-6" />
-      ))}
-    </div>
   );
 }

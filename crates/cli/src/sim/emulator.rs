@@ -52,7 +52,7 @@ fn server(sdk: &Path) {
 }
 
 fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
-    let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
+    let sdk = sdk().ok_or("No Android SDK: install it in Extensions › Simulators.")?;
     server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
     // lets go of each at once, so a second boot meanwhile would pick the same ones.
@@ -184,6 +184,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
 }
 
 pub(super) fn shutdown(serial: &str) -> Result<(), String> {
+    super::control::stop_for_shutdown(serial);
     adb(&["-s", serial, "emu", "kill"], 30)?;
     let until = Instant::now() + Duration::from_secs(30);
     while running().iter().any(|(s, _)| s == serial) {

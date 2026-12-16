@@ -12,7 +12,7 @@ import type { Runner } from "./run";
 export type Pending = { source: string; id: string; cid: string; text: string; title: string; qid?: string; parts?: string; asking: boolean; unknown?: boolean; landed?: boolean; error?: string };
 /** Words an earlier put back left in the composer, and what takes their place there; gone from it, the text goes in as any. */
 export type Swap = { was: string; now: string };
-export type Back = { source: string; text: string; n: number; above: boolean; draft?: Draft | null; swap?: Swap } | null;
+type Back = { source: string; text: string; n: number; above: boolean; draft?: Draft | null; swap?: Swap } | null;
 
 /** A new session's id, made here so its row and thread show before Rust has it [D30]. */
 export const sessionId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

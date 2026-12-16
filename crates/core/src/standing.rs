@@ -53,8 +53,17 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
             })
             .collect();
         format!(
-            "\n\nJobs (`brigadier start --job \"<name>\"`):\n{}",
+            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]` — pick effort by task difficulty; user-pinned models override it):\n{}",
             lines.join("\n")
+        )
+    } else {
+        String::new()
+    };
+    // The user's rules, the models and efforts among them also held by every launch's check.
+    let ruled = if !spec.naked && !spec.rule_lines.is_empty() {
+        format!(
+            "\n\nThe user's rules from Settings › Routing. Follow each one:\n  {}",
+            spec.rule_lines.join("\n  ")
         )
     } else {
         String::new()
@@ -66,7 +75,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         String::new()
     };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{widgets}\n\n{own}"
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{widgets}\n\n{own}"
     )
 }
 

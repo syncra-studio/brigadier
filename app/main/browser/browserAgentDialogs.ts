@@ -15,7 +15,7 @@ const ANSWER = `(() => {
   const text = (message) => String(message ?? "").slice(0, 500);
   window.alert = function alert(message) { state.said.push({ kind: "alert", message: text(message) }); };
   window.confirm = function confirm(message) { state.said.push({ kind: "confirm", message: text(message), yes: state.yes }); return state.yes; };
-  window.prompt = function prompt(message) { state.said.push({ kind: "prompt", message: text(message) }); return ""; };
+  window.prompt = function prompt(message) { state.said.push({ kind: "prompt", message: text(message) }); return null; };
 })()`;
 
 /** The page's own functions back, when the agent lets go. */
@@ -41,7 +41,7 @@ export function watchDialogs(guest: WebContents): void {
   guest.debugger.on("message", (_event, method, params: { type?: string; message?: string }) => {
     if (!active.has(guest.id) || method !== "Page.javascriptDialogOpening" || !["alert", "confirm", "prompt"].includes(params.type ?? "")) return;
     const kind = params.type as Said["kind"];
-    const yes = kind !== "confirm" || confirming.has(guest.id);
+    const yes = kind === "alert" || (kind === "confirm" && confirming.has(guest.id));
     void send(guest, "Page.handleJavaScriptDialog", { accept: yes, promptText: "" }).catch(() => {});
     // Electron's own box for it opens too, right after this: its `-cancel-dialogs` (lib/browser/api/web-contents.ts)
     // closes it unanswered once it's there.
@@ -65,6 +65,7 @@ export async function answerDialogs(guest: WebContents): Promise<void> {
 export async function showDialogs(guest: WebContents): Promise<void> {
   active.delete(guest.id);
   confirming.delete(guest.id);
+  caught.delete(guest.id);
   const identifier = scripts.get(guest.id);
   scripts.delete(guest.id);
   if (identifier && !guest.isDestroyed() && guest.debugger.isAttached()) await send(guest, "Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => {});

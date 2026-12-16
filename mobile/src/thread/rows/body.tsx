@@ -12,8 +12,8 @@ import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } fr
 import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
 import { groupWords, ORDER, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
-import { Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
-import { Box, Capped, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
+import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
+import { Box, Capped, Line, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
 import { ShellRow, ToolFixLine, ToolRow } from "./tool";
 
@@ -39,7 +39,7 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
     case "approval":
       return <ApprovalRow item={item} turn={turn} />;
     case "question":
-      return <QuestionRow item={item} turn={turn} />;
+      return <QuestionRow item={item} />;
     case "childAgent":
       return <SubagentRow items={batch ?? [item]} />;
     case "compaction":
@@ -69,9 +69,16 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
       return <ForkedLine item={item} />;
     case "image":
       return <ImageRow item={item} />;
-    // The phone has no browser tabs to hand back.
-    case "browser_handoff":
-      return null;
+    case "browser_handoff": {
+      const state = item.status === "waiting" ? "waiting" : item.status === "handed_back" ? "handed back" : item.status === "closed" ? "tab closed" : "ended";
+      const label = [item.site, item.reason].filter(Boolean).join(" · ") || "Browser handoff";
+      return (
+        <Line>
+          <StepIcon icon={Globe} />
+          <Words verb={label} object={`· ${state}`} live={item.status === "waiting"} />
+        </Line>
+      );
+    }
     default:
       // `unknown`, and any kind newer than this app: the event as it came.
       return <UnknownRow keep={item.id} raw={"raw" in item ? item.raw : item} />;

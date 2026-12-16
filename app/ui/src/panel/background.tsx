@@ -38,7 +38,7 @@ const rowsOf = (job: BackgroundProcess): BackgroundProcess[] =>
 export const ranFor = (job: Job, now: number) => (job.pid || job.started ? duration(now - startedAt(job)) : "");
 
 /** Stops a background process or `!` command via the daemon. */
-export const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
+const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
   run(
     job.command
       ? ["shell", job.session, "stop", job.command]
@@ -70,7 +70,7 @@ export function useBackgroundStop(all: readonly BackgroundProcess[]) {
 }
 
 /**
- * The card's Background processes [D145, D73, D105]: quiet services (servers with ports, open apps, test copies) left
+ * The card's Servers and apps [D145, D73, D105]: quiet services (servers with ports, open apps, test copies) left
  * running by the session and its workers, with their owner, hover time and Stop; anything that outlived a finished
  * worker comes apart with Stop always there and Stop all. Ephemeral background commands and CLI watches live in the
  * Live work strip above the composer. No section until something has run; once one has, the session's or a worker's,
@@ -97,7 +97,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
   );
   return (
     <CardSection
-      title="Background processes"
+      title="Servers and apps"
       fold="background"
       count={jobs.length}
       end={
@@ -113,8 +113,8 @@ export function BackgroundCard({ owner }: { owner: string }) {
           <Line
             key={processKey(job)}
             icon={job.owner ? <WorkerGlyph id={job.owner.id} /> : <Terminal />}
-            title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This session"].join(", ")}`}
-            end={<span className="max-w-20 truncate">{job.owner?.name ?? "This session"}</span>}
+            title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This chat"].join(", ")}`}
+            end={<span className="max-w-20 truncate">{job.owner?.name ?? "This chat"}</span>}
             action={
               <span className="flex items-center gap-1.5 text-label text-muted-foreground tabular-nums">
                 {ranFor(job, now)}

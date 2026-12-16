@@ -11,15 +11,16 @@ let addon: () => LocationAddon | undefined = () => undefined;
 /** The panel addon's getter, which loads it: a page may ask before the addon's warm-up. */
 export const useLocationAddon = (get: () => LocationAddon | undefined) => void (addon = get);
 
-export type OsDevice = "camera" | "microphone" | "location";
+export type OsDevice = "camera" | "microphone" | "location" | "bluetooth";
 
 const SETTINGS_PANE: Record<OsDevice, string> = {
   camera: "Privacy_Camera",
   microphone: "Privacy_Microphone",
   location: "Privacy_LocationServices",
+  bluetooth: "Privacy_Bluetooth",
 };
 // Windows' Settings pages for the same.
-const WINDOWS_PAGE: Record<OsDevice, string> = { camera: "privacy-webcam", microphone: "privacy-microphone", location: "privacy-location" };
+const WINDOWS_PAGE: Record<OsDevice, string> = { camera: "privacy-webcam", microphone: "privacy-microphone", location: "privacy-location", bluetooth: "privacy-radios" };
 
 /** Asks the system for what the person just allowed; what it refuses, has off, or leaves unanswered comes back by name. */
 export async function refusedByOs(asked: SiteAsk): Promise<{ refused: OsDevice[]; why?: LocationWhy }> {

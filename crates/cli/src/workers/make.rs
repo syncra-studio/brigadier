@@ -144,6 +144,12 @@ pub(crate) fn ours(
         if let Some(rt) = &retry {
             rt.apply(&mut p);
         }
+        // Overnight's own has another way to run, so it never waits on a card.
+        if asked["skill"]["tries"].is_string()
+            && let Some(why) = p.hold["why"].as_str()
+        {
+            return Err(refuse(why));
+        }
         let Some(a) = adapters::get(&p.agent) else {
             return Err(refuse(&format!("{:?} isn't an agent.", p.agent)));
         };
@@ -237,6 +243,9 @@ pub(crate) fn ours(
     if dirty {
         text +=
             " Your uncommitted edits aren't in its worktree; commit them first if it needs them.";
+    }
+    if review.is_none() {
+        text += &routing::on_start_note(data, me);
     }
     json!({"ok": true, "id": r.wid, "title": r.title, "agent": backend, "model": model, "effort": effort,
         "account": r.account, "receipt": receipt, "asked": r.asked, "ran": ran, "why": why, "retry": r.retry,

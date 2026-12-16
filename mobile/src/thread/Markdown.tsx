@@ -23,8 +23,12 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
-/** The text a block's words take, whether they sit on the user's bubble, and where a fence still being written ends (-1: none). */
-const Look = createContext<{ base: TextStyle; bubble: boolean; openEnd: number; keep: string; onLink?: (url: string) => void; chips?: readonly Named[] }>({ base: {}, bubble: false, openEnd: -1, keep: "" });
+/** The text a block's words take and whether they sit on the user's bubble. */
+const Look = createContext<{ base: TextStyle; bubble: boolean; keep: string; onLink?: (url: string) => void; chips?: readonly Named[] }>({ base: {}, bubble: false, keep: "" });
+/** Where a fence still being written ends inside the active chunk (-1: none), isolated so finished blocks never re-render on tokens. */
+const OpenEnd = createContext(-1);
+/** Chunk index in a split reply so code/card fold keys stay unique and stable from streaming through completion. */
+const ChunkIndex = createContext(0);
 /** How deep a list is (a child bullet list draws circles) and the marker of the item being drawn. */
 const Depth = createContext(0);
 const Marker = createContext("");
@@ -123,7 +127,8 @@ function gap(before: string, after: string, inItem: boolean): number {
 
 /** Blocks one under another at markdown.css's gaps; the words between them (a tight list item's) are one text. */
 function Flow({ children, inItem = false, style }: { children: ReactNode; inItem?: boolean; style?: object }) {
-  const { base, openEnd } = useContext(Look);
+  const { base } = useContext(Look);
+  const openEnd = useContext(OpenEnd);
   const out: { tag: string; node: ReactNode }[] = [];
   let run: ReactNode[] = [];
   const flush = () => {
@@ -276,10 +281,12 @@ function fenceIn(pre: Node, openEnd: number) {
 
 /** A fence as the card it is, or a code block; its fold kept by where it starts, as the desktop's. */
 function Pre({ node }: { node?: Node }) {
-  const { base, openEnd, keep } = useContext(Look);
+  const { base, keep } = useContext(Look);
+  const openEnd = useContext(OpenEnd);
+  const chunk = useContext(ChunkIndex);
   if (node?.children?.[0]?.tagName !== "code") return null;
   const { language, live, said, fence } = fenceIn(node, openEnd);
-  const at = `${keep}:${node.position?.start.offset ?? 0}`;
+  const at = `${keep}:${chunk}:${node.position?.start.offset ?? 0}`;
   if (fence.kind === "preview") {
     return (
       <Draft keep={at} icon={<RowIcon icon={Eye} />} title={fence.title} text={said} live={live}>
@@ -391,11 +398,15 @@ function splitBlocks(source: string): string[] {
   return blocks;
 }
 
-const MarkdownChunk = memo(function MarkdownChunk({ source }: { source: string }) {
+const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd }: { source: string; index: number; openEnd: number }) {
   return (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
-      {source}
-    </ReactMarkdown>
+    <ChunkIndex.Provider value={index}>
+      <OpenEnd.Provider value={openEnd}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+          {source}
+        </ReactMarkdown>
+      </OpenEnd.Provider>
+    </ChunkIndex.Provider>
   );
 });
 
@@ -404,23 +415,25 @@ const MarkdownChunk = memo(function MarkdownChunk({ source }: { source: string }
 export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink, chips }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void; /** The user's bubble's chips, its `chip:n` links. */ chips?: readonly Named[] }) {
   const base: TextStyle = useMemo(() => StyleSheet.flatten([st.text, style]) ?? st.text, [style]);
   const source = useMemo(() => nestUnderItems(text), [text]);
+  // Always split consistently so finishing a stream never unmounts/remounts code blocks, tables, diagrams, or inline images.
+  const blocks = useMemo(() => splitBlocks(source), [source]);
+  const lastBlock = blocks[blocks.length - 1] ?? "";
   const openEnd = useMemo(() => {
     if (!streaming) return -1;
     const codeAt = fenceWalk();
-    return source.trimEnd().split("\n").map(codeAt).at(-1) !== null ? source.replace(/[\s>]+$/, "").length : -1;
-  }, [streaming, source]);
-  const look = useMemo(() => ({ base, bubble, openEnd, keep, onLink, chips }), [base, bubble, openEnd, keep, onLink, chips]);
-  const blocks = useMemo(() => (streaming ? splitBlocks(source) : null), [streaming, source]);
+    return lastBlock.trimEnd().split("\n").map(codeAt).at(-1) !== null ? lastBlock.replace(/[\s>]+$/, "").length : -1;
+  }, [streaming, lastBlock]);
+  const look = useMemo(() => ({ base, bubble, keep, onLink, chips }), [base, bubble, keep, onLink, chips]);
   return (
     <Look.Provider value={look}>
-      {blocks && blocks.length > 1 ? (
-        <View style={{ gap: space(3) }}>
+      {blocks.length > 1 ? (
+        <View style={{ gap: space(3.5) }}>
           {blocks.map((block, i) => (
-            <MarkdownChunk key={i} source={block} />
+            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} />
           ))}
         </View>
       ) : (
-        <MarkdownChunk source={source} />
+        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} />
       )}
     </Look.Provider>
   );

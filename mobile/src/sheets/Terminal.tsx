@@ -3,8 +3,8 @@
 // tap-to-focus keyboard, and an iOS accessory keybar pinned above the keyboard.
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Alert, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { type ComponentRef, memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
 import type { Frame } from "../../../app/shared/client";
@@ -14,13 +14,13 @@ import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { Glass } from "../Glass";
 import { Skeleton, Spinning } from "../Loader";
-import { ask, holdStream, request, send } from "../link";
-import { termHandlers } from "../mac/mac";
+import { ask, holdStream, onClosed as onLinkClosed, request, send } from "../link";
+import { lists, termHandlers } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine, ErrorState } from "../thread/rows/parts";
 import { chevron, Card, icon } from "./group";
-import { Line, Sheet, st as sheet } from "./Sheet";
+import { Line, Sheet, st as sheet, useSheetHold } from "./Sheet";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
 
 // xterm reads the browser's name as it loads; React Native has none.
@@ -153,30 +153,27 @@ function tell(frame: object) {
 
 const control = (typed: string) => (/^[@-_a-z]$/i.test(typed) ? String.fromCharCode(typed.toUpperCase().charCodeAt(0) & 0x1f) : typed);
 
-export function TerminalScreen({
-  id,
-  tab,
-  name,
-  start,
-  onBack,
-  onClose,
-  onClosed,
-}: {
-  id: string;
-  tab: string;
-  name: string;
-  start?: string[];
-  onBack?: () => void;
-  onClose: () => void;
-  onClosed: () => void;
-}) {
+const TermRow = memo(function TermRow({ runs, onFocus }: { runs: Run[]; onFocus: () => void }) {
+  return (
+    <Pressable onPress={onFocus}>
+      <Text style={st.line} selectable numberOfLines={1}>
+        {runs.length === 0 ? " " : runs.map((run, n) => (
+          <Text key={n} style={{ color: run.color, backgroundColor: run.background, fontWeight: run.bold ? fontWeight.semibold : undefined, fontStyle: run.italic ? "italic" : undefined, textDecorationLine: run.underline ? "underline" : undefined, opacity: run.dim ? 0.6 : undefined }}>{run.text}</Text>
+        ))}
+      </Text>
+    </Pressable>
+  );
+});
+
+export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed }: { id: string; tab: string; name: string; start?: string[]; onBack?: () => void; onClose: () => void; onClosed: () => void }) {
+  useSheetHold();
   const term = `term-${tab}`;
   const dims = useWindowDimensions();
   const size = phoneSize(dims);
   const sizeRef = useRef(size);
   sizeRef.current = size;
-  const xterm = useRef<Term>(null);
-  xterm.current ??= new Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, scrollback: 1000 });
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const [xterm] = useState<Term>(() => new Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, scrollback: 1000 }));
   const spawn = useRef<number>(undefined);
   const [screen, setScreen] = useState<Run[][]>([]);
   const [state, setState] = useState<"loading" | "closed" | "live" | "exited">("loading");
@@ -184,14 +181,24 @@ export function TerminalScreen({
   const [ctrl, setCtrl] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [reconnectTick, setReconnectTick] = useState(0);
+  const dropped = useRef(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const vScroll = useRef<ScrollViewInstance>(null);
+  const vList = useRef<FlatList<Run[]>>(null);
   const sticky = useRef(true);
 
   useEffect(() => holdStream(), []);
-  useEffect(() => () => xterm.current?.dispose(), []);
+  useEffect(() => () => { clearTimeout(copyTimer.current); xterm.dispose(); }, [xterm]);
+  useEffect(() => onLinkClosed(() => { dropped.current = true; }), []);
+  useEffect(() => {
+    if (ready && dropped.current) {
+      dropped.current = false;
+      setError(null);
+      setReconnectTick((n) => n + 1);
+    }
+  }, [ready]);
 
-  // Re-sync PTY size when device rotates or dimensions change.
   useEffect(() => {
     if (spawn.current === undefined) return;
     const t = setTimeout(() => {
@@ -202,10 +209,9 @@ export function TerminalScreen({
   }, [term, size.cols, size.rows]);
 
   useEffect(() => {
-    const t = xterm.current!;
+    const t = xterm;
     let mine = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Throttled (not debounced!) so continuous rapid output renders smoothly at ~30 fps instead of freezing.
     const draw = () => {
       if (timer) return;
       timer = setTimeout(() => {
@@ -253,7 +259,7 @@ export function TerminalScreen({
       }
     };
     let gone = false;
-    if (!start) mine = watch();
+    if (!start || reconnectTick > 0) mine = watch();
     else void forMac().run(start).then((reply) => gone || (reply.ok ? (mine = watch()) : setError(refusal(reply))));
     return () => {
       gone = true;
@@ -261,7 +267,7 @@ export function TerminalScreen({
       termHandlers.delete(handler);
       tell({ op: "terminal", session: term, stop: true });
     };
-  }, [term]);
+  }, [term, xterm, reconnectTick]);
 
   const type = (bytes: string) => {
     if (spawn.current === undefined || !bytes) return;
@@ -287,7 +293,8 @@ export function TerminalScreen({
     void Clipboard.setStringAsync(plain);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(false), 1400);
   };
   const closeTerm = () =>
     void confirm({ title: `${TERMINAL_WORDS.close}?`, body: "Its shell stops on your computer, with what is running in it.", confirm: "Close", destructive: true }).then((ok) => {
@@ -299,6 +306,10 @@ export function TerminalScreen({
     });
   const restart = () => void forMac().run(["terminal", id, "restart", tab, String(size.cols), String(size.rows)]).then((reply) => setError(reply.ok ? null : refusal(reply)));
   const live = state === "live";
+  const focusInput = useCallback(() => { if (live) input.current?.focus(); }, [live]);
+  const renderLine = useCallback(({ item }: { item: Run[] }) => <TermRow runs={item} onFocus={focusInput} />, [focusInput]);
+  const lineKey = useCallback((_: Run[], index: number) => String(index), []);
+  const lineLayout = useCallback((_: ArrayLike<Run[]> | null | undefined, index: number) => ({ length: LINE, offset: space(3) + LINE * index, index }), []);
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" supportedOrientations={["portrait", "landscape"]} onRequestClose={onBack ?? onClose}>
@@ -328,44 +339,24 @@ export function TerminalScreen({
             </View>
           </View>
 
-          {/* Terminal viewport: vertical scrollback + horizontal scroll, tap anywhere to focus keyboard */}
           <View style={st.viewport}>
-            <ScrollView
-              ref={vScroll}
-              style={st.fill}
-              contentContainerStyle={st.vContent}
-              keyboardShouldPersistTaps="handled"
-              scrollEventThrottle={32}
-              onScroll={({ nativeEvent: e }) => {
-                sticky.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 48;
-              }}
-              onContentSizeChange={() => {
-                if (sticky.current) vScroll.current?.scrollToEnd({ animated: false });
-              }}
-            >
-              <ScrollView horizontal bounces={false} keyboardShouldPersistTaps="handled">
-                <Pressable onPress={() => live && input.current?.focus()} style={st.lines}>
-                  {screen.map((runs, y) => (
-                    <Text key={y} style={st.line} selectable>
-                      {runs.map((run, n) => (
-                        <Text
-                          key={n}
-                          style={{
-                            color: run.color,
-                            backgroundColor: run.background,
-                            fontWeight: run.bold ? fontWeight.semibold : undefined,
-                            fontStyle: run.italic ? "italic" : undefined,
-                            textDecorationLine: run.underline ? "underline" : undefined,
-                            opacity: run.dim ? 0.6 : undefined,
-                          }}
-                        >
-                          {run.text}
-                        </Text>
-                      ))}
-                    </Text>
-                  ))}
-                </Pressable>
-              </ScrollView>
+            <ScrollView horizontal bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={st.hContent}>
+              <FlatList
+                ref={vList}
+                data={screen}
+                keyExtractor={lineKey}
+                renderItem={renderLine}
+                getItemLayout={lineLayout}
+                windowSize={9}
+                maxToRenderPerBatch={24}
+                initialNumToRender={36}
+                style={[st.fill, { minWidth: dims.width }]}
+                contentContainerStyle={st.lines}
+                keyboardShouldPersistTaps="handled"
+                scrollEventThrottle={32}
+                onScroll={({ nativeEvent: e }) => { sticky.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 48; }}
+                onContentSizeChange={() => { if (sticky.current) vList.current?.scrollToEnd({ animated: false }); }}
+              />
             </ScrollView>
             {state === "closed" || state === "loading" ? <Spinning style={st.over} words={TERMINAL_WORDS.starting} /> : null}
           </View>
@@ -391,7 +382,7 @@ export function TerminalScreen({
                   disabled={!live}
                   onPress={() => {
                     void Haptics.selectionAsync();
-                    const raw = spec.send(xterm.current!);
+                    const raw = spec.send(xterm);
                     if (ctrl && !spec.raw) {
                       setCtrl(false);
                       type(control(raw));
@@ -448,7 +439,7 @@ const st = StyleSheet.create({
   title: { fontSize: 16, fontWeight: fontWeight.semibold, color: color.foreground, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   viewport: { flex: 1, backgroundColor: color.terminalBackground },
-  vContent: { flexGrow: 1 },
+  hContent: { flexGrow: 1 },
   lines: { padding: space(3), minHeight: 200 },
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.terminalForeground },
   over: { position: "absolute", top: space(6), alignSelf: "center" },

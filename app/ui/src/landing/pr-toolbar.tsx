@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 
+import { PIN_WORDS, type Place, findPin } from "../../../shared/pins";
 import { openLink } from "../browser/links";
 import { Button } from "../components/button";
 import { copyWithToast } from "../components/copy-button";
@@ -11,8 +12,9 @@ import { Textarea } from "../components/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowUpRight, ChevronDown, Compare, DotsHorizontal, FileDocument, Link, Sidebar, Spinner } from "../icons";
 import { Pin } from "../icons/sidebar";
-import { pinned, type PrRow, togglePin } from "../pull-requests/route";
+import { prName } from "../pull-requests/route";
 import { BrandMark } from "../settings/plugins-marks";
+import { togglePin, usePins } from "../sidebar/pin-store";
 import type { ChangesLook } from "./pr-files";
 import type { PullRequest } from "./pull-requests";
 
@@ -28,7 +30,7 @@ function hostBrandOf(host?: string): "github" | "gitlab" | "bitbucket" | null {
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 /** A button's reason why not as its tooltip while it can't be pressed. */
-export function Why({ why, children }: { why: string | null; children: ReactElement }) {
+function Why({ why, children }: { why: string | null; children: ReactElement }) {
   if (!why) return children;
   return (
     <Tooltip>
@@ -39,7 +41,6 @@ export function Why({ why, children }: { why: string | null; children: ReactElem
 }
 
 /** The PR as the page's rows keep it, for Pin. */
-const rowOf = (pr: PullRequest): PrRow => ({ ref: pr.ref!, number: pr.number, title: pr.title, url: pr.url, state: pr.state === "draft" ? "open" : pr.state, draft: pr.state === "draft", author: pr.openedBy, createdAtMs: pr.openedAtMs });
 
 const INSTRUCTIONS = "pullRequests.reviewInstructions";
 
@@ -126,7 +127,9 @@ export function PrToolbar({
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [onCheck]);
-  const pins = pinned.use();
+  const pins = usePins();
+  const place: Place | undefined = pr?.ref ? { kind: "pr", ref: pr.ref, label: prName(pr.ref) } : undefined;
+  const sidebarPin = place && findPin(pins, place);
   const live = pr && (pr.state === "open" || pr.state === "draft");
   const writable = Boolean(pr?.ref);
   const pending = pr?.pending?.count ?? 0;
@@ -184,7 +187,7 @@ export function PrToolbar({
           )}
           <div className="flex items-center">
             {writable && (
-              <TooltipIconButton tooltip={pins.some((each) => each.ref === pr.ref) ? "Unpin from sidebar" : "Pin to sidebar"} look="toolbar" pressed={pins.some((each) => each.ref === pr.ref)} onClick={() => togglePin(rowOf(pr))}>
+              <TooltipIconButton tooltip={sidebarPin ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites} look="toolbar" pressed={!!sidebarPin} onClick={() => place && togglePin(place)}>
                 <Pin />
               </TooltipIconButton>
             )}

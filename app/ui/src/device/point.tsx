@@ -268,5 +268,6 @@ export function useDevicePoint(
     </div>
   );
 
-  return { available, pointing, overlay, count: visiblePins.length, toggle: () => pointing ? stop() : setEnabled(true), stop };
+  // `chat`: the button stays in the pill while the device isn't live yet, greyed, so the pill keeps its width.
+  return { available, chat: Boolean(owner && owner !== HOME_DRAFT), pointing, overlay, count: visiblePins.length, toggle: () => pointing ? stop() : setEnabled(true), stop };
 }

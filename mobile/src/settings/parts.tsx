@@ -10,6 +10,7 @@ import * as Haptics from "expo-haptics";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
 import { Card, Heading, Hero, Input, Switch, TopFade } from "../kit";
+import { useActiveGround } from "../lists/ground";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
@@ -33,27 +34,29 @@ export const PageTitle = createContext<(title: string) => void>(() => {});
 export const Pushed = createContext(false);
 
 /** `scroll` false holds the page still, as while a row is dragged. `hero`: the page's top as a card, the pairing stills'
- * look, its line and actions in it [D122]. */
-export function Page({ title, line, actions, hero, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; hero?: { art?: ReactNode; title?: string; live?: ReactNode }; scroll?: boolean; children: ReactNode }) {
+ * look, its line and actions in it [D122]. `foot`: what sits at the screen's bottom, after the rows once they fill it. */
+export function Page({ title, line, actions, hero, foot, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; hero?: { art?: ReactNode; title?: string; live?: ReactNode }; foot?: ReactNode; scroll?: boolean; children: ReactNode }) {
   const top = useSafeAreaInsets().top;
   const setTitle = useContext(PageTitle);
   const pushed = useContext(Pushed);
+  const ground = useActiveGround();
   useLayoutEffect(() => setTitle(title), [setTitle, title]);
   // Rows scroll on under the floating bar, which they start just under, with no band, and fade out under it as the thread's
-  // do [D52 D77 D91 D165]. The ScrollView is the screen's first native view, so react-native-screens finds it to hide
-  // iOS's edge effect [D91].
+  // do [D52 D77 D91 D165]. The ScrollView is the screen's first native view, the ground its own, so react-native-screens
+  // finds it to hide iOS's edge effect [D91].
   return (
     <>
-    <ScrollView style={st.page} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
-      {hero ? <Hero {...hero} line={line}>{actions}</Hero> : line || actions ? (
-        <View style={st.header}>
-          <Text style={st.pageLine}>{line}</Text>
-          {actions}
-        </View>
-      ) : null}
-      {children}
-    </ScrollView>
-    {pushed ? <TopFade top={top} head={top + 52} /> : null}
+      <ScrollView style={[st.page, ground.style]} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
+        {hero ? <Hero {...hero} line={line}>{actions}</Hero> : line || actions ? (
+          <View style={st.header}>
+            <Text style={st.pageLine}>{line}</Text>
+            {actions}
+          </View>
+        ) : null}
+        {children}
+        {foot ? <View style={st.foot}>{foot}</View> : null}
+      </ScrollView>
+      {pushed ? <TopFade top={top} head={top + 52} bg={ground.top} /> : null}
     </>
   );
 }
@@ -181,9 +184,10 @@ export const UsageText = ({ limit, suffix = "" }: { limit: Limit; suffix?: strin
 const BAR = 72;
 
 export const st = StyleSheet.create({
-  // iOS 26's inset-grouped sheet: groups rounded 26 and 16 in, bold headings over them, 17 pt rows at least 52 tall.
-  page: { flex: 1, backgroundColor: color.background },
-  column: { paddingHorizontal: 16, paddingTop: BAR + 16, paddingBottom: space(12), gap: space(8) },
+  // iOS 26's inset-grouped sheet over the active Space/Inbox ground (zero status-bar seam).
+  page: { flex: 1 },
+  column: { flexGrow: 1, paddingHorizontal: 16, paddingTop: BAR + 16, paddingBottom: space(12), gap: space(8) },
+  foot: { marginTop: "auto", gap: space(3) },
   // The page's words over its buttons, each its own width [D87].
   header: { alignItems: "flex-start", gap: space(3), paddingHorizontal: 20 },
   pageLine: { fontSize: 15, color: color.mutedForeground },

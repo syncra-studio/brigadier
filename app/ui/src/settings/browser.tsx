@@ -1,10 +1,8 @@
-import { useEffect } from "react";
-
 import { Button } from "../components/button";
 import { Select } from "../components/select";
 import { ClearBrowsingDataDialog } from "./browser-clear";
 import { BrowserImportPickerDialog } from "./browser-import";
-import { openBrowserSettings, setClearingBrowsingData as setClearing, setImportingBrowserData as setImporting, useClearingBrowsingData, useImportingBrowserData } from "./browser-parts";
+import { setClearingBrowsingData as setClearing, setImportingBrowserData as setImporting, useClearingBrowsingData, useImportingBrowserData } from "./browser-parts";
 import { ProfileDetailPage } from "./browser-profile";
 import { ProfilesSection } from "./browser-profiles";
 import { SettingsCard } from "../components/settings-card";
@@ -30,7 +28,7 @@ function LinkRow({ setting, row }: { setting: "web_links_in" | "local_links_in";
 }
 
 function CleanupRow() {
-  const value = useSettings().value?.agent_tab_cleanup_mins ?? "0";
+  const value = useSettings().value?.agent_tab_cleanup_mins ?? "15";
   const save = useSave();
   return (
     <SettingsRow label={BROWSER_ROWS.agentTabCleanup.label} description={BROWSER_ROWS.agentTabCleanup.description} error={save.error}>
@@ -44,13 +42,12 @@ function CleanupRow() {
   );
 }
 
-/** Settings › Browser, the old app's page [D507, D516], a profile's page at `profile/<id>`, and Import from another browser at `import`. */
+/** Settings › Browser, the old app's page [D507, D516], and a profile's page at `profile/<id>`. */
 export function BrowserPage({ detail = "" }: { detail?: string }) {
   const view = detail.split("/")[0];
   const profileId = detail.slice(view.length + 1) || undefined;
   const clearing = useClearingBrowsingData();
   const importing = useImportingBrowserData();
-  useEffect(() => void (view === "import" && openBrowserSettings("import")), [view]);
   if (view === "profile" && profileId) return <ProfileDetailPage id={profileId} />;
   return (
     <SettingsPage title="Browser" description={PAGE_DESCRIPTION}>

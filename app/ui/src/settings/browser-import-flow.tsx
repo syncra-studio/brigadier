@@ -16,6 +16,7 @@ import {
   type ProfileImportResult,
   progressText,
   reasonText,
+  restartApp,
   retryable,
 } from "../browser/imports";
 import { useProfiles } from "../browser/profiles";
@@ -37,7 +38,7 @@ import { enterPressesPrimary, loadVault, Primary } from "./vault-modals";
 const MAC = window.brigadier?.platform === "darwin";
 const WIN = window.brigadier?.platform === "win32";
 
-export type ImportFlowStep =
+type ImportFlowStep =
   | { step: "confirm"; source: ListedSource }
   | { step: "choose"; source: ListedSource }
   | { step: "grant"; source: ListedSource; choices: ImportChoice[] }
@@ -131,8 +132,9 @@ export function BrowserImportFlowDialog({
         const { outcome } = result;
         if (outcome.type === "failed" && outcome.reason === "cancelled") break;
         if (outcome.type === "failed" && opensDialog(outcome.reason)) {
+          if (results.some((r) => r.outcome.type === "done")) onComplete?.(results);
           if (outcome.reason === "needsFullDiskAccess") {
-            setFlow({ step: "fullDiskAccess", source: src, checked: true, checking: false });
+            setFlow({ step: "fullDiskAccess", source: src, checked: false, checking: false });
           } else {
             setFlow({ step: "blocked", source: src, reason: outcome.reason, message: outcome.message, checking: false });
           }
@@ -178,7 +180,12 @@ export function BrowserImportFlowDialog({
     if (!zipPath) return;
     setFlow({ step: "importing", source: src, progress: { type: "extras", profileName: "Safari Export" } });
     try {
-      const result = await importSafariZip(zipPath, includePasswords);
+      const result = await importSafariZip(zipPath, {
+        includeHistory,
+        includeBookmarks,
+        includePasswords,
+        existingProfileId: src.imports["safari/zip"]?.into,
+      });
       setFlow({ step: "results", source: src, results: [result] });
       showToast("Data imported from Safari");
       onComplete?.([result]);
@@ -245,16 +252,25 @@ export function BrowserImportFlowDialog({
             <div className="flex flex-col gap-3">
               <SettingsCard>
                 {(!flow.source.supportsZip || safariMode === "cookies") && <DataRow icon={<Globe className="size-4" />} label="Sign-ins & cookies" />}
-                <DataRow icon={<History className="size-4" />} label="Browsing history" checked={includeHistory} onCheckedChange={setIncludeHistory} />
-                <DataRow icon={<Link className="size-4" />} label="Bookmarks" checked={includeBookmarks} onCheckedChange={setIncludeBookmarks} />
-                {(flow.source.supportsZip || (flow.source.family === "chromium" && flow.source.signIns)) && (
-                  <DataRow icon={<Key className="size-4" />} label="Saved passwords" checked={includePasswords} onCheckedChange={setIncludePasswords} />
+                {(!flow.source.supportsZip || safariMode === "zip") && (
+                  <>
+                    <DataRow icon={<History className="size-4" />} label="Browsing history" checked={includeHistory} onCheckedChange={setIncludeHistory} />
+                    <DataRow icon={<Link className="size-4" />} label="Bookmarks" checked={includeBookmarks} onCheckedChange={setIncludeBookmarks} />
+                    {(flow.source.supportsZip || (flow.source.family === "chromium" && flow.source.signIns)) && (
+                      <DataRow icon={<Key className="size-4" />} label="Saved passwords" checked={includePasswords} onCheckedChange={setIncludePasswords} />
+                    )}
+                  </>
                 )}
               </SettingsCard>
+              {(!flow.source.supportsZip || safariMode === "cookies") && (
+                <p className="px-1 text-xs text-quiet-foreground">
+                  Protected Google sessions stay in {flow.source.name} so you stay signed in there — saved passwords still come over for quick sign-in.
+                </p>
+              )}
               {flow.source.supportsZip ? (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
                   <span className="min-w-0">
-                    {safariMode === "zip" ? "From Safari's export file. Sign-ins stay in Safari." : "Read from Safari directly, with Full Disk Access."}
+                    {safariMode === "zip" ? "From Safari's export file. Sign-ins stay in Safari." : "Reads sign-ins directly from Safari, with Full Disk Access."}
                   </span>
                   <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setSafariMode((m) => (m === "zip" ? "cookies" : "zip"))}>
                     {safariMode === "zip" ? "Bring sign-ins too…" : "Use export file"}
@@ -279,7 +295,11 @@ export function BrowserImportFlowDialog({
                 Cancel
               </Button>
               <Primary
-                disabled={!flow.source.supportsZip && (!flow.source.signIns || flow.source.profiles.length === 0)}
+                disabled={
+                  flow.source.supportsZip
+                    ? safariMode === "zip" && !includeHistory && !includeBookmarks && !includePasswords
+                    : !flow.source.signIns || flow.source.profiles.length === 0
+                }
                 onClick={() => {
                   if (!flow.source.supportsZip) return beginWithChoices(flow.source, defaultChoices(flow.source));
                   if (safariMode === "zip") return setFlow({ step: "safariZip", source: flow.source });
@@ -377,6 +397,11 @@ export function BrowserImportFlowDialog({
               <Button variant="ghost" onClick={openFullDiskAccess}>
                 Open System Settings
               </Button>
+              {flow.checked && !flow.checking && (
+                <Button variant="ghost" onClick={restartApp}>
+                  Restart Brigadier
+                </Button>
+              )}
               <Primary disabled={flow.checking} onClick={() => recheck(flow)}>
                 {flow.checking ? "Checking…" : "I've turned it on"}
               </Primary>

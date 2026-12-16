@@ -36,7 +36,7 @@ function Outline({ box, label, dashed = false }: { box: BrowserBounds; label?: R
   return (
     <span aria-hidden {...placed(box)} className={cx("mockup-over pointer-events-none absolute rounded-xs outline-2 outline-mockup-pin", dashed && "outline-dashed")}>
       {label && (
-        <span className={cx("absolute left-0 flex items-center gap-1.5 rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-foreground", box.y < 28 ? "top-full mt-1" : "bottom-full mb-1")}>{label}</span>
+        <span className={cx("absolute left-0 flex items-center gap-1.5 rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-primary shadow-mockup-pin", box.y < 28 ? "top-full mt-1" : "bottom-full mb-1")}>{label}</span>
       )}
     </span>
   );
@@ -58,8 +58,8 @@ function NotePill({ at, room, number, title, onSave, onCancel }: { at: BrowserBo
   const top = below + PILL_HEIGHT <= room.height ? below : at.y - PILL_GAP - PILL_HEIGHT >= 0 ? at.y - PILL_GAP - PILL_HEIGHT : Math.max(0, room.height - PILL_HEIGHT - PILL_GAP);
   const stop = { onPointerUp: (event: ReactPointerEvent) => event.stopPropagation(), onPointerDown: (event: ReactPointerEvent) => event.stopPropagation() };
   return (
-    <div {...stop} data-slot="browser-pick-note" data-left={Math.max(PILL_GAP, Math.min(at.x, room.width - PILL_WIDTH - PILL_GAP))} data-top={top} className="note-at absolute z-10 flex w-mockup-note flex-col gap-1">
-      <span className="flex items-center gap-1.5 self-start rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium text-foreground">
+    <div {...stop} data-slot="browser-pick-note" data-left={Math.max(PILL_GAP, Math.min(at.x, room.width - Math.min(PILL_WIDTH, room.width - PILL_GAP * 2) - PILL_GAP))} data-top={top} className="note-at pick-note-box absolute z-10 flex w-mockup-note flex-col gap-1">
+      <span className="flex items-center gap-1.5 self-start rounded-control bg-mockup-pin px-1.5 py-0.5 text-2xs font-medium text-primary shadow-mockup-pin">
         <span className="font-bold">{number}</span>
         {title}
       </span>
@@ -68,7 +68,7 @@ function NotePill({ at, room, number, title, onSave, onCancel }: { at: BrowserBo
           event.preventDefault();
           onSave(text.trim());
         }}
-        className="flex h-mockup-note-input cursor-auto items-center gap-2 rounded-capsule bg-popover py-2 ps-4 pe-2 text-foreground shadow-mockup-control"
+        className="glass flex h-mockup-note-input cursor-auto items-center gap-2 rounded-capsule py-2 ps-4 pe-2 text-foreground"
       >
         <input
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the pill opens because the user picked to write in it
@@ -85,7 +85,7 @@ function NotePill({ at, room, number, title, onSave, onCancel }: { at: BrowserBo
           }}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
-        <button type="submit" aria-label="Keep pick" className="flex size-icon-button-sm shrink-0 items-center justify-center rounded-capsule bg-foreground text-background">
+        <button type="submit" aria-label="Keep pick" className="flex size-icon-button-sm shrink-0 cursor-pointer items-center justify-center rounded-capsule bg-primary text-primary-fg hover:bg-primary-hover focus-visible:focus-ring">
           <ArrowUp className="size-icon-sm" />
         </button>
       </form>
@@ -102,7 +102,7 @@ function Pin({ box, number, note }: { box: BrowserBounds; number: number; note: 
         title={note}
         data-left={box.x}
         data-top={box.y}
-        className="note-at absolute flex size-mockup-marker -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin"
+        className="note-at absolute flex size-mockup-marker -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-primary shadow-mockup-pin"
       >
         {number}
       </span>
@@ -116,9 +116,9 @@ function Pin({ box, number, note }: { box: BrowserBounds; number: number; note: 
  * the picks waiting in the chat show as numbered pins. The wheel still scrolls the page.
  */
 export function PickLayer({ id, owner, area, active }: { id: string; owner: string; area: RefObject<HTMLElement | null>; active: boolean }) {
-  const { picking, pickReady } = useBrowserDev(id);
+  const { picking, pickReady, deviceScale } = useBrowserDev(id);
   const page = useBrowserPage(id);
-  const zoom = page?.zoom ?? 1;
+  const scale = (page?.zoom ?? 1) * (deviceScale || 1);
   const session = owner.startsWith(HOME) ? HOME : owner;
   const chips = useChips(session);
   const [bounds, setBounds] = useState<BrowserBounds | null>(null);
@@ -129,9 +129,21 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   const frame = useRef<HTMLDivElement>(null);
   const down = useRef<{ x: number; y: number } | null>(null);
   const reading = useRef(false);
+  const clicking = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
   // While main's picker starts, the layer covers the page and Esc and Done end Pick, but nothing asks the page.
   const on = picking && active;
+
+  // Release the debugger when switching away from this tab so background tabs never keep CDP attached.
+  useEffect(() => {
+    if (!active && picking) pickOff(id);
+  }, [active, picking, id]);
+
+  // Drop stale draft/spot if the page navigates while picking.
+  useEffect(() => {
+    setSpot(null);
+    setDraft(null);
+  }, [page?.url]);
 
   // Over the page's area, wherever it goes; not while the tab is behind another or under a dialog.
   useEffect(() => {
@@ -146,6 +158,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
 
   useEffect(() => {
     if (!on) {
+      clearTimeout(settle.current);
       setSpot(null);
       setDrag(null);
       setDraft(null);
@@ -153,17 +166,25 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
     }
     frame.current?.focus({ preventScroll: true });
     if (pickReady) void scrollOf(id).then(setScroll, () => {});
+    return () => clearTimeout(settle.current);
   }, [on, pickReady, id, bounds !== null]);
 
-  // Esc leaves, but for the note's own.
+  // Esc cancels an open draft first, then exits Pick mode (unless a menu/dialog is open above).
   useEffect(() => {
     if (!on) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) pickOff(id);
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("[role=menu], [role=dialog], [role=alertdialog], [data-slot=popover-content]")) return;
+      if (draft) {
+        event.preventDefault();
+        setDraft(null);
+      } else {
+        pickOff(id);
+      }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [on, id]);
+  }, [on, id, draft]);
 
   // The tab goes: Pick lets go of its page.
   useEffect(() => () => pickOff(id), [id]);
@@ -201,11 +222,11 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
     if (!draft) return;
     const { box, scroll: at, taken } = draft;
     setDraft(null);
-    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom }, note)).catch(failed);
+    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom: scale }, note)).catch(failed);
   };
 
   const picks = chips.flatMap((chip) => (chip.kind === "pick" && chip.pick.tab === id && chip.pick.url === page?.url ? [{ id: chip.id, pick: chip.pick }] : []));
-  const onScreen = (pick: PagePick): BrowserBounds => ({ x: (pick.box.x - scroll.x) * zoom, y: (pick.box.y - scroll.y) * zoom, width: pick.box.width * zoom, height: pick.box.height * zoom });
+  const onScreen = (pick: PagePick): BrowserBounds => ({ x: (pick.box.x - scroll.x) * scale, y: (pick.box.y - scroll.y) * scale, width: pick.box.width * scale, height: pick.box.height * scale });
   return createPortal(
     <div
       ref={frame}
@@ -233,7 +254,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       onPointerUp={(event) => {
         const start = down.current;
         down.current = null;
-        if (!start || draft) return;
+        if (!start || draft || clicking.current) return;
         // From where it lifted, not the last drawn drag: a quick one lifts before it draws.
         const box = dragged(start, local(event));
         if (box) {
@@ -242,19 +263,25 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
           return;
         }
         // What is under the click itself, not the last hover read, which may be of another or not back yet.
+        clicking.current = true;
         void spotAt(id, start.x, start.y).then((found) => {
+          clicking.current = false;
           if (!found) return;
           setScroll(found.scroll);
           begin(found.box, found.name, found.node, found.scroll);
-        }, lost);
+        }, (error) => {
+          clicking.current = false;
+          lost(error);
+        });
       }}
       onPointerLeave={() => setSpot(null)}
       onWheel={(event) => {
+        if (draft) return;
         const at = local(event);
         wheelOn(id, { ...at, deltaX: event.deltaX, deltaY: event.deltaY });
         setSpot(null);
         clearTimeout(settle.current);
-        settle.current = setTimeout(() => void scrollOf(id).then(setScroll, () => {}), 120);
+        settle.current = setTimeout(() => void scrollOf(id).then(setScroll, () => {}), 180);
       }}
     >
       {picks.map(({ id: chip, pick }) => (
@@ -266,12 +293,12 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
           label={
             <>
               <span className="font-mono">{spot.name}</span>
-              <span className="tabular-nums">{sizeLabel(spot.box, zoom)}</span>
+              <span className="tabular-nums">{sizeLabel(spot.box, scale)}</span>
             </>
           }
         />
       )}
-      {drag && <Outline box={drag} label={sizeLabel(drag, zoom)} />}
+      {drag && <Outline box={drag} label={sizeLabel(drag, scale)} />}
       {draft && (
         <>
           <Outline box={draft.box} />

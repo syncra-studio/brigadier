@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 34] = [
+const KEYS: [(&str, &[&str]); 35] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -75,8 +75,8 @@ const KEYS: [(&str, &[&str]); 34] = [
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),
-    // Minutes before idle agent-opened browser tabs auto-close ("0" = never).
-    ("agent_tab_cleanup_mins", &["0", "5", "15", "30", "60"]),
+    // Minutes before idle agent-opened browser tabs auto-close ("0" = never); 15 unless set.
+    ("agent_tab_cleanup_mins", &["15", "0", "5", "30", "60"]),
     // Agents may use the apps on this Mac; off until the user turns it on [D911, D912].
     ("computer_use", SWITCH_OFF),
     // An agent cursor shows where computer use acts; on unless turned off [D956].
@@ -86,6 +86,8 @@ const KEYS: [(&str, &[&str]); 34] = [
     ("thread_width", &["centered", "full"]),
     ("message_layout", &["bubbles", "stacked"]),
     (core::a2ui::KEY, SWITCH),
+    // The sidebar shows a Pull requests folder by itself while chats there have open ones.
+    ("live_pr_folders", SWITCH),
     // Keeping awake holds with the lid closed too, off until turned on [D333].
     ("awake_lid", SWITCH_OFF),
     // Settings › Git, the old app's: how commit messages and PRs are written, Brigadier's and the

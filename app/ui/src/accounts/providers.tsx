@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
-import { ConfirmDialog } from "../components/confirm-dialog";
+import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { RowText, SettingsCard } from "../components/settings-card";
@@ -16,6 +16,7 @@ import { ChevronRight } from "../icons";
 import { stateOf, useAgentSetup } from "../onboarding/agents";
 import { type Agent, setEnabled, useAgents } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
+import { openSettings } from "../settings/shell";
 import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, readAccounts, refreshProviders, removeAccount, setAtLimit, useAccounts, useNow } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
@@ -30,7 +31,7 @@ export const PROVIDERS_ROWS = {
 } as const;
 
 /** What turning a switch on, or removing an account, asks first [D51]. */
-export type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
+type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
 
 /** An agent's page's route, under Providers. */
 export const agentHref = (name: string) => `#settings/providers/${encodeURIComponent(name)}`;
@@ -126,6 +127,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
         onOpenChange={(next) => !next && setAsk(null)}
         busy={busy}
         disabled={ask?.kind === "remove" && ask.chats === undefined}
+        frame={LONG_CONFIRM}
         destructive={ask?.kind === "remove"}
         title={
           ask?.kind === "agents" ? SWITCH_ASKS.agentsTitle : ask?.kind === "remove" ? SWITCH_ASKS.removeTitle(accountName(ask.account)) : null
@@ -296,7 +298,7 @@ function AgentRow({
   const limited = Boolean(inUse?.limited_until && now < inUse.limited_until && !main);
   const open = (event: MouseEvent) => {
     if (event.target instanceof Element && event.target.closest('[data-slot="switch"]')) return;
-    window.location.hash = agentHref(agent.name);
+    openSettings("providers", undefined, agent.name);
   };
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the button over it is the keyboard's and a screen reader's

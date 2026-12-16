@@ -43,10 +43,10 @@ export type RustQueued = { id: string; text: string; parts?: Draft; error?: stri
  * Rust's queue as the card's rows: another session's message without the envelope's first line, with who sent it
  * [D3014]; one for a worker with its name, "To ‹name›" [D3050], and whether it ended [D96].
  */
-export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMessage[] {
+function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMessage[] {
   const title = (id: string) => {
     const row = rows.find((r) => r.id === id);
-    return row ? row.title || "New session" : null;
+    return row ? row.title || "New chat" : null;
   };
   const paused = (id: string) => {
     const row = rows.find((r) => r.id === id) as (Row & ComposerRow) | undefined;
@@ -235,7 +235,7 @@ export const moveArgs = (items: readonly QueuedMessage[], live: readonly Op[], q
 
 /** A move's slot in Rust's queue, from its place among the card's rows: a row held for the thread has left Rust's
  * queue, so it isn't counted, and a row moved past it keeps its place among the rest. */
-export const moveSlot = (items: readonly QueuedMessage[], live: readonly Op[], qid: string, to: number): number =>
+const moveSlot = (items: readonly QueuedMessage[], live: readonly Op[], qid: string, to: number): number =>
   to - items.filter((each) => each.id !== qid).slice(0, to).filter((each) => live.some((op) => op.kind === "steer" && op.qid === each.id)).length;
 
 /** The actions once the card's row `qid` is moved to `to`: a held steer's row keeps the rows now before and after it,

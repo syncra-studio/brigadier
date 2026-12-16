@@ -45,7 +45,7 @@ export function BrowserDeviceBar({ id }: { id: string }) {
   const { device } = useBrowserDev(id);
   if (!device) return null;
   const change = (next: DeviceSize) => changeDev(id, { device: next });
-  const known = DEVICE_SIZES.some((each) => each.name === device.name);
+  const known = DEVICE_SIZES.some((each) => each.name === device.name && each.width === device.width && each.height === device.height);
   const options = [...DEVICE_SIZES, ...(known ? [] : [device])].map((each) => ({ value: known || each !== device ? each.name : CUSTOM_SIZE, label: known || each !== device ? each.name : CUSTOM_SIZE }));
   return (
     <div data-slot="browser-device-bar" className="flex h-10 shrink-0 items-center justify-center gap-2 border-b border-border px-2 text-sm">
@@ -62,7 +62,7 @@ export function BrowserDeviceBar({ id }: { id: string }) {
       <SizeField label="Width" value={device.width} onChange={(width) => change({ ...device, name: CUSTOM_SIZE, width })} />
       <span className="text-muted-foreground">×</span>
       <SizeField label="Height" value={device.height} onChange={(height) => change({ ...device, name: CUSTOM_SIZE, height })} />
-      <TooltipIconButton tooltip="Turn the device" size="icon-md" className="shrink-0 rounded-capsule" onClick={() => change({ ...device, width: device.height, height: device.width })}>
+      <TooltipIconButton tooltip="Turn the device" size="icon-md" className="shrink-0 rounded-capsule" onClick={() => change({ ...device, name: CUSTOM_SIZE, width: device.height, height: device.width })}>
         <Reload />
       </TooltipIconButton>
       <TooltipIconButton tooltip="Leave device sizes" size="icon-md" className="shrink-0 rounded-capsule" onClick={() => changeDev(id, { device: null })}>
@@ -79,6 +79,10 @@ export function BrowserDeviceBar({ id }: { id: string }) {
 export function useDeviceSize(id: string, device: DeviceSize | null, scale: number, ready: boolean): void {
   const paused = id in useAgentPause().paused;
   const told = useRef<string | null>(null);
+  // Reset cached emulation key whenever the guest unmounts/reopens (profile switch or wake from idle suspension).
+  useEffect(() => {
+    if (!ready) told.current = null;
+  }, [ready]);
   useEffect(() => {
     if (!ready || !device) return;
     const key = JSON.stringify([device, scale, paused]);

@@ -26,7 +26,7 @@ import { type Job, jobName } from "../../../shared/rows";
  */
 
 /** The user's End, Pause or Resume of workers: Rust's `workers <id> stop|pause|resume`, rejecting with its error. */
-export type Act = (how: "stop" | "pause" | "resume", ids: readonly string[]) => Promise<unknown>;
+type Act = (how: "stop" | "pause" | "resume", ids: readonly string[]) => Promise<unknown>;
 
 /** Runs a daemon request from a button and keeps its error to show next to it, as the old app's useAction. */
 function useAction() {
@@ -93,7 +93,7 @@ function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
 }
 
 /** The user's pause/resume toggle for one worker [D3041]: one "Paused …" or "Resumed …" line in the thread. */
-export function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
+function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
   const toggle = useAction();
   // At a limit nothing of it runs to pause; End still shows. Reviews aren't paused.
   if (!onHand(worker) || worker.kind === "limit" || reviewer(worker)) return null;
@@ -120,7 +120,7 @@ export function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
 }
 
 /** A worker's pause/resume toggle and its End, side by side. */
-export function WorkerControls({ worker, act }: { worker: Worker; act: Act }) {
+function WorkerControls({ worker, act }: { worker: Worker; act: Act }) {
   return (
     <span data-slot="worker-controls" className="flex shrink-0 items-center">
       <PauseWorker worker={worker} act={act} />
@@ -138,7 +138,7 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
  * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46]. A `subagent`'s
  * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here.
  */
-export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, lone = false, act, icon, onOpen, busy, subagent = false }) => {
+const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, lone = false, act, icon, onOpen, busy, subagent = false }) => {
   const { open } = useContext(WorkersPanel);
   const review = reviewer(worker);
   // A mockup's at work as its record says, as its tab's spinner [mockup-rebuild D7].
@@ -191,7 +191,7 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: Rea
 };
 
 /** A session's place at the computer: its row's `computerUse`, Rust's. */
-export type ComputerUse = NonNullable<Row["computerUse"]>;
+type ComputerUse = NonNullable<Row["computerUse"]>;
 
 /** Its step in words, or "Waiting for the computer · 1 ahead", "Paused", or "idle" between its calls. */
 export const computerStep = (use: ComputerUse) =>
@@ -275,18 +275,12 @@ function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: Backgr
           onClick={() => (job.owner ? open(job.owner.id) : onOpen?.(job))}
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
+          {/* A command reads apart from a worker: the Terminal icon, its command in mono, muted, never shimmering. */}
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
-            {job.owner ? <WorkerGlyph id={job.owner.id} className="size-4 shrink-0" /> : <Terminal className="size-4 shrink-0 text-row-foreground" />}
-            <span className={cx("shrink-0 text-tool-box-text", lone && BRIGHTENS)}>{watch ? "Watch" : "Background"}</span>
-            <span aria-hidden className="text-row-object">·</span>
-            {job.owner && (
-              <>
-                <span className={cx("max-w-1/3 shrink-0 truncate text-row-foreground", lone && BRIGHTENS)}>{job.owner.name}</span>
-                <span aria-hidden className="text-row-object">·</span>
-              </>
-            )}
-            <span className="min-w-0 flex-1 truncate shimmer">{label}</span>
+            <Terminal className="size-4 shrink-0 text-row-foreground" />
+            <span className={cx("min-w-0 flex-1 truncate text-muted-foreground", !watch && "font-mono", lone && BRIGHTENS)}>{label}</span>
             {time && <span className="shrink-0 text-faint-foreground tabular-nums">{time}</span>}
+            {job.owner && <span className="max-w-20 shrink-0 truncate text-faint-foreground">{job.owner.name}</span>}
           </span>
         </button>
         {job.pid > 0 && onStop && (
@@ -311,7 +305,7 @@ function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: Backgr
 }
 
 /** "2 workers working · 1 waiting · 1 review · 2 subagents working · 1 watch · 1 background command": zeros are left out. */
-export function stripWords(workers: readonly Worker[], subagents: readonly Pick<Worker, "word">[] = [], background: readonly Pick<Job, "pid">[] = []): string {
+function stripWords(workers: readonly Worker[], subagents: readonly Pick<Worker, "word">[] = [], background: readonly Pick<Job, "pid">[] = []): string {
   const regular = workers.filter((worker) => !reviewer(worker));
   const reviews = workers.filter(reviewer);
   const stuck = subagents.filter((subagent) => subagent.word === "Waiting").length;
@@ -397,6 +391,7 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
           <StripRow key={worker.id} worker={worker} lone={lone} act={act} subagent />
         ))}
       </WorkersPanel.Provider>
+      {background.length > 0 && ordered.length + subagents.length > 0 && <li role="separator" className="mx-2 my-1 border-t border-border" />}
       {background.map((job) => (
         <BackgroundStripRow key={processKey(job)} job={job} lone={lone} onStop={onStopBackground} onOpen={onOpenBackground} />
       ))}

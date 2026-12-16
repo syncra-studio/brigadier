@@ -1,6 +1,6 @@
 //! `start` from the phone (remote design §4.1): in a project, where the daemon picks the worktree
-//! unless the checkout or one of its worktrees is asked for, or a chat with no project in a folder
-//! of the Mac's or of its own. Signed, with each power it uses on [D50].
+//! unless the checkout, one of its worktrees or a folder of its own is asked for, or a chat with
+//! no project in a folder of the Mac's or of its own. Signed, with each power it uses on [D50].
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, number, plain, words};
 use super::fresh::{self, Need};
@@ -44,7 +44,10 @@ pub(super) fn start(
             outside(cx, c, None)?;
             Path::new(c).is_dir().then_some(true).ok_or(REFUSED)?
         }
-        (None, None, true) if !f.has("--base") && !local => false,
+        (p, None, true) if !f.has("--base") && !f.has("--carry-changes") && !local => {
+            p.map(|p| cx.project(p)).transpose()?;
+            false
+        }
         _ => return Err(REFUSED),
     };
     plain(f.get("--cid").ok_or(REFUSED)?)?;
@@ -57,7 +60,7 @@ pub(super) fn start(
         backend.ok_or(REFUSED)?;
         super::settings::account(id)?;
     }
-    f.get("--model").map(reference).transpose()?;
+    f.get("--model").map(super::rows::model_id).transpose()?;
     f.get("--effort").map(plain).transpose()?;
     // A plain ref (never an option, whatever git lets a branch be called) that the
     // project's own branch list holds, or an upstream it went apart from, as the desktop's pick offers.
@@ -229,7 +232,8 @@ pub(super) fn valid_default_agent(value: &str) -> bool {
 pub(super) fn valid_default_model(value: &str) -> bool {
     serde_json::from_str::<Option<(String, Option<String>)>>(value).is_ok_and(|pick| {
         pick.is_none_or(|(model, effort)| {
-            reference(&model).is_ok() && effort.as_deref().is_none_or(|e| plain(e).is_ok())
+            super::rows::model_id(&model).is_ok()
+                && effort.as_deref().is_none_or(|e| plain(e).is_ok())
         })
     })
 }

@@ -1,7 +1,6 @@
 // An approval waiting for the user, in the composer's place (D96).
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { ApprovalAction } from "../../thread/item";
 import { APPROVAL_WORDS, ASKED, askWords, grantTip, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
 import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Sparkle } from "../../icons";
 import { MentionedWorker, openWorker } from "../../workers/live";
@@ -106,7 +105,7 @@ export type ApprovalStep = { index: number; total: number; onStep: (index: numbe
 const MAKES_WAY = "makes-way grid data-gone:w-0 data-gone:-ms-2";
 
 const ENTER_KEY = (
-  <Kbd variant="chip" aria-hidden className="@max-card-narrow/approval-card:hidden">
+  <Kbd variant="card" aria-hidden className="@max-card-narrow/approval-card:hidden">
     ⏎
   </Kbd>
 );
@@ -211,7 +210,7 @@ export function ApprovalCard({
       data-action="approval"
     >
       <div className="flex min-w-0 flex-col gap-2 px-4 pt-3.5 pb-2.5">
-        <div className="flex min-w-0 items-center gap-2 text-code leading-5 text-card-kind svg:size-4.5 svg:shrink-0">
+        <div className="flex min-w-0 items-center gap-2 text-code leading-5 text-card-kind svg:size-4 svg:shrink-0">
           {shown.icon}
           <span className="shrink-0">{shown.kind}</span>
           {approval.agent && <span className="truncate">· {approval.agent}</span>}
@@ -276,7 +275,7 @@ export function ApprovalCard({
             <div data-gone={refusing || undefined} inert={refusing} className={MAKES_WAY}>
               <button type="button" className={actionButton("outline")} disabled={busy} onClick={deny}>
                 {shown.deny ?? APPROVAL_WORDS.deny}
-                <Kbd variant="chip" aria-hidden className="@max-card-narrow/approval-card:hidden">
+                <Kbd variant="card" aria-hidden className="text-muted-foreground @max-card-narrow/approval-card:hidden">
                   Esc
                 </Kbd>
               </button>
@@ -384,7 +383,7 @@ export function ApprovalSlot({
       .finally(() => setSending((ids) => new Set([...ids].filter((key) => key !== id))));
   };
   return (
-    <div data-slot="approval-slot" className={cx("relative w-full rounded-composer bg-composer shadow-composer", opens && "motion-safe:animate-rail-open")}>
+    <div data-slot="approval-slot" className={cx("relative w-full rounded-composer glass", opens && "motion-safe:animate-rail-open")}>
       <ApprovalCard
         key={id}
         approval={approval}

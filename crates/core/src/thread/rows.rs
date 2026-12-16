@@ -43,11 +43,6 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
-        let Some(turn) = self.turn_id() else {
-            return;
-        };
-        let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
-        let key = |id: String| (turn.clone(), id);
         // The agent's next output ends a wait on the user [D77].
         if matches!(
             kind,
@@ -55,6 +50,11 @@ impl Thread {
         ) {
             self.end_wait(ts);
         }
+        let Some(turn) = self.turn_id() else {
+            return;
+        };
+        let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
+        let key = |id: String| (turn.clone(), id);
         // A step after the cut: the carry-on's text is a reply of its own.
         if let (Some(o), "tool" | "compaction") = (self.open.as_mut(), kind) {
             o.joins = None;

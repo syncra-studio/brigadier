@@ -50,7 +50,7 @@ const THEME: EditorThemeClasses = {
 };
 
 /** Links in a note only ever open web and mail addresses. */
-export function safeLink(url: string): boolean {
+function safeLink(url: string): boolean {
   return /^(?:https?:|mailto:)/i.test(url);
 }
 

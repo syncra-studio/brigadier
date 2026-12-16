@@ -200,7 +200,7 @@ fn main() {
     let _ = calls.join();
 }
 
-/// Cua's private-worker channel version, as in its SDK (worker.rs) at the pinned 0.54.0.
+/// Cua's private-worker channel version, as in its SDK (worker.rs) at the pinned 0.76.3.
 const WORKER_PROTOCOL: u64 = 1;
 /// The longest Cua's private worker may take to answer its `initialize`.
 const WORKER_WAIT: Duration = Duration::from_secs(5);

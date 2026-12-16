@@ -45,15 +45,6 @@ export function PictureInPicture(props: IconProps) {
   );
 }
 
-/** Drawn here, as apps-sdk-ui has none: a frame with a tab on its top edge: a tab bar's tab (D77). */
-export function TabPlace(props: IconProps) {
-  return (
-    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
-      <path fillRule="evenodd" d="M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm-1 6v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7H4Zm0-2h7V6H5a1 1 0 0 0-1 1v1Zm9 0h7V7a1 1 0 0 0-1-1h-6v2Z" />
-    </svg>
-  );
-}
-
 /** A page block's drag handle: two columns of three dots (10 × 16), the old app's. */
 export function DragDots(props: IconProps) {
   return (

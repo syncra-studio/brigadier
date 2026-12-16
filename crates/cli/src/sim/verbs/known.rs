@@ -35,23 +35,38 @@ pub(in crate::sim) fn forget() {
 
 /// iOS Simulators (on a Mac with Xcode) and Android emulators (with an SDK), iOS first, read now.
 pub(in crate::sim) fn devices() -> Result<Vec<Device>, String> {
-    let all = listed()?;
-    *lock(&KNOWN) = Some((Instant::now(), all.clone()));
-    Ok(all)
+    Ok(devices_checked()?.0)
 }
 
-fn listed() -> Result<Vec<Device>, String> {
+/// The devices read now, with whether the iOS and the Android lists each read: a device missing
+/// from a list that didn't read may still be running.
+pub(in crate::sim) fn devices_checked() -> Result<(Vec<Device>, bool, bool), String> {
     let ios = match cfg!(target_os = "macos") {
         true => simctl::devices(),
         false => Ok(vec![]),
     };
-    let android = android::devices();
-    match ios {
+    let (android, android_ok) = android::devices_checked();
+    let all = match ios {
         Ok(mut all) => {
             all.extend(android);
-            Ok(all)
+            (all, true, android_ok)
         }
-        Err(e) if android.is_empty() => Err(e),
-        Err(_) => Ok(android),
+        Err(e) if android.is_empty() => return Err(e),
+        Err(_) => (android, false, android_ok),
+    };
+    *lock(&KNOWN) = Some((Instant::now(), all.0.clone()));
+    Ok(all)
+}
+
+/// An iOS Simulator's UDID (a UUID); an AVD's name is anything else.
+pub(in crate::sim) fn ios_id(id: &str) -> bool {
+    id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// Whether `id`'s own platform list read, so its absence there means it's gone or down.
+pub(in crate::sim) fn listed(id: &str, ios_ok: bool, android_ok: bool) -> bool {
+    match ios_id(id) {
+        true => ios_ok,
+        false => android_ok,
     }
 }

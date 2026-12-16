@@ -18,10 +18,11 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     let mut env = base_env(spec, exe, &keys);
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     #[cfg(target_os = "linux")]
-    if !has_env(&env, "SSL_CERT_FILE") && !has_env(&env, "SSL_CERT_DIR") {
-        if let Some(ca) = linux_ca_bundle() {
-            set_env(&mut env, "SSL_CERT_FILE", ca);
-        }
+    if !has_env(&env, "SSL_CERT_FILE")
+        && !has_env(&env, "SSL_CERT_DIR")
+        && let Some(ca) = linux_ca_bundle()
+    {
+        set_env(&mut env, "SSL_CERT_FILE", ca);
     }
     if spec.account.is_some() {
         set_env(&mut env, "AGY_ACP_FORCE_FILE_STORAGE", "1");
@@ -139,7 +140,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
 fn rule_files(spec: &Spec) -> String {
     use crate::standing::rules;
     let on = crate::writer::switch;
-    let cwd = Path::new(&spec.cwd);
     let mut picks: Vec<(PathBuf, bool)> = vec![];
     if on("global_rules") {
         let home = cli_home(spec, ".gemini", "");
@@ -152,12 +152,13 @@ fn rule_files(spec: &Spec) -> String {
     }
     if on("project_rules") {
         // Antigravity reads AGENTS.md / GEMINI.md; add CLAUDE.md when present without AGENTS.md.
-        let own = rules::project(cwd, &["AGENTS.md", "GEMINI.md", "CLAUDE.md"]);
+        let (folder, native) = rules::home(spec);
+        let own = rules::project(&folder, &["AGENTS.md", "GEMINI.md", "CLAUDE.md"]);
         picks.extend(own.into_iter().map(|p| {
             let loaded = p
                 .file_name()
                 .is_some_and(|n| n == "AGENTS.md" || n == "GEMINI.md");
-            (p, loaded)
+            (p, native && loaded)
         }));
     }
     rules::text(&rules::gather(&picks, &|_| false))

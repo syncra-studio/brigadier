@@ -74,8 +74,7 @@ pub fn lifecycle(dir: &Path) -> (Option<u64>, Value) {
 
 /// Why the session takes no new work now (a start, send or recover), if it doesn't.
 pub fn closed(dir: &Path) -> Option<&'static str> {
-    let unsettled =
-        crate::rewind::pending(dir).then_some("A rewind of this session hasn't finished.");
+    let unsettled = crate::rewind::pending(dir).then_some("A rewind of this chat hasn't finished.");
     let forking = (dir.join(crate::fork::FORKING).exists()).then_some("This fork isn't made yet.");
     retired(dir).or(unsettled).or(forking)
 }
@@ -83,13 +82,13 @@ pub fn closed(dir: &Path) -> Option<&'static str> {
 /// Why it can't have a host at all. A rewind cut short needs one to finish.
 pub fn retired(dir: &Path) -> Option<&'static str> {
     match intent(dir).as_ref().and_then(|i| i["op"].as_str()) {
-        Some("archive") => Some("This session is being archived."),
-        Some("restore") => Some("This session is being restored."),
-        Some(_) => Some("This session is being deleted."),
+        Some("archive") => Some("This chat is being archived."),
+        Some("restore") => Some("This chat is being restored."),
+        Some(_) => Some("This chat is being deleted."),
         None => dir
             .join(ARCHIVED)
             .exists()
-            .then_some("This session is archived. Restore it to continue."),
+            .then_some("This chat is archived. Restore it to continue."),
     }
 }
 
@@ -286,7 +285,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     // A rewind can start after the caller settled it; keep its record recoverable [D35].
     if crate::rewind::pending(dir) {
         return json!({"ok": false, "swept": 0, "removed": [],
-            "left": ["A rewind of this session hasn't finished."], "kept_branches": []});
+            "left": ["A rewind of this chat hasn't finished."], "kept_branches": []});
     }
     let mut cut = intent(dir)
         .filter(|i| i["op"] == "delete")

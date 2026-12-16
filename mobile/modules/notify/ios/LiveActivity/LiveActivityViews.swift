@@ -34,6 +34,11 @@ func statusIconName(for state: String) -> String {
     }
 }
 
+func resolvedTitle(for context: ActivityViewContext<BrigadierSessionAttributes>) -> String {
+    if let live = context.state.title, !live.isEmpty { return live }
+    return context.attributes.title.isEmpty ? "New chat" : context.attributes.title
+}
+
 func statusDisplayText(for state: BrigadierSessionAttributes.ContentState) -> String {
     if !state.detail.isEmpty { return state.detail }
     switch state.state {
@@ -182,22 +187,27 @@ struct ProjectBadgeView: View {
 struct ElapsedTimerView: View {
     let startedAt: Double
     let state: String
+    var stale: Bool = false
     var font: Font = .caption.weight(.medium)
     var compact: Bool = false
 
     var body: some View {
-        let active = state == "working" || state == "needs"
-        if active {
+        if stale {
+            Image(systemName: "wifi.slash")
+                .font(font)
+                .foregroundStyle(LiveActivityTheme.mutedForeground)
+        } else if state == "working" || state == "needs" {
+            // `style: .timer` formats as clean M:SS (not 0:00:SS); fixed tight width prevents Dynamic Island pill bloat.
             let clamped = min(Date(timeIntervalSince1970: max(startedAt, 1)), Date())
-            let end = clamped.addingTimeInterval(8 * 3600)
-            Text(timerInterval: clamped...end, countsDown: false)
+            Text(clamped, style: .timer)
                 .font(font)
                 .monospacedDigit()
-                .foregroundStyle(state == "needs" ? LiveActivityTheme.warning : LiveActivityTheme.mutedForeground)
+                .contentTransition(.numericText())
+                .foregroundStyle(state == "needs" ? LiveActivityTheme.warning : (compact ? LiveActivityTheme.foreground : LiveActivityTheme.mutedForeground))
                 .lineLimit(1)
-                .minimumScaleFactor(compact ? 0.75 : 0.85)
+                .minimumScaleFactor(0.8)
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: compact ? 54 : 68, alignment: .trailing)
+                .frame(width: compact ? 38 : 54, alignment: .trailing)
         } else {
             Image(systemName: statusIconName(for: state))
                 .font(font)
@@ -208,33 +218,46 @@ struct ElapsedTimerView: View {
 
 struct StatusPillView: View {
     let contentState: BrigadierSessionAttributes.ContentState
+    var stale: Bool = false
 
     var body: some View {
-        let accent = statusColor(for: contentState.state)
-        let detail = statusDisplayText(for: contentState)
-        if contentState.state == "needs" {
-            HStack(spacing: 5) {
-                Image(systemName: statusIconName(for: contentState.state))
-                    .font(.caption2.weight(.bold))
-                Text(detail)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .foregroundStyle(accent)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(LiveActivityTheme.warningWash, in: Capsule())
-        } else {
+        if stale {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(accent)
+                    .fill(LiveActivityTheme.mutedForeground)
                     .frame(width: 7, height: 7)
-                Text(detail)
+                Text("Open app to refresh")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(contentState.state == "error" ? accent : LiveActivityTheme.foreground)
+                    .foregroundStyle(LiveActivityTheme.mutedForeground)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+            }
+        } else {
+            let accent = statusColor(for: contentState.state)
+            let detail = statusDisplayText(for: contentState)
+            if contentState.state == "needs" {
+                HStack(spacing: 5) {
+                    Image(systemName: statusIconName(for: contentState.state))
+                        .font(.caption2.weight(.bold))
+                    Text(detail)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(LiveActivityTheme.warningWash, in: Capsule())
+            } else {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 7, height: 7)
+                    Text(detail)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(contentState.state == "error" ? accent : LiveActivityTheme.foreground)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
         }
     }
@@ -252,15 +275,15 @@ struct LockScreenLiveActivityView: View {
                     .foregroundStyle(LiveActivityTheme.mutedForeground)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                ElapsedTimerView(startedAt: context.state.startedAt, state: context.state.state)
+                ElapsedTimerView(startedAt: context.state.startedAt, state: context.state.state, stale: context.isStale)
             }
-            Text(context.attributes.title.isEmpty ? "Untitled" : context.attributes.title)
+            Text(resolvedTitle(for: context))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(LiveActivityTheme.chatTitle)
                 .lineLimit(1)
             HStack(spacing: 8) {
-                StatusPillView(contentState: context.state)
-                if context.state.pendingCount > 0 {
+                StatusPillView(contentState: context.state, stale: context.isStale)
+                if !context.isStale && context.state.pendingCount > 0 {
                     Text("+\(context.state.pendingCount)")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(LiveActivityTheme.foreground)
@@ -299,8 +322,8 @@ struct CompactLeadingView: View {
         HStack(spacing: 4) {
             IslandMarkView(attributes: context.attributes, size: 16, mark: 14)
             Circle()
-                .fill(statusColor(for: context.state.state))
-                .frame(width: 6, height: 6)
+                .fill(context.isStale ? LiveActivityTheme.mutedForeground : statusColor(for: context.state.state))
+                .frame(width: 5, height: 5)
         }
         .padding(.leading, 2)
     }
@@ -310,7 +333,12 @@ struct CompactTrailingView: View {
     let context: ActivityViewContext<BrigadierSessionAttributes>
 
     var body: some View {
-        if context.state.state == "needs" {
+        if context.isStale {
+            Image(systemName: "wifi.slash")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(LiveActivityTheme.mutedForeground)
+                .padding(.trailing, 2)
+        } else if context.state.state == "needs" {
             HStack(spacing: 3) {
                 Image(systemName: "exclamationmark.bubble.fill")
                     .font(.caption2.weight(.bold))
@@ -346,9 +374,9 @@ struct MinimalView: View {
         ZStack(alignment: .bottomTrailing) {
             IslandMarkView(attributes: context.attributes, size: 14, mark: 14)
             Circle()
-                .fill(statusColor(for: context.state.state))
-                .frame(width: 5, height: 5)
-                .offset(x: 2, y: 1)
+                .fill(context.isStale ? LiveActivityTheme.mutedForeground : statusColor(for: context.state.state))
+                .overlay(Circle().stroke(Color.black, lineWidth: 1))
+                .frame(width: 6, height: 6)
         }
     }
 }
@@ -357,14 +385,19 @@ struct ExpandedLeadingView: View {
     let context: ActivityViewContext<BrigadierSessionAttributes>
 
     var body: some View {
-        HStack(spacing: 6) {
-            ProjectBadgeView(project: context.attributes.project, size: 18, icon: context.attributes.projectIcon, iconData: context.attributes.projectIconData)
-            Text(context.attributes.project.isEmpty ? "Brigadier" : context.attributes.project)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(LiveActivityTheme.mutedForeground)
-                .lineLimit(1)
-        }
-        .padding(.leading, 4)
+        ProjectBadgeView(project: context.attributes.project, size: 22, icon: context.attributes.projectIcon, iconData: context.attributes.projectIconData)
+            .padding(.leading, 4)
+    }
+}
+
+struct ExpandedCenterView: View {
+    let context: ActivityViewContext<BrigadierSessionAttributes>
+
+    var body: some View {
+        Text(context.attributes.project.isEmpty ? "Brigadier" : context.attributes.project)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(LiveActivityTheme.mutedForeground)
+            .lineLimit(1)
     }
 }
 
@@ -375,6 +408,7 @@ struct ExpandedTrailingView: View {
         ElapsedTimerView(
             startedAt: context.state.startedAt,
             state: context.state.state,
+            stale: context.isStale,
             font: .caption.weight(.semibold)
         )
         .padding(.trailing, 4)
@@ -386,13 +420,13 @@ struct ExpandedBottomView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(context.attributes.title.isEmpty ? "Untitled" : context.attributes.title)
+            Text(resolvedTitle(for: context))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(LiveActivityTheme.chatTitle)
                 .lineLimit(1)
             HStack(spacing: 6) {
-                StatusPillView(contentState: context.state)
-                if context.state.pendingCount > 0 {
+                StatusPillView(contentState: context.state, stale: context.isStale)
+                if !context.isStale && context.state.pendingCount > 0 {
                     Text("+\(context.state.pendingCount)")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(LiveActivityTheme.foreground)

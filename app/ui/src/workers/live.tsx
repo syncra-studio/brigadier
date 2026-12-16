@@ -12,14 +12,14 @@ import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
 import { maskEmails } from "../../../shared/accounts";
 import { openTab } from "../shell/tab-store";
-import type { Item, Session, StepKind, Turn } from "../thread/item";
+import type { Item, Session, Turn } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { type ComposerRow, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
-import { finished, onHand, reviewer, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
+import { finished, onHand, reviewer, type Worker, WorkerChip, WorkersPanel } from "./chip";
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
@@ -31,7 +31,7 @@ import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
  * (its state word, times, receipt); this only maps it and wires Stop to Rust's `workers <id> stop`.
  */
 
-export type { WorkerRow } from "../../../shared/rows";
+;
 import { isActiveBackground, type WorkerRow } from "../../../shared/rows";
 import { teamNamed, UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
@@ -111,7 +111,7 @@ const stop = (parent: string, ids: readonly string[]) =>
   });
 
 /** The Agents tab on a worker of the session, or on a subagent of its agent CLI [D80]. */
-export type TeamKind = "workers" | "subagents";
+type TeamKind = "workers" | "subagents";
 
 /**
  * Opens a worker in its Workers tab: its chip in a message, or a message just sent to it [D81]. However deep, that's
@@ -139,7 +139,7 @@ export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "w
 }
 
 /** The parent's thread rows Rust builds from its notes and results [D3009, D3010]. */
-export type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
+type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
 export function TeamRow({ item }: { item: TeamItem }) {
   const owner = useThread()?.id ?? "";
