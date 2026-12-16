@@ -19,7 +19,7 @@ export function ScheduleBar({ schedule, waiting = false }: { schedule: Schedule;
     <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
       <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate text-muted-foreground">
-        {schedule.name} · {whenWords(schedule.when, now)} · {schedule.on && schedule.next ? `Next ${atWords(schedule.next, now)}` : W.paused}
+        {whenWords(schedule.when, now)} · {schedule.on && schedule.next ? `Next run ${atWords(schedule.next, now)}` : W.paused}
       </span>
       <span className="ms-auto flex shrink-0 items-center gap-1">
         {!waiting && (
