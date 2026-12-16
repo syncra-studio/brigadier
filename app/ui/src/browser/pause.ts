@@ -48,6 +48,11 @@ export const isDriven = (id: string): boolean => driverOf(id) !== null && !(id i
 
 export const isPaused = (id: string): boolean => id in state.paused;
 
+/** Each agent's level ("ask", "auto" or "full") at its latest browser call (hub.rs), for what its tabs see meanwhile. */
+const levels = new Map<string, string>();
+export const setLevel = (driver: string, level?: unknown) => void (typeof level === "string" ? levels.set(driver, level) : levels.delete(driver));
+export const levelOf = (driver = ""): string | undefined => levels.get(driver);
+
 /** DevTools is open on the tab: a call gets `devtools_open` at once, and reads of its activity go on. */
 export const devToolsOpen = (id: string): boolean => id in state.devtools;
 

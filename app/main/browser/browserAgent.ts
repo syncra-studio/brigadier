@@ -357,7 +357,7 @@ type Call =
   | { call: "release"; guest: number }
   | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
   | { call: "enter"; guest: number }
-  | { call: "key"; guest: number; key: string; modifiers: string[] }
+  | { call: "key"; guest: number; key: string; modifiers: string[]; allowPassword?: boolean }
   | { call: "hover"; guest: number; x: number; y: number }
   | { call: "scroll"; guest: number; x: number; y: number; deltaY: number }
   | { call: "wheel"; guest: number; x: number; y: number; deltaX: number; deltaY: number }
@@ -443,13 +443,13 @@ export function installBrowserAgent(): void {
       case "key": {
         const events = keyEvents(call.key, call.modifiers);
         // Widget events, as Enter's. The page gets its focus first, so a focus handler that makes the field a
-        // password field has run, and then the last look: keys never go into one [D518 D725].
+        // password field has run, and then the last look: keys go into one only at Auto and Full [D518 D725].
         return acting(guest, async (send) => {
           // A window's would come to the front of the user's screen; its page has the emulated focus already.
           if (!openerTab(guest)) guest.focus();
           await runScript(guest, { kind: "watchEffect" });
           const looked = await send("Runtime.evaluate", { expression: FOCUSED_SECRET, returnByValue: true }) as { result?: { value?: unknown } };
-          if (looked.result?.value !== false) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");
+          if (!call.allowPassword && looked.result?.value !== false) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");
           sending.set(guest.id, "keyDown");
           for (const each of events) guest.sendInputEvent(each);
         });

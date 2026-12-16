@@ -341,6 +341,7 @@ export function ScheduledFolder({ space, active, row }: { space: string; active:
       kind="runs"
       title={SCHEDULE_WORDS.title}
       shown={listed.length > 0}
+      ready={Boolean(schedules && projects)}
       open={open}
       onToggle={() => closed.toggle(space)}
       count={listed.length}

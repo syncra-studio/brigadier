@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 
 mod carry;
+mod text;
 pub use carry::{RECONNECTS, host_died, reconnect};
+use text::{ask_text, first_question, reply_preview};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Owner {
@@ -125,6 +127,7 @@ pub fn works(fold: &Fold, live: &Live) -> bool {
     let quiet_ms = t.map_or(30_000, |t| [t.no_start_ms, t.stall_ms][turn.began as usize]);
     let silence = live.now.saturating_sub(fold.last_out.max(delivered));
     silence < quiet_ms
+        || turn.thinks(silence)
         || !fold.agents.is_empty()
         || fold.pending.wakes()
         || (!turn.tools.is_empty() && live.running_below > 0)
@@ -268,48 +271,6 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         _ => return None,
     };
     Some(json!({"id": id, "kind": kind, "text": text}))
-}
-
-fn clip_line(raw: &str, max: usize) -> Option<String> {
-    let clean: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if clean.is_empty() {
-        return None;
-    }
-    if clean.chars().count() <= max {
-        return Some(clean);
-    }
-    let head: String = clean.chars().take(max.saturating_sub(1)).collect();
-    Some(format!("{}…", head.trim_end()))
-}
-
-fn first_question(ask: &Value) -> Option<String> {
-    let q = ask["items"].as_array()?.first()?;
-    clip_line(q["text"].as_str()?, 180)
-}
-
-fn ask_text(ask: &Value) -> Option<String> {
-    let path = ask["paths"].as_array().and_then(|a| a.first());
-    [
-        ask["reason"].as_str(),
-        ask["command"].as_str(),
-        ask["host"].as_str(),
-        path.and_then(Value::as_str),
-        ask["body"].as_str(),
-    ]
-    .into_iter()
-    .flatten()
-    .find_map(|s| clip_line(s, 180))
-}
-
-fn reply_preview(fold: &Fold) -> Option<String> {
-    let reply = fold.last.as_ref()?.get("reply")?.as_str()?;
-    let lines: Vec<&str> = reply
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("```"))
-        .map(|l| l.trim_start_matches(['#', '>', '-', '*', ' ']))
-        .collect();
-    clip_line(&lines.join(" ").replace(['`', '*'], ""), 180)
 }
 
 /// Whether the newest turn, open or ended, is a summary turn [D92].
@@ -480,7 +441,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ("starting", silence.into())
         };
     }
-    if silence < timing.silent_ms {
+    if silence < timing.silent_ms || turn.thinks(silence) {
         return ("working", Value::Null);
     }
     if (!turn.tools.is_empty() && live.running_below > 0)

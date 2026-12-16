@@ -57,10 +57,12 @@ changed on the page since your last read; after a new page, the whole page. Refs
 again after the page changes.
 --asks pay|send|sign-in says the action pays, sends something in the user's name or signs in: the user is asked first.
 At a sign-in, run `credentials <origin>` first. A saved login that matches goes in with `fill --credential ID
-[--submit]`: Brigadier fills it privately once the user approves, or at once under the site's 30-day grant. With
-none, `ask-secret` opens a private form in chat and answers an id to fill, or `ask` hands the tab to the user (best
-for SSO, passkeys, 2FA, a password manager or a captcha). Never ask for a password, key or card in chat, and never
-`type` one: password fields refuse it. To test logged out or as another account, `subprofile create` then `open
+[--submit]`: Brigadier fills it privately, at once in Auto and Full access, else once the user approves or under the
+site's 30-day grant. In Auto and Full access you may go through SSO and account pickers, and type into password and
+2FA fields when you have the credentials; with none in Vault, `ask-secret` opens a private form in chat and answers
+an id to fill, or `ask` hands the tab to the user (best for passkeys or a captcha). In Ask access a sign-in pauses
+for the user, and password fields refuse typing. Paying and payment cards always ask the user. Never ask for a
+password, key or card in chat. To test logged out or as another account, `subprofile create` then `open
 <url> --new --subprofile ID`, so the user's own cookies stay untouched. When the user takes your
 tab over, you pause until they hand it back; your calls wait, then say it's still paused.
 A worker's turn ending clears its tabs' requests for user help the same way as close.

@@ -128,8 +128,10 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
       <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>
         {loose ? null : folderChat ? (
           <FolderChanges
+            key={projectId ?? ""}
             repos={touched ?? []}
             project={projectId ?? ""}
+            projectName={project ?? projectId ?? ""}
             agentWorking={isWorking(row)}
             offline={!daemon}
             onReview={(repo) => (pickRepo(owner, repo), openReview(owner))}

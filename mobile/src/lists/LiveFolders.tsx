@@ -5,8 +5,9 @@ import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { byUrgency, dismissArgs, inTrouble, LOOK_MS, type LivePull, livePulls, PULL_FILTERS, PULL_PREFS, pullBadge, pullReads, pullsQuery, type PullTone, staleWords } from "../../../app/shared/live-folders";
 import type { Live, PullFolderPrefs } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
-import { PR_LOOK, Warning } from "../../../app/ui/src/icons";
+import { PR_LOOK, SidebarSpinner, Warning } from "../../../app/ui/src/icons";
 import { Clock, PullRequestOpen } from "../../../app/ui/src/icons/source";
+import { Spin } from "../compose/motion";
 import { forMac } from "../compose/state";
 import { haptic } from "../haptics";
 import { focus } from "../link";
@@ -165,6 +166,7 @@ export const PullRow = memo(function PullRow({ pull, from, indent, live }: { pul
         <look.Icon width={17} height={17} color={colorOf(look.tint.replace("text-", ""))} />
         <Text style={[st.chatTitle, { flex: 1, minWidth: 0 }]} numberOfLines={1}>{pull.title}</Text>
         {from ? <SpaceMark space={from} size={16} /> : null}
+        {badge.label === "Running" ? <Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin> : null}
         <Text style={[st.count, { color: TONES[badge.tone] }]}>{badge.label}</Text>
       </Pressable>
     </Held>

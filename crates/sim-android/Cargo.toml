@@ -14,15 +14,15 @@ path = "src/main.rs"
 base64 = "=0.23.1"
 prost = "=0.14.6"
 serde_json.workspace = true
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync"] }
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync"] }
 tokio-stream = { version = "=0.1.19", default-features = false }
-tonic = { version = "=0.14.9", default-features = false, features = ["channel", "codegen"] }
-tonic-prost = "=0.14.9"
+tonic = { version = "=0.14.10", default-features = false, features = ["channel", "codegen"] }
+tonic-prost = "=0.14.10"
 
 [build-dependencies]
 cc = "1"
 protox = "=0.10.0"
-tonic-prost-build = "=0.14.9"
+tonic-prost-build = "=0.14.10"
 
 # The Mac encodes the emulator's raw frames to H.264 as the iOS helper does (D27, D40).
 [target.'cfg(target_os = "macos")'.dependencies]

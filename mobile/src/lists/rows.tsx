@@ -7,7 +7,7 @@ import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled }
 import { hasBackground, hueOf, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, CheckCircle, ChevronDown, ChevronRight, Folder, FolderPlus, Pin, Plus, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, Pin, Plus, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
 import { computers, type Listed } from "../mac/mac";
@@ -15,6 +15,9 @@ import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import { getProjectLogo, logoSvg, logoUri, macOf, subscribeLogos } from "./logos";
+import { Tilt, Turn } from "./motion";
+
+export { FoldCell } from "./motion";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
 const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
@@ -240,7 +243,7 @@ export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0
   return (
     <Held menu={menu}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed]}>
-        {icon ?? <Folder width={17} height={17} color={color.mutedForeground} />}
+        <Tilt open={open}>{icon ?? <Folder width={17} height={17} color={color.mutedForeground} />}</Tilt>
         <Text style={[st.title, { fontWeight: fontWeight.medium }]} numberOfLines={1}>{name}</Text>
         <Fold open={open} />
         <View style={{ flex: 1 }} />
@@ -310,8 +313,8 @@ export const MoreRow = ({ count, onPress }: { count: number; onPress: () => void
   </Pressable>
 );
 
-/** A fold's chevron: right while folded, down while open. */
-export const Fold = ({ open }: { open: boolean }) => (open ? <ChevronDown width={13} height={13} color={color.faintForeground} /> : <ChevronRight width={13} height={13} color={color.faintForeground} />);
+/** A fold's chevron: right while folded, down while open, turning between them. */
+export const Fold = ({ open }: { open: boolean }) => <Turn open={open}><ChevronDown width={13} height={13} color={color.faintForeground} /></Turn>;
 
 export const st = StyleSheet.create({
   page: { flex: 1, backgroundColor: "transparent" },

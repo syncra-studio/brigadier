@@ -8,7 +8,8 @@
 //      { kind: "click", target, declared, approved } -> { done } | { ask, url } | { error }
 //      { kind: "type", target, text, submit, declared, approved } -> the same
 // A password field, seen by its type, its autocomplete, its computed text security or its names, shows only as a line
-// with no ref and nothing goes into it, yes or no: only the user fills those in. An action that pays, sends or signs in
+// with no ref and nothing goes into it, yes or no, unless `allowPassword` (Auto and Full): then it has a ref and takes
+// typing, and its value never shows. An action that pays, sends or signs in
 // (declared by the agent), a click on a button or link named or showing Buy, Pay, Send, Delete and the like, or Enter in a field whose form's button is one, or one that enters or submits a card or a one-time code or submits a password (seen here), or any at Ask (`always`),
 // returns `ask` and does nothing unless the user said yes to it on this page (`approved`: the address the yes was given at, which the app
 // passes only while the tab is still on the page it was given on; `approvedFor`: what the control asked for then, none for any).
@@ -224,6 +225,8 @@
   };
 
   const isPassword = (element) => fieldKind(element) === "credentials";
+  /** A password field the agent may not act in: all of them, but at Auto and Full (`allowPassword`). */
+  const handsOff = (...elements) => !op.allowPassword && elements.some(isPassword);
   const HANDS_OFF = "That is a password field, and only the user fills those in, so nothing was done. Ask them to sign in in this tab, and go on when they say so.";
 
   /** The private kind a filled field of `scope` holds (`also` counts as filled), if any. */
@@ -321,7 +324,7 @@
       }
       if (element.disabled || element.getAttribute("aria-disabled") === "true") text += " (disabled)";
       const kind = fieldKind(element);
-      if (kind) text += ` (${kind === "card" ? "card" : "one-time code"} field)`;
+      if (kind) text += ` (${{ credentials: "password", card: "card", oneTimeCode: "one-time code" }[kind]} field)`;
       return text;
     };
     // A label's own text is its control's name, read with the control.
@@ -338,8 +341,9 @@
       const role = roleOf(child);
       if (role) {
         flush();
-        // Nothing of a password field but that it is there: no ref to use, no name or value.
-        lines.push(isPassword(child) ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
+        // Nothing of a password field but that it is there: no ref to use, no name or value. At Auto and Full
+        // (`allowPassword`) it has a ref to type into, and still only (filled), never its value.
+        lines.push(isPassword(child) && !op.allowPassword ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
         return;
       }
       const block = BLOCK.test(tag);
@@ -499,7 +503,7 @@
 
   /** What a click on the control is refused or asked for, as it is now. */
   const clickStop = (element) => {
-    if (isPassword(element)) return { error: HANDS_OFF };
+    if (handsOff(element)) return { error: HANDS_OFF };
     // A click on the frame itself lands on whatever it draws there.
     if (FRAMES.has(element.localName)) return { error: `${op.target} is a frame, which agents can't see into, so nothing was clicked: use another control, or ask the user.` };
     // A control with no role acts as a button does, whatever it's made of, so it asks as one.
@@ -624,7 +628,7 @@
    * Space on a sensitive control asks as its click or submit would.
    */
   const pressStop = (element) => {
-    if (isPassword(element) || isPassword(deepFocused())) return { error: HANDS_OFF };
+    if (handsOff(element, deepFocused())) return { error: HANDS_OFF };
     if (element.localName === "iframe" || element.localName === "frame") return { error: "The focus is inside a frame, which agents can't see into, so no key was sent." };
     const role = element === document.body ? null : controlOf(element);
     const activates = op.key === "Enter" || op.key === "Space";
@@ -661,7 +665,7 @@
       const focused = deepFocused();
       if (!focused || !within(element, focused)) return { error: NO_KEYBOARD };
       // Its focus handler may have made it a password field meanwhile.
-      if (isPassword(element) || isPassword(focused)) return { error: HANDS_OFF };
+      if (handsOff(element, focused)) return { error: HANDS_OFF };
     }
     return { done: true, seen: seenOf(element) };
   };
@@ -679,7 +683,7 @@
     }));
 
   const typeStop = (element) => {
-    if (isPassword(element)) return { error: HANDS_OFF };
+    if (handsOff(element)) return { error: HANDS_OFF };
     const role = roleOf(element);
     if (!["textbox", "searchbox", "combobox", "spinbutton"].includes(role)) {
       return { error: `${op.target} isn't a field to type in (it is a ${role || element.localName}).` };
@@ -948,7 +952,7 @@
         const { element } = found;
         // Looked at again right before: the page may have made it one, or moved the focus to one.
         const focused = deepFocused();
-        if (isPassword(element) || isPassword(focused)) return { error: HANDS_OFF };
+        if (handsOff(element, focused)) return { error: HANDS_OFF };
         const sentAt = Date.now();
         if (element.isContentEditable) document.getSelection()?.selectAllChildren(element);
         else element.select?.();
@@ -1050,7 +1054,7 @@
         if (found.error) return found;
         if (op.typing) {
           const focused = deepFocused();
-          if (isPassword(found.element) || isPassword(focused)) return { error: HANDS_OFF };
+          if (handsOff(found.element, focused)) return { error: HANDS_OFF };
           if (!focused || !within(found.element, focused)) return { error: `The page moved the focus away from ${op.target}, so nothing was typed. Read it again.` };
           return typeAsk(found.element) ?? { done: true };
         }

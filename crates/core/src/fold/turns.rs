@@ -82,6 +82,9 @@ pub struct Turn {
     /// The CLI holds its reply for extra safety checks, until it says it let it go [D487].
     #[serde(default)]
     pub checking: bool,
+    /// A thought it began and its CLI doesn't stream is open: its silence is work, till its next output.
+    #[serde(default)]
+    pub thinking: bool,
     /// The files its edit steps changed: an edit counts once it ended well, or when the backend's
     /// own record lists it [D1023]. `editing` holds each edit step still open, by its id.
     #[serde(default)]
@@ -158,7 +161,16 @@ pub(super) fn paths_of(changes: &Value) -> Vec<String> {
         .collect()
 }
 
+/// How long a thought its CLI doesn't stream reads as work: one was seen silent for 3 minutes, so a
+/// CLI hung mid-thought still shows stalled, only later than its stall time.
+const THINK_MS: u64 = 600_000;
+
 impl Turn {
+    /// Whether this much silence (ms) is a thought still under way.
+    pub fn thinks(&self, silence: u64) -> bool {
+        self.thinking && silence < THINK_MS
+    }
+
     /// The turn it reports in: its own, or for a wake, the one it carries on.
     pub fn report(&self) -> &str {
         if self.origin == "agent" {
@@ -183,6 +195,7 @@ impl Turn {
             "tool" | "question" | "approval" | "plan" => self.reply.clear(),
             _ => {}
         }
+        self.thinking = kind == "thinking";
         if kind == "text" {
             self.reply += item["text"].as_str().unwrap_or("");
         }
