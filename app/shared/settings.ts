@@ -73,7 +73,7 @@ export type GitStyle = "repository" | "conventional" | "custom";
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   a2ui: { label: "Interactive replies (A2UI)", description: "Let agents add interactive forms, charts, and other widgets to new replies. Existing widgets stay usable.", section: "Thread" },
-  livePrFolders: { label: "Pull request folders", description: "Show a Pull requests folder in the Inbox and each space while chats there have open pull requests", section: "Sidebar" },
+  livePrFolders: { label: "Pull request folders", description: "Show a live Pull requests folder in the Inbox and each space for open pull requests from your chats and repositories", section: "Sidebar" },
   notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },
