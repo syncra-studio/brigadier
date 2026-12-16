@@ -295,6 +295,8 @@ pub fn startup_sweep(data: &Path) {
     let_go_stale(data);
     verbs::owed(data);
     stopped(verbs::stop(data, records::all_booted(data), true));
+    let data = data.to_path_buf();
+    std::thread::spawn(move || emulator::keep(data));
 }
 
 /// Session `id`'s archive began: its sticky leases release right away, and once the archive

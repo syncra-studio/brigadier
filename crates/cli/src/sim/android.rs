@@ -132,6 +132,27 @@ pub(super) fn avd_dir(home: &Path, name: &str, avd: &str) -> PathBuf {
     ini(avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from)
 }
 
+/// The live emulator holding AVD folder `at`, read as Android Studio does: the lock file it writes
+/// while it runs, a folder holding `pid` on Windows. Seen from its start, before adb lists it.
+pub(super) fn lock_pid(at: &Path) -> Option<i32> {
+    ["hardware-qemu.ini.lock", "userdata-qemu.img.lock"]
+        .iter()
+        .find_map(|f| {
+            let p = at.join(f);
+            let text = fs::read_to_string(if p.is_dir() { p.join("pid") } else { p }).ok()?;
+            let pid = (text.split(|c: char| !c.is_ascii_digit())).find(|n| !n.is_empty())?;
+            let pid = pid.parse().ok()?;
+            brigadier_frames::procs::info(pid).is_some_and(|p| !p.zombie).then_some(pid)
+        })
+}
+
+/// AVD `avd`'s own folder.
+pub(super) fn avd_folder(avd: &str) -> Option<PathBuf> {
+    let home = avd_home()?;
+    let text = fs::read_to_string(home.join(format!("{avd}.ini"))).ok()?;
+    Some(avd_dir(&home, avd, &text))
+}
+
 /// The AVDs, each with its serial while it runs.
 pub(super) fn devices() -> Vec<Device> {
     devices_checked().0
@@ -172,7 +193,7 @@ pub(super) fn devices_checked() -> (Vec<Device>, bool) {
                 udid: name,
                 os: format!("Android {}", level.unwrap_or("?".into())),
                 booted: serial.is_some(),
-                booting: false,
+                booting: serial.is_none() && lock_pid(&at).is_some(),
                 serial,
             })
         })
