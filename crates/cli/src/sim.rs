@@ -352,6 +352,7 @@ pub fn archived(data: &Path, id: &str) {
 
 /// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
 pub fn quit(data: &Path) {
+    simctl::end_clipboard_syncs(data);
     stopped(verbs::stop(data, records::all_booted(data), false));
 }
 
