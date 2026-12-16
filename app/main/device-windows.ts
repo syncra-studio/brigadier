@@ -3,7 +3,7 @@ import path from "node:path";
 import { reloadAfterCrash } from "./crashes";
 import { oldestMain, onMains, showChat } from "./windows";
 
-import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { app, BrowserWindow, ipcMain, screen, shell } from "electron";
 
 /*
  * Device windows (simulator.md "Several device views at once", D57): one device each, its page at `?device=`, wired as
@@ -11,9 +11,11 @@ import { app, BrowserWindow, ipcMain, screen } from "electron";
  * every project's whichever it shows (owner, 2026-12-07): it sends the list, and hears a window closed, moved or resized.
  * With several main windows, the first one open keeps them; another's list waits for its turn.
  */
-type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; session?: string };
+/** `pip`: a picture in picture, a small frameless window above every app ("Bare phone, v3"); `corner`, where a new one goes. */
+type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean; corner?: string };
 /** A device window's page: the device, and the session whose layout it is in. */
-const pageOf = (origin: string, { device, session = "" }: { device: string; session?: string }) => `${origin}/?device=${encodeURIComponent(device)}&session=${encodeURIComponent(session)}`;
+const pageOf = (origin: string, { device, session = "", pip }: { device: string; session?: string; pip?: boolean }) =>
+  `${origin}/?device=${encodeURIComponent(device)}&session=${encodeURIComponent(session)}${pip ? "&pip=1" : ""}`;
 /**
  * What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way
  * out; `behind` for a test copy, whose windows open behind the user's, as its main window does.
@@ -26,14 +28,25 @@ const keeper = () => oldestMain()?.webContents ?? null;
 const lists = new Map<number, DeviceBounds[]>();
 // Each one's session: its moves and close go to that session's layout.
 const sessionOf = new WeakMap<BrowserWindow, string>();
+// The pictures in picture among them.
+const pips = new WeakSet<BrowserWindow>();
+// A PiP's margin from its display's edges, placed at a corner.
+const MARGIN = 24;
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
 let quitting = false;
 
 /** A test copy's windows open behind the user's (kit.behind), but not on the user's own ask, made with the app in front. */
 const behindNow = (kit: Kit) => kit.behind && BrowserWindow.getFocusedWindow() === null;
 
-function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBounds): void {
+function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }: DeviceBounds): void {
   const behind = behindNow(kit);
+  // A new PiP at its corner of the main window's display; its page sizes it to what it shows.
+  if (pip && corner) {
+    const main = oldestMain();
+    const room = (main ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay()).workArea;
+    x = corner[1] === "l" ? room.x + MARGIN : room.x + room.width - MARGIN - w;
+    y = corner[0] === "t" ? room.y + MARGIN : room.y + room.height - MARGIN - h;
+  }
   // Centred where it was asked, clamped to that display; Wayland puts it where it likes.
   const area = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y) }).workArea;
   const [width, height] = [Math.min(w, area.width), Math.min(h, area.height)];
@@ -43,17 +56,24 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     y: clamp(y, area.y, area.y + area.height - height),
     width,
     height,
-    minWidth: 260,
-    minHeight: 420,
     show: false,
     title: kit.title,
-    backgroundColor: kit.background,
-    // Transparent from birth on macOS so native device screens clear between frames (screens.ts).
-    ...(process.platform === "darwin" ? { transparent: true } : {}),
-    titleBarStyle: "hidden",
-    // The lights sit in the page's own header (device/window.tsx), on its middle line.
-    ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 }, acceptFirstMouse: true } : {}),
-    ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 39, color: kit.clear, symbolColor: kit.foreground } } : {}),
+    // Above every other window, as the user's Stay on top keeps it (the page tells), a PiP always.
+    alwaysOnTop: true,
+    ...(pip
+      ? // Nothing round the phone: no frame, ground or shadow, never in the taskbar; its page drags it.
+        { frame: false, transparent: true, hasShadow: false, resizable: false, skipTaskbar: true, fullscreenable: false, ...(process.platform === "darwin" ? { acceptFirstMouse: true } : {}) }
+      : {
+          minWidth: 260,
+          minHeight: 420,
+          backgroundColor: kit.background,
+          // Transparent from birth on macOS so native device screens clear between frames (screens.ts).
+          ...(process.platform === "darwin" ? { transparent: true } : {}),
+          titleBarStyle: "hidden" as const,
+          // The lights sit in the page's own title row, beside the bar (device/tab.tsx), on its middle line.
+          ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 18 }, acceptFirstMouse: true } : {}),
+          ...(process.platform === "win32" || process.platform === "linux" ? { titleBarOverlay: { height: 42, color: kit.clear, symbolColor: kit.foreground } } : {}),
+        }),
     webPreferences: {
       additionalArguments: [`--brigadier-platform=${kit.platform}`],
       preload: path.join(__dirname, "preload.js"),
@@ -64,6 +84,12 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
   });
   deviceWindows.set(device, window);
   sessionOf.set(window, session ?? "");
+  if (pip) {
+    pips.add(window);
+    // Over full-screen apps and on every Space, as a PiP floats.
+    window.setAlwaysOnTop(true, "floating");
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
   // Its device now, which its title's picker can change (D131).
   const own = () => [...deviceWindows].find(([, each]) => each === window)?.[0];
   window.webContents.setWindowOpenHandler(({ url }) => (kit.openLink(url), { action: "deny" }));
@@ -80,7 +106,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
   const tell = (): void => {
     const b = window.getBounds();
     const device = own();
-    if (device !== undefined) keeper()?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height });
+    if (device !== undefined) keeper()?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height }, pips.has(window));
   };
   window.on("moved", tell);
   window.on("resized", tell);
@@ -89,16 +115,41 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session }: DeviceBound
     if (behind) (window.showInactive(), window.blur());
     else window.show();
   });
-  void window.loadURL(pageOf(kit.origin, { device, session }));
+  void window.loadURL(pageOf(kit.origin, { device, session, pip }));
+}
+
+/** A device window's page fits its window to what it shows (DeviceWindowSet in preload.ts). */
+function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean }): void {
+  if (set.top !== undefined && !pips.has(window)) window.setAlwaysOnTop(set.top);
+  if (set.through !== undefined && pips.has(window)) window.setIgnoreMouseEvents(set.through, { forward: true });
+  // A PiP's size is its page's, its middle and top kept where they were.
+  if (set.size && pips.has(window)) {
+    const b = window.getBounds();
+    const [w, h] = [Math.round(set.size.w), Math.round(set.size.h)];
+    if (w !== b.width || h !== b.height) window.setBounds({ x: Math.round(b.x + (b.width - w) / 2), y: b.y, width: w, height: h });
+  }
+  // A window's resize keeps the phone's shape: the window less its bar and margins (`extra`) is the phone's.
+  const aspect = set.aspect;
+  if (aspect && !pips.has(window) && aspect.ratio > 0 && Number.isFinite(aspect.ratio)) {
+    const { ratio, extraW, extraH, minW } = aspect;
+    window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
+    const minH = Math.round(extraH + (minW - extraW) / ratio);
+    window.setMinimumSize(Math.round(minW), minH);
+    const [w, h] = window.getContentSize();
+    const wanted = Math.round(extraW + ratio * (h - extraH));
+    if (Math.abs(wanted - w) > 2) window.setContentSize(Math.max(Math.round(minW), wanted), wanted < minW ? minH : h);
+  }
 }
 
 /** The layout's windows: those missing open, those gone close. */
 function place(kit: Kit, list: DeviceBounds[]): void {
-  const gone = [...deviceWindows].filter(([device]) => !list.some((each) => each.device === device));
-  const coming = list.filter((each) => !deviceWindows.has(each.device));
+  // One that became a PiP, or back, opens afresh.
+  const same = (device: string, window: BrowserWindow) => list.some((each) => each.device === device && Boolean(each.pip) === pips.has(window));
+  const gone = [...deviceWindows].filter(([device, window]) => !same(device, window));
+  const coming = list.filter((each) => !deviceWindows.has(each.device) || gone.some(([device]) => device === each.device));
   // One device swapped for another, by the window's own picker: the same window shows the new one. Another session's
   // windows aren't a swap.
-  if (gone.length === 1 && coming.length === 1 && sessionOf.get(gone[0][1]) === (coming[0].session ?? "")) {
+  if (gone.length === 1 && coming.length === 1 && gone[0][0] !== coming[0].device && sessionOf.get(gone[0][1]) === (coming[0].session ?? "") && pips.has(gone[0][1]) === Boolean(coming[0].pip)) {
     const [[old, window]] = gone;
     deviceWindows.delete(old);
     deviceWindows.set(coming[0].device, window);
@@ -139,6 +190,14 @@ export function serveDeviceWindows(kit: Kit): void {
   // a minimized one comes back first, as focus alone leaves it in the Dock.
   // A device window's Open chat: the window that has it comes forward, else the front one, as a notice's click does;
   // with none (Linux destroys the last), a new one opens on that chat.
+  ipcMain.on("device-window-set", (event, set) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window && [...deviceWindows.values()].includes(window)) fit(window, set);
+  });
+  // Device Hub opens on the simulator, behind the app; only a simulator's UDID goes into the link.
+  ipcMain.on("open-device-hub", (_event, device: string) => {
+    if (/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i.test(device)) void shell.openExternal(`devices://device/open?id=${device}`, { activate: false });
+  });
   ipcMain.on("device-window-chat", (_event, session: string) => showChat(session, kit.openMain));
   ipcMain.on("device-window-focus", (_event, device: string) => {
     const window = deviceWindows.get(device);
