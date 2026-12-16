@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { DEVICE_WORDS as W } from "../../../shared/device";
 import { fileManager } from "../../../shared/files";
@@ -118,15 +118,41 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
   );
 }
 
-/** A recording's length, "0:24". */
-const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+/** One clock per recording, turning on its whole seconds, that every view of it reads: the bar's and the pill's agree. */
+type Clock = { seconds: number; subs: Set<() => void>; timer: number };
+const clocks = new Map<number, Clock>();
+const secondsSince = (since: number) => Math.max(0, Math.floor((Date.now() - since) / 1000));
 
-/** A recording's running time beside the pill's stop, from when Rust started it, so every view shows the same. */
-export function Elapsed({ since, className = "font-mono text-xs tabular-nums" }: { since: number; className?: string }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return <span className={className}>{length(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
+function watch(since: number, on: () => void) {
+  let clock = clocks.get(since);
+  if (!clock) {
+    const c: Clock = { seconds: secondsSince(since), subs: new Set(), timer: 0 };
+    const tick = () => {
+      const ms = Math.max(0, Date.now() - since);
+      c.seconds = Math.floor(ms / 1000);
+      c.subs.forEach((sub) => sub());
+      c.timer = window.setTimeout(tick, 1000 - (ms % 1000));
+    };
+    clocks.set(since, (clock = c));
+    c.timer = window.setTimeout(tick, 1000 - (Math.max(0, Date.now() - since) % 1000));
+  }
+  const c = clock;
+  c.subs.add(on);
+  return () => {
+    c.subs.delete(on);
+    if (c.subs.size) return;
+    clearTimeout(c.timer);
+    clocks.delete(since);
+  };
+}
+
+/** A recording's running time, "0:03", an hour on "1:00:03", from when Rust started it; held where it was once not `live`. */
+export function Elapsed({ since, live = true, className = "font-mono text-xs tabular-nums" }: { since: number; live?: boolean; className?: string }) {
+  const held = useRef<number | null>(null);
+  const subscribe = useCallback((on: () => void) => (live ? watch(since, on) : () => {}), [since, live]);
+  const all = useSyncExternalStore(subscribe, () => (live ? (clocks.get(since)?.seconds ?? secondsSince(since)) : (held.current ?? secondsSince(since))));
+  held.current = all;
+  const [h, m, s] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60];
+  const two = (n: number) => String(n).padStart(2, "0");
+  return <span className={className}>{h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`}</span>;
 }
