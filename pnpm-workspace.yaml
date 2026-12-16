@@ -2,8 +2,9 @@
 allowBuilds:
   electron-winstaller: false
 
-# Dev-tooling advisories (electron-builder); its own ranges stop at tar 7 and minimatch 10.
+# Advisories in electron-builder and electron-updater; their own ranges stop at tar 7, minimatch 10 and semver 7.7.
 overrides:
   tar: ^8.0.2
   minimatch@^9: ^11.0.8
   minimatch@^10: ^11.0.8
+  semver@^7: ^7.8.6

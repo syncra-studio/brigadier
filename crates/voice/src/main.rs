@@ -31,6 +31,13 @@ mod engine {
         slot: Arc<Mutex<Option<(PathBuf, Session, Instant)>>>,
     }
 
+    /// Lets the model go at the end: the idle thread's share would keep it loaded, and Metal aborts an exit with one.
+    impl Drop for Holder {
+        fn drop(&mut self) {
+            *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
     impl Holder {
         pub(crate) fn new() -> Self {
             Self {
