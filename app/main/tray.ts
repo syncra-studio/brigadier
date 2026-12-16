@@ -174,8 +174,14 @@ export function keepOnClose(window: BrowserWindow): void {
   window.on("close", (event) => {
     if (quitting || !tray || process.platform === "linux" || mainCount() > 1) return;
     event.preventDefault();
-    window.hide();
-    app.dock?.hide();
+    const hide = () => {
+      window.hide();
+      app.dock?.hide();
+    };
+    // Hidden while full screen, macOS brings it back square, without its buttons and stuck in place: it leaves full screen first.
+    if (!window.isFullScreen()) return hide();
+    window.once("leave-full-screen", hide);
+    window.setFullScreen(false);
   });
   window.on("show", () => {
     if (app.dock && !app.dock.isVisible()) void app.dock.show();
