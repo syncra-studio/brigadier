@@ -15,7 +15,7 @@ import { LivePrTab } from "../landing/live";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
 import { ago } from "../panel/words";
-import { useDaemon, useRow } from "../daemon";
+import { useDaemonProjects, useRow } from "../daemon";
 import { useNoteRun } from "../note/run";
 import { newId } from "../session/store";
 import { keysOf } from "../shortcuts";
@@ -155,7 +155,7 @@ function NoteList({ owner, active, onOpen }: { owner: string; active: boolean; o
 /** The Pull Requests page's inbox as a tab, preset to the session's project and its GitHub account; a PR
  *  opens in its own tab [D314]. */
 function PrListTab({ owner, tab }: { owner: string; tab: Tab }) {
-  const { projects } = useDaemon();
+  const projects = useDaemonProjects();
   const row = useRow(owner);
   const home = useHomeProject();
   const id = owner === HOME ? home?.id : row?.project;

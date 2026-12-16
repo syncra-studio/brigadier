@@ -83,7 +83,8 @@ export function threadActivity(tail: Line | undefined, last: Turn | undefined, a
   return liveLine(row?.state);
 }
 
-type Walk = { items: readonly Item[]; out: Line[]; starts: number[]; counts: number[] };
+/** `seen`: each work row's id and where in `out` it first is. */
+type Walk = { items: readonly Item[]; out: Line[]; starts: number[]; counts: number[]; seen: Map<string, number> };
 
 /**
  * A function giving the lines to draw. `open` holds the ids of opened groups and work headers; everything else
@@ -114,16 +115,21 @@ export function lineMaker() {
       }
       if (at > 0) from = at - 1;
     }
-    const walk: Walk = last && from > 0
-      ? { items, out: last.out.slice(0, last.counts[from]), starts: last.starts.slice(0, from), counts: last.counts.slice(0, from) }
-      : { items, out: [], starts: [], counts: [] };
+    let walk: Walk = { items, out: [], starts: [], counts: [], seen: new Map() };
+    if (last && from > 0) {
+      const { out, starts, counts, seen } = last;
+      const kept = counts[from]!;
+      // Only the rows walked again are looked at, so a token never costs the whole thread.
+      for (let at = kept; at < out.length; at++) if (seen.get(out[at]!.id) === at) seen.delete(out[at]!.id);
+      walk = { items, out: out.slice(0, kept), starts: starts.slice(0, from), counts: counts.slice(0, from), seen };
+    }
     lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, open);
     last = { ...walk, turns, work, open };
     return walk.out;
   };
 }
 
-function lines({ items, out, starts, counts }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>): void {
+function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>): void {
   let fold: [number, number] | null = null;
   let kept: number[] = [];
   // Thoughts show only in a turn's "Worked for" opened, never in the live thread, as the CLIs keep thinking out of view [D172].
@@ -133,8 +139,6 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
   // A turn its agent woke for on its own, with no input: its header goes over its first step, reply or steer [D106, D118, D189].
   let woke: string | null = null;
   let marks: Extract<Line, { type: "marks" }> | null = null;
-  const seenWork = new Set<string>();
-  for (const line of out) if (line.type === "work") seenWork.add(line.id);
   const end = () => {
     const last = out.at(-1);
     // Straight under its reply it's part of that row, so hovering the reply shows the time [D297].
@@ -142,7 +146,10 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
     else if (marks) out.push(marks);
     marks = null;
   };
-  const push = (line: Line) => out.push(line);
+  const push = (line: Line) => {
+    if (line.type === "work" && !seen.has(line.id)) seen.set(line.id, out.length);
+    out.push(line);
+  };
   const gap = (item: Item | null, step: boolean): Gap => {
     const last = out.at(-1);
     if (!last) return "first";
@@ -191,9 +198,8 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       const opened = foldable ? open.has(key) : live ? !open.has(shutKey(turn.id)) : null;
       // A turn its agent woke to carry on runs again, the view still holding its earlier work [D106]. A turn with a
       // header already (a carry-on message in it) has its next one a row of its own, opened and shut as the turn.
-      const again = seenWork.has(key);
+      const again = seen.has(key);
       const id = again ? `${key}:${item.id}` : key;
-      seenWork.add(id);
       push({ type: "work", id, gap: out.length === 0 ? "first" : wakes ? "input" : "turn", turn, work: foldable ? done : undefined, open: opened });
       // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
       fold = foldable && !opened ? done.folded : live && !opened ? [item.n ?? 0, Number.MAX_SAFE_INTEGER] : null;
@@ -310,12 +316,21 @@ export function markSentDrawn(cid: string): void {
   if (drawnPending.size > DRAWN_MAX) drawnPending.delete(drawnPending.values().next().value!);
 }
 
+/** Where in `now` the last row `was` also had is, -1 with none: the ends are looked at first, so only rows that moved cost a whole pass. */
+export function lastHeld(was: readonly Line[], now: readonly Line[]): number {
+  const end = was.at(-1)?.id;
+  if (end === undefined) return -1;
+  if (now.at(-1)?.id === end) return now.length - 1;
+  if (now[was.length - 1]?.id === end) return was.length - 1;
+  const had = new Set(was.map((line) => line.id));
+  return now.findLastIndex((line) => had.has(line.id));
+}
+
 /** The rows that came under the rest since `was`, to fade in: none when none came, they took others' place (a group),
  * or they are a user message whose pending bubble was already on screen [D130]. */
 export function cameUnder(was: readonly Line[], now: readonly Line[]): string[] {
-  if (now.length <= was.length) return [];
-  const had = new Set(was.map((line) => line.id));
-  const last = now.findLastIndex((line) => had.has(line.id));
+  if (!was.length || now.length <= was.length) return [];
+  const last = lastHeld(was, now);
   if (last < 0) return [];
   return now
     .slice(Math.max(last + 1, was.length))
