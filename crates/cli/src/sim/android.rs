@@ -153,7 +153,10 @@ pub(super) fn lock_pid(at: &Path) -> Option<i32> {
             let pid = pid.parse().ok()?;
             // Started before it wrote the lock: one a crash left names a pid since reused.
             let wrote = fs::metadata(&p).ok()?.modified().ok()?;
-            let wrote = wrote.duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64;
+            let wrote = wrote
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_micros() as u64;
             let p = brigadier_frames::procs::info(pid)?;
             (!p.zombie && brigadier_frames::procs::wall_us(p.start_us) <= wrote).then_some(pid)
         })

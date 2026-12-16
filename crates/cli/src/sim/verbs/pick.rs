@@ -95,7 +95,13 @@ pub(super) fn device(
         let up = free.iter().copied().find(fits);
         let down = all.iter().filter(fits).find(|x| !x.booted && is_free(x));
         let taken: Vec<String> = (all.iter().filter(fits))
-            .filter_map(|x| Some(format!("\"{}\" by {}", x.name, holder_of(data, rows, me, chat, x)?)))
+            .filter_map(|x| {
+                Some(format!(
+                    "\"{}\" by {}",
+                    x.name,
+                    holder_of(data, rows, me, chat, x)?
+                ))
+            })
             .collect();
         return up.or(down).cloned().ok_or(format!(
             "Not sent: no {} is free. In use: {}. Wait for that session, or ask the owner.",
@@ -143,7 +149,8 @@ pub(super) fn other_free(
     d: &Device,
     all: &[Device],
 ) -> Option<String> {
-    let kin = |x: &&Device| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x);
+    let kin =
+        |x: &&Device| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x);
     let up = all.iter().filter(kin).find(|x| x.booted);
     let any = up.or_else(|| all.iter().find(kin))?;
     Some(format!(

@@ -53,7 +53,9 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
             // `simctl io` notes what it detected and chose first; those aren't the reason.
             let lines: Vec<&str> = (err.lines())
                 .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with("Detected file type") && !l.starts_with("Note:"))
+                .filter(|l| {
+                    !l.is_empty() && !l.starts_with("Detected file type") && !l.starts_with("Note:")
+                })
                 .take(2)
                 .collect();
             let line = if lines.is_empty() {
@@ -226,14 +228,22 @@ pub(super) fn sync_clipboard(udid: &str) {
             // Ten minutes a session, so one a crash leaves ends soon; devicectl's own --timeout
             // must be longer.
             c.args(["devicectl", "--timeout", "660", "device", "pasteboard"])
-                .args(["sync-with-host", "--session-timeout", "600", "--device", &udid])
+                .args([
+                    "sync-with-host",
+                    "--session-timeout",
+                    "600",
+                    "--device",
+                    &udid,
+                ])
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
             let Ok(mut child) = brigadier_frames::spawn::grouped(&mut c) else {
                 break;
             };
-            lock(&SYNCS).get_or_insert_default().insert(udid.clone(), child.id());
+            lock(&SYNCS)
+                .get_or_insert_default()
+                .insert(udid.clone(), child.id());
             // Its own group outlives the daemon: noted so the app's quit ends it.
             let start = brigadier_frames::procs::info(child.id() as i32).map_or(0, |p| p.start_us);
             let notes = clipboard_notes(&brigadier_core::data_dir());

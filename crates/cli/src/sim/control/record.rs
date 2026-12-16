@@ -306,7 +306,9 @@ fn pull_android(serial: &str, remote: &str, dest: &PathBuf) -> Result<(), String
         let kill = format!("{pid}; [ -z \"$p\" ] || kill -KILL $p");
         let _ = android::adb(&["-s", serial, "shell", &kill], 10);
         let _ = remove();
-        return Err(format!("The recording didn't stop cleanly, so it wasn't saved: {e}"));
+        return Err(format!(
+            "The recording didn't stop cleanly, so it wasn't saved: {e}"
+        ));
     }
     let part = dest.with_extension("mp4.part");
     let pull = android::adb(

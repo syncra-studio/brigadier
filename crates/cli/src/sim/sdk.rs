@@ -18,7 +18,8 @@ use std::time::Duration;
 use std::{fs, thread};
 
 const PLAY: &str = "google_apis_playstore";
-const IMAGES: &str = "https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-4.xml";
+const IMAGES: &str =
+    "https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-4.xml";
 
 pub(super) fn install(
     data: &Path,

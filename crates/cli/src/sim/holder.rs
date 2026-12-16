@@ -90,7 +90,11 @@ pub(super) fn holder(udid: &str) -> Option<String> {
 
 /// The working chat whose lease keeps others off `udid`, if any (without disk check).
 pub(super) fn lease_of(udid: &str) -> Option<String> {
-    lock(&LEASED).as_ref()?.get(udid).cloned().filter(|c| working(c))
+    lock(&LEASED)
+        .as_ref()?
+        .get(udid)
+        .cloned()
+        .filter(|c| working(c))
 }
 
 /// The chat `udid` is leased to, working or not, evicting stale leases whose session was archived
