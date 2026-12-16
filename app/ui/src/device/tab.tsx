@@ -229,7 +229,7 @@ export function DeviceTab({
       <MenuDevice value={device.id}>
         <div ref={own} data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip flex w-max flex-col items-center gap-2 p-2 outline-none">
           <div className={cx("flex justify-center", reveal)}>{bar("top")}</div>
-          <div className="relative flex justify-center app-drag" style={{ width: pipWidth }}>
+          <div data-width={pipWidth} className="device-wide relative flex justify-center app-drag">
             {phone(width ? undefined : "w-full")}
             <TooltipIconButton tooltip={W.backToPanel} shortcut={SHOWN.pip} side="top" size="icon-round" onClick={() => on.move?.("panel")} className={cx("glass app-no-drag absolute -start-1 -top-1", reveal)}>
               <X />

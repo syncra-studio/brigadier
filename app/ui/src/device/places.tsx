@@ -168,7 +168,7 @@ export function DeviceWindowPage({ device, pip }: { device: string; pip?: boolea
   }, [loaded, placed]);
   useEffect(() => {
     if (!pip) return;
-    for (const each of [document.documentElement, document.body]) each.style.background = "transparent";
+    document.body.classList.replace("bg-background", "bg-transparent");
     // Ground is what's marked so: over it, presses go through; over the phone, its bar and pill, they're the PiP's.
     let through: boolean | undefined;
     const heard = (event: MouseEvent) => {

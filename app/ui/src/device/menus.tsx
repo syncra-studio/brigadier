@@ -162,7 +162,7 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
         <span className="truncate font-medium">{device.name}</span>
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("max-h-(--available-height) min-w-64 overflow-y-auto", SURFACE)}>
+      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("max-h-available min-w-64 overflow-y-auto", SURFACE)}>
         {sorted.map(row)}
         <DropdownMenuSeparator />
         {place === "panel" && on.close && item(W.close, on.close)}
