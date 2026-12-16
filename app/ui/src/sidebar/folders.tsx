@@ -142,7 +142,7 @@ export function FolderItem({ entry, depth, from, ...props }: Omit<LevelProps, "p
             {naming ? (
               <NameField folder={folder} depth={depth} />
             ) : (
-              <Tooltip disabled={!live?.tip}>
+              <Tooltip disabled={!live?.tip || (peek && live.items.length > 0)}>
                 <TooltipTrigger
                   render={
                     <NavRow
