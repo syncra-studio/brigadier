@@ -13,7 +13,7 @@ brigadier-frames = { path = "../frames" }
 libc.workspace = true
 miniz_oxide = "=0.9.1"
 base64 = "=0.23.1"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 hkdf = "=0.13.0"
 hpke = { version = "=0.15.2", default-features = false, features = ["x25519", "chacha", "getrandom", "alloc"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
@@ -24,7 +24,7 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "=6.6.0", default-features = false, features = ["default-rt"] }
-zruntime = "=0.2.4"
+zruntime = "=0.2.5"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_NetworkManagement_Dns", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }

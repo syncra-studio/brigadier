@@ -13,13 +13,13 @@ aes-gcm = "=0.11.1"
 regex = "=1.13.2"
 tempfile = "=3.27.0"
 base64 = "=0.23.1"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 libc.workspace = true
 miniz_oxide = "=0.9.1"
 # `sim set route`: GPX and KML files.
 quick-xml = "=0.42.0"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
 serde_json.workspace = true
@@ -38,7 +38,7 @@ p256 = { version = "=0.14.0", default-features = false, features = ["ecdh", "ecd
 qrcode = { version = "=0.15.0", default-features = false, features = ["svg"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 serde_cbor_2 = "=0.13.0"
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "time"] }
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "time"] }
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 uuid = "=1.29.3"
 webauthn-authenticator-rs = { version = "=0.6.3", features = ["usb"] }
