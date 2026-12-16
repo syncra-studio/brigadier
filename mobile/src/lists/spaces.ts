@@ -19,7 +19,7 @@ export type SpaceSheetReq =
 /** Opens the Space options, look editor, or create-space sheet from header pill, dock, or row menus. */
 export const spaceSheetAsk = store<SpaceSheetReq | null>(null);
 
-async function sendSpaceCmd(mac: string, args: string[], failLabel: string): Promise<boolean> {
+export async function sendSpaceCmd(mac: string, args: string[], failLabel: string): Promise<boolean> {
   try {
     const reply = await forMac(mac).run(args);
     if (reply.ok) return true;

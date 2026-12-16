@@ -161,10 +161,10 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
 
 /**
  * A session on one line, the desktop's SessionRowItem: with `badged` (the dock's) its project's badge first; its title and
- * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
+ * its mark; under its project, at the name's x. A search's hit has its message under the title. `badge` in place of its project's. `mac`, the Mac its list
  * came from; none, a stale list's, its actions wait. `named`: its computer after the title, out of its project's place.
  */
-export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, extraMenu, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; project?: Project; computer?: string; named?: boolean; indent: number | boolean; snippet?: string; mac?: string; labels?: readonly string[]; extraMenu?: Choice[]; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
+export const SessionRow = memo(function SessionRow({ row, badged, badge, project, computer, named, indent, snippet, mac, labels, extraMenu, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; badge?: ReactNode; project?: Project; computer?: string; named?: boolean; indent: number | boolean; snippet?: string; mac?: string; labels?: readonly string[]; extraMenu?: Choice[]; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
   // Selecting, a tap picks a live row; an archived one isn't picked.
   const pickable = picking && mac !== undefined && !closed(row);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
@@ -180,7 +180,7 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
     <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, typeof indent === "number" ? (indent > 0 && { paddingLeft: space(2) + indent * space(6) }) : (indent && st.indent), pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
       {picking ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
-      {badged && <ProjectBadge project={project} />}
+      {badge ?? (badged && <ProjectBadge project={project} />)}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}{named && computer ? <Text style={st.computer}>{` · ${computer}`}</Text> : null}</Text>
         {/* Only a search's hit has a line under it; what it's doing is its mark and its held card's, as the desktop's [D51]. */}
@@ -222,28 +222,33 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
   );
 });
 
-/** A folder row inside a Space or Project (matching desktop `sidebar/folders.tsx`), with native iOS context menu. */
-export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, onToggle, menu }: { name: string; open: boolean; count: number; indent?: number; pinned?: boolean; onToggle: () => void; menu?: Choice[] }) {
-  const line = (
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed]}>
-      <Folder width={17} height={17} color={color.mutedForeground} />
-      <Text style={[st.title, { fontWeight: fontWeight.medium }]} numberOfLines={1}>{name}</Text>
-      <Fold open={open} />
-      <View style={{ flex: 1 }} />
-      {pinned ? <Pin width={13} height={13} color={color.faintForeground} /> : null}
-      {count > 0 ? <Text style={st.count}>{count}</Text> : null}
-    </Pressable>
-  );
-  if (!menu?.length) return line;
-  return (
+/** A row with its menu, held in iOS's own; with none, the row alone. */
+export const Held = ({ menu, children }: { menu?: Choice[]; children: ReactNode }) =>
+  !menu?.length ? children : (
     <Host matchContents={{ vertical: true }}>
       <ContextMenu>
         <ContextMenu.Items>{menuOf(menu)}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+          <RNHostView matchContents={{ vertical: true }}><View>{children}</View></RNHostView>
         </ContextMenu.Trigger>
       </ContextMenu>
     </Host>
+  );
+
+/** A folder row inside a Space or Project (matching desktop `sidebar/folders.tsx`), with native iOS context menu; a live one has its own `icon` and `end`. */
+export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number; indent?: number; pinned?: boolean; icon?: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
+  return (
+    <Held menu={menu}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed]}>
+        {icon ?? <Folder width={17} height={17} color={color.mutedForeground} />}
+        <Text style={[st.title, { fontWeight: fontWeight.medium }]} numberOfLines={1}>{name}</Text>
+        <Fold open={open} />
+        <View style={{ flex: 1 }} />
+        {end}
+        {pinned ? <Pin width={13} height={13} color={color.faintForeground} /> : null}
+        {count > 0 ? <Text style={st.count}>{count}</Text> : null}
+      </Pressable>
+    </Held>
   );
 });
 

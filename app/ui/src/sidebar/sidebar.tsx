@@ -170,7 +170,7 @@ export function AppSidebar({
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   const snoozeOpen = snoozedOpen.use();
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, slides, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);

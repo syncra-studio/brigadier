@@ -103,7 +103,7 @@ export function putList(frame: Record<string, any>, first: boolean): void {
     lid: frame.lid,
     usage: frame.usage,
     routing: frame.routing,
-    ...((frame.spaces || frame.inbox || frame.folders) && applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [] })),
+    ...((frame.spaces || frame.inbox || frame.folders || frame.pull_prefs) && applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [], pullPrefs: view.pullPrefs })),
   });
 }
 
@@ -120,7 +120,7 @@ export const useOnline = (): boolean => useKey(fields, "daemon", () => Boolean(v
 /** The connection alone: a new `daemon` on each reconnect. */
 export const useDaemonStatus = (): Pick<View, "daemon" | "refused" | "stuck"> => ({ daemon: useField("daemon"), refused: useField("refused"), stuck: useField("stuck") });
 export const useDaemonProjects = (): View["projects"] => useField("projects");
-export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), inbox: useField("inbox"), folders: useField("folders") });
+export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), inbox: useField("inbox"), folders: useField("folders"), pullPrefs: useField("pullPrefs") });
 export const useDaemonUsage = (): View["usage"] => useField("usage");
 /** Every row, for what reads them all; one session's is `useRow`. */
 export const useRows = (): View["rows"] => useField("rows");

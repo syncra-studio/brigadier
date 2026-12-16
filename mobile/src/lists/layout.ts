@@ -1,12 +1,15 @@
 // Pure layout builder matching desktop redesign (app/ui/src/sidebar/slide.tsx + groups.tsx) 1:1:
-// - Inbox: pinned chats on top (no heading), Needs you, Working, Quiet, collapsible Snoozed, collapsible Archived, + New chat.
+// - Inbox: pinned chats and live folders on top (no heading), + New chat, every space's Pull requests and Scheduled, Needs you, Working, Quiet, collapsible Snoozed, collapsible Archived.
 // - Space: quiet + New chat row (with Add project), pinned chats/folders/projects on top (no PINNED heading), subtle hairline divider,
 //   then the space's folders, then loose "Chats" group (when any are outside folders) and each Project directly as a top-level collapsible group (no PROJECTS heading, no "No chats" clutter, no Archived clutter).
 import { isHelper, listedIn, needsYou } from "../../../app/shared/rows";
+import { rankRuns } from "../../../app/shared/live-folders";
+import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { archivedOf, deleting } from "../../../app/shared/session/actions";
 import type { Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
 import { INBOX_SPACE } from "./ground";
+import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, stays, troubled } from "./LiveFolders";
 import type { View as ListView } from "./view";
 
 export type Hit = { id: string; snippet: string };
@@ -16,8 +19,11 @@ export type Line =
   | { kind: "divider"; key: string }
   | { kind: "chats-head"; spaceKey: string; open: boolean; count: number }
   | { kind: "project"; project: ListedProject; open: boolean; count: number; dot: boolean }
-  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number }
-  | { kind: "row"; row: Listed; indent: number; badged: boolean; named?: boolean; dim?: boolean; snippet?: string }
+  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number; from?: ListedSpace; mark?: LiveMark; pulls?: PullsAt[] }
+  | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number; mark: LiveMark; pulls?: PullsAt[] }
+  | { kind: "pull"; pull: ListedPull; indent: number; from?: ListedSpace }
+  | { kind: "quiet"; key: string; words: string; indent: number }
+  | { kind: "row"; row: Listed; indent: number; badged: boolean; from?: ListedSpace; named?: boolean; dim?: boolean; snippet?: string }
   | { kind: "more"; groupKey: string; count: number };
 
 export type Section = {
@@ -139,6 +145,7 @@ export function buildSlideSections(
   slideKey: string,
   meta: ReturnType<typeof buildSlides>,
   params: LayoutParams,
+  live: LiveReads,
 ): { sections: Section[]; isEmptySpace: boolean } {
   const { pc, v, everyRows, rows, projects, folders, connectedSet, folded, expandedGroups, dockOpen, needle, hits, ready } = params;
   const isOpen = (key: string) => !folded.includes(key);
@@ -179,17 +186,65 @@ export function buildSlideSections(
 
   const slideSpace = meta.slides.find((s) => s.key === slideKey)?.space ?? null;
 
+  const inPin = <T extends { pinned?: number | null }>(a: T, b: T) => (b.pinned ?? 0) - (a.pinned ?? 0);
+  const spaceAt = (key: string) => meta.slides.find((s) => s.key === key)?.space ?? undefined;
+  const pullLines = (key: string, at: PullsAt[], indent: number, badged: boolean): Line[] => {
+    const { pulls, stale, read } = live.pulls(at);
+    const from = ({ chat, project, at: { mac } }: ListedPull) => {
+      const its = project && meta.projectOf.get(`${mac}:${project}`);
+      return spaceAt(chat ? meta.spaceKeyOfRow(chat) : its ? meta.spaceKeyOfProject(its) : "");
+    };
+    return [
+      ...pulls.map((pull): Line => ({ kind: "pull", pull, indent, from: badged ? from(pull) : undefined })),
+      ...(stale || (read && !pulls.length) ? [{ kind: "quiet" as const, key: `quiet:${key}`, words: stale ?? "No pull requests", indent }] : []),
+    ];
+  };
+  /** The folders a slide has by itself, while they hold anything: its pull requests, and its schedules by their chats, which are all the phone may read of them. */
+  const autoLines = (): Line[] => {
+    const at = live.auto(autoAt(slideSpace, pc === "all" ? [...connectedSet] : [pc]));
+    const { pulls } = live.pulls(at);
+    const runs = rankRuns(visible.filter((row) => !slideSpace || meta.spaceKeyOfRow(row) === slideKey));
+    const top = runs[0]?.stand;
+    const head = (kind: "pulls" | "runs", name: string, count: number, mark: LiveMark, at?: PullsAt[]) => ({ kind: "auto" as const, live: kind, key: `live:${kind}:${slideKey}`, name, count, mark, pulls: at, open: isOpen(`live:${kind}:${slideKey}`) });
+    const prs = head("pulls", "Pull requests", pulls.length, troubled(pulls), at);
+    const scheduled = head("runs", SCHEDULE_WORDS.title, runs.length, top === "needs" ? "needs" : top === "running" ? "working" : null);
+    return [
+      ...(pulls.length || stays(at) ? [prs, ...(prs.open ? pullLines(prs.key, at, 1, !slideSpace) : [])] : []),
+      ...(runs.length ? [scheduled, ...(scheduled.open ? runs.map(({ run }): Line => ({ kind: "row", row: run, indent: 1, badged: !slideSpace, from: slideSpace ? undefined : spaceAt(meta.spaceKeyOfRow(run)) })) : [])] : []),
+    ];
+  };
+  /** A kept live folder and what's in it: its pull requests, or its schedule's chats, `its`. */
+  const liveLines = (folder: ListedFolder, its: Listed[], indent: number, from?: ListedSpace): Line[] => {
+    const open = isOpen(`folder:${folder.mac}:${folder.id}`);
+    const pulls = folder.live!.kind === "pulls" ? [keptAt(folder)] : undefined;
+    const prs = pulls && live.pulls(pulls).pulls;
+    const mark = prs ? troubled(prs) : its.some((row) => row.mark === "needs") ? "needs" : its.some((row) => row.mark === "working") ? "working" : null;
+    return [
+      { kind: "folder", folder, open, count: prs?.length ?? its.length, indent, from, mark, pulls },
+      ...(!open ? [] : pulls ? pullLines(folder.id, pulls, indent + 1, false) : its.map((row): Line => ({ kind: "row", row, indent: indent + 1, badged: folder.project === null }))),
+    ];
+  };
+
   // --- INBOX SLIDE (matches desktop slide.tsx:125-160) ---
   if (!slideSpace) {
     const inbox = active.filter((row) => listedIn("inbox", row));
-    const pinned = inbox.filter((row) => row.pinned).sort(byPin);
-    const rest = inbox.filter((row) => !row.pinned);
+    // The spaces' pinned live folders sit among the pinned chats; an open one's chats aren't listed again below.
+    const kept = folders
+      .filter((f) => f.live && f.pinned && (!f.project || projects.some((p) => p.mac === f.mac && p.id === f.project && !v.hidden.includes(`${p.mac}:${p.id}`))))
+      .map((folder) => ({ folder, its: active.filter((row) => row.mac === folder.mac && row.within === folder.id && !row.pinned).sort(byTime) }));
+    const above = new Set(kept.filter(({ folder }) => isOpen(`folder:${folder.mac}:${folder.id}`)).flatMap(({ its }) => its));
+    const pinned = [
+      ...inbox.filter((row) => row.pinned).map((row) => ({ pinned: row.pinned, lines: [{ kind: "row", row, indent: 0, badged: true }] as Line[] })),
+      ...kept.map(({ folder, its }) => ({ pinned: folder.pinned, lines: liveLines(folder, its, 0, spaceAt(`${folder.mac}:${folder.space}`)) })),
+    ].sort(inPin).flatMap((each) => each.lines);
+    const rest = inbox.filter((row) => !row.pinned && !above.has(row));
     const needs = rest.filter(needsYou).sort(byTime);
     const working = rest.filter((row) => !needsYou(row) && row.mark === "working").sort(byTime);
     const quiet = rest.filter((row) => !needsYou(row) && row.mark !== "working").sort(byTime);
 
     // Pinned sits cleanly on top with NO heading (desktop slide.tsx:131).
-    if (pinned.length) sections.push({ key: "pinned", title: "", open: true, noFold: true, data: pinned.map((row) => ({ kind: "row", row, indent: 0, badged: true })) });
+    if (pinned.length) sections.push({ key: "pinned", title: "", open: true, noFold: true, data: pinned });
+    if (ready && connectedSet.size > 0) sections.push({ key: "inbox-top", title: "", open: true, noFold: true, data: [{ kind: "newchat", space: null }, ...autoLines()] });
     let firstSection = true;
     const pushInboxSection = (key: string, title: string, list: Listed[]) => {
       if (!list.length) return;
@@ -201,7 +256,6 @@ export function buildSlideSections(
     pushInboxSection("inbox-quiet", "Quiet", quiet);
     if (snoozed.length) sections.push({ key: "snoozed", title: `Snoozed  ${snoozed.length}`, open: isOpen("snoozed"), data: isOpen("snoozed") ? snoozed.map((row) => ({ kind: "row", row, indent: 0, badged: true })) : [] });
     if (archived.length) sections.push({ key: "archived", title: `Archived  ${archived.length}`, open: dockOpen, data: dockOpen ? archived.map((row) => ({ kind: "row", row, indent: 0, badged: true, dim: true })) : [] });
-    if (ready && connectedSet.size > 0) sections.push({ key: "inbox-foot", title: "", open: true, noFold: true, data: [{ kind: "newchat", space: null }] });
     return { sections, isEmptySpace: false };
   }
 
@@ -214,7 +268,7 @@ export function buildSlideSections(
     .sort((a, b) => b.place - a.place);
 
   const pinnedChats = inSpaceRows.filter((r) => r.pinned).sort(byPin);
-  const pinnedFolders = inSpaceFolders.filter((f) => f.pinned).sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
+  const pinnedFolders = inSpaceFolders.filter((f) => f.pinned).sort(inPin);
   const folderIds = new Set(inSpaceFolders.map((f) => f.id));
   // The chats in no folder: the groups' own.
   const unpinnedRows = inSpaceRows.filter((r) => !r.pinned && !(r.within && folderIds.has(r.within)));
@@ -223,6 +277,7 @@ export function buildSlideSections(
   const rowsIn = (id: string) => inSpaceRows.filter((r) => r.within === id && !r.pinned).sort(byTime);
   const countIn = (id: string): number => foldersIn(id).reduce((n, f) => n + countIn(f.id), rowsIn(id).length);
   const buildFolderLines = (folder: ListedFolder, indent: number): Line[] => {
+    if (folder.live) return liveLines(folder, rowsIn(folder.id), indent);
     const open = isOpen(`folder:${folder.mac}:${folder.id}`);
     const out: Line[] = [{ kind: "folder", folder, open, count: countIn(folder.id), indent }];
     if (!open) return out;
@@ -264,7 +319,7 @@ export function buildSlideSections(
   for (const project of pinnedProjects) pinnedLines.push(...buildProjectLines(project));
 
   // Unpinned: the folders, loose "Chats" group (only if any) + each Project directly (NO "PROJECTS" header!)
-  const groupLines: Line[] = foldersIn(null).flatMap((folder) => buildFolderLines(folder, 0));
+  const groupLines: Line[] = [...autoLines(), ...foldersIn(null).flatMap((folder) => buildFolderLines(folder, 0))];
   if (loose.length) {
     const cKey = `chats:${slideKey}`;
     const cOpen = isOpen(cKey);

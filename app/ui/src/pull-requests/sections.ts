@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonStatus, useOnline } from "../daemon";
+import { store } from "../onboarding/api";
+import { LOOK_MS, pullReads, type PullsFound } from "../../../shared/live-folders";
 import type { PrRow } from "./route";
 
 /* The searches behind the Pull Requests page's sections [D159 D262]. */
@@ -14,7 +16,8 @@ export const SECTIONS = [
 ] as const;
 export type View = "compact" | "detailed";
 
-type Found = { query: string; okAt: number | null; error: string | null; prs: PrRow[]; next?: string | null } | null;
+/** `authIssue`: the account or the host's limit stands in the way; `prs` are then the last read's. */
+export type Found = PullsFound | null;
 /** One read of every shown section: the host's rows by query, or why it failed. */
 type Read = { found: Record<string, Found>; error?: string };
 
@@ -34,7 +37,7 @@ const landed = new Map<string, number>();
  * changed is dropped. `reading`: this view's is on its way.
  */
 export function useSections(queries: string[], flags: string[] = []): { read: Read | null; reading: boolean; again: () => void } {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const key = [...queries, "", ...flags].join("\n");
   const [read, setRead] = useState<Read | null>(() => last.get(key) ?? null);
   // Each view's reads on their way.
@@ -90,6 +93,26 @@ export function useSections(queries: string[], flags: string[] = []): { read: Re
     return () => removeEventListener("focus", focus);
   }, [daemon, key]);
   return { read, reading: (reads[key] ?? 0) > 0, again };
+}
+
+const folders = pullReads((args) => new Promise((resolve) => ask({ op: "run", args }, resolve)));
+
+/**
+ * A live folder's one search: the kept read at once, on focus and every minute, as Rust reads kept folders again with no
+ * word of it; the host asked only when that's missing or stale, and on `again`. Off, it's as last read.
+ */
+export function useLiveSearch(query: string | null, on: boolean): { found: Found | undefined; again: () => void } {
+  const online = useOnline();
+  const all = useSyncExternalStore(folders.all.subscribe, folders.all.get);
+  useEffect(() => {
+    if (!online || !on || !query) return;
+    const look = () => folders.look(query);
+    look();
+    const timer = setInterval(() => document.hidden || look(), LOOK_MS);
+    addEventListener("focus", look);
+    return () => (clearInterval(timer), removeEventListener("focus", look));
+  }, [online, on, query]);
+  return { found: query ? all[query] : undefined, again: () => query && folders.again(query) };
 }
 
 export type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };

@@ -18,6 +18,7 @@ import { Card, group, ListRow } from "../sheets/group";
 import { color, colorOf } from "../theme";
 import { AskPr } from "./Ask";
 import { PrDetail } from "./Detail";
+import { prTarget } from "./open";
 import { Back, calm, Field } from "./parts";
 
 type Found = { prs: PrRow[]; error?: string | null };
@@ -52,7 +53,9 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState(prTarget.get);
+  // Taken once: the page opened again starts on its list.
+  useEffect(() => prTarget.set(null), []);
   const [asking, setAsking] = useState<PullRequest | null>(null);
   const serial = useRef(0);
   const sought = words.trim();
