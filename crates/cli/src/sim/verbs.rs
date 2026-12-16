@@ -256,7 +256,10 @@ fn verb(
         match d.android() {
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
-            false => simctl::boot(&d.udid)?,
+            false => {
+                simctl::boot(&d.udid)?;
+                super::control::enroll(data, &d);
+            }
         }
         owed(data);
         forget();

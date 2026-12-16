@@ -355,6 +355,15 @@ fn droid(
     }
 }
 
+/// A simulator this boot started has Face ID or Touch ID enrolled, so passkeys work.
+pub(super) fn enroll(data: &Path, d: &simctl::Device) {
+    if !d.booted
+        && let Err(e) = ios::enroll(data, &d.udid)
+    {
+        eprintln!("brigadier: {} has no Face ID enrolled: {e}", d.name);
+    }
+}
+
 /// Boots `device` (optionally attaching its soft lease to `session`), answered once it's up.
 pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let busy = super::holder::one_at_a_time(device);
@@ -380,7 +389,7 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(&d.udid),
+        false => simctl::up(&d.udid).inspect(|_| enroll(data, &d)),
     };
     match done {
         Ok(()) => json!({"ok": true}),
