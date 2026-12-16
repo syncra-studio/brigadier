@@ -17,12 +17,14 @@ export type Suggestion =
   | { kind: "go"; url: string; search: boolean; text: string }
   | { kind: "tab"; id: string; url: string; title: string }
   | { kind: "bookmark"; url: string; title: string; folder?: string }
-  | { kind: "history"; url: string; title: string };
+  | { kind: "history"; url: string; title: string; icon?: string };
 
 /** A Browser tab of the session, as the address field may switch to it. */
 type OpenTab = { id: string; url: string; title: string };
-type StoredEntry = { url: string; title: string; folder?: string };
+type StoredEntry = { url: string; title: string; folder?: string; icon?: string };
 type StoredSuggestions = { bookmarks: StoredEntry[]; history: StoredEntry[] };
+/** What Rust gave, and for which text: the recent sites (for "") never stand in for matches, nor matches for them. */
+type Stored = StoredSuggestions & { query: string | null };
 
 const TABS = 3;
 const BOOKMARKS = 3;
@@ -62,7 +64,7 @@ function addressSuggestions(typed: string, tabs: readonly OpenTab[], self: strin
   for (const h of stored.history) {
     if (historyCount >= HISTORY) break;
     if (!web(h.url) || seenUrls.has(h.url)) continue;
-    found.push({ kind: "history", url: h.url, title: h.title });
+    found.push({ kind: "history", url: h.url, title: h.title, icon: h.icon });
     seenUrls.add(h.url);
     historyCount += 1;
   }
@@ -78,20 +80,22 @@ export function stepSuggestion(at: number, step: 1 | -1, count: number): number 
   return next;
 }
 
-const EMPTY_STORED: StoredSuggestions = { bookmarks: [], history: [] };
+const EMPTY_STORED: Stored = { bookmarks: [], history: [], query: null };
 
 /**
- * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing).
+ * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing); with `recents`, the
+ * recent sites while nothing is typed, as the browsers' own field does on a new tab.
  * Only subscribes to `useBrowserPages()` while actually typing so idle/inactive tabs don't re-render on every tab event.
  */
-export function useAddressSuggestions(owner: string, self: string, typed: string | null) {
+export function useAddressSuggestions(owner: string, self: string, typed: string | null, recents = false) {
   const { tabs: all } = useTabs(owner);
-  const [stored, setStored] = useState<StoredSuggestions>(EMPTY_STORED);
+  const [stored, setStored] = useState<Stored>(EMPTY_STORED);
   const seq = useRef(0);
   const query = typed?.trim() ?? "";
+  const asking = query.length > 0 || (recents && typed !== null);
 
   useEffect(() => {
-    if (query.length < 1) {
+    if (!asking) {
       setStored(EMPTY_STORED);
       return;
     }
@@ -103,17 +107,20 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
           setStored({
             bookmarks: Array.isArray(reply.bookmarks) ? (reply.bookmarks as StoredEntry[]) : [],
             history: Array.isArray(reply.history) ? (reply.history as StoredEntry[]) : [],
+            query,
           });
         },
         () => {},
       );
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [owner, self, query]);
+  }, [owner, self, query, asking]);
 
-  if (query.length < 1) return [];
+  if (!asking) return [];
+  const known = (stored.query === "") === (query === "") ? stored : EMPTY_STORED;
+  if (query.length < 1) return known.history.filter((h) => web(h.url)).map((h): Suggestion => ({ kind: "history", url: h.url, title: h.title, icon: h.icon }));
   const tabs = all.flatMap((tab) => (tab.kind === "browser" ? [{ id: tab.id, url: browserPage(tab.id)?.url || tab.target || "", title: browserPage(tab.id)?.title ?? "" }] : []));
-  return addressSuggestions(query, tabs, self, stored);
+  return addressSuggestions(query, tabs, self, known);
 }
 
 const label = (row: Suggestion) => (row.kind === "go" ? (row.search ? `Search the web for “${row.text}”` : row.url) : row.title || row.url);
@@ -126,7 +133,7 @@ const badgeText = (row: Suggestion) => {
 };
 
 /**
- * The address field's suggestions, under the field while it is typed in. The keyboard stays in
+ * The address field's suggestions, under the field while it is typed in, or empty on a new tab. The keyboard stays in
  * the field: ↑ and ↓ pick a row, Enter takes it, and a click takes one.
  */
 export function AddressSuggestions({
@@ -174,7 +181,11 @@ export function AddressSuggestions({
                 onKeyDown={(event) => event.key === "Enter" && onPick(row)}
                 className={cx("group/suggestion flex h-browser-menu-item cursor-pointer items-center gap-2 rounded-menu-item px-2 text-label", index === highlight && "bg-fill")}
               >
-                <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                {row.kind === "history" && row.icon ? (
+                  <img src={row.icon} alt="" aria-hidden className="size-icon-md shrink-0 rounded-sm" />
+                ) : (
+                  <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                )}
                 <span className="min-w-0 flex-1 truncate">
                   {label(row)}
                   {row.kind !== "go" && row.title && <span className="text-muted-foreground"> · {row.url.replace(/^https?:\/\/(www\.)?/, "")}</span>}

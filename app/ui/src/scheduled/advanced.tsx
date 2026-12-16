@@ -7,7 +7,8 @@ import { Input } from "../components/input";
 import { itemClasses, MenuRow } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Segmented } from "../components/segmented";
-import { SelectTrigger } from "../components/select";
+import { Select, SelectTrigger } from "../components/select";
+import { Switch } from "../components/switch";
 import { SettingsCard } from "../components/settings-card";
 import { BranchList, branchLabel } from "../home/branch";
 import { ProjectList } from "../home/pills";
@@ -18,7 +19,7 @@ import { MODEL_WORDS } from "../../../shared/session/composer";
 import { SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 
 /** One row of the form: its name, with a line under it where one helps, and its pick at the end. */
-export function FormRow({ label, line, children }: { label: string; line?: ReactNode; children: ReactNode }) {
+export function FormRow({ label, line, children }: { label: ReactNode; line?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-6 px-4 py-2.25">
       <div className="flex min-w-0 shrink-0 flex-col gap-0.5">
@@ -36,6 +37,37 @@ const EffortTrigger = ({ children, ...props }: Omit<ComponentProps<typeof Select
     <span className="flex items-center gap-1.5">{children}</span>
   </SelectTrigger>
 );
+
+const LIMITS = [
+  { value: "0", label: W.noLimit },
+  ...[15, 30, 60, 120, 240].map((minutes) => ({ value: String(minutes), label: W.limitOf(minutes) })),
+];
+
+/** While nobody watches: how long a run may work, and whether it decides itself once a question waits `decide` minutes. */
+export function Away({ limit, onLimit, deciding, onDeciding, decide, onDecide }: { limit: number; onLimit: (minutes: number) => void; deciding: boolean; onDeciding: (on: boolean) => void; decide: string; onDecide: (minutes: string) => void }) {
+  const limits = LIMITS.some((each) => each.value === String(limit)) ? LIMITS : [...LIMITS, { value: String(limit), label: W.limitOf(limit) }];
+  return (
+    <SettingsCard>
+      <FormRow
+        label={
+          <span className="flex items-center gap-1.5">
+            {W.decideBefore}
+            <span className="w-12">
+              <Input aria-label="Minutes" inputMode="numeric" value={decide} disabled={!deciding} onValueChange={(minutes) => onDecide(minutes.replace(/\D/g, "").slice(0, 4))} />
+            </span>
+            {W.decideAfter}
+          </span>
+        }
+        line={W.decideLine}
+      >
+        <Switch aria-label={`${W.decideBefore} ${decide} ${W.decideAfter}`} checked={deciding} onCheckedChange={onDeciding} />
+      </FormRow>
+      <FormRow label={W.limit} line={W.limitLine}>
+        <Select label={W.limit} value={String(limit)} options={limits} onChange={(minutes) => onLimit(Number(minutes))} />
+      </FormRow>
+    </SettingsCard>
+  );
+}
 
 /** What a new schedule rarely needs changed: where its runs work, on what, and its name. */
 export function Advanced({ draft, same, onSame, name, onName }: { draft: FormDraft; same: boolean; onSame: (same: boolean) => void; name: string; onName: (name: string) => void }) {

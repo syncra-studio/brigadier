@@ -1,13 +1,15 @@
 // Scheduled chats: a saved New chat and a time, kept by Rust in `schedules.json` across every project. Each run starts
 // an ordinary session, or goes on in the schedule's one chat. Rust alone works out when one is due; every change answers the whole list with a `rev` that only grows.
 
-/** When it runs, in the computer's local time. `time` is "HH:MM", `days` 0 (Sunday) to 6, `at` unix ms. */
+/** When it runs, in the computer's local time. `time` is "HH:MM", `days` 0 (Sunday) to 6, `at` unix ms. `every` runs each `hours` hours (2 to 12) from midnight, at `minute`; `monthly` on `day` 1 to 28. */
 export type When =
   | { kind: "once"; at: number }
   | { kind: "hourly"; minute: number }
+  | { kind: "every"; hours: number; minute: number }
   | { kind: "daily"; time: string }
   | { kind: "weekdays"; time: string }
-  | { kind: "weekly"; days: number[]; time: string };
+  | { kind: "weekly"; days: number[]; time: string }
+  | { kind: "monthly"; day: number; time: string };
 
 /**
  * One due time and what came of it. `session` is the chat it ran in, `ran` when (unix ms). `note` says why it isn't a
@@ -30,9 +32,13 @@ export type Schedule = {
   /** Each run goes on in one chat, `chat` once there is one, instead of starting its own. */
   same: boolean;
   chat?: string;
+  /** Minutes a run may work before Rust stops it (its `how` is then "limit"); none is no limit. */
+  limit?: number;
+  /** Minutes a run waits on a question before Rust answers that nobody is there and it decides itself; none waits for the user. */
+  decide?: number;
   /** Newest first, the last 50. */
   runs: ScheduleRun[];
 };
 
-/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `run <id>` and `delete <id>`. */
+/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `run <id>` and `delete <id>`. The JSON's `limit` and `decide` take 0 for none. */
 export type Schedules = { schedules: Schedule[]; rev: number };

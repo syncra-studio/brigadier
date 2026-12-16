@@ -130,7 +130,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
             )}
             <NewChatRow />
             {each.rows.length === 0 && <p role="status" className="px-2 pt-1.5 text-2xs text-faint-foreground">Every chat from all your spaces shows up here. The ones that need you come first.</p>}
-            <ScheduledFolder space={ALL} />
+            <ScheduledFolder space={ALL} active={active} row={row} />
             <SessionPullsFolder space={ALL} here={here} />
             {sections.map(([title, items]) => items.length > 0 && (
               <section key={title}>
@@ -177,7 +177,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
               </>
             )}
             <NewChatRow space={space.id} />
-            <ScheduledFolder space={space.id} />
+            <ScheduledFolder space={space.id} active={active} row={row} />
             <SessionPullsFolder space={space.id} here={here} />
             {folders.length > 0 && (
               <ul {...drop("folders", [], false, () => true, { parent: null, entries: folders, space: space.id })} className="sidebar-drop flex shrink-0 flex-col gap-px pb-2">

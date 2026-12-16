@@ -2,7 +2,7 @@
 //! in a colour no other group in the strip has, folded to their chip or not. Only an agent starts
 //! one, with its first tab, and it ends with its last.
 
-use super::{CHAT, Tabs};
+use super::{CHAT, TERMINAL, Tabs};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -31,7 +31,7 @@ impl Tabs {
     }
 
     /// Folds or unfolds `driver`'s group. The tab in front, if folded away, gives the front to the
-    /// next tab not folded, right first, then left; Chat is always one.
+    /// next tab not folded nor a terminal, right first, then left; Chat is always one.
     pub(super) fn fold(&mut self, driver: &str, folded: bool) {
         let Some(group) = self.groups.get_mut(driver) else {
             return;
@@ -39,7 +39,9 @@ impl Tabs {
         group.folded = folded;
         if let Some(at) = self.at(&self.active).filter(|&at| self.folded(at)) {
             let next = (at..self.tabs.len()).chain((0..at).rev());
-            let next = next.into_iter().find(|&i| !self.folded(i));
+            let next = next
+                .into_iter()
+                .find(|&i| self.tabs[i].kind != TERMINAL && !self.folded(i));
             self.active = next.map_or(CHAT.into(), |i| self.tabs[i].id.clone());
         }
     }

@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld("brigadier", {
   chooseNoticeSound: (): Promise<boolean | "long"> => ipcRenderer.invoke("choose-notice-sound"),
   badge: (count: number) => ipcRenderer.send("badge", count),
   running: (sessions: { id: string; title: string }[]) => ipcRenderer.send("running", sessions),
+  /** What a Quit would end, so it asks first (tray.ts). */
+  working: (counts: { chats: number; workers: number; background: number }) => ipcRenderer.send("working", counts),
   /** The sessions using the computer or in line for it, and the chat each is in, for the menu bar item [D957]. */
   usingComputer: (using: { id: string; chat: string; title: string; queued: boolean }[]) => ipcRenderer.send("using-computer", using),
   /** The menu bar item's Stop, for the session using the computer. */
@@ -158,6 +160,7 @@ contextBridge.exposeInMainWorld("brigadier", {
 contextBridge.exposeInMainWorld("brigadierShell", {
   profilePartition: (profileId: string) => ipcRenderer.invoke("brigadier:profile-partition", profileId),
   guestFavicon: (id: number, href: string) => ipcRenderer.invoke("brigadier:guest-favicon", id, href),
+  siteFavicon: (profileId: string, href: string) => ipcRenderer.invoke("brigadier:site-favicon", profileId, href),
   onGuestPopup: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-popup", (_event, details) => listener(details)),
   onGuestWindow: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-window", (_event, details) => listener(details)),
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),

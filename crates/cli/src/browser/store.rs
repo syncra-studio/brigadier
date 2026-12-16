@@ -63,6 +63,13 @@ const SCHEMA: &[&str] = &[
         at_ms INTEGER NOT NULL DEFAULT 0
     );
 ",
+    r"
+    CREATE TABLE site_icons (
+        host TEXT PRIMARY KEY,
+        icon TEXT NOT NULL,
+        at_ms INTEGER NOT NULL
+    );
+",
 ];
 
 pub struct Store {

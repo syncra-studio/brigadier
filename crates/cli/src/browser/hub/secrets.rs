@@ -261,14 +261,16 @@ fn fill_credential(
     if policy == "off" {
         return refuse(VAULT_OFF);
     }
-    // Logins fill automatically in Auto and Full access or with a 30-day site grant (unless the user chose
-    // "always ask"); cards and standalone secrets ALWAYS ask. One-shot late approval consumes its key.
+    // Full access fills every item without asking, so a run nobody watches never waits; Auto fills
+    // logins; below that, logins fill with a 30-day site grant and cards and standalone secrets
+    // always ask. "Always ask" asks at every level. One-shot late approval consumes its key.
     let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
     let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
     let grants = policy == "grants" && item.kind == "login";
     let allowed = one_shot
-        || (grants
-            && (matches!(level, "auto" | "full") || vault::has_site_grant(data, &item.id, &site)));
+        || (policy == "grants"
+            && (level == "full"
+                || (grants && (level == "auto" || vault::has_site_grant(data, &item.id, &site)))));
     if !allowed {
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)

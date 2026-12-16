@@ -401,7 +401,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         <>
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
-          <SessionNotices id={id} offline={offline} source={source} run={run} />
+          <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue
             itemsWith={(rows) => queueWith(rows).items}
             paused={paused}

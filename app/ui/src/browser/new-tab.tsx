@@ -1,32 +1,48 @@
-import { useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
-import { Segmented } from "../components/segmented";
+import { Input } from "../components/input";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { StateDot } from "../components/state-dot";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRow } from "../daemon";
-import { ArrowUpRight, Pin, Unpin } from "../icons";
+import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
 import { run } from "../onboarding/api";
-import { ago } from "../panel/words";
 import { HOME, type Tab } from "../shell/tab-store";
+import { browserAddress } from "./address";
+import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
 
-export type PinnedSite = { url: string; title: string };
-export type RecentSite = { url: string; title: string; at: number };
+/** `icon`: the site's own icon, a small PNG data: URL kept by Rust (`history icon`). */
+export type PinnedSite = { url: string; title: string; icon?: string };
+export type RecentSite = { url: string; title: string; at: number; icon?: string };
 export type BookmarkSite = { url: string; title: string; folder: string };
 export type TopData = { pins: PinnedSite[]; recent: RecentSite[]; bookmarks: BookmarkSite[] };
 
 const EMPTY_TOP: TopData = { pins: [], recent: [], bookmarks: [] };
 /** Instant first-paint cache per profile so opening a new tab never flashes empty. */
 const topCache = new Map<string, TopData>();
+/** Pinned sites whose own icon was already asked for this run, per profile and host, so one with none isn't asked again. */
+const iconAsked = new Set<string>();
 
 const MONOGRAM_BG = ["bg-glyph-1", "bg-glyph-2", "bg-glyph-3", "bg-glyph-4", "bg-glyph-5", "bg-glyph-6", "bg-glyph-7", "bg-glyph-8"] as const;
 
-export function hostOf(url: string): string {
+function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./i, "") || url;
   } catch {
     return url.replace(/^https?:\/\/(www\.)?/i, "").split("/")[0] || url;
+  }
+}
+
+/** A site's key for its kept icon, as Rust's `host_of`: the host with its port, without `www.`. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./i, "");
+  } catch {
+    return url;
   }
 }
 
@@ -38,21 +54,11 @@ function monogramOf(host: string, label: string): { letter: string; bg: string }
   return { letter, bg: MONOGRAM_BG[Math.abs(hash) % MONOGRAM_BG.length]! };
 }
 
-/** A site's monogram: its host's first letter on one of the eight glyph colours, picked by hash. */
-export function Mono({ url, label, size = "md" }: { url: string; label: string; size?: "sm" | "md" }) {
-  const { letter, bg } = monogramOf(hostOf(url), label);
-  return (
-    <span
-      aria-hidden
-      className={cx(
-        "flex shrink-0 items-center justify-center font-semibold text-background",
-        bg,
-        size === "sm" ? "size-5 rounded-sm text-2xs" : "size-7 rounded-control text-xs",
-      )}
-    >
-      {letter}
-    </span>
-  );
+function shortLabel(title: string, host: string): string {
+  const trimmed = title.trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return host;
+  // Prefer a crisp short title for square tiles (strip trailing " · Site" or " — Site" suffixes when long).
+  return trimmed.length > 22 ? trimmed.split(/\s+[·—|-]\s+/)[0]!.trim() || trimmed : trimmed;
 }
 
 /** Shared browser new-tab data hook: one IPC read per profile/focus, shared by Pinned and Recent sections. */
@@ -90,6 +96,34 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
       window.removeEventListener("focus", refresh);
     };
   }, [owner, active, profile.id]);
+
+  // A pinned site never visited has no icon kept: ask the site itself for its /favicon.ico, as a tab would.
+  const shown = useRef({ profile: profile.id, pins: data.pins });
+  shown.current = { profile: profile.id, pins: data.pins };
+  useEffect(() => {
+    if (!active) return;
+    const id = profile.id;
+    for (const pin of data.pins) {
+      const site = siteOf(pin.url);
+      const key = `${id} ${site}`;
+      if (pin.icon || iconAsked.has(key)) continue;
+      iconAsked.add(key);
+      void readFavicon(
+        async () => new URL("/favicon.ico", pin.url).href,
+        (href) => window.brigadierShell.siteFavicon(id, href),
+      ).then((icon) => {
+        // Not if the tab moved to another profile, or the pin came back from Rust with its kept page icon.
+        const now = shown.current;
+        if (!icon || now.profile !== id || now.pins.some((p) => siteOf(p.url) === site && p.icon)) return;
+        void run(["browser", owner, "history", "icon", pin.url, icon, "--profile", id]).catch(() => {});
+        setData((cur) => {
+          const next = { ...cur, pins: cur.pins.map((p) => (siteOf(p.url) === site ? { ...p, icon } : p)) };
+          topCache.set(id, next);
+          return next;
+        });
+      });
+    }
+  }, [owner, active, profile.id, data.pins]);
 
   const pinSite = useCallback(
     (url: string, title: string) => {
@@ -147,7 +181,7 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
  * The local servers the session's background jobs and terminals printed, while they answer (Rust's `jobs <id> servers`),
  * read again as its jobs change [D315].
  */
-export function useLocalServers(owner: string, active: boolean): string[] {
+export function LocalServers({ owner, active, onOpen }: { owner: string; active: boolean; onOpen: (url: string) => void }) {
   const row = useRow(owner);
   const jobs = (row?.background ?? []).map((job) => `${job.pid}.${job.start_us}`).join(" ");
   const [servers, setServers] = useState<string[]>([]);
@@ -162,10 +196,6 @@ export function useLocalServers(owner: string, active: boolean): string[] {
       live = false;
     };
   }, [owner, active, jobs]);
-  return servers;
-}
-
-export function LocalServers({ servers, onOpen }: { servers: readonly string[]; onOpen: (url: string) => void }) {
   if (servers.length === 0) return null;
   return (
     <section aria-label="Local servers" className="flex flex-col gap-2">
@@ -188,101 +218,190 @@ export function LocalServers({ servers, onOpen }: { servers: readonly string[]; 
   );
 }
 
-type Source = "recent" | "bookmarks";
-const SOURCES = [
-  { value: "recent", label: "Recent" },
-  { value: "bookmarks", label: "Bookmarks" },
-] as const;
+/** One pinned site's shortcut, as small as a toolbar button: its mark alone, its name and address in the tip, unpinned from its menu. */
+function SiteSquare({
+  site,
+  onOpen,
+  onUnpin,
+}: {
+  site: PinnedSite;
+  onOpen: (url: string) => void;
+  onUnpin: (url: string) => void;
+}) {
+  const host = hostOf(site.url);
+  const label = shortLabel(site.title, host);
+  const { letter, bg } = monogramOf(host, label);
+  const [broken, setBroken] = useState<string | null>(null);
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<div data-slot="new-tab-pin" data-pinned />}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={label}
+                onClick={() => onOpen(site.url)}
+                className="flex size-control-lg cursor-pointer items-center justify-center rounded-control transition-colors hover:bg-fill focus-visible:focus-ring"
+              />
+            }
+          >
+            {site.icon && broken !== site.icon ? (
+              <img src={site.icon} alt="" aria-hidden onError={() => setBroken(site.icon ?? null)} className="size-6 shrink-0 rounded-sm" />
+            ) : (
+              <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-background", bg)}>
+                {letter}
+              </span>
+            )}
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="flex flex-col">
+            <span>{site.title || host}</span>
+            <span className="text-muted-foreground">{site.url}</span>
+          </TooltipContent>
+        </Tooltip>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem onClick={() => onOpen(site.url)}>Open</ContextMenuItem>
+        <ContextMenuItem onClick={() => onUnpin(site.url)}>
+          <Unpin aria-hidden />
+          Unpin site
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
 
-/** Whether the Sites column has anything to list. */
-export const hasSites = (data: TopData) => data.recent.length > 0 || data.bookmarks.length > 0;
+/** The `+` shortcut, last: opens a popover to pin any URL or pick from recent sites and bookmarks. */
+function AddPinTile({
+  suggestions,
+  pinnedUrls,
+  onPin,
+}: {
+  suggestions: readonly PinnedSite[];
+  pinnedUrls: ReadonlySet<string>;
+  onPin: (url: string, title: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [titleInput, setTitleInput] = useState("");
 
-/** The Sites column: recent visits or bookmarks, each one click from pinned. */
-export function BrowserRecents({
+  const available = suggestions.filter((s) => !pinnedUrls.has(s.url)).slice(0, 5);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const resolved = browserAddress(urlInput.trim());
+    if (!resolved || !/^https?:\/\//i.test(resolved)) return;
+    onPin(resolved, titleInput.trim() || hostOf(resolved));
+    setUrlInput("");
+    setTitleInput("");
+    setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  data-slot="new-tab-pin-add"
+                  aria-label="Pin a site"
+                  className="flex size-control-lg cursor-pointer items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-fill hover:text-foreground focus-visible:focus-ring"
+                />
+              }
+            >
+              <Plus aria-hidden className="size-icon-md" />
+            </PopoverTrigger>
+          }
+        />
+        <TooltipContent side="bottom">Pin any site to your new tab</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="center" className="w-72 rounded-menu p-3">
+        <form onSubmit={submit} className="flex flex-col gap-2">
+          <span className="text-xs font-medium text-foreground">Pin a site</span>
+          <Input
+            autoFocus
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="URL (e.g. linear.app)"
+            aria-label="Site URL"
+            className="h-control-sm text-xs"
+          />
+          <Input
+            value={titleInput}
+            onChange={(e) => setTitleInput(e.target.value)}
+            placeholder="Label (optional)"
+            aria-label="Site label"
+            className="h-control-sm text-xs"
+          />
+          <div className="flex justify-end gap-1.5 pt-0.5">
+            <Button type="button" size="xs" variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" size="xs" disabled={!urlInput.trim()}>
+              Pin site
+            </Button>
+          </div>
+        </form>
+        {available.length > 0 && (
+          <div className="mt-2.5 flex flex-col gap-1 border-t border-divider pt-2.5">
+            <span className="text-2xs font-medium text-quiet-foreground">From recent &amp; bookmarks</span>
+            {available.map((item) => {
+              const host = hostOf(item.url);
+              return (
+                <button
+                  key={item.url}
+                  type="button"
+                  onClick={() => {
+                    onPin(item.url, item.title || host);
+                    setOpen(false);
+                  }}
+                  className="flex h-browser-menu-item cursor-pointer items-center gap-2 rounded-menu-item px-2 text-start text-xs text-foreground hover:bg-fill focus-visible:focus-ring"
+                >
+                  <Globe aria-hidden className="size-icon-sm shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{shortLabel(item.title, host)}</span>
+                  <Plus aria-hidden className="size-icon-xs shrink-0 text-muted-foreground" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The pinned sites' shortcuts on the New Tab page: one centred row that wraps, the `+` one last; no heading, as the browsers have none. */
+export function BrowserPins({
   data,
-  className,
   onOpen,
   onPin,
   onUnpin,
 }: {
   data: TopData;
-  className?: string;
   onOpen: (url: string) => void;
   onPin: (url: string, title: string) => void;
   onUnpin: (url: string) => void;
 }) {
-  const [picked, setPicked] = useState<Source | null>(null);
-  if (!hasSites(data)) return null;
-  const marks = data.bookmarks.length;
-  const source: Source = marks === 0 ? "recent" : (picked ?? (data.recent.length > 0 ? "recent" : "bookmarks"));
-  const pinnedUrls = new Set(data.pins.map((p) => p.url));
-  const seen = new Set<string>();
-  const items: { url: string; title: string; side: string }[] = [];
-  const now = Date.now();
-  for (const item of source === "recent" ? data.recent : data.bookmarks) {
-    if (seen.has(item.url)) continue;
-    seen.add(item.url);
-    items.push({ url: item.url, title: item.title, side: "at" in item ? (item.at ? ago(item.at, now) : "") : item.folder });
-    if (items.length >= 8) break;
+  const seenHosts = new Set<string>();
+  const suggestions: PinnedSite[] = [];
+  for (const item of [...data.recent, ...data.bookmarks]) {
+    const host = hostOf(item.url);
+    if (seenHosts.has(host)) continue;
+    seenHosts.add(host);
+    suggestions.push({ url: item.url, title: item.title || host });
+    if (suggestions.length >= 8) break;
   }
+  const pinnedUrls = new Set(data.pins.map((p) => p.url));
 
   return (
-    <section aria-label="Sites" data-slot="new-tab-recents" className={cx("flex min-w-0 flex-col gap-1.5", className)}>
-      <div className="-ms-0.5 flex h-6 items-center justify-between gap-2">
-        {marks > 0 ? (
-          <Segmented label="Show" value={source} onChange={setPicked} options={SOURCES} />
-        ) : (
-          <h2 className="ms-0.5 text-xs font-medium text-muted-foreground">Recent</h2>
-        )}
-        <span className="truncate text-xs text-quiet-foreground">{source === "recent" ? "Today and earlier" : `${marks} bookmark${marks === 1 ? "" : "s"}`}</span>
-      </div>
-      <ul className="flex flex-col">
-        {items.map((item) => {
-          const host = hostOf(item.url);
-          const label = item.title.trim() || host;
-          const pinned = pinnedUrls.has(item.url);
-          return (
-            <li key={item.url} className="group/recent relative flex items-center">
-              <ContextMenu>
-                <ContextMenuTrigger
-                  render={
-                    <button
-                      type="button"
-                      onClick={() => onOpen(item.url)}
-                      className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-session-tab px-2 text-start transition-colors hover:bg-fill-faint focus-visible:focus-ring"
-                    >
-                      <Mono url={item.url} label={label} size="sm" />
-                      <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
-                      <span className="hidden max-w-44 shrink-0 truncate text-xs text-quiet-foreground @new-tab:inline">{host}</span>
-                      <span className="w-24 shrink-0 truncate text-end text-xs text-muted-foreground tabular-nums">{item.side}</span>
-                      <span aria-hidden className="w-6 shrink-0" />
-                    </button>
-                  }
-                />
-                <ContextMenuContent>
-                  <ContextMenuItem onClick={() => onOpen(item.url)}>Open</ContextMenuItem>
-                  <ContextMenuItem onClick={() => (pinned ? onUnpin(item.url) : onPin(item.url, label))}>
-                    {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
-                    {pinned ? "Unpin site" : "Pin site"}
-                  </ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-              <button
-                type="button"
-                aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
-                title={pinned ? "Unpin" : "Pin to top"}
-                onClick={() => (pinned ? onUnpin(item.url) : onPin(item.url, label))}
-                className={cx(
-                  "absolute end-1.5 flex size-6 cursor-pointer items-center justify-center rounded-control text-muted-foreground transition-opacity hover:bg-fill hover:text-foreground focus-visible:opacity-100 focus-visible:focus-ring",
-                  pinned ? "text-foreground opacity-100" : "opacity-0 group-hover/recent:opacity-100",
-                )}
-              >
-                {pinned ? <Unpin className="size-icon-xs" /> : <Pin className="size-icon-xs" />}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+    <section aria-label="Pinned sites" data-slot="new-tab-pins" className="flex flex-wrap justify-center gap-1">
+      {data.pins.map((site) => (
+        <SiteSquare key={site.url} site={site} onOpen={onOpen} onUnpin={onUnpin} />
+      ))}
+      <AddPinTile suggestions={suggestions} pinnedUrls={pinnedUrls} onPin={onPin} />
     </section>
   );
 }

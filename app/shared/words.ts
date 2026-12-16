@@ -337,7 +337,7 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
         ? { words: item.live ? `Model for next turn: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
         : { words: `This request went to ${item.to}`, tip: item.from ? `The agent sent this request on from ${item.from}.` : "The agent sent this request on to another model." };
     case "stopped": {
-      const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New chat"} stopped it` : "Stopped";
+      const who = item.by === "quit" ? "Brigadier quit" : item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New chat"} stopped it` : "Stopped";
       return { words: item.ms === null ? who : `${who} after ${duration(item.ms)}` };
     }
     // A worker's Pause, in its own thread: Resume carries it on [D90].

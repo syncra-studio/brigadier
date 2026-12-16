@@ -7,12 +7,12 @@ import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, Lightbulb, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
-import { draftKey, newChat, setHomeDraft, useHomeDraft } from "../home/start";
+import { draftKey, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { prPageOf, prTabOf } from "../pull-requests/route";
-import { scheduledPageOf } from "../scheduled/route";
+import { scheduledPageOf, waitingOf } from "../scheduled/route";
 import { useSettings } from "../settings/api";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
@@ -55,6 +55,9 @@ function record(place: Place): void {
 function reachable(place: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined): boolean {
   const owner = ownerOf(place);
   if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
+  // A schedule's wait goes on to its first run once there is one.
+  const wait = waitingOf(place.hash);
+  if (wait !== null && rows?.some((row) => row.schedule === wait && !row.archived)) return false;
   if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   const note = notesPageOf(place.hash);
   if (note && deletedNotes.has(note.note)) return false;
@@ -166,7 +169,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const step = (delta: -1 | 1) => {
     if (!blocked()) (delta === -1 ? stepBack : stepForward)();
   };
-  // The PR list, a PR, Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
+  // The PR list, a PR, Notes and Scheduled have no session tabs: ⌃Tab and ⌃⇧Tab step through the sessions visited,
   // and ⌘W leaves the list, Notes or Scheduled for the place before it, off this page, or Home; with a PR open it goes back to the list.
   const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
   const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
@@ -228,9 +231,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       let run: (() => void) | undefined;
       if (delta !== 0) run = () => step(delta);
       else if (tabless && !blocked()) {
-        if (matches(event, "new-tab")) run = newChat;
         // Ctrl+Tab, as the tab to the right, goes to the session last visited; Ctrl+Shift+Tab forward again.
-        else if (matches(event, "next-tab")) run = () => toSession(-1);
+        if (matches(event, "next-tab")) run = () => toSession(-1);
         else if (matches(event, "previous-tab")) run = () => toSession(1);
       }
       if (!run) return;

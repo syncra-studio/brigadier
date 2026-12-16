@@ -124,7 +124,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     blocked: null,
     ready: made.has(id),
     suspended: false,
-    ...(page?.favicon === undefined ? {} : { favicon: page.favicon }),
+    ...(page?.favicon === undefined || originOf(url) !== originOf(page.url) ? {} : { favicon: page.favicon }),
     ...(page?.canGoBack === undefined ? {} : { canGoBack: page.canGoBack }),
     ...(page?.canGoForward === undefined ? {} : { canGoForward: page.canGoForward }),
     ...(page?.zoom === undefined ? {} : { zoom: page.zoom }),

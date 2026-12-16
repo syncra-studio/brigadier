@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
@@ -7,21 +7,32 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects, useRows } from "../daemon";
-import { Chat, FolderPlus, PauseCircle, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
+import { Archive, Chat, ChevronRight, DotsHorizontal, FolderPlus, PauseCircle, Pencil, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
+import { Stop, Trash } from "../icons/thread";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
+import { Input } from "../components/input";
+import { RowAction, RowActionsSlot } from "../components/row-action";
+import { showToast, toastManager } from "../components/toast";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { errorText, run } from "../onboarding/api";
+import { leaveIfOpen } from "../sessions/archive";
+import { deleteRows } from "../sessions/archived";
+import { archive, keptUnread, restore, unread } from "./actions";
 import { Clock } from "../icons/source";
-import { HoverCard } from "../pull-requests/hover-card";
-import { newSchedule, openScheduled } from "../scheduled/route";
-import { runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { editInPage, newSchedule, openScheduled, openWaiting, useWaiting, waitingOf } from "../scheduled/route";
+import { deleteSchedule, editSchedule, hideSchedule, runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { placeOf } from "./drop";
 import { ALL } from "./here";
-import { AutoFolder, closedIn, FromSpace, openChat, QuietLine, WaitsMark } from "./live-parts";
-import { stepIn } from "./row";
+import { AutoFolder, closedIn, Drawer, FromSpace, openChat, QuietLine, WaitsMark } from "./live-parts";
+import { HIDE_ON_HOVER, SidebarMark, stepIn } from "./row";
 import { newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { rankSchedules, type ScheduleStand } from "../../../shared/live-folders";
-import { atWords, endWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
+import { atWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
-import type { Folder, Space } from "../../../shared/spaces";
+import type { Folder } from "../../../shared/spaces";
 
 /*
  * Scheduled, a folder a slide has by itself: a space's are its projects' schedules, the Inbox's every one; none where
@@ -55,7 +66,8 @@ function chatsOf(schedule: Schedule, rows: Row[]): { run: ScheduleRun; row: Row 
   });
 }
 
-function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest: Row | undefined }) {
+/** A schedule's own: Run now, Pause or Resume, Edit schedule; `latest`, in a kept runs folder's menu, opens its newest run. */
+function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest?: Row | undefined }) {
   return (
     <>
       {latest && (
@@ -70,107 +82,249 @@ function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest: Row |
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => setScheduleOn(schedule.id, !schedule.on)}>
         {schedule.on ? <PauseCircle /> : <PlayCircle />}
-        {schedule.on ? "Pause" : "Resume"}
+        {schedule.on ? SCHEDULE_WORDS.pause : SCHEDULE_WORDS.resume}
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => openScheduled(schedule.id)}>
+      <DropdownMenuItem onClick={() => editInPage(schedule.id)}>
         <Clock />
-        Open schedule
+        {SCHEDULE_WORDS.edit}
       </DropdownMenuItem>
     </>
   );
 }
 
-/** How a run went: "Done · 6 min", "Skipped, the last run was still working", or how its chat stands now. */
-function wentWords(run: ScheduleRun, stand?: ScheduleStand): string {
-  const words = runWords(run);
-  if (words && !run.session) return words;
-  const how = stand === "needs" ? SCHEDULE_WORDS.waiting : stand === "running" ? "Running" : run.how === "done" ? "Done" : run.how ? endWords(run.how) : "Started";
-  return run.took && run.how ? `${how} · ${tookWords(run.took)}` : how;
+/**
+ * Archive on a schedule's row: it leaves at once and its chats go to Archived, with Undo while the toast shows; Rust
+ * deletes the schedule once it's gone.
+ */
+function archiveSchedule(schedule: Schedule, rows: Row[]) {
+  hideSchedule(schedule.id, true);
+  leaveIfOpen(rows.map((row) => row.id));
+  if (waitingOf(window.location.hash) === schedule.id) window.location.hash = "";
+  for (const row of rows) archive(row);
+  let undone = false;
+  const toast = toastManager.add({
+    title: SCHEDULE_WORDS.archived,
+    type: "neutral",
+    timeout: 4000,
+    data: {
+      actions: [
+        {
+          label: SCHEDULE_WORDS.undo,
+          run: () => {
+            undone = true;
+            toastManager.close(toast);
+            hideSchedule(schedule.id, false);
+            for (const row of rows) restore(row);
+          },
+        },
+      ],
+    },
+    onClose: () => void (undone || (deleteSchedule(schedule.id), hideSchedule(schedule.id, false))),
+  });
 }
 
 type Listed = ReturnType<typeof rankSchedules<Row>>[number];
 
-/** Its card: where and when it runs, how the last run went, its newest chats, and what can be done. */
-function ScheduleCard({ schedule, stand, space, place, chats }: Listed & { space: Space | undefined; place: string; chats: { run: ScheduleRun; row: Row }[] }) {
-  const last = schedule.runs[0];
-  return (
-    <>
-      <span className="line-clamp-2 text-sm text-foreground">{schedule.name}</span>
-      <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        {space && <FromSpace space={space} />}
-        <span className="truncate">{space ? `${space.name} · ${place}` : place}</span>
-      </span>
-      <span className="text-xs text-muted-foreground">{nextWords(schedule)}</span>
-      {last ? (
-        <span className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-          <span className={cx(stand === "failed" && "text-destructive")}>
-            {runTime(last.due)} · {wentWords(last, stand)}
-          </span>
-          {last.said && <span className="line-clamp-2 text-faint-foreground">{last.said}</span>}
-        </span>
-      ) : (
-        <span className="text-xs text-faint-foreground">{SCHEDULE_WORDS.noRuns}</span>
-      )}
-      {chats.slice(0, 3).map(({ run, row }) => (
-        <Button key={row.id} variant="soft" size="xs" className="max-w-full self-start" onClick={() => openChat(row.id)}>
-          <Chat />
-          <span className="truncate">
-            {runTime(run.due)} · {row.title || "Untitled"}
-          </span>
-        </Button>
-      ))}
-      <span className="flex flex-wrap gap-1 pt-1">
-        <Button variant="soft" size="xs" onClick={() => runSchedule(schedule.id)}>{SCHEDULE_WORDS.runNow}</Button>
-        <Button variant="soft" size="xs" onClick={() => setScheduleOn(schedule.id, !schedule.on)}>{schedule.on ? "Pause" : "Resume"}</Button>
-        <Button variant="soft" size="xs" onClick={() => openScheduled(schedule.id)}>Open schedule</Button>
-      </span>
-    </>
-  );
-}
+// Hovered, its two actions take the mark's place, as a chat row's.
+const ROOM = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16 group-has-data-popup-open/row:pe-16";
+const SLOT = "flex h-5 shrink-0 items-center";
 
-/** One schedule; a click opens its run that waits or is under way, else the schedule with its runs. */
-function ScheduleRow({ listed, badged }: { listed: Listed; badged: boolean }) {
+/** How long a run has been going, from when it started: "4 min". */
+const goingWords = (since: number, now: number) => tookWords(Math.max(now - since, 60_000));
+
+/**
+ * One schedule, as a chat row: a click opens its run that waits or works, else its newest, else the wait before its
+ * first. With more runs than one it is a folder: a click unfolds them all under it, newest first. Its menu is the
+ * schedule's own, each run keeping a chat's; Archive and Delete take the schedule with every chat it started.
+ */
+function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: boolean; active: string | null; row: RowOf }) {
   const { schedule, stand, run } = listed;
   const now = useNow();
   const rows = useRows() ?? [];
   const projects = useDaemonProjects();
   const { list, folders, ofProject } = useSpaces();
+  const waiting = useWaiting();
+  const [unfolded, setUnfolded] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const project = projects?.find((each) => each.id === flagValue(schedule.start, "--project"));
   const space = project && list.find((each) => each.id === ofProject(project));
   const chats = chatsOf(schedule, rows);
+  // Every chat it started, past the runs Rust keeps and archived ones too: Archive and Delete take them all.
+  const all = rows.filter((each) => each.schedule === schedule.id);
+  const live = all.filter((each) => !each.archived);
+  const keptId = keptUnread.use();
+  const opens = run ?? chats[0]?.row;
+  // Each run: its chat, or a quiet line for one that started none.
+  const seen = new Set<string>();
+  const runs = schedule.runs.flatMap((each): ReactNode[] => {
+    const chat = each.session && chats.find((one) => one.row.id === each.session)?.row;
+    if (chat) return seen.has(chat.id) ? [] : (seen.add(chat.id), [row({ ...chat, title: runTime(each.ran ?? each.due) }, false, 2)]);
+    const words = each.session ? null : runWords(each);
+    return words ? [<QuietLine key={each.due} id={`${schedule.id}:${each.due}`} depth={2} title={words}>{`${runTime(each.due)} · ${words.split(",")[0]}`}</QuietLine>] : [];
+  });
+  const folder = runs.length > (opens ? 1 : 0);
+  const here = !folder && (opens ? active === opens.id : waiting === schedule.id);
   const kept = folders.some((each) => each.live?.kind === "runs" && each.live.schedule === schedule.id);
-  const words: Record<ScheduleStand, string> = { needs: "Needs you", running: "Running", failed: "Failed", next: schedule.next ? soonWords(schedule.next, now) : "", paused: SCHEDULE_WORDS.paused };
+  const going = stand === "running" && run ? (schedule.runs.find((each) => each.session === run.id)?.ran ?? run.sent) : null;
+  const end =
+    going !== null ? (
+      <span className={cx(SLOT, "gap-1.5 text-xs text-faint-foreground tabular-nums")}>
+        {goingWords(going, now)}
+        <StandMark stand="running" />
+      </span>
+    ) : stand === "needs" || stand === "failed" ? (
+      <span className={SLOT}>
+        <StandMark stand={stand} />
+      </span>
+    ) : chats[0]?.row.mark === "unread" && (!here || keptId === chats[0].row.id) ? (
+      <SidebarMark mark="unread" label="Unread" />
+    ) : (
+      <span className={cx(SLOT, "pe-0.5 text-xs text-faint-foreground tabular-nums")}>{schedule.on && schedule.next ? soonWords(schedule.next, now) : SCHEDULE_WORDS.paused}</span>
+    );
+  const newest = chats[0]?.row;
+  const items = (
+    <>
+      <ScheduleItems schedule={schedule} />
+      {!kept && (
+        <DropdownMenuItem onClick={() => void keepRuns(schedule, space?.id ?? list[0]!.id, project?.id ?? null)}>
+          <FolderPlus />
+          Add as live folder
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      {newest && newest.finished > 0 && (
+        <DropdownMenuItem onClick={() => unread(newest, newest.mark !== "unread")}>
+          <span aria-hidden className="flex size-icon-md items-center justify-center">
+            <span className="size-1.5 rounded-capsule bg-link" />
+          </span>
+          {newest.mark === "unread" ? "Mark read" : "Mark unread"}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onClick={() => setRenaming(true)}>
+        <Pencil />
+        Rename
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      {live.length > 0 && (
+        <DropdownMenuItem onClick={() => archiveSchedule(schedule, live)}>
+          <Archive />
+          Archive
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+        <Trash />
+        {SCHEDULE_WORDS.delete}
+      </DropdownMenuItem>
+    </>
+  );
+  const title = schedule.name;
   return (
-    <ContextMenu>
-      <ContextMenuTrigger render={<li data-flip={`s:${schedule.id}`} className="group/row" />}>
-        <HoverCard beside card={<ScheduleCard {...listed} space={space} place={project?.name ?? SCHEDULE_WORDS.noProject} chats={chats} />}>
-          <NavRow {...stepIn(1)} onClick={() => (run ? openChat(run.id) : openScheduled(schedule.id))}>
-            <StandMark stand={stand} />
-            <span className="min-w-0 flex-1 truncate">{schedule.name}</span>
-            {badged && space && <FromSpace space={space} />}
-            <span className={cx("shrink-0 text-xs tabular-nums", stand === "failed" ? "text-destructive" : stand === "needs" ? "text-group-yellow" : "text-faint-foreground")}>{words[stand]}</span>
-          </NavRow>
-        </HoverCard>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ScheduleItems schedule={schedule} latest={chats[0]?.row} />
-        {!kept && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => void keepRuns(schedule, space?.id ?? list[0]!.id, project?.id ?? null)}>
-              <FolderPlus />
-              Add as live folder
-            </DropdownMenuItem>
-          </>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
+    <li data-flip={`s:${schedule.id}`}>
+      <ContextMenu>
+        <ContextMenuTrigger render={<div data-schedule={schedule.id} className="group/row relative" />}>
+            <NavRow aria-current={here ? "page" : undefined} {...stepIn(1)} className={cx("pe-1.5", ROOM)} aria-expanded={folder ? unfolded : undefined} onClick={() => (folder ? setUnfolded(!unfolded) : opens ? openChat(opens.id) : openWaiting(schedule.id))}>
+              {folder ? (
+                <span aria-hidden className="-ms-0.5 flex size-icon-lg shrink-0 items-center justify-center text-faint-foreground">
+                  <ChevronRight className={cx("size-icon-sm transition-transform motion-reduce:transition-none", unfolded && "rotate-90")} />
+                </span>
+              ) : (
+                <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+              )}
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              {badged && space && <FromSpace space={space} />}
+              <span className={cx("me-0.5 flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>{end}</span>
+            </NavRow>
+          <RowActionsSlot thread>
+            {going !== null && run ? (
+              <Tooltip>
+                <TooltipTrigger render={<RowAction thread aria-label={SCHEDULE_WORDS.stop} onClick={() => void stopRun(run.id)} />}>
+                  <Stop />
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{SCHEDULE_WORDS.stop}</TooltipContent>
+              </Tooltip>
+            ) : null}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
+                <DotsHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">{items}</DropdownMenuContent>
+            </DropdownMenu>
+            {going === null && live.length > 0 && (
+              <Tooltip>
+                <TooltipTrigger render={<RowAction thread aria-label="Archive" onClick={() => archiveSchedule(schedule, live)} />}>
+                  <Archive />
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Archive</TooltipContent>
+              </Tooltip>
+            )}
+          </RowActionsSlot>
+        </ContextMenuTrigger>
+        <ContextMenuContent>{items}</ContextMenuContent>
+      </ContextMenu>
+      {folder && (
+        <Drawer open={unfolded} under>
+          <ul className="flex flex-col gap-px">{runs}</ul>
+        </Drawer>
+      )}
+      {renaming && <RenameSchedule schedule={schedule} onClose={() => setRenaming(false)} />}
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={SCHEDULE_WORDS.deleteTitle}
+        description={`“${title}” ${SCHEDULE_WORDS.deletedWithRuns(all.length)}`}
+        confirm={SCHEDULE_WORDS.delete}
+        destructive
+        onConfirm={() => {
+          setDeleting(false);
+          if (waitingOf(window.location.hash) === schedule.id) window.location.hash = "";
+          deleteSchedule(schedule.id);
+          deleteRows(all);
+        }}
+      />
+    </li>
   );
 }
 
+/** Stops a run, as the chat's own Stop; why it couldn't, in a toast. */
+const stopRun = (id: string) => run(["stop", id]).then((reply) => !reply.ok && showToast(String(reply.error ?? "Couldn't stop it."), { tone: "error" }), (error: unknown) => showToast(errorText(error), { tone: "error" }));
+
+/** Rename on a schedule's row names the schedule. */
+function RenameSchedule({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
+  const [name, setName] = useState(schedule.name);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const named = name.trim();
+            if (named && named !== schedule.name) editSchedule(schedule.id, { name: named });
+            onClose();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Rename schedule</DialogTitle>
+          </DialogHeader>
+          <Input aria-label={SCHEDULE_WORDS.name} value={name} autoFocus maxLength={200} onValueChange={setName} />
+          <DialogFooter>
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit">Rename</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type RowOf = (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
+
 const closed = closedIn("scheduled.folded");
 
-export function ScheduledFolder({ space }: { space: string }) {
+export function ScheduledFolder({ space, active, row }: { space: string; active: string | null; row: RowOf }) {
   const projects = useDaemonProjects();
   const rows = useRows();
   const { ofProject } = useSpaces();
@@ -205,7 +359,7 @@ export function ScheduledFolder({ space }: { space: string }) {
         </>
       }
     >
-      {listed.map((each) => <ScheduleRow key={each.schedule.id} listed={each} badged={space === ALL} />)}
+      {listed.map((each) => <ScheduleRow key={each.schedule.id} listed={each} badged={space === ALL} active={active} row={row} />)}
     </AutoFolder>
   );
 }
