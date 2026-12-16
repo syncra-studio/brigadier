@@ -67,7 +67,7 @@ export function RecordButton({ recording, onClick }: { recording: number | null;
       </Button>
       <span className={cx("capture-swap flex items-center gap-3 ps-1.5", !on && "capture-gone")}>
         {shown !== null && <Elapsed since={shown} live={on} className="text-label text-foreground tabular-nums" />}
-        <button type="button" className="flex size-control-sm shrink-0 items-center justify-center rounded-capsule bg-record-stop-fill text-record-stop active:bg-record-stop-fill/78 active:text-[color-mix(in_srgb,var(--color-record-stop)_75%,var(--color-group-red))]" title={W.stopRecording} aria-label={W.stopRecording} tabIndex={on ? undefined : -1} onClick={onClick}>
+        <button type="button" className="flex size-control-sm shrink-0 items-center justify-center rounded-capsule capture-stop" title={W.stopRecording} aria-label={W.stopRecording} tabIndex={on ? undefined : -1} onClick={onClick}>
           <SfSymbol name="stop.fill" scale={2 / 3} fallback={<Stop className="size-2" />} />
         </button>
       </span>

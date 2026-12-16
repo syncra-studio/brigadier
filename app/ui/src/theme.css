@@ -927,6 +927,17 @@
   }
 }
 
+/* A device bar's Stop (device/capture-buttons.tsx), Device Hub's as measured: no hover; held, its tint and square
+   darken at once (tint 0.148 to 0.115, square ff7b7c to ff6d6c). */
+@utility capture-stop {
+  background-color: var(--color-record-stop-fill);
+  color: var(--color-record-stop);
+  &:active {
+    background-color: color-mix(in oklab, var(--color-record-stop-fill) 78%, transparent);
+    color: color-mix(in srgb, var(--color-record-stop) 75%, var(--color-group-red));
+  }
+}
+
 @utility wave-dot {
   @media (prefers-reduced-motion: no-preference) {
     animation: var(--animate-wave-dot);
