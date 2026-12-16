@@ -304,11 +304,8 @@ export const DEVICE_WORDS = {
   screenshot: "Screenshot",
   record: "Record Screen",
   stopRecording: "Stop Recording",
-  // The capture thumbnail (capture.tsx, D131).
+  // The capture banner (capture.tsx).
   open: "Open",
-  saveAs: "Save As…",
-  dismiss: "Dismiss",
-  capture: (name: string) => `${name}: click to open, drag to move it, right-click for more`,
   fileGone: "That file isn't on the Desktop any more.",
   added: "Added to the device",
   gotClipboard: "Copied the device's clipboard",
@@ -357,7 +354,7 @@ export const DEVICE_WORDS = {
   yourDevices: "Your devices",
   running: "Running",
   start: "Start",
-  saved: (video: boolean) => (video ? "Recording saved" : "Screenshot saved"),
+  saved: (video: boolean) => (video ? "Recording Saved" : "Screenshot Saved"),
   notSaved: (video: boolean) => (video ? "Recording not saved" : "Screenshot not saved"),
 };
 

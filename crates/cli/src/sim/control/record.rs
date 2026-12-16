@@ -82,21 +82,11 @@ fn desk() -> PathBuf {
     dir
 }
 
-/// Allocates a free Desktop filename: "<kind> <device> <date time>[ <n>].<ext>".
+/// Allocates a free Desktop filename as Device Hub names its captures: "<kind> <device> <dd-MM-yyyy>
+/// at <HH.mm.ss>[ <n>].<ext>".
 /// `reserve` atomically creates the file under the names lock so parallel screenshots never collide.
 pub(super) fn desktop(kind: &str, name: &str, ext: &str, reserve: bool) -> PathBuf {
-    let stamp = Command::new("date")
-        .arg("+%Y-%m-%d at %H.%M.%S")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-                .to_string()
-        });
+    let stamp = stamp();
     let clean = name.replace(|c: char| !c.is_alphanumeric() && !" .()".contains(c), "-");
     let dir = desk();
     let _one = lock(&NAMES);
@@ -119,6 +109,46 @@ pub(super) fn desktop(kind: &str, name: &str, ext: &str, reserve: bool) -> PathB
         }
     }
     unreachable!()
+}
+
+fn stamp() -> String {
+    Command::new("date")
+        .arg("+%d-%m-%Y at %H.%M.%S")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+                .to_string()
+        })
+}
+
+/// Device Hub names a recording when it stops, so a finished one takes the stop time in place of its start time.
+fn restamp(file: PathBuf) -> PathBuf {
+    let stem = file
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let now = stamp();
+    let Some(device) = stem
+        .rfind(" at ")
+        .and_then(|at| stem.get(..at.checked_sub(11)?))
+        .and_then(|head| head.strip_prefix("Screen Recording "))
+        .filter(|_| !stem.contains(&now))
+    else {
+        return file;
+    };
+    let ext = file.extension().unwrap_or_default().to_string_lossy();
+    let fresh = desktop("Screen Recording", device, &ext, true);
+    if fs::rename(&file, &fresh).is_ok() {
+        return fresh;
+    }
+    let _ = fs::remove_file(&fresh);
+    file
 }
 
 fn wait_child(child: &mut Child, limit: Duration) {
@@ -365,7 +395,7 @@ fn finalize(mut active: Active, serial: Option<&str>, seconds: u64) -> Result<Va
         let _ = fs::remove_file(&active.file);
         return Err("The recording was empty or lost.".into());
     }
-    Ok(json!({"path": active.file, "seconds": seconds}))
+    Ok(json!({"path": restamp(active.file), "seconds": seconds}))
 }
 
 /// Finalizes any active recording before a device shuts down (by UDID or Android adb serial).

@@ -1,22 +1,26 @@
+import { execFile } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
+import { copyFile, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { pathToFileURL } from "node:url";
 
 import { handleFromApp } from "./browser/appPage";
-import { app, clipboard, ClipboardItem, nativeImage, shell } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, type MenuItemConstructorOptions, nativeImage, ShareMenu, shell } from "electron";
 
 /*
- * A device's screenshots and recordings, as its capture thumbnail uses them (app/ui/src/device/capture.tsx, D131).
- * Rust names them "<Screenshot|Screen Recording> <device> <date> at <time>[ <n>].<png|mp4|webm>" on the Desktop;
+ * A device's screenshots and recordings, as its Saved banner uses them (app/ui/src/device/capture.tsx).
+ * Rust names them as Device Hub does, "<Screenshot|Screen Recording> <device> <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<png|mp4|webm>", on the Desktop;
  * the page names one by `/capture/<name>`, and nothing else on the Desktop can be read, dragged or trashed this way.
  */
-const NAME = /^[^./\\\0][^/\\\0]* (\d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mp4|mov|webm)$/;
+const NAME = /^[^./\\\0][^/\\\0]* ((?:\d{4}-\d\d-\d\d|\d\d-\d\d-\d{4}) at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mp4|mov|webm)$/;
 
 const MIME: Record<string, string> = { ".png": "image/png", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm" };
 
 /** Serves a capture file with byte-range support so `<video src="...#t=0.1">` seeks and decodes its first frame. */
 export function captureResponse(file: string, request: Request): Response {
+  void openers(file);
   const size = statSync(file).size;
   const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
   const range = request.headers.get("range");
@@ -70,19 +74,139 @@ export function serveCaptures(): void {
     if (image.isEmpty()) throw new Error("The window screenshot was empty.");
     return image.toDataURL();
   });
-  handleFromApp("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
+  handleFromApp("capture", async (event, what: "drag" | "reveal" | "menu" | "failed", at: string, extra?: boolean | string) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (what === "failed") return alert(window, "Unable to Save Screen Capture", String(extra ?? SAVE_FAILED));
     const file = captureFile(at);
-    if (!file) throw new Error("This file is no longer here");
-    if (what === "reveal") return shell.showItemInFolder(file);
-    if (what === "trash") return shell.trashItem(file);
-    if (what === "open") {
-      const failed = await shell.openPath(file);
-      if (failed) throw new Error(failed);
-      return;
-    }
+    if (!file) return alert(window, what === "reveal" ? "Unable to Show in Finder" : "Unable to Open Screen Capture", "The file is no longer on the Desktop.").then(() => "close" as const);
+    if (what === "reveal") return (shell.showItemInFolder(file), "close" as const);
+    if (what === "menu") return window ? captureMenu(window, file, extra === true) : undefined;
     // Dragged out to Finder, Mail or a chat, with the picture itself, or the system's icon for a video, under the pointer.
     const picture = file.endsWith(".png") ? nativeImage.createFromPath(file) : null;
     const icon = picture && !picture.isEmpty() ? picture.resize({ height: 96 }) : await app.getFileIcon(file);
     event.sender.startDrag({ file, icon });
   });
+}
+
+const SAVE_FAILED = "The screen capture could not be saved.";
+const MAC = process.platform === "darwin";
+const SHOW_IN = `Show in ${MAC ? "Finder" : process.platform === "win32" ? "File Explorer" : "file manager"}`;
+
+/** A Mac alert, as a sheet on the window it's about, with Device Hub's words for what went wrong. */
+async function alert(window: BrowserWindow | null, title: string, detail: string): Promise<void> {
+  const options = { message: title, detail, buttons: ["OK"] };
+  await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+}
+
+/** What the banner does after its menu: Send to Chat is the page's own, and a revealed or trashed capture's banner goes. */
+type Outcome = "send" | "close" | undefined;
+
+/**
+ * The banner's right-click menu, the OS's own, with Device Hub's items, order and symbols; Send to Chat beside Copy,
+ * Save As… and Share… when the banner is in a chat's panel. It settles when the menu closes, or once the picked item
+ * is done, so the banner stays up until then.
+ */
+async function captureMenu(window: BrowserWindow, file: string, send: boolean): Promise<Outcome> {
+  const apps = await openers(file);
+  return new Promise<Outcome>((done) => {
+    let picked = false;
+    const pick = (act: () => Promise<Outcome> | Outcome) => () => {
+      picked = true;
+      done(Promise.resolve().then(act));
+    };
+    const symbol = (name: string) => (MAC ? nativeImage.createMenuSymbol(name) : undefined);
+    const failing = (title: string, detail: string, act: () => Promise<unknown> | unknown, after?: Outcome) => async (): Promise<Outcome> => {
+      try {
+        await act();
+        return after;
+      } catch {
+        await alert(window, title, detail);
+      }
+    };
+    const cannotOpen = (act: () => Promise<unknown>) => failing("Unable to Open Screen Capture", "The screen capture could not be opened.", act);
+    const opened = async (failed: Promise<string>) => {
+      if (await failed) throw new Error("not opened");
+    };
+    const [first, ...rest] = apps;
+    const withApp = (each: Opener) => ({
+      label: each.name,
+      icon: each.icon,
+      click: pick(cannotOpen(() => new Promise<void>((ok, no) => execFile("/usr/bin/open", ["-a", each.path, file], (error) => (error ? no(error) : ok()))))),
+    });
+    const items: MenuItemConstructorOptions[] = [
+      { label: SHOW_IN, icon: symbol("finder"), click: pick(() => (shell.showItemInFolder(file), "close")) },
+      { type: "separator" },
+      { label: "Open", icon: symbol("arrow.up.forward.app"), click: pick(cannotOpen(() => opened(shell.openPath(file)))) },
+      ...(first
+        ? [{ label: "Open With", submenu: [{ ...withApp(first), label: `${first.name} (default)` }, ...(rest.length ? [{ type: "separator" as const }, ...rest.map(withApp)] : [])] }]
+        : []),
+      { type: "separator" },
+      { label: "Copy", icon: symbol("doc.on.doc"), click: pick(failing("Unable to Copy Screen Capture", "The screen capture could not be put on the clipboard.", () => copy(file))) },
+      ...(send ? [{ label: "Send to Chat", icon: symbol("bubble.left"), click: pick(() => "send" as const) }] : []),
+      { label: "Save As…", icon: symbol("square.and.arrow.down"), click: pick(failing("Unable to Save Screen Capture", SAVE_FAILED, () => saveAs(window, file))) },
+      ...(MAC ? [{ label: "Share…", icon: symbol("square.and.arrow.up"), click: pick(() => share(window, file)) }] : []),
+      { type: "separator" },
+      { label: MAC ? "Move to Trash" : "Delete", icon: symbol("trash"), click: pick(failing("Unable to Move to Trash", "The screen capture could not be moved to the Trash.", () => shell.trashItem(file), "close")) },
+    ];
+    Menu.buildFromTemplate(items).popup({ window, callback: () => setTimeout(() => picked || done(undefined), 50) });
+  });
+}
+
+/** A screenshot goes on the clipboard as the picture; a recording, as the file. */
+async function copy(file: string): Promise<void> {
+  const bytes = await readFile(file);
+  if (file.endsWith(".png")) await clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
+  else if (MAC) await clipboard.write([new ClipboardItem({ 'electron application/osclipboard;format="public.file-url"': new Blob([pathToFileURL(file).href]) })]);
+  else throw new Error("no file copy here");
+}
+
+async function saveAs(window: BrowserWindow, file: string): Promise<void> {
+  const picked = await dialog.showSaveDialog(window, { defaultPath: path.basename(file) });
+  if (!picked.canceled && picked.filePath) await copyFile(file, picked.filePath);
+}
+
+/** The Mac's share menu for the file, after the right-click menu has gone. */
+function share(window: BrowserWindow, file: string): Promise<Outcome> {
+  return new Promise((done) => setTimeout(() => new ShareMenu({ filePaths: [file] }).popup({ window, callback: () => done(undefined) }), 0));
+}
+
+type Opener = { name: string; path: string; icon?: Electron.NativeImage };
+/** The apps that open a capture's kind, the default first, as Finder's Open With lists them; kept per extension. */
+const known = new Map<string, Promise<Opener[]>>();
+const LIST_OPENERS = `ObjC.import("AppKit");
+function run(argv) {
+  const ws = $.NSWorkspace.sharedWorkspace, url = $.NSURL.fileURLWithPath(argv[0]);
+  const first = ws.URLForApplicationToOpenURL(url), all = ws.URLsForApplicationsToOpenURL(url), paths = [];
+  if (!first.isNil()) paths.push(first.path.js);
+  for (let i = 0; i < all.count; i++) paths.push(all.objectAtIndex(i).path.js);
+  return JSON.stringify(paths);
+}`;
+
+/** Asked for as soon as a capture's thumbnail loads, so its first right-click doesn't wait. */
+export function openers(file: string): Promise<Opener[]> {
+  const kind = path.extname(file).toLowerCase();
+  if (!MAC) return Promise.resolve([]);
+  let found = known.get(kind);
+  if (!found) {
+    found = new Promise<string[]>((ok) =>
+      execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", LIST_OPENERS, file], { timeout: 5000 }, (error, out) => {
+        try {
+          ok(error ? [] : (JSON.parse(out) as string[]));
+        } catch {
+          ok([]);
+        }
+      }),
+    ).then(async (paths) => {
+      const named = new Map<string, string>();
+      for (const each of paths) {
+        const name = path.basename(each).replace(/\.app$/, "");
+        if (!named.has(name)) named.set(name, each);
+      }
+      const [first, ...rest] = [...named].map(([name, at]) => ({ name, path: at }));
+      const sorted = first ? [first, ...rest.sort((a, b) => a.name.localeCompare(b.name))] : [];
+      return Promise.all(sorted.map(async (each) => ({ ...each, icon: await app.getFileIcon(each.path, { size: "small" }).catch(() => undefined) })));
+    });
+    known.set(kind, found);
+  }
+  return found;
 }

@@ -1474,6 +1474,30 @@
 @utility device-home {
   box-shadow: inset 0 0 0 attr(data-ring px, 1px) var(--color-device-home);
 }
+/* A capture's banner (device/capture.tsx), Device Hub's "Screenshot Saved" as measured: 283pt wide; a grey glass that
+   reads as its own over light and dark screens; a white title; in over 190ms from 88% and blurred, out over 150ms the
+   same way, never sliding. */
+@utility capture-banner {
+  --color-material: oklch(0.6 0 0 / 50%);
+  width: 283px;
+  transition-property: opacity, scale, filter;
+  transition-duration: 190ms;
+  transition-timing-function: var(--ease-enter);
+  @starting-style {
+    opacity: 0;
+    scale: 0.88;
+    filter: blur(10px);
+  }
+  &[data-leaving] {
+    opacity: 0;
+    scale: 0.88;
+    filter: blur(10px);
+    transition-duration: 150ms;
+  }
+}
+@utility capture-banner-title {
+  color: white;
+}
 /* A mockup's live phone area (mockup/tab.tsx), a size container its page scales to. */
 @utility device-pips {
   container-type: size;

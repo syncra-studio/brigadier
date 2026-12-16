@@ -100,7 +100,7 @@ declare global {
       /** A device's screenshot or recording, by `/capture/<name>`: dragged out, shown in the file manager, opened or trashed (D131). */
       copyFeedback(item: { text: string } | { png: string }, url?: string): Promise<void>;
       feedbackScreenshot(): Promise<string>;
-      capture(what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void>;
+      capture(what: "drag" | "reveal" | "menu" | "failed", at: string, extra?: boolean | string): Promise<"send" | "close" | undefined>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
       notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed" | "skipped">;
       /** Plays one of the notice sounds once, macOS only. */
