@@ -213,6 +213,7 @@ pub(crate) fn quit(data: &Path) -> Value {
     crate::tabs::terminal::stop_every(data);
     crate::sim::quit(data);
     stop_daemon(data);
+    crate::sim::end_clipboard_syncs(data);
     json!({"ok": true})
 }
 

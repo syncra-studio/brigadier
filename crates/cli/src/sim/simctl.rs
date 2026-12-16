@@ -255,7 +255,7 @@ fn clipboard_notes(data: &std::path::Path) -> std::path::PathBuf {
     data.join("sim-records/clipboard")
 }
 
-/// The app's quit: every clipboard sync still running ends, the simulators it leaves up too.
+/// Every clipboard sync still running ends (sim::end_clipboard_syncs).
 pub(super) fn end_clipboard_syncs(data: &std::path::Path) {
     let Ok(dir) = std::fs::read_dir(clipboard_notes(data)) else {
         return;
