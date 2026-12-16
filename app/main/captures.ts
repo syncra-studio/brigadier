@@ -141,7 +141,9 @@ async function captureMenu(window: BrowserWindow, file: string, send: boolean): 
         ? [{ label: "Open With", submenu: [{ ...withApp(first), label: `${first.name} (default)` }, ...(rest.length ? [{ type: "separator" as const }, ...rest.map(withApp)] : [])] }]
         : []),
       { type: "separator" },
-      { label: "Copy", icon: symbol("doc.on.doc"), click: pick(failing("Unable to Copy Screen Capture", "The screen capture could not be put on the clipboard.", () => copy(file))) },
+      ...(MAC || file.endsWith(".png")
+        ? [{ label: "Copy", icon: symbol("doc.on.doc"), click: pick(failing("Unable to Copy Screen Capture", "The screen capture could not be put on the clipboard.", () => copy(file))) }]
+        : []),
       ...(send ? [{ label: "Send to Chat", icon: symbol("bubble.left"), click: pick(() => "send" as const) }] : []),
       { label: "Save As…", icon: symbol("square.and.arrow.down"), click: pick(failing("Unable to Save Screen Capture", SAVE_FAILED, () => saveAs(window, file))) },
       ...(MAC ? [{ label: "Share…", icon: symbol("square.and.arrow.up"), click: pick(() => share(window, file)) }] : []),
@@ -152,12 +154,11 @@ async function captureMenu(window: BrowserWindow, file: string, send: boolean): 
   });
 }
 
-/** A screenshot goes on the clipboard as the picture; a recording, as the file. */
+/** A screenshot goes on the clipboard as the picture; a recording, on the Mac only, as the file. */
 async function copy(file: string): Promise<void> {
-  const bytes = await readFile(file);
-  if (file.endsWith(".png")) await clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
-  else if (MAC) await clipboard.write([new ClipboardItem({ 'electron application/osclipboard;format="public.file-url"': new Blob([pathToFileURL(file).href]) })]);
-  else throw new Error("no file copy here");
+  if (file.endsWith(".png")) await clipboard.write([new ClipboardItem({ "image/png": new Blob([await readFile(file)], { type: "image/png" }) })]);
+  else if (existsSync(file)) await clipboard.write([new ClipboardItem({ 'electron application/osclipboard;format="public.file-url"': new Blob([pathToFileURL(file).href]) })]);
+  else throw new Error("gone");
 }
 
 async function saveAs(window: BrowserWindow, file: string): Promise<void> {
