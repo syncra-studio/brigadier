@@ -29,7 +29,7 @@ import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
-import { ChatsGroupRow, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
+import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, ListViewMenu, SpaceDock, SpaceMark, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
@@ -315,6 +315,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         sections={sections}
         keyExtractor={keyExtractor}
         stickySectionHeadersEnabled={false}
+        CellRendererComponent={FoldCell}
         initialNumToRender={16}
         windowSize={7}
         maxToRenderPerBatch={10}
