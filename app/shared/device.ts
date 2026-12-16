@@ -105,7 +105,7 @@ type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
 export type DeviceButton = "home" | "back" | "rotate" | "rotate-left" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
 /** What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`) and the session holding its sticky lease (`lease`). */
-export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
+export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null; /** When an iOS simulator was last booted (ISO), none if never. */ used?: string | null };
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
@@ -170,6 +170,9 @@ export const DEVICE_WORDS = {
   useHere: "Use here",
   openSession: "Open chat",
   manageSimulators: "Manage simulators…",
+  moreDevices: "More devices",
+  iphone: "iPhone",
+  ipad: "iPad",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
   booted: "Booted",

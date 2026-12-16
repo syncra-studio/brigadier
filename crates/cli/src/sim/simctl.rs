@@ -22,6 +22,8 @@ pub(super) struct Device {
     pub booting: bool,
     /// An Android emulator's adb serial while it runs; iOS has none.
     pub serial: Option<String>,
+    /// When an iOS simulator was last booted (simctl's ISO time), none if it never was.
+    pub used: Option<String>,
 }
 
 impl Device {
@@ -87,6 +89,8 @@ pub(super) fn devices() -> Result<Vec<Device>, String> {
                 booted: d["state"] == "Booted",
                 booting: d["state"] == "Booting",
                 serial: None,
+                // Xcode 27.2 names it lastUsedAt; older ones lastBootedAt.
+                used: (d["lastUsedAt"].as_str().or(d["lastBootedAt"].as_str())).map(String::from),
             });
         }
     }

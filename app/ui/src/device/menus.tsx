@@ -118,7 +118,7 @@ const item = (title: string, onClick?: () => void, keys?: string) => (
 
 const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
 
-type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null };
+type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null; used?: string | null };
 
 /** A running device's row in the pickers: the phone, its name over its runtime and state, a mark at the end. */
 export function DeviceRow({ name, detail, icon = <Phone />, end, warn, onClick }: { name: string; detail: string; icon?: ReactNode; end?: ReactNode; warn?: boolean; onClick: () => void }) {
@@ -135,13 +135,22 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
   return <DeviceRow name={device.name} detail={`${device.os} · ${W.bootingNow}`} icon={<Spinner className="motion-safe:animate-spin" />} onClick={onClick} />;
 }
 
-/** The device picker, which is also the switcher: every device in one flat list, one click opens it (booting it first). */
+/**
+ * The device picker, which is also the switcher, one click opens a device (booting it first). Short, as Xcode's run
+ * destinations: running ones, then the 5 iOS ones booted last and every Android one, the rest under More devices;
+ * flat when there are 6 or fewer.
+ */
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
   const { rows } = useDaemon();
   const { session } = useViews();
   const running = (each: Shown) => Boolean(each.booted || each.booting);
   // Running first, then the rest by name, newest runtime first.
   const sorted = [...devices].sort((a, b) => Number(running(b)) - Number(running(a)) || newestFirst(a.os, b.os) || a.name.localeCompare(b.name));
+  const recent = sorted.filter((each) => !running(each) && each.platform === "ios" && each.used).sort((a, b) => b.used!.localeCompare(a.used!)).slice(0, 5);
+  const top = devices.length <= 6 ? sorted : [...sorted.filter(running), ...recent, ...sorted.filter((each) => !running(each) && each.platform === "android")];
+  const more = sorted.filter((each) => !top.includes(each)).sort((a, b) => a.name.localeCompare(b.name));
+  const ipads = more.filter((each) => each.name.startsWith("iPad"));
+  const iphones = more.filter((each) => !ipads.includes(each));
   const sessionTitle = (id: string) => rows?.find((each) => each.id === id)?.title || W.agent;
   const row = (each: Shown) => {
     if (each.booting) return <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />;
@@ -150,7 +159,7 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
       <DeviceRow
         key={each.id}
         name={each.name}
-        detail={otherLease ? W.inUseBy(otherLease) : `${each.os} · ${each.booted ? W.running : W.off}`}
+        detail={otherLease ? W.inUseBy(otherLease) : each.booted ? `${each.os} · ${W.running}` : each.os}
         warn={Boolean(otherLease)}
         end={each.id === device.id && <Check className="size-icon-md" />}
         onClick={() => on.device?.(each.id)}
@@ -164,7 +173,18 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("max-h-available min-w-64 overflow-y-auto", SURFACE)}>
-        {sorted.map(row)}
+        {top.map(row)}
+        {more.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>{W.moreDevices}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className={cx("max-h-available min-w-64 overflow-y-auto", SURFACE)}>
+              {iphones.length > 0 && <DropdownMenuLabel>{W.iphone}</DropdownMenuLabel>}
+              {iphones.map(row)}
+              {ipads.length > 0 && <DropdownMenuLabel>{W.ipad}</DropdownMenuLabel>}
+              {ipads.map(row)}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuSeparator />
         {place === "panel" && on.close && item(W.close, on.close)}
         {device.booted && <DropdownMenuItem variant="destructive" onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}

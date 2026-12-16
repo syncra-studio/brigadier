@@ -124,6 +124,7 @@ pub fn devices(data: &Path) -> Value {
             "holder": holder::holder(&d.udid),
             "lease": holder::active_lease(data, &d.udid),
             "recording": super::control::recording(&d.udid),
+            "used": d.used,
         })).collect::<Vec<_>>()}),
         Err(e) => json!({"ok": false, "error": e}),
     }

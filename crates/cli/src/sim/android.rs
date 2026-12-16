@@ -212,6 +212,7 @@ pub(super) fn devices_checked() -> (Vec<Device>, bool) {
                 booted,
                 booting: !booted && (serial.is_some() || lock_pid(&at).is_some()),
                 serial,
+                used: None,
             })
         })
         .collect();
