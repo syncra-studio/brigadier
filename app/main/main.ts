@@ -27,7 +27,9 @@ import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextT
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
-const APP_NAME = "Brigadier";
+// `pnpm dev-app`'s source run, on its own folder (scripts/electron); not passed on to the daemon, nor to agents' shells and the `pnpm start` they run.
+const APP_NAME = !app.isPackaged && process.env.BRIGADIER_DEV === "1" ? "Brigadier Dev" : "Brigadier";
+delete process.env.BRIGADIER_DEV;
 const APP_ID = "sh.brigadier.app";
 const ORIGIN = `app://${APP_ID}`;
 

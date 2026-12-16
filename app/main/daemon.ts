@@ -15,8 +15,11 @@ const [daemonPath, daemonArgs] = [path.join(bin, `brigadierd${exe}`), app.isPack
 
 // A real Quit stops everything Brigadier started, the daemon last (D90); a restart to update keeps it [D60].
 let quitting = false;
+// `pnpm dev-app` from another worktree replaces a source run as an update's restart does (scripts/electron).
+let replaced = false;
+if (!app.isPackaged) process.on("SIGUSR2", () => ((replaced = true), app.quit()));
 app.on("will-quit", () => {
-  if (updating()) return;
+  if (updating() || replaced) return;
   quitting = true;
   const quit = spawn(cliPath, ["quit"], { detached: true, stdio: "ignore", windowsHide: true });
   quit.once("error", (error) => console.error("Could not end the sessions' background commands:", error));

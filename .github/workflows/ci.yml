@@ -12,29 +12,85 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  # What a pull request touched, so each job below runs only when its files changed. A push to main
+  # runs everything, and so does a change to this file. Job-level ifs, never a workflow paths filter:
+  # a skipped job still reports, so the required check and mobile never sit pending.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      mobile: ${{ steps.filter.outputs.mobile }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then
+            files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          else
+            files=".github/workflows/ci.yml"
+          fi
+          # Clippy also reads the a2ui catalog; the phone imports app/shared and some of app/ui/src.
+          changed() { grep -qE "^(\.github/workflows/ci\.yml\$|$2)" <<<"$files" && echo "$1=true" || echo "$1=false"; }
+          {
+            changed rust 'crates/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|\.?(clippy|rustfmt)\.toml$|app/shared/a2ui/'
+            changed desktop 'app/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.node-version$'
+            changed mobile 'mobile/|app/shared/|app/ui/|\.node-version$'
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # Builds the native device screens against the macOS SDK, the one job that needs a Mac. The port
+  # jobs check Linux and Windows separately. Leave the optional voice feature to the release build.
+  # The cache saves only on main; a pull request restores it.
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: macos-15
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --target aarch64-apple-darwin --workspace --exclude brigadier-remote --no-default-features -- -D warnings
+
+  # Everything that runs off a Mac. scripts/limits reads every commit message, so it needs history.
+  js:
+    needs: changes
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo fmt --all --check
-      # Build the native device screens against the macOS SDK. The port jobs check Linux and
-      # Windows separately. Leave the optional voice feature to the release build.
-      - run: cargo clippy --locked --target aarch64-apple-darwin --workspace --exclude brigadier-remote --no-default-features -- -D warnings
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - if: needs.changes.outputs.rust == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo fmt --all --check
+      - if: needs.changes.outputs.desktop == 'true'
+        uses: pnpm/action-setup@v6
+      - if: needs.changes.outputs.desktop == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm build
+      - if: needs.changes.outputs.desktop == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: needs.changes.outputs.desktop == 'true'
+        run: pnpm typecheck
+      - if: needs.changes.outputs.desktop == 'true'
+        run: pnpm build
       - run: scripts/limits
 
-  # The iPhone app's typecheck, beside the check: it reads app/shared from the tree [D58].
+  # The iPhone app's typecheck: it reads app/shared and app/ui/src from the tree [D58]. Required by
+  # name; when skipped it reports success.
   mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -48,6 +104,23 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+
+  # The one required gate: green only when each job passed or its filter skipped it, red on any
+  # failure or cancel. changes and js always run, so either skipped means something broke.
+  check:
+    needs: [changes, rust, js, mobile]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          JS: ${{ needs.js.result }}
+          RUST: ${{ needs.rust.result }}
+          MOBILE: ${{ needs.mobile.result }}
+        run: |
+          echo "changes=$CHANGES js=$JS rust=$RUST mobile=$MOBILE"
+          [ "$CHANGES" = success ] && [ "$JS" = success ] &&
+            [[ "$RUST" =~ ^(success|skipped)$ ]] && [[ "$MOBILE" =~ ^(success|skipped)$ ]]
 
   # The port's compile map [D135 D171]: informational and expected red until each system's phase
   # clears it. The failing steps continue, so every step's own outcome still shows.
