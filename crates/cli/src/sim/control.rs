@@ -48,6 +48,17 @@ pub fn control(data: &Path, req: &Value) -> Value {
     if !d.booted {
         if what == "shutdown" {
             stop_for_shutdown(&d.udid);
+            // One still starting is up enough to stop.
+            let done = match d.booting {
+                true if d.android() => emulator::end_starting(&d.udid),
+                true => simctl::shutdown(&d.udid),
+                false => return json!({"ok": true}),
+            };
+            if let Err(e) = done {
+                return json!({"ok": false, "error": e});
+            }
+            super::records::unbooted(data, &d.udid);
+            super::holder::clear_device(&d.udid);
             return json!({"ok": true});
         }
         // If a device went off while recording, still finalize and clean up its recording slot.
@@ -380,7 +391,8 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     }
     let _booting = Booting::start(device);
     // Started here: Brigadier's to shut down. One already up is the owner's and stays up.
-    if !d.booted && !d.booting {
+    let mine = !d.booted && !d.booting;
+    if mine {
         super::records::booted(data, &d.udid);
     }
     if !session.is_empty() {
@@ -390,7 +402,7 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(&d.udid).inspect(|_| {
+        false => simctl::up(data, &d.udid, mine).inspect(|_| {
             simctl::sync_clipboard(&d.udid);
             let (data, d) = (data.to_path_buf(), d.clone());
             std::thread::spawn(move || {
