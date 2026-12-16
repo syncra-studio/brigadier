@@ -6,7 +6,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
-import { useDaemon } from "../daemon";
+import { useRow, useRows } from "../daemon";
 import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
 import { Phone } from "../icons";
@@ -50,7 +50,7 @@ import { PinMenuItem } from "../sidebar/pin-menu";
 export function useDeviceTitle(device: string | undefined) {
   const name = useDeviceName(device);
   const holds = useHolder(device);
-  const row = useDaemon().rows?.find((each) => each.id === holds);
+  const row = useRow(holds ?? undefined);
   return { name, row, title: name && row?.title ? `${name} · ${row.title}` : name };
 }
 
@@ -427,7 +427,7 @@ function FloatingDevice({ owner, active, device, corner, width, most, onRatio, a
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
   const every = useEveryWindow();
-  const liveSessions = useDaemon().rows?.filter((each) => !each.archived).map((each) => each.id).join("\n");
+  const liveSessions = useRows()?.filter((each) => !each.archived).map((each) => each.id).join("\n");
   useEffect(() => {
     if (!every || liveSessions === undefined) return;
     const live = new Set(liveSessions.split("\n").filter(Boolean));

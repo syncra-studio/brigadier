@@ -1,9 +1,40 @@
 //! The account's rate limits as the app-server reports them: merged as they come, passed on to
 //! the usage store, and read for a limited turn's reset and credits.
 
-use super::{State, say};
+use super::{State, say, steer};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::time::Duration;
+
+/// How long Codex may take to answer `method`: those that start its MCP servers take longest.
+pub(super) fn patience(method: &str) -> Duration {
+    Duration::from_secs(match method {
+        "thread/start" | "thread/resume" | "config/mcpServer/reload" => 120,
+        _ => 30,
+    })
+}
+
+/// Says the turn's end held for its limits, if one is. Its turn stays the open one till then.
+pub(super) fn flush(st: &mut State) {
+    if let Some(mut end) = st.held.take() {
+        end["params"]["brigadier"] =
+            json!({"resets": resets(&st.limits), "credits": out_of_credits(&st.limits)});
+        st.turn.clear();
+        say(end);
+        steer::ended(st);
+    }
+}
+
+/// Before the adapter's line `c`: a held end is said first, so it never ends the turn `c` starts.
+/// Under a Stop or a new turn its missed steers start none of their own. Whether one was held.
+pub(super) fn end_first(st: &mut State, c: &Value) -> bool {
+    let held = st.held.is_some();
+    if held {
+        st.stopped |= c["interrupt"] == true || c["turn"].is_object();
+        flush(st);
+    }
+    held
+}
 
 /// Its limits as now known, passed on so the usage store keeps them [D2039].
 pub(super) fn tell_limits(st: &State) {

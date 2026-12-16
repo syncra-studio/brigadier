@@ -1,3 +1,4 @@
+use super::lock;
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,16 +14,13 @@ use std::time::{Duration, Instant};
 /// the limit's fixed cid keep it to one, whoever else acts on the same limit.
 pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<String, Value>) {
     seen.retain(|id, _| rows.contains_key(id));
-    SETTLED
-        .lock()
-        .unwrap()
-        .retain(|id, _| rows.contains_key(id));
+    lock(&SETTLED).retain(|id, _| rows.contains_key(id));
     let mut settings = None; // read once a pass, and only with a session at its limit
     for (id, row) in rows {
         let Some(why) = switchable(row) else {
             // Its attempt is over too: a retry still asleep finds no row to switch on waking.
             seen.remove(id);
-            SETTLED.lock().unwrap().remove(id);
+            lock(&SETTLED).remove(id);
             continue;
         };
         let settings = settings.get_or_insert_with(|| brigadier::switch_settings(data));
@@ -38,20 +36,17 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
         // This attempt is the row's now, whatever an earlier one still running ends with; its row
         // goes out again with the hold, also when nothing in it changed (a settings change).
         let n = ATTEMPTS.fetch_add(1, Ordering::Relaxed);
-        SETTLED
-            .lock()
-            .unwrap()
-            .insert(id.clone(), (n, at.clone(), None));
-        AGAIN.lock().unwrap().push(id.clone());
+        lock(&SETTLED).insert(id.clone(), (n, at.clone(), None));
+        lock(&AGAIN).push(id.clone());
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
             let settle = |ok| {
-                let mut settled = SETTLED.lock().unwrap();
+                let mut settled = lock(&SETTLED);
                 let Some(e) = settled.get_mut(&id).filter(|e| e.0 == n) else {
                     return false;
                 };
                 e.2 = ok;
-                AGAIN.lock().unwrap().push(id.clone());
+                lock(&AGAIN).push(id.clone());
                 true
             };
             let (mut tries, mut waits) = (0, 0);
@@ -113,11 +108,7 @@ fn switchable(row: &Value) -> Option<&str> {
 
 /// Whether the daemon's own move of session `id` is under way: what's queued for it waits on that.
 pub fn going(id: &str) -> bool {
-    SETTLED
-        .lock()
-        .unwrap()
-        .get(id)
-        .is_some_and(|e| e.2.is_none())
+    lock(&SETTLED).get(id).is_some_and(|e| e.2.is_none())
 }
 
 /// Whether the daemon moves this limit on itself.
@@ -150,7 +141,7 @@ static SETTLED: Mutex<BTreeMap<String, Attempt>> = Mutex::new(BTreeMap::new());
 
 /// Evicts a deleted session from the switch retry tracker.
 pub(super) fn evict(id: &str) {
-    SETTLED.lock().unwrap().remove(id);
+    lock(&SETTLED).remove(id);
 }
 type Attempt = (u64, Value, Option<bool>);
 static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
@@ -164,7 +155,7 @@ static AGAIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The sessions whose automatic switch started or failed since the last call, to publish again:
 /// neither a settings change nor a refusal that writes nothing to the log changes their rows.
 pub fn again() -> Vec<String> {
-    std::mem::take(&mut *AGAIN.lock().unwrap())
+    std::mem::take(&mut *lock(&AGAIN))
 }
 
 /// While the daemon's own switch of a limit is due or under way, its row says so and stays
@@ -181,7 +172,7 @@ pub fn hold(data: &Path, rows: &mut [Value]) {
         }
         let settings = settings.get_or_insert_with(|| brigadier::switch_settings(data));
         let id = row["id"].as_str().unwrap_or("");
-        let settled = SETTLED.lock().unwrap().get(id).cloned();
+        let settled = lock(&SETTLED).get(id).cloned();
         if settled.is_some_and(|(_, at, ok)| ok == Some(false) && at == key(row, settings)) {
             continue;
         }
@@ -218,15 +209,12 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
     let due = |r: &Value| {
         !r["rebirth"].is_null() && !archived(r) && !(r["rebirth"] == "renew" && waits(r))
     };
-    FAILS
-        .lock()
-        .unwrap()
-        .retain(|id, _| rows.get(id).is_some_and(due));
+    lock(&FAILS).retain(|id, _| rows.get(id).is_some_and(due));
     for (id, row) in rows.iter().filter(|(_, r)| due(r)) {
         // A stricter level stops the running step at once, so it never waits [D17].
         let stricter = row["rebirth"] == "switch";
-        let waiting = (FAILS.lock().unwrap().get(id)).is_some_and(|(_, at)| Instant::now() < *at);
-        if waiting && !stricter || !REBIRTHS.lock().unwrap().insert(id.clone()) {
+        let waiting = (lock(&FAILS).get(id)).is_some_and(|(_, at)| Instant::now() < *at);
+        if waiting && !stricter || !lock(&REBIRTHS).insert(id.clone()) {
             continue;
         }
         let (data, id) = (data.to_path_buf(), id.clone());
@@ -241,7 +229,7 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
             if let Some(why) = &why {
                 eprintln!("brigadierd: rebirth {id}: {why}");
             }
-            let mut fails = FAILS.lock().unwrap();
+            let mut fails = lock(&FAILS);
             if why.is_some() && !stricter {
                 let n = fails.get(&id).map_or(0, |(n, _)| n + 1);
                 let wait = Duration::from_secs((15 << n.min(8)).min(3600));
@@ -250,7 +238,7 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
                 fails.remove(&id);
             }
             drop(fails);
-            REBIRTHS.lock().unwrap().remove(&id);
+            lock(&REBIRTHS).remove(&id);
         });
     }
 }
@@ -268,24 +256,16 @@ static RECONNECTS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 /// try still due, under its own command id: a repeat finds it logged, a message sent meanwhile
 /// made it not due.
 pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
-    RECONNECTS
-        .lock()
-        .unwrap()
-        .retain(|id, due| rows.get(id).is_some_and(|r| r["reconnect"] == *due));
+    lock(&RECONNECTS).retain(|id, due| rows.get(id).is_some_and(|r| r["reconnect"] == *due));
     for (id, row) in rows.iter().filter(|(_, r)| r["reconnect"].is_object()) {
         let due = row["reconnect"].clone();
-        if RECONNECTS
-            .lock()
-            .unwrap()
-            .insert(id.clone(), due.clone())
-            .is_some()
-        {
+        if lock(&RECONNECTS).insert(id.clone(), due.clone()).is_some() {
             continue;
         }
         let data = data.to_path_buf();
         let id = id.clone();
         thread::spawn(move || {
-            let current = || RECONNECTS.lock().unwrap().get(&id) == Some(&due);
+            let current = || lock(&RECONNECTS).get(&id) == Some(&due);
             let attempt = due["attempt"].as_u64().unwrap_or(1).clamp(1, 4);
             thread::sleep(Duration::from_secs(15 << (attempt - 1)));
             let (mut wait, mut named, mut waited) = (5, 0, 0);
@@ -308,7 +288,7 @@ pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
                 Ok(r) => eprintln!("brigadierd: reconnect {id}: {}", r["error"]),
                 Err(e) => eprintln!("brigadierd: reconnect {id}: {e}"),
             }
-            let mut waits = RECONNECTS.lock().unwrap();
+            let mut waits = lock(&RECONNECTS);
             if waits.get(&id) == Some(&due) {
                 waits.remove(&id);
             }

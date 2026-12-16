@@ -3,10 +3,10 @@
 use super::caller;
 use super::git;
 use super::lists::snapshot;
-use super::ops_run::run_op;
+use super::ops_run::{run_command, run_op};
 use super::store::Store;
 use super::watch::{self, Shown};
-use super::{PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, term};
+use super::{PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, lock, term};
 use brigadier::index;
 use brigadier_core::check_id;
 use brigadier_frames::wire;
@@ -161,7 +161,7 @@ pub(super) fn serve(
         }
         match req["op"].as_str().unwrap_or("") {
             "subscribe" => {
-                let mut s = state.lock().unwrap();
+                let mut s = lock(state);
                 // The app's sidebar takes the rows as they're folded; the rest wait for every one.
                 let partial = req["partial"] == true;
                 let ready = s.ready && (partial || !s.indexing);
@@ -180,16 +180,14 @@ pub(super) fn serve(
             }
             "thread_unwatch" => {
                 watching.fetch_add(1, Ordering::SeqCst);
-                *shown.lock().unwrap() = None;
+                *lock(&shown) = None;
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // A peek is the same snapshot with nothing followed after it, so the open thread stays watched.
             op @ ("thread" | "peek") => {
                 let follow = op == "thread";
                 let id = req["session"].as_str().unwrap_or("").to_string();
-                let title = state
-                    .lock()
-                    .unwrap()
+                let title = lock(state)
                     .rows
                     .get(&id)
                     .map_or(Value::Null, |r| r["title"].clone());
@@ -221,49 +219,53 @@ pub(super) fn serve(
             // client ask for a fresh thread.
             op @ ("thread_older" | "thread_around" | "thread_find") => {
                 let id = req["session"].as_str().unwrap_or("");
-                let thread = shown
-                    .lock()
-                    .unwrap()
+                let thread = lock(&shown)
                     .as_ref()
                     .filter(|(s, _)| s == id)
                     .map(|(_, t)| t.clone());
-                let mut locked = thread.as_ref().map(|t| t.lock().unwrap());
-                let n = |key: &str| req[key].as_u64();
-                let mut reply = match &mut locked {
-                    Some(saved) => {
-                        let thread = &mut saved.thread;
-                        let found = match op {
-                            "thread_older" => thread.older(n("before").unwrap_or(0), n("after")),
-                            "thread_around" => thread.around(n("n").unwrap_or(0)),
-                            _ => {
-                                let res = thread.find(
-                                    n("before").unwrap_or(0),
-                                    req["query"].as_str().unwrap_or(""),
-                                    n("limit").unwrap_or(250) as usize,
-                                );
-                                // Release historical rows loaded by read_all so daemon RAM stays bounded.
-                                let keep_from = thread.items.len().saturating_sub(2000);
-                                thread.items.unload_before(keep_from);
-                                res
+                // Off the connection's reads: a find reads the whole thread. Answered under the lock.
+                let op = op.to_string();
+                run_op(re, &out, move |re, out| {
+                    let mut locked = thread.as_ref().map(|t| lock(t));
+                    let n = |key: &str| req[key].as_u64();
+                    let mut reply = match &mut locked {
+                        Some(saved) => {
+                            let thread = &mut saved.thread;
+                            let found = match op.as_str() {
+                                "thread_older" => {
+                                    thread.older(n("before").unwrap_or(0), n("after"))
+                                }
+                                "thread_around" => thread.around(n("n").unwrap_or(0)),
+                                _ => {
+                                    let res = thread.find(
+                                        n("before").unwrap_or(0),
+                                        req["query"].as_str().unwrap_or(""),
+                                        n("limit").unwrap_or(250) as usize,
+                                    );
+                                    // Release historical rows loaded by read_all so daemon RAM stays bounded.
+                                    let keep_from = thread.items.len().saturating_sub(2000);
+                                    thread.items.unload_before(keep_from);
+                                    res
+                                }
+                            };
+                            match thread.items.broken() {
+                                true => json!({"ok": false, "error": "read"}),
+                                false => found,
                             }
-                        };
-                        match thread.items.broken() {
-                            true => json!({"ok": false, "error": "read"}),
-                            false => found,
                         }
+                        None => json!({"ok": false, "error": "not_watching"}),
+                    };
+                    reply["re"] = re;
+                    if reply["ok"].is_null() {
+                        reply["ok"] = true.into();
                     }
-                    None => json!({"ok": false, "error": "not_watching"}),
-                };
-                reply["re"] = re;
-                if reply["ok"].is_null() {
-                    reply["ok"] = true.into();
-                }
-                let _ = out.send(reply.to_string());
+                    let _ = out.send(reply.to_string());
+                });
             }
             // `{"op": "terminal", "session", "stop": true}` ends the stream without a new one.
             "terminal" => {
                 let id = req["session"].as_str().unwrap_or("").to_string();
-                let entry = terms.lock().unwrap().entry(id.clone()).or_default().clone();
+                let entry = lock(&terms).entry(id.clone()).or_default().clone();
                 let mine = entry.0.fetch_add(1, Ordering::SeqCst) + 1;
                 if req["stop"] != true {
                     let (out, data) = (out.clone(), PathBuf::from(data));
@@ -335,8 +337,10 @@ pub(super) fn serve(
             }
             "git" => {
                 let mine = gitting.fetch_add(1, Ordering::SeqCst) + 1;
-                let (out, data, gitting) = (out.clone(), PathBuf::from(data), gitting.clone());
-                run_op(move || git::subscribe(&data, conn, &req, &out, mine, &gitting));
+                let (data, gitting) = (PathBuf::from(data), gitting.clone());
+                run_op(re, &out, move |_, out| {
+                    git::subscribe(&data, conn, &req, out, mine, &gitting)
+                });
             }
             "git_unwatch" => {
                 gitting.fetch_add(1, Ordering::SeqCst);
@@ -359,11 +363,7 @@ pub(super) fn serve(
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             "term_ack" => {
-                if let Some(entry) = terms
-                    .lock()
-                    .unwrap()
-                    .get(req["term"].as_str().unwrap_or(""))
-                {
+                if let Some(entry) = lock(&terms).get(req["term"].as_str().unwrap_or("")) {
                     entry
                         .1
                         .fetch_add(req["bytes"].as_u64().unwrap_or(0), Ordering::SeqCst);
@@ -386,7 +386,7 @@ pub(super) fn serve(
             // Settings › Archived's list, from the rows this daemon holds [D2014].
             "archived" => {
                 let (rows, projects) = {
-                    let s = state.lock().unwrap();
+                    let s = lock(state);
                     (s.rows.clone(), s.projects.clone())
                 };
                 let mut reply = brigadier::archived::list(data, &rows, &projects, &req);
@@ -395,10 +395,10 @@ pub(super) fn serve(
             }
             // The composer's `@` menu, from the rows this daemon holds [D2010].
             "mention" => {
-                let rows = state.lock().unwrap().rows.clone();
-                let (out, data, req) = (out.clone(), PathBuf::from(data), req.clone());
+                let rows = lock(state).rows.clone();
+                let data = PathBuf::from(data);
                 // A big checkout's listing takes a moment: never hold up this connection's reads.
-                run_op(move || {
+                run_op(re, &out, move |re, out| {
                     let mut reply = brigadier::mention::run(&data, &rows, &req);
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
@@ -406,13 +406,13 @@ pub(super) fn serve(
             }
             // Which of an answer's path-like words are the checkout's files and folders [D251].
             "paths" => {
-                let (out, data, req) = (out.clone(), PathBuf::from(data), req.clone());
+                let data = PathBuf::from(data);
                 // A phone's, by its own rules [D115]; the desktop's as it always was.
                 let phone = match &caller {
                     caller::Caller::Remote(device) => Some(device.id()),
                     _ => None,
                 };
-                run_op(move || {
+                run_op(re, &out, move |re, out| {
                     let mut reply = match phone {
                         Some(device) => super::remote::paths(&data, &device, &req),
                         None => brigadier::mention::paths(&data, &req),
@@ -423,9 +423,9 @@ pub(super) fn serve(
             }
             "search" => {
                 let q = req["q"].as_str().unwrap_or("").to_string();
-                let (out, data) = (out.clone(), PathBuf::from(data));
+                let data = PathBuf::from(data);
                 // Off the connection read loop so rapid Cmd+K typing never stalls other ops.
-                run_op(move || {
+                run_op(re, &out, move |re, out| {
                     let reply = match index::search(&data, &q) {
                         Ok(hits) => json!({"re": re, "ok": true, "hits": hits}),
                         Err(e) => json!({"re": re, "ok": false, "error": e.to_string()}),
@@ -440,10 +440,10 @@ pub(super) fn serve(
                     .flatten()
                     .filter_map(|a| a.as_str().map(String::from))
                     .collect();
-                let (out, data, state) = (out.clone(), PathBuf::from(data), state.clone());
-                let store = store.clone();
+                let (data, state, store) = (PathBuf::from(data), state.clone(), store.clone());
+                let cmd = args.first().cloned().unwrap_or_default();
                 // A start waits for its host to answer: never hold up this connection's reads.
-                run_op(move || {
+                run_command(&cmd, re, &out, move |re, out| {
                     let mut reply = super::ops_run::execute(&data, &args, &state, &store, &ROUTED);
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
@@ -458,7 +458,7 @@ pub(super) fn serve(
     }
     here.store(false, Ordering::SeqCst);
     watching.fetch_add(1, Ordering::SeqCst);
-    for entry in terms.lock().unwrap().values() {
+    for entry in lock(&terms).values() {
         entry.0.fetch_add(1, Ordering::SeqCst);
     }
     gitting.fetch_add(1, Ordering::SeqCst);
@@ -466,6 +466,6 @@ pub(super) fn serve(
     brigadier::browser::leave(conn);
     brigadier::computer::leave(data, conn);
     brigadier::sim::live::leave(conn);
-    state.lock().unwrap().subs.remove(&conn);
+    lock(state).subs.remove(&conn);
     Ok(())
 }

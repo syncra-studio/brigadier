@@ -2,7 +2,7 @@
 
 use super::bitbucket_auth::{BbAuth, api_json, credential, no_bb};
 use super::prs::{Key, kept, mark, sort};
-use super::row::tally;
+use super::row::{Facts, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
@@ -116,17 +116,15 @@ pub(super) fn row_from_bb(bb: &Value, checks: Option<&[Value]>) -> Value {
     let count = |b: &str| checks.map(|cs| cs.iter().filter(|c| c["bucket"] == b).count());
     let (failed, running, passed) = (count("fail"), count("pending"), count("pass"));
     let review = bb_review_decision(bb);
-    let health = if failed.is_some_and(|n| n > 0) {
-        "failed"
-    } else if review == Some("changes_requested") {
-        "changes"
-    } else if running.is_some_and(|n| n > 0) {
-        "running"
-    } else if checks.is_none() {
-        "unknown"
-    } else {
-        "ready"
-    };
+    // Bitbucket's own reply says nothing of conflicts or of a branch being behind.
+    let health = health(&Facts {
+        failed,
+        running,
+        cancelled: None,
+        conflicts: false,
+        changes: review == Some("changes_requested"),
+        behind: false,
+    });
     let head = bb["source"]["commit"]["hash"].as_str().unwrap_or("");
     let branch = bb["source"]["branch"]["name"].as_str().unwrap_or("");
     let base = bb["destination"]["branch"]["name"].as_str().unwrap_or("");
@@ -168,6 +166,11 @@ pub(super) fn row_from_bb(bb: &Value, checks: Option<&[Value]>) -> Value {
             _ => None,
         },
         "mergeable": (state == "open").then_some(true),
+        "mergeState": null,
+        "mergedAtMs": merged_at.as_ref().and_then(Value::as_str).and_then(iso_ms),
+        "unresolved": null,
+        "failedCheckItems": checks.map(failed_items),
+        "reviewRequested": state == "open" && review == Some("review_required"),
     })
 }
 

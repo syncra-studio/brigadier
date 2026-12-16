@@ -14,7 +14,7 @@
 use super::allow::{Ctx, REFUSED, plain};
 use super::fresh;
 use super::link::{self, Stream};
-use super::{STATE, State, powers};
+use super::{STATE, State, lock, powers};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
@@ -62,7 +62,7 @@ struct Flow {
 impl Drop for Conn {
     fn drop(&mut self) {
         let _ = self.tcp.shutdown(Shutdown::Both);
-        self.flow.0.lock().unwrap().gone = true;
+        lock(&self.flow.0).gone = true;
         self.flow.1.notify_all();
     }
 }
@@ -166,7 +166,7 @@ pub(super) fn open_behind(at: Behind, args: Vec<String>, argv: Vec<String>) {
                 json!({"ok": false, "error": "Couldn't open it on the computer", "re": at.re})
             }
         };
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         // A stream id comes again after a restart: never answer another sign-in's request.
         if super::terminal::signed_in(&s, s.streams.get(&at.id)) == Some(at.signed) {
             let _ = link::reply(&mut s, at.id, &answer);
@@ -280,7 +280,7 @@ pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
         }
         ("tcp_ack", Some(cid)) => {
             if let Some(c) = grant.conns.get(&cid) {
-                let mut flow = c.flow.0.lock().unwrap();
+                let mut flow = lock(&c.flow.0);
                 flow.unacked = flow.unacked.saturating_sub(req["n"].as_u64().unwrap_or(0));
                 c.flow.1.notify_all();
             }
@@ -308,16 +308,16 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
     let mut buf = vec![0; PIECE];
     loop {
         {
-            let mut f = flow.0.lock().unwrap();
+            let mut f = lock(&flow.0);
             while f.unacked >= WINDOW && !f.gone {
-                f = flow.1.wait(f).unwrap();
+                f = flow.1.wait(f).unwrap_or_else(|e| e.into_inner());
             }
             if f.gone {
                 return;
             }
         }
         let n = tcp.read(&mut buf).unwrap_or(0);
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         let signed = super::terminal::signed_in(&s, s.streams.get(&id));
         let Some(grant) = (s.streams.get_mut(&id))
             .and_then(|st| st.site.as_mut())
@@ -333,7 +333,7 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
                 json!({"tcp": cid, "end": true})
             }
             n => {
-                flow.0.lock().unwrap().unacked += n as u64;
+                lock(&flow.0).unacked += n as u64;
                 let packed = miniz_oxide::deflate::compress_to_vec(&buf[..n], 6);
                 match packed.len() < n {
                     true => json!({"tcp": cid, "n": n, "z": B64.encode(packed)}),

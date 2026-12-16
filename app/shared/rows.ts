@@ -78,6 +78,8 @@ export type Row = {
   folder?: string | null;
   /** Its PRs as Rust's watch keeps them, null before any read [D1009]. */
   prs?: KeptPrs | null;
+  /** Which of its PRs wake it (`host <id> watch`), and on what; `prs` empty, all of them. Off until asked for. */
+  prWatch?: { enabled: boolean; on: string[]; prs: string[] } | null;
   /** A turn the network cut that Brigadier resumes by itself once it's back: which try of how many [D339]. */ reconnect?: { turn: string; attempt: number; max: number } | null;
   /** A worker's facts, Rust's, for 4.2's parts; absent for a session that isn't one [D3012]. */
   worker?: WorkerRow | null;
@@ -97,10 +99,10 @@ export type Pr = {
   title: string;
   state: "open" | "merged" | "closed";
   /**
-   * An open PR's worst news: checks failed, conflicts, changes asked, checks still running, ready to merge, checks
-   * cancelled, or what the checks say couldn't be read (none reported included) [D74].
+   * An open PR's worst news: checks failed, conflicts, changes asked, checks still running, behind its base,
+   * ready to merge, checks cancelled, or what the checks say couldn't be read (none reported included) [D74].
    */
-  health: "failed" | "conflicts" | "changes" | "running" | "ready" | "cancelled" | "unknown";
+  health: "failed" | "conflicts" | "changes" | "running" | "behind" | "ready" | "cancelled" | "unknown";
   /** How many checks failed; null when the host's read couldn't say. */
   failed: number | null;
   url?: string;
@@ -126,6 +128,16 @@ export type Pr = {
   review?: "review_required" | "approved" | "changes_requested" | null;
   checks?: { ok: number; all: number; mark: "pass" | "fail" | "pending" } | null;
   comments?: number | null;
+  /** Its head commit. */
+  head?: string | null;
+  /** The host's merge state, lower case: clean, blocked, behind, dirty… */
+  mergeState?: string | null;
+  /** Review threads still open; null when the host's read couldn't say. */
+  unresolved?: number | null;
+  /** The failed checks with their pages on the host. */
+  failedCheckItems?: { name: string; url?: string | null }[] | null;
+  /** Someone's review is asked and not given. */
+  reviewRequested?: boolean;
 };
 
 /**

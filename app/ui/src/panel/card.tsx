@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 
 import { FileTypeIcon, heldUrl } from "../components/composer/attachments";
 import { copyWithToast } from "../components/copy-button";
@@ -15,12 +15,12 @@ import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
 import { Branch, ChevronDown, DotsHorizontal, Spinner, Warning } from "../icons";
 import { Offline } from "./source/branch";
-import { named, useBranchOp } from "./source/branch-ops";
 import type { SourceData, SourceOps } from "./source/data";
-import { branchOps } from "./source/view";
 import { Counts, Line, Rows } from "./source/rows";
 import { useBranchPicker } from "./branch-picker";
-import type { Pr, SourceState } from "./types";
+import type { Pr } from "./types";
+
+export { FolderChanges, type TouchedRepo } from "./folder-changes";
 
 /** Sections folded by hand, by key, for every session's card, kept across restarts [D138]. */
 const FOLDS = "summary-folds";
@@ -61,7 +61,7 @@ export function CardSection({ title, fold, end, count, children }: { title: Reac
           />
         </button>
         <span className="flex-1" />
-        {end && <div className="flex shrink-0 items-center gap-0.5">{end}</div>}
+        {end && <div className="flex min-w-0 shrink-9999 items-center gap-0.5">{end}</div>}
       </header>
       <div id={body} hidden={folded} className="flex min-w-0 flex-col">
         {children}
@@ -328,61 +328,6 @@ export function ChangesCard({
       {fixes && fixError && <WarnLine text={fixError} />}
       {pickers}
     </CardSection>
-  );
-}
-
-/** A repo of a folder chat's folder, as `source <id> repos` gives it [D494, D341]: `claimed`, its own copy. */
-export type TouchedRepo = { name: string; claimed: boolean; changed: boolean; branch: string | null; added: number; removed: number };
-
-/**
- * A folder chat's Changes [D494, D544, D151, D341]: a row per repo of its folder, those it claimed first, "repo ·
- * branch" with its +/− counts; a claimed one opens Review on that repo. Its "…" copies the branch and, for a repo
- * still in the folder itself, switches it, as the one-checkout card's [D141].
- */
-export function FolderChanges({ repos, project, agentWorking, offline, onReview, onMoved }: { repos: TouchedRepo[]; project: string; agentWorking: boolean; offline: boolean; onReview: (repo: string) => void; onMoved: () => void }) {
-  if (repos.length === 0) return null;
-  return (
-    <CardSection title="Changes" fold="changes">
-      {/* Read-only while disconnected, as ChangesCard's branch row. */}
-      <div className={cx(offline && "opacity-disabled")} inert={offline}>
-        <Rows items={repos}>{(repo) => <RepoLine key={repo.name} repo={repo} project={project} agentWorking={agentWorking} offline={offline} onReview={onReview} onMoved={onMoved} />}</Rows>
-      </div>
-    </CardSection>
-  );
-}
-
-function RepoLine({ repo, project, agentWorking, offline, onReview, onMoved }: { repo: TouchedRepo; project: string; agentWorking: boolean; offline: boolean; onReview: (repo: string) => void; onMoved: () => void }) {
-  const row = useRef<HTMLDivElement>(null);
-  // Its branch moves on the repo in the project's folder; a claimed copy's branch is the chat's own [D242].
-  const target = { project: `${project}@${repo.name}` };
-  const op = useBranchOp(target);
-  const branch = op.naming ?? repo.branch;
-  const source: SourceState = { checkout: repo.claimed ? "worktree" : "folder", branch, remote: null, upstream: null, ahead: 0, behind: 0, staged: [], changes: [], merging: null, rebasing: null, sinceBase: [] };
-  const ops = { retry: () => {}, branch: branchOps(target, branch ?? "the branch", onMoved) };
-  const { folder, open, pickers } = useBranchPicker({ data: { source, agentWorking, offline }, ops, nowMs: Date.now(), anchor: row, trigger: row });
-  useEffect(() => {
-    if (op.naming && op.naming === repo.branch) named(target);
-  }, [op.naming, repo.branch, project, repo.name]);
-  return (
-    <div ref={row}>
-      <Line
-        icon={<Branch />}
-        end={(repo.added > 0 || repo.removed > 0) && <Counts added={repo.added} removed={repo.removed} />}
-        onClick={repo.claimed ? () => onReview(repo.name) : undefined}
-        action={
-          <RowMenu label="Branch actions">
-            <DropdownMenuItem disabled={!branch} onClick={() => branch && copyWithToast(branch, "branch name")}>
-              Copy branch
-            </DropdownMenuItem>
-            {/* The repos are read again as it opens: a switch from a terminal shows before the pick lists [D341]. */}
-            {folder && <DropdownMenuItem onClick={() => (onMoved(), open("branch"))}>Switch branch</DropdownMenuItem>}
-          </RowMenu>
-        }
-      >
-        {repo.name} · {branch ?? "Unborn"}
-      </Line>
-      {pickers}
-    </div>
   );
 }
 

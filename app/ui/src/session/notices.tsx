@@ -3,7 +3,7 @@ import { type Key, useContext, useEffect, useRef, useState, useSyncExternalStore
 import { Button } from "../components/button";
 import type { Draft } from "../components/composer/draft";
 import { type Notice, Notices } from "../components/composer/rail";
-import { openThread, type Row, useDaemon, useThread } from "../daemon";
+import { openThread, type Row, useDaemonStatus, useRow, useThread } from "../daemon";
 import type { Item, SetupStep, Turn } from "../thread/item";
 import { Body } from "../components/thread/body";
 import { WorkingLine } from "../components/thread/work";
@@ -30,7 +30,7 @@ type Failed = Extract<Item, { reason: "failed" }>;
  */
 export function FailedNotice({ item, turn }: { item: Failed & { turnId: string }; turn: Turn | undefined }) {
   const at = useContext(SessionOfThread);
-  const row = useDaemon().rows?.find((r) => r.id === at?.id);
+  const row = useRow(at?.id);
   if (row?.reconnect?.turn === item.turnId && !item.resumed) return <WorkingLine state="live">Reconnecting…</WorkingLine>;
   return <Body item={item} turn={turn} step={false} again={<FailedActions turn={item.turnId} why={item.why} cause={item.cause} state={row?.state} />} />;
 }
@@ -89,7 +89,7 @@ function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed[
 export function GoOn({ turn }: { turn: string }) {
   const at = useContext(SessionOfThread);
   // Rust's row names the last turn, by id, while the loop guard holds it.
-  const row = useDaemon().rows?.find((r) => r.id === at?.id) as (Row & { stalled?: string | null }) | undefined;
+  const row = useRow(at?.id) as (Row & { stalled?: string | null }) | undefined;
   const [state, setState] = useState<{ asking: boolean; error?: string }>({ asking: false });
   if (!at || row?.stalled !== turn) return null;
   if (state.asking) return <span className="shimmer">Continuing…</span>;
@@ -258,7 +258,7 @@ export function SessionNotices({ id, offline, source, run }: { id: string; offli
   const git = useGitNotice(id);
   if (git.notice) notices.push(git.notice);
   // Long unanswered, said here, quietly, and never as the whole window [D2].
-  const stuck = useDaemon().stuck;
+  const stuck = useDaemonStatus().stuck;
   if (offline) notices.push({ id: "offline", level: stuck ? "warning" : "info", text: stuck ? "Daemon not reachable · reconnecting…" : "Reconnecting to Brigadier…" });
   return (
     <>

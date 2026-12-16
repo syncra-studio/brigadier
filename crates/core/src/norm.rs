@@ -232,6 +232,7 @@ impl Norm {
                 Event::TextDelta(t) => json!({"kind": "text_delta", "text": t}),
                 Event::Reasoning(t) => json!({"kind": "reasoning", "text": t}),
                 Event::ReasoningDelta(t) => json!({"kind": "reasoning_delta", "text": t}),
+                Event::Thinking => json!({"kind": "thinking"}),
                 Event::OutputDelta(id, t) => json!({"kind": "output_delta", "id": id, "text": t}),
                 // Brigadier's own `show_draft` as the card in the reply (Codex starts it twice).
                 Event::ToolStart(t)

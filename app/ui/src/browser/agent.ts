@@ -9,9 +9,9 @@ import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAge
 import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
-import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
+import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
 import { onProfileChanged } from "./profiles";
-import { canVaultSignIn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
+import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
@@ -39,6 +39,8 @@ export function installBrowserAgent(): void {
       return;
     }
     const before = ending.get(call.driver) ?? Promise.resolve();
+    if (call.op.op === "gone") setLevel(call.driver);
+    else if (typeof call.op.level === "string") setLevel(call.driver, call.op.level);
     if (call.op.op === "gone") {
       ending.delete(call.driver);
       begun.delete(call.driver);
@@ -353,6 +355,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         target: op.target,
         ...(op.op === "type" ? { text: op.text, submit: op.submit } : {}),
         ...(op.op === "press" ? { key: op.key, modifiers: op.modifiers } : {}),
+        allowPassword: op.level === "auto" || op.level === "full",
         confirm: op.confirm,
         declared: op.declared,
         always: op.always,
@@ -366,8 +369,9 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         return { done: true };
       });
       let answer = await ask(approvedHere(tab, op.approved));
-      // Full: nothing asks, so the page's own question is answered yes at once.
-      if (askOf(answer) && !op.asks) answer = await ask({ url: urlOf(answer) ?? "" });
+      // Full answers the page's own question yes at once, Auto a sign-in's, for what it asked then: paying and cards always ask.
+      const own = askOf(answer);
+      if (own && answersItself(op.level, own.reasons)) answer = await ask({ url: urlOf(answer) ?? "", for: own.reasons });
       const overtaken = pausedAnswer(answer, tab);
       if (overtaken) return overtaken;
       const asked = askOf(answer);
@@ -425,6 +429,11 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
   }
 }
 
+const ALWAYS_ASK = new Set(["pay", "card"]);
+const SIGN_IN_KINDS = new Set(["signIn", "credentials", "oneTimeCode"]);
+const answersItself = (level: unknown, reasons: string[]) => level === "full" ? !reasons.some((each) => ALWAYS_ASK.has(each))
+  : level === "auto" && reasons.length > 0 && reasons.every((each) => SIGN_IN_KINDS.has(each));
+
 /** The user's yes, while the tab is still on the page it was given on: its address, and what it was for, or that it is one for the session. */
 function approvedHere(tab: string, approved: { generation: number; url: string; for?: string[]; covered?: boolean } | undefined): { url: string; for?: string[]; covered?: boolean } | null {
   return approved && approved.generation === agentPage(tab).generation ? approved : null;
@@ -438,7 +447,7 @@ const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(ta
 async function page(tab: string, owner: string, driver: string): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
-  const answer = await agentRun(tab, { kind: "read", max: READ_MOST });
+  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", max: READ_MOST, allowPassword: level === "auto" || level === "full" });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
   if (error) return failed(error);
@@ -465,7 +474,7 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
       if (!isWindow(id)) signInCleared(tab);
     } else if (!isWindow(id) && (await canVaultSignIn(found))) {
       return { stopped: null, vaultSite: found.site };
-    } else if (stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
+    } else if (!goesOn(tab, found) && stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
   }
   if (!stop) return { stopped: null };
   // A window that closed meanwhile leaves its tab.

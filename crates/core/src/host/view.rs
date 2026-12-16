@@ -4,6 +4,7 @@
 //! for another repository's [D213]) so the tab paints the last read at once.
 
 use super::prs::{FIELDS, checks_of};
+use super::row::{Facts, conflicting, status};
 use super::timeline::{bot, hidden, nodes, started_by, state_of, timeline};
 use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh, setup};
 use serde_json::{Value, json};
@@ -200,16 +201,16 @@ impl Pr {
             .filter(|r| r["state"] == "changes")
             .map(|r| r["login"].clone())
             .collect();
-        let conflicts = pr["mergeable"] == "CONFLICTING";
-        let status = match state {
-            "merged" | "closed" | "draft" => state,
-            _ if failed > 0 => "checks_failed",
-            _ if running > 0 => "checks_running",
-            _ if !changes_by.is_empty() => "changes_requested",
-            _ if conflicts => "conflicts",
-            _ if pr["reviewDecision"] == "REVIEW_REQUIRED" => "review_needed",
-            _ => "ready",
+        let conflicts = conflicting(pr);
+        let facts = Facts {
+            failed: Some(failed),
+            running: Some(running),
+            cancelled: None,
+            conflicts,
+            changes: !changes_by.is_empty(),
+            behind: pr["mergeStateStatus"] == "BEHIND",
         };
+        let status = status(state, &facts, pr["reviewDecision"] == "REVIEW_REQUIRED");
         let blocked = failed > 0 || !changes_by.is_empty() || conflicts;
         // Only the branch's own PR is its open one.
         if mine && matches!(state, "open" | "draft") {

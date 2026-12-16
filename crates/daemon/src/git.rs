@@ -8,6 +8,7 @@
 //! which goes with the last of them. `{"id", "op": "git_refresh"}` reads it again now, as on window
 //! focus, with a `session` that session's PRs too; a turn's start or end in one does the same for its checkout.
 
+use super::lock;
 use brigadier_core::git::{self, Status, Target, watch::Watch};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -57,7 +58,7 @@ static WATCHED: Mutex<BTreeMap<PathBuf, Watched>> = Mutex::new(BTreeMap::new());
 fn sweep(all: &mut BTreeMap<PathBuf, Watched>, conn: u64) -> Vec<Watched> {
     let done: Vec<PathBuf> = (all.iter())
         .filter(|(_, w)| {
-            let mut seen = w.seen.lock().unwrap();
+            let mut seen = lock(&w.seen);
             seen.subs.retain(|s| s.conn != conn);
             seen.subs.is_empty()
         })
@@ -69,7 +70,7 @@ fn sweep(all: &mut BTreeMap<PathBuf, Watched>, conn: u64) -> Vec<Watched> {
 /// Sends a watcher's read to everyone on it: the snapshot to those waiting for one, what changed to
 /// the rest. An error keeps the subscriptions, so a retry can recover without a UI action.
 fn deliver(seen: &Mutex<Seen>, read: io::Result<Status>) -> bool {
-    let mut seen = seen.lock().unwrap();
+    let mut seen = lock(seen);
     let status = match read {
         Ok(status) => status,
         Err(e) => {
@@ -155,7 +156,7 @@ pub(super) fn subscribe(
     }
     let checkout = git::checkout(data, &target);
     let base = git::base_of(data, &target);
-    let mut all = WATCHED.lock().unwrap();
+    let mut all = lock(&WATCHED);
     if gitting.load(Ordering::SeqCst) != mine {
         return;
     }
@@ -188,7 +189,7 @@ pub(super) fn subscribe(
             w.has_base = true;
         }
         // Under its lock, so it can't end between the look and the join.
-        let mut seen = w.seen.lock().unwrap();
+        let mut seen = lock(&w.seen);
         {
             let mut joined = sub.take().unwrap();
             // Joined at its last read: its snapshot goes now, numbered where the others are.
@@ -228,13 +229,13 @@ pub(super) fn subscribe(
 
 /// The connection closed, or its watch was asked to end. Drops watchers off-thread.
 pub(super) fn leave(conn: u64) {
-    let left = sweep(&mut WATCHED.lock().unwrap(), conn);
+    let left = sweep(&mut lock(&WATCHED), conn);
     drop_async(left);
 }
 
 fn take_under(prefix: &Path) -> Vec<Watched> {
     let canon = brigadier_frames::canonical(prefix).unwrap_or_else(|_| prefix.to_path_buf());
-    let mut all = WATCHED.lock().unwrap();
+    let mut all = lock(&WATCHED);
     let doomed: Vec<PathBuf> = all
         .keys()
         .filter(|root| {
@@ -267,7 +268,7 @@ static FOCUS: Mutex<Option<Sender<()>>> = Mutex::new(None);
 /// counts stay honest without hammering the remote. The watches then read the moved refs.
 pub(super) fn auto_fetch(data: PathBuf) {
     let (tx, rx) = std::sync::mpsc::channel();
-    *FOCUS.lock().unwrap() = Some(tx);
+    *lock(&FOCUS) = Some(tx);
     std::thread::spawn(move || {
         let never = std::sync::atomic::AtomicBool::new(false);
         let mut last: Option<std::time::Instant> = None;
@@ -279,7 +280,7 @@ pub(super) fn auto_fetch(data: PathBuf) {
             }
             last = Some(std::time::Instant::now());
             git::sync::fetch_published(&data, &never);
-            for w in WATCHED.lock().unwrap().values() {
+            for w in lock(&WATCHED).values() {
                 w.watch.poke();
             }
         }
@@ -288,11 +289,11 @@ pub(super) fn auto_fetch(data: PathBuf) {
 
 /// Window focus: reads `conn`'s checkout again now, and fetches [D1026].
 pub(super) fn refresh(conn: u64) {
-    if let Some(focus) = FOCUS.lock().unwrap().as_ref() {
+    if let Some(focus) = lock(&FOCUS).as_ref() {
         let _ = focus.send(());
     }
-    for w in WATCHED.lock().unwrap().values() {
-        let name = (w.seen.lock().unwrap().subs.iter())
+    for w in lock(&WATCHED).values() {
+        let name = (lock(&w.seen).subs.iter())
             .find(|sub| sub.conn == conn)
             .map(|sub| sub.name.clone());
         if let Some(name) = name {
@@ -313,7 +314,7 @@ pub(super) fn turned(data: &Path, sessions: &[&str]) {
     if folders.is_empty() {
         return;
     }
-    for (root, w) in WATCHED.lock().unwrap().iter() {
+    for (root, w) in lock(&WATCHED).iter() {
         if folders.iter().any(|folder| folder.starts_with(root)) {
             w.watch.poke();
         }

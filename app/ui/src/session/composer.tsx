@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
@@ -7,10 +7,10 @@ import { picksCommand } from "../../../shared/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
-import { openWorker, SessionWorkersStrip, useWorkers } from "../workers/live";
+import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ask, showStop, useDaemon } from "../daemon";
+import { ask, type Row, showStop, useDaemonStatus, useRow, useRows, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
@@ -46,6 +46,9 @@ export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "r
 /** Nothing to send: a command with no words too. */
 const blank = (parts: Draft["parts"]) => isEmpty({ parts: isShell(parts) ? [plainText(parts).slice(1)] : parts, attachmentIds: [] });
 
+/** The queue, its rows naming other sessions: it alone follows every row, so the composer doesn't. */
+const NamedQueue = ({ itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) => <QueueCard items={itemsWith(useRows() ?? [])} {...card} />;
+
 /** The composer being left had the keyboard: the session opened in its place takes it. */
 let hadKeyboard = false;
 
@@ -80,9 +83,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // A reopened edit's To comes back before its row does [D3050].
   const [to, setTo] = useState<string | null>(() => pulledRef(id).current?.to ?? null);
   const [toSending, setToSending] = useState(false);
-  const { daemon, rows: shown } = useDaemon();
-  const rows = shown ?? [];
-  const toWorker = useWorkers(id).find((each) => each.id === to) ?? null;
+  const { daemon } = useDaemonStatus();
+  const toRow = useRow(to ?? undefined);
+  const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
   useEffect(() => {
     if (hadKeyboard) field.current?.focus();
@@ -138,7 +141,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   });
   useHanding(id, daemon, run);
   const lost = (qid: string) => onItsWay.find((each) => each.cid === qid);
-  const { items, paused } = queueShown(row, rows, delivered, live, onItsWay);
+  const queueWith = (rows: readonly Row[]) => queueShown(row, rows, delivered, live, onItsWay);
+  const { items, paused } = queueWith(view.rows ?? []);
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
 
   /** `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't. */
@@ -300,8 +304,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const sendTo = (worker: string, parts: Draft["parts"], tiles: string[], other: boolean) => {
     if (toSending) return;
     const [cid, message, draft] = [newId(), plainText(parts), payload(parts, tiles)];
-    const target = rows.find((each) => each.id === worker) as ComposerRow | undefined;
-    const steer = sendMode(true, other, target?.steer === true) === "steer";
+    const steer = sendMode(true, other, (view.rows?.find((each) => each.id === worker) as ComposerRow | undefined)?.steer === true) === "steer";
     const pulled = take();
     const back = pulled?.to === worker ? pulled : null;
     if (pulled && !back) act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
@@ -399,8 +402,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} />
-          <QueueCard
-            items={items}
+          <NamedQueue
+            itemsWith={(rows) => queueWith(rows).items}
             paused={paused}
             resuming={resuming || stopping || offline}
             {...pushes(row, running, canSteer, commands)}

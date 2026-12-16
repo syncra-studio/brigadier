@@ -136,7 +136,18 @@ pub fn take(data: &Path) -> io::Result<Option<Child>> {
         let _ = fs::remove_file(marker(data));
         return Err(e);
     }
-    Ok(guard(&pid, &marker(data)))
+    // Without it, sleep would stay off if this daemon were killed. A failed undo keeps the marker.
+    match guard(&pid, &marker(data)) {
+        Ok(guard) => Ok(Some(guard)),
+        Err(e) => {
+            if pmset_disablesleep(false).is_ok() {
+                let _ = fs::remove_file(marker(data));
+            }
+            Err(io::Error::other(format!(
+                "can't start the sleep guard: {e}"
+            )))
+        }
+    }
 }
 
 /// Turns sleep back on.
@@ -164,7 +175,7 @@ pub fn battery() -> Option<Battery> {
 
 /// A process of its own that restores sleep once the daemon is gone, unless a newer daemon took
 /// the marker over.
-fn guard(pid: &str, marker: &Path) -> Option<Child> {
+fn guard(pid: &str, marker: &Path) -> io::Result<Child> {
     use std::os::unix::process::CommandExt;
     let restore = if dry_run() {
         ":"
@@ -183,8 +194,6 @@ if [ "$(cat "$2" 2>/dev/null)" = "$1" ]; then {restore} && rm -f "$2"; fi"#
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        .inspect_err(|e| eprintln!("brigadierd: can't start the sleep guard: {e}"))
-        .ok()
 }
 
 /// powerd takes a moment to apply sleep coming back on and refuses until then, so a few tries.

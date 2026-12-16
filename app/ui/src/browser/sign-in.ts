@@ -2,13 +2,13 @@ import { run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { selectTab } from "../shell/tab-store";
 import { agentPage } from "./layer";
-import { driverOf, isDriven, pausedFor, type SignInStop } from "./pause";
+import { driverOf, isDriven, levelOf, pausedFor, type SignInStop } from "./pause";
 
 /**
  * Pages only the user goes through (main's browser/browserSignIn.ts), ported from the old app's browserSignIn: an
- * agent driving a tab stops at a sign-in page or a captcha, the tab comes to the front of its session, and the agent's
- * next call waits for Continue. Nothing resumes by itself. Agents never sign in or answer a challenge: Google's rules
- * forbid automation there, and their password rules wouldn't let them anyway.
+ * agent driving a tab at Ask stops at a sign-in page or a captcha, the tab comes to the front of its session, and the
+ * agent's next call waits for Continue. Nothing resumes by itself. At Auto and Full the agent goes on through them,
+ * unless Settings › Brigadier Vault › Agent sign-in pauses; Google's refusal stops it at every level.
  */
 export type SignInSeen = { look?: boolean; stop?: SignInStop; rejected?: boolean };
 
@@ -55,6 +55,12 @@ export function forgetSignIn(tab: string): void {
 /** What a page asks of the user now, looked into while an agent drives its tab. */
 export const signInStopOf = (tab: string) => window.brigadierShell.agent({ call: "signInStop", guest: agentPage(tab).guest }) as Promise<SignInStop | null>;
 
+/** Whether `stop` lets tab `tab`'s agent go on: at Auto and Full, unless the user chose to sign in themselves, but never Google's refusal. */
+export function goesOn(tab: string, stop: SignInStop): boolean {
+  const level = levelOf(driverOf(tab)?.driver);
+  return stop.kind !== "rejected" && (level === "auto" || level === "full") && getSettings()?.vault_agent_access !== "off";
+}
+
 /** True when Brigadier Vault is enabled for agents and already holds a login for `stop.site`. */
 export async function canVaultSignIn(stop: SignInStop): Promise<boolean> {
   if (stop.kind !== "signIn" || stop.window || !stop.site) return false;
@@ -71,11 +77,11 @@ export async function canVaultSignIn(stop: SignInStop): Promise<boolean> {
 export function signInSeen(tab: string, { look, stop, rejected: refused }: SignInSeen): void {
   if (refused === true) rejected.set({ ...rejected.get(), [tab]: true });
   if (refused === false) dismissSignInRejected(tab);
-  if (stop) void canVaultSignIn(stop).then((saved) => !saved && stopAgent(tab, stop));
+  if (stop && !goesOn(tab, stop)) void canVaultSignIn(stop).then((saved) => !saved && stopAgent(tab, stop));
   if (!look || !isDriven(tab)) return;
   signInStopOf(tab).then(async (found) => {
     if (!found) signInCleared(tab);
-    else if (!(await canVaultSignIn(found))) stopAgent(tab, found);
+    else if (!goesOn(tab, found) && !(await canVaultSignIn(found))) stopAgent(tab, found);
   }).catch((error: unknown) => console.error("looking for a sign-in page failed", error));
 }
 

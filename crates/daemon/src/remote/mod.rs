@@ -45,7 +45,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Proposed: how soon a gateway that failed or died is started again.
@@ -91,6 +91,11 @@ struct State {
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 
+/// A lock a panicked thread held is taken all the same: one panic never ends phone access.
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(super) use bridge::Device;
 pub(super) use rows::lookup as paths;
 
@@ -120,11 +125,11 @@ pub(super) struct Remote {
 
 impl Remote {
     pub(super) fn pass(&mut self, data: &Path, rows: &BTreeMap<String, Value>) {
-        pair::forget_again(&mut STATE.lock().unwrap(), data);
+        pair::forget_again(&mut lock(&STATE), data);
         #[cfg(windows)]
         bonjour::reap();
         // Before the gateway is looked at, so notices that came while it was down are no news later.
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         push::pass(&mut s, data, rows);
         activity::pass(&mut s, data, rows);
         drop(s);
@@ -135,13 +140,14 @@ impl Remote {
             self.gateway = None;
             GATEWAY.store(0, Ordering::SeqCst);
             // Its streams went with it; signed-in sessions stay until they time out or a restart.
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             (s.live, s.out, s.offer, s.pending) = (None, None, None, None);
             s.streams.clear();
+            s.push.in_flight.clear();
             relay::reset(&mut s);
         }
         if let Some(running) = &mut self.gateway {
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             link::tick(&mut s);
             route::pass(&mut s);
             relay::pass(&mut s, data);
@@ -163,7 +169,7 @@ impl Remote {
         self.tried = Some(Instant::now());
         let started = devices::mac_key(data).and_then(|(key, public)| {
             let started = gateway::start(data, &public)?;
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock(&STATE);
             (s.data, s.key, s.public) = (data.to_path_buf(), key, public);
             (s.live, s.out) = (Some((started.port, name())), Some(started.out.clone()));
             Ok(started)
@@ -176,14 +182,14 @@ impl Remote {
                 let firewall = Some(firewall::allowed().unwrap_or(false));
                 #[cfg(not(windows))]
                 let firewall = None;
-                let mut s = STATE.lock().unwrap();
+                let mut s = lock(&STATE);
                 (s.unable, s.firewall) = (None, firewall);
                 drop(s);
                 self.gateway = Some(started);
             }
             Err(e) => {
                 eprintln!("brigadierd: the phone gateway: {e}");
-                STATE.lock().unwrap().unable = Some(e.to_string());
+                lock(&STATE).unable = Some(e.to_string());
             }
         }
     }
@@ -247,7 +253,7 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     if args.len() == 2 && args[1] == "firewall" {
         let done = firewall::allow();
         if let Some(allowed) = firewall::allowed() {
-            STATE.lock().unwrap().firewall = Some(allowed);
+            lock(&STATE).firewall = Some(allowed);
         }
         return match done {
             Ok(()) => serde_json::json!({"ok": true}),
@@ -260,13 +266,18 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     if args.len() == 2 && args[1] == "status" {
         // A poll while another reads answers at once, with the last answer.
         static READ: Mutex<Option<Instant>> = Mutex::new(None);
-        if let Ok(mut at) = READ.try_lock()
+        let read = match READ.try_lock() {
+            Ok(at) => Some(at),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        };
+        if let Some(mut at) = read
             && at.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
-            && STATE.lock().unwrap().firewall.is_some()
+            && lock(&STATE).firewall.is_some()
         {
             *at = Some(Instant::now());
             if let Some(allowed) = firewall::allowed() {
-                STATE.lock().unwrap().firewall = Some(allowed);
+                lock(&STATE).firewall = Some(allowed);
             }
         }
     }
@@ -277,7 +288,7 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     if args.len() == 2 && args[1] == "off" && answer["ok"] == true && firewall::present() {
         let done = firewall::remove();
         if let Some(allowed) = firewall::allowed() {
-            STATE.lock().unwrap().firewall = Some(allowed);
+            lock(&STATE).firewall = Some(allowed);
         }
         if let Err(e) = done {
             return serde_json::json!({"ok": false, "error": e});

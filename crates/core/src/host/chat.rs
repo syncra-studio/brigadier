@@ -41,9 +41,6 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         None
     };
     let server = find_repo(&|r| r.host == HOST).or_else(|| find_repo(&|_| true))?;
-    if super::cache::rate_limited(&server.host) {
-        return None;
-    }
     // A bare number's: the repository its command says it ran in, the folder's or the chat's copy.
     let own = |input: &str| {
         let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
@@ -89,6 +86,9 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         repo: Some(repo.clone()),
         ..pr
     };
+    if super::cache::waits(&repo, pr.account.as_deref()) {
+        return None;
+    }
     Some(pr.keep(pr.read_for(&repo, found)))
 }
 
@@ -115,7 +115,7 @@ pub fn listed(dir: &Path) -> Value {
         .map(|row| mark(row.clone(), &unnamed(row)))
         .collect();
     sort(&mut rows);
-    json!({"okAt": of["okAt"], "error": of["error"], "head": null, "prs": rows})
+    json!({"okAt": of["okAt"], "error": of["error"], "authIssue": of["authIssue"], "head": null, "prs": rows})
 }
 
 /// No repository, on a row's own server: marked by it, the row names its own.

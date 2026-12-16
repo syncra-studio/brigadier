@@ -350,6 +350,10 @@ pub(super) fn merge(pr: &Pr, repo: &Repo, number: u64, method: &str) -> io::Resu
         .map_err(io::Error::other)
 }
 
+pub(super) fn update_branch() -> io::Result<()> {
+    err("Bitbucket can't update a pull request's branch from here. Merge its base into it instead.")
+}
+
 pub(super) fn automerge() -> io::Result<()> {
     err("Bitbucket Cloud doesn't support auto-merge via its API.")
 }

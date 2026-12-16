@@ -23,7 +23,7 @@ mod limits;
 mod open;
 mod steer;
 use child::{activity, child, input};
-use limits::{merge, out_of_credits, resets, tell_limits};
+use limits::{end_first, flush, merge, patience, tell_limits};
 use open::{open, skills};
 
 /// How long the limit read may hold back a turn's end (proposed).
@@ -183,16 +183,15 @@ fn ask(st: &mut State, method: &str, params: Value, then: Pending) {
 
 fn call(state: &Shared, method: &str, params: Value) -> Result<Value, String> {
     let (tx, rx) = channel();
-    ask(
-        &mut state.lock().unwrap(),
-        method,
-        params,
-        Pending::Wait(tx),
-    );
-    // However slow its start (its MCP servers start with a thread): the stdout reader ends the
-    // helper if the server ends first.
-    rx.recv()
-        .map_err(|_| format!("Codex didn't answer {method}"))?
+    let id = {
+        let st = &mut *state.lock().unwrap();
+        ask(st, method, params, Pending::Wait(tx));
+        st.next
+    };
+    rx.recv_timeout(patience(method)).map_err(|_| {
+        state.lock().unwrap().pending.remove(&id);
+        format!("Codex didn't answer {method}")
+    })?
 }
 
 /// One line from the adapter.
@@ -200,6 +199,7 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
     if c["open"].is_object() {
         return open(state, c);
     }
+    let ended = end_first(&mut state.lock().unwrap(), c);
     // Waited for, so the next turn has the tools; never under a turn: it restarts every server.
     if c["redial"] == true && state.lock().unwrap().turn.is_empty() {
         let _ = call(state, "config/mcpServer/reload", Value::Null);
@@ -232,7 +232,8 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         ask(st, "turn/start", params, then);
     } else if !c["steer"].is_null() || c["interrupt"] == true {
         if turn.is_empty() {
-            reply(&cid, Some("No turn is running.".into()));
+            let late = ended && c["interrupt"] == true;
+            reply(&cid, (!late).then(|| "No turn is running.".into()));
         } else if c["interrupt"] == true {
             let params = json!({"threadId": thread, "turnId": turn});
             ask(st, "turn/interrupt", params, Pending::Reply(cid));
@@ -304,15 +305,6 @@ fn from_server(state: &Shared, mut v: Value) {
     }
 }
 
-fn flush(st: &mut State) {
-    if let Some(mut end) = st.held.take() {
-        end["params"]["brigadier"] =
-            json!({"resets": resets(&st.limits), "credits": out_of_credits(&st.limits)});
-        say(end);
-        steer::ended(st);
-    }
-}
-
 fn notification(state: &Shared, v: &mut Value) {
     let method = v["method"].as_str().unwrap_or("").to_string();
     let st = &mut *state.lock().unwrap();
@@ -344,14 +336,16 @@ fn notification(state: &Shared, v: &mut Value) {
             | "model/rerouted"
             | "model/safetyBuffering/updated"
             | "item/autoApprovalReview/completed"
-    ) && (st.turn.is_empty() || p["turnId"] != st.turn.as_str())
+    ) && (st.held.is_some() || st.turn.is_empty() || p["turnId"] != st.turn.as_str())
     {
         return;
     }
     match method.as_str() {
-        "turn/started" => st.turn = p["turn"]["id"].as_str().unwrap_or("").into(),
+        "turn/started" => {
+            flush(st);
+            st.turn = p["turn"]["id"].as_str().unwrap_or("").into();
+        }
         "turn/completed" => {
-            st.turn.clear();
             steer::yielded(st);
             if p["turn"]["status"] == "completed" {
                 child::left(st);
@@ -374,6 +368,7 @@ fn notification(state: &Shared, v: &mut Value) {
                 });
                 return;
             }
+            st.turn.clear();
         }
         "item/started" if p["item"]["type"] == "fileChange" => {
             let id = p["item"]["id"].as_str().unwrap_or("").to_string();

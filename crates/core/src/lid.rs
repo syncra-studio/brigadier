@@ -173,6 +173,19 @@ struct Held {
     guard: Option<Child>,
 }
 
+impl Held {
+    /// Puts sleep back, then ends the guard and removes the marker; a failure keeps both.
+    fn restore(&mut self, data: &Path) -> io::Result<()> {
+        os::restore(data)?;
+        if let Some(guard) = &mut self.guard {
+            let _ = guard.kill();
+            let _ = guard.wait();
+        }
+        let _ = fs::remove_file(marker(data));
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Lid {
     held: Option<Held>,
@@ -287,16 +300,11 @@ impl Lid {
             if self.retry.is_some_and(|retry| Instant::now() < retry) {
                 return;
             }
-            if let Err(e) = os::restore(data) {
+            if let Err(e) = held.restore(data) {
                 eprintln!("brigadierd: can't restore sleep: {e}");
                 self.retry = Some(Instant::now() + CHECK_EVERY);
                 return;
             }
-            if let Some(guard) = &mut held.guard {
-                let _ = guard.kill();
-                let _ = guard.wait();
-            }
-            let _ = fs::remove_file(marker(data));
             if !dry_run() {
                 let slept = slept(data);
                 thread::spawn(move || {
@@ -308,6 +316,29 @@ impl Lid {
         }
         self.held = None;
         self.retry = None;
+    }
+
+    /// The daemon ends: restores sleep if this daemon disabled it, never putting a shut lid to
+    /// sleep, as the daemon after it may hold it again. A failed restore leaves the guard to it.
+    pub fn shutdown(&mut self, data: &Path) {
+        // A bare pid on macOS, named in the record on Windows; another daemon's is left alone.
+        let marked: Option<Value> = fs::read(marker(data))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let ours = match marked {
+            Some(m) => m.as_u64().or(m["pid"].as_u64()) == Some(std::process::id().into()),
+            None => self.owned(),
+        };
+        if !ours {
+            return;
+        }
+        let mut held = self.held.take().unwrap_or(Held {
+            owned: true,
+            guard: None,
+        });
+        if let Err(e) = held.restore(data) {
+            eprintln!("brigadierd: can't restore sleep: {e}");
+        }
     }
 }
 
