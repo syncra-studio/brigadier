@@ -190,6 +190,63 @@ final class Elements: NSObject {
       }
     }
     walk(root, 0)
+    // A web page's elements, and a system sheet's (a passkey's, Face ID's), are another process's: the
+    // device answers no children for its view, but a point over it names the element there. Where a
+    // point over the screen names another process's element, columns over it are stepped down, past each
+    // element found; 90 points at most.
+    let ps = NSSelectorFromString("objectAtPoint:displayId:bridgeDelegateToken:")
+    if t.responds(to: ps) {
+      let screen = root.accessibilityFrame()
+      let front = translation.value(forKey: "pid") as? NSNumber
+      var asked = 0
+      // The element at a point, if it's another process's and holds the point; else how far to step.
+      let other = { (at: CGPoint) -> (e: NSAccessibilityElement, a: [String: Any], id: NSObject?)? in
+        asked += 1
+        guard let hit = unsafeBitCast(t.method(for: ps), to: AtPoint.self)(t, ps, at, 0, token as NSString) as? NSObject,
+          hit.value(forKey: "pid") as? NSNumber != front
+        else { return nil }
+        hit.setValue(token, forKey: "bridgeDelegateToken")
+        guard let e = unsafeBitCast(t.method(for: ms), to: ToElement.self)(t, ms, hit) as? NSAccessibilityElement else { return nil }
+        let a = attributes(e, token)
+        return frame(a).contains(at) ? (e, a, hit.value(forKey: "objectID") as? NSObject) : nil
+      }
+      var probe: NSAccessibilityElement?
+      for y in [0.3, 0.6, 0.85] where probe == nil {
+        probe = other(CGPoint(x: screen.midX, y: screen.minY + y * screen.height))?.e
+      }
+      if let probe {
+        // Its own parent, where the device names one, is the page's or the sheet's area; else the screen.
+        let parent = (probe.accessibilityParent() as? NSAccessibilityElement).map { frame(attributes($0, token)) } ?? .zero
+        let area = parent.width > 0 && parent.height > 0 ? parent : screen
+        var found: [(a: [String: Any], id: NSObject?)] = []
+        for x in [0.2, 0.5, 0.8] {
+          var y = area.minY + 2
+          while y < area.maxY, asked < 90 {
+            guard let hit = other(CGPoint(x: area.minX + x * area.width, y: y)) else {
+              y += 24
+              continue
+            }
+            let role = hit.a["AXRole"] as? String
+            let seen = found.contains { (o: (a: [String: Any], id: NSObject?)) -> Bool in
+              if let id = o.id, id == hit.id { return true }
+              return frame(o.a) == frame(hit.a) && o.a["AXRole"] as? String == role
+            }
+            if !seen { found.append((hit.a, hit.id)) }
+            y = max(y + 8, frame(hit.a).maxY + 2)
+          }
+        }
+        let order = { (a: [String: Any]) -> (CGFloat, CGFloat) in (frame(a).minY, frame(a).minX) }
+        for (a, _) in found.sorted(by: { order($0.a) < order($1.a) }) {
+          var item = item(a)
+          item["depth"] = 1
+          item["alert"] = false
+          item["enabled"] = (a["AXEnabled"] as? NSNumber)?.boolValue ?? true
+          if (a["AXFocused"] as? NSNumber)?.boolValue == true { item["focused"] = true }
+          if (a["AXSelected"] as? NSNumber)?.boolValue == true { item["selected"] = true }
+          list.append(item)
+        }
+      }
+    }
     shared.lock.lock()
     let late = shared.late.contains(token)
     shared.lock.unlock()
