@@ -275,7 +275,11 @@ pub(super) fn after(
             screen::changes(data, here, d, b, &now)
         });
     let unchanged = changed.starts_with("Nothing");
-    let changed = if w.batch { "" } else { &changed };
+    let changed = if w.batch && changed != screen::PICTURE {
+        ""
+    } else {
+        &changed
+    };
     if now.owner {
         return Ok(format!("Sent: {what}, {OWNER}. {changed}"));
     }

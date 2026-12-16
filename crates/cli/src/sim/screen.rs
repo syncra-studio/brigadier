@@ -8,7 +8,9 @@ mod elements;
 mod settle;
 use elements::{Elements, elements};
 use serde_json::{Value, json};
-pub(super) use settle::{Armed, OWNER, arm, before, changes, drop_kept, in_run, settled, wait_for};
+pub(super) use settle::{
+    Armed, OWNER, PICTURE, arm, before, changes, drop_kept, in_run, settled, wait_for,
+};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;

@@ -57,10 +57,11 @@ pub(super) fn typed(
     };
     let most = Duration::from_secs(3);
     let now = screen::settled(data, here, me, d, most, armed, Some(&holds))?;
-    let changed = if w.batch {
-        String::new()
+    let changed = screen::changes(data, here, d, before, &now);
+    let changed = if w.batch && changed != screen::PICTURE {
+        ""
     } else {
-        screen::changes(data, here, d, before, &now)
+        &changed
     };
     let shown = if now_field(&now).and_then(|n| now.get(n)).is_some_and(secure) {
         "the text".to_string()
