@@ -61,8 +61,8 @@ declare global {
         listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
       ): () => void;
       closesTab(on: boolean): void;
-      /** Whether the app menu's key shortcuts are off for this page (while a press is recorded). */
-      ignoreMenuKeys(on: boolean): void;
+      /** Whether the app menu's key shortcuts are off for this page (while a press is recorded), or only the device card's ("device"). */
+      ignoreMenuKeys(on: boolean | "device"): void;
       /** A dropped file's or folder's path on disk; "" for one that has none. */
       pathForFile(file: File): string;
       /** Opens a web link (http or https) in the browser, with no click needed. */

@@ -101,7 +101,8 @@ export function useDevicePoint(
     setEnabled(false);
     reset();
   };
-  useEffect(stop, [owner, device, available]);
+  // Not on `available`: a stream reconnecting drops it for a moment, and Point stays on through that.
+  useEffect(stop, [owner, device]);
   useEffect(() => {
     asking.current = { busy: false, session: asking.current.session + 1 };
     setUnder(undefined);

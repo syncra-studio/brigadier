@@ -227,7 +227,7 @@ pub(super) fn post(mut req: Value) -> Result<(), String> {
     if req["adb"].is_string()
         && matches!(
             req["op"].as_str(),
-            Some("press" | "key" | "button" | "touches")
+            Some("press" | "key" | "keys" | "button" | "touches")
         )
     {
         return super::android::view::post(&req);
