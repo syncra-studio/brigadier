@@ -3,6 +3,7 @@
 //! `pr/search.json` in the session's folder so the tab paints it at once [D207].
 
 use super::bitbucket_auth::{self, BbAccount, BbAuth};
+use super::cache::auth_issue;
 use super::prs::mark;
 use super::query::{merge, search_row};
 use super::view::{keep, read_kept};
@@ -20,7 +21,7 @@ const PAGE: u32 = 30;
 const KEPT: usize = 60;
 
 /// A row's fields [D613].
-const ROW: &str = "number url title state isDraft headRefName baseRefName createdAt updatedAt additions deletions author { login avatarUrl } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
+const ROW: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision mergedAt openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } headRefName baseRefName createdAt updatedAt additions deletions author { login avatarUrl } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
 
 fn path(dir: &Path) -> PathBuf {
     dir.join("pr").join("search.json")
@@ -67,7 +68,7 @@ impl Pr {
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
         let reader = self.account.as_deref().filter(|_| self.id == super::REVIEW);
         let keys: Vec<String> = queries.iter().map(|q| kept_key(q, reader)).collect();
-        let found: Vec<Value> = (keys.iter().enumerate())
+        let mut found: Vec<Value> = (keys.iter().enumerate())
             .map(|(i, query)| {
                 let was = kept_search(&self.dir, query);
                 match &read {
@@ -111,6 +112,9 @@ impl Pr {
                 }
             })
             .collect();
+        for read in &mut found {
+            read["authIssue"] = auth_issue(&home.host, &read["error"]);
+        }
         let all = read_kept(path(&self.dir));
         let older = (all["queries"].as_array().into_iter().flatten())
             .filter(|q| !keys.iter().any(|n| q["query"] == *n))

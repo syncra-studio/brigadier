@@ -292,6 +292,21 @@ impl Pr {
         }
     }
 
+    /// Brings the PR's branch up to date with its base on the host. With `head`, only while the
+    /// branch still ends there, so commits nobody has looked at are never built on.
+    pub fn update_branch(&self, at: &str, number: u64, head: Option<&str>) -> io::Result<()> {
+        if head.is_some_and(|h| h.len() < 40 || !h.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return err("--head takes a commit's whole id.");
+        }
+        let repo = self.resolve_named(at)?;
+        match repo.kind {
+            Kind::GitHub => github_write::update_branch(self, at, number, head),
+            Kind::GitLab => gitlab_write::update_branch(&repo, number, head),
+            Kind::Bitbucket => bitbucket_write::update_branch(),
+            _ => err("This remote's host isn't supported yet."),
+        }
+    }
+
     pub fn state(&self, at: &str, number: u64, to: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
         match repo.kind {

@@ -1,5 +1,6 @@
 //! Shared PR/MR search query parser and host-aware `repo:` rewriter [D1030].
 
+use super::row::open_threads;
 use super::{hosted_slug, slug, split_pr_url};
 use crate::adapters::iso_ms;
 use serde_json::{Value, json};
@@ -355,6 +356,11 @@ pub(super) fn search_row(pr: &Value) -> Value {
         "state": pr["state"].as_str().map(str::to_lowercase), "draft": pr["isDraft"],
         "head": pr["headRefName"], "base": pr["baseRefName"],
         "checks": pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().map(str::to_lowercase),
+        "mergeable": match pr["mergeable"].as_str() {
+            Some("MERGEABLE") => Some(true), Some("CONFLICTING") => Some(false), _ => None },
+        "mergeState": pr["mergeStateStatus"].as_str().filter(|_| pr["state"] == "OPEN").map(str::to_lowercase),
+        "review": pr["reviewDecision"].as_str().map(str::to_lowercase),
+        "unresolved": open_threads(pr), "mergedAtMs": pr["mergedAt"].as_str().and_then(iso_ms),
         "author": pr["author"]["login"], "additions": pr["additions"], "deletions": pr["deletions"],
         "createdAtMs": pr["createdAt"].as_str().and_then(iso_ms),
         "updatedAtMs": pr["updatedAt"].as_str().and_then(iso_ms)})

@@ -1,13 +1,14 @@
 //! PR discovery and check aggregation through the unmodified host CLI [D1030, D1187], one GraphQL
 //! read for all the session's PRs [D207], kept in the session's `prs.json` by every read: the
 //! watch's, `info`'s and a merge's [D1009, D1017].
-//! `prs.json` (proposed) is `{okAt, error, branch, head, prs}`: when the last whole read answered,
-//! why the last one didn't (null when it did), the branch and its local head then, and each PR's row.
+//! `prs.json` (proposed) is `{okAt, error, authIssue, branch, head, prs}`: when the last whole read answered,
+//! why the last one didn't (null when it did) and what the user can do about it (`cache::auth_issue`), the branch and its local head then, and each PR's row.
 //! Its PRs are every one the session touched [D175]: each of its branches' open PR (kept once seen
 //! open, `live`, whichever branch it's on now and once closed or merged; never a branch's old closed
 //! one) [D256, D426], and those its own commands looked at in detail, in any repository on its
 //! server [D213]; open ones first, then by recency. A folder chat's own are only those it looked at (`chat`).
 
+use super::cache::{auth_issue, waits};
 pub(super) use super::row::checks_of;
 use super::row::row;
 use super::touched::touched;
@@ -31,8 +32,8 @@ type Read = Result<(Vec<Value>, Option<String>), String>;
 
 /// What every PR read asks the host for: the list's row and the head commit's checks, read in one
 /// snapshot, so a PR's head and its checks always agree.
-// shortcut: a head's first 100 checks only, until a repository has more.
-pub(super) const FIELDS: &str = "number url title state isDraft mergeable reviewDecision createdAt author { login } commented: comments { totalCount } headRefName headRefOid baseRefName mergedAt updatedAt headRepository { nameWithOwner url } mergeCommit { oid } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } } ... on StatusContext { context state targetUrl createdAt } } } } } } }";
+// shortcut: a head's first 100 checks and a PR's first 50 threads only, until one has more.
+pub(super) const FIELDS: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } asked: reviewRequests(first: 1) { totalCount } createdAt author { login } commented: comments { totalCount } headRefName headRefOid baseRefName mergedAt updatedAt headRepository { nameWithOwner url } mergeCommit { oid } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } } ... on StatusContext { context state targetUrl createdAt } } } } } } }";
 
 impl Pr {
     /// The watch's read of a published branch [D1009, D1192]: what `prs.json` now holds, or None
@@ -41,7 +42,7 @@ impl Pr {
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
         let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
-        if super::cache::rate_limited(&repo.host) {
+        if waits(repo, self.account.as_deref()) {
             return None;
         }
         let git =
@@ -55,7 +56,38 @@ impl Pr {
         {
             return None;
         }
-        Some(self.keep(self.read_for(repo, self.touched())))
+        let found = self.touched();
+        if repo.kind == Kind::GitHub
+            && let Some(gh) = gh(repo, self.account.as_deref())
+            && let Some(rows) = self.unchanged(&gh, repo, &found)
+        {
+            return Some(self.keep(Ok((rows, None))));
+        }
+        Some(self.keep(self.read_for(repo, found)))
+    }
+
+    /// The kept rows when a full read would find them again: one open PR, its checks passed a while
+    /// ago, whose page on GitHub says it hasn't changed, which costs nothing to ask [D207].
+    fn unchanged(&self, gh: &Gh, repo: &Repo, found: &[Key]) -> Option<Vec<Value>> {
+        // Proposed: a PR changed this recently can still be waiting for its checks to start.
+        const SETTLED_MS: u64 = 10 * 60 * 1000;
+        let was = kept(&self.dir);
+        let rows = was["prs"].as_array()?;
+        let mut live = rows.iter().filter(|p| p["state"] != "merged");
+        let pr = live.next().filter(|_| live.next().is_none())?;
+        let known = |k: &Key| rows.iter().any(|p| key(p) == *k);
+        let settled = was["error"].is_null()
+            && was["branch"] == *self.branch
+            && pr["state"] == "open"
+            && pr["repo"].is_null()
+            && (pr["failed"] == 0 && pr["running"] == 0)
+            && (pr["updatedAtMs"].as_u64()).is_some_and(|at| at + SETTLED_MS < now_ms())
+            && found
+                .iter()
+                .chain(&super::create::attached(&self.dir))
+                .all(known);
+        let path = format!("repos/{}/pulls/{}", repo.path, pr["number"]);
+        (settled && super::gh_api::unchanged(gh, repo, &path)).then(|| rows.clone())
     }
 
     pub(super) fn read_for(&self, repo: &Repo, found: Vec<Key>) -> Read {
@@ -277,7 +309,7 @@ impl Pr {
             if !mine {
                 return;
             }
-            next = json!({"okAt": now_ms(), "error": null, "branch": self.branch, "head": head, "prs": []});
+            next = json!({"okAt": now_ms(), "error": null, "authIssue": null, "branch": self.branch, "head": head, "prs": []});
         }
         let Some(rows) = next["prs"].as_array_mut() else {
             return;
@@ -305,7 +337,7 @@ impl Pr {
         let old = kept(&self.dir);
         // The branch's local head, read even when the host can't be: new commits clear Merged.
         let head = (!self.chat()).then(|| self.local_head()).flatten();
-        let next = match read {
+        let mut next = match read {
             Ok((rows, error)) => {
                 let last = |row: &Value| {
                     (old["prs"].as_array().into_iter().flatten())
@@ -337,7 +369,10 @@ impl Pr {
                 next
             }
         };
+        let host = self.repo.as_ref().map_or("", |r| &r.host);
+        next["authIssue"] = auth_issue(host, &next["error"]);
         let changed = old.is_null()
+            || next["authIssue"] != old["authIssue"]
             || next["error"] != old["error"]
             || next["branch"] != old["branch"]
             || next["head"] != old["head"]
