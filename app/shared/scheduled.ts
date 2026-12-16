@@ -51,8 +51,6 @@ export const SCHEDULE_WORDS = {
   pause: "Pause",
   resume: "Resume",
   stop: "Stop",
-  olderShow: "Show older runs",
-  olderHide: "Hide older runs",
   archived: "Archived schedule",
   undo: "Undo",
   /** Delete on a schedule's row: the schedule and every chat it started. */
