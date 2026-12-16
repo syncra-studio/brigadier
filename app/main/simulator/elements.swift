@@ -193,37 +193,41 @@ final class Elements: NSObject {
     // A web page's elements, and a system sheet's (a passkey's, Face ID's), are another process's: the
     // device answers no children for its view, but a point over it names the element there. Where a
     // point over the screen names another process's element, columns over it are stepped down, past each
-    // element found; 90 points at most.
+    // element found, in that process alone (not the status bar's); 80 points at most.
     let ps = NSSelectorFromString("objectAtPoint:displayId:bridgeDelegateToken:")
     if t.responds(to: ps) {
       let screen = root.accessibilityFrame()
       let front = translation.value(forKey: "pid") as? NSNumber
       var asked = 0
-      // The element at a point, if it's another process's and holds the point; else how far to step.
-      let other = { (at: CGPoint) -> (e: NSAccessibilityElement, a: [String: Any], id: NSObject?)? in
+      // The element at a point, if it's another process's: a page names its nearest where nothing is at the point.
+      let other = { (at: CGPoint, want: NSNumber?) -> (e: NSAccessibilityElement, a: [String: Any], id: NSObject?, pid: NSNumber)? in
         asked += 1
         guard let hit = unsafeBitCast(t.method(for: ps), to: AtPoint.self)(t, ps, at, 0, token as NSString) as? NSObject,
-          hit.value(forKey: "pid") as? NSNumber != front
+          let pid = hit.value(forKey: "pid") as? NSNumber, pid != front, want == nil || pid == want
         else { return nil }
         hit.setValue(token, forKey: "bridgeDelegateToken")
         guard let e = unsafeBitCast(t.method(for: ms), to: ToElement.self)(t, ms, hit) as? NSAccessibilityElement else { return nil }
-        let a = attributes(e, token)
-        return frame(a).contains(at) ? (e, a, hit.value(forKey: "objectID") as? NSObject) : nil
+        return (e, attributes(e, token), hit.value(forKey: "objectID") as? NSObject, pid)
       }
-      var probe: NSAccessibilityElement?
-      for y in [0.3, 0.6, 0.85] where probe == nil {
-        probe = other(CGPoint(x: screen.midX, y: screen.minY + y * screen.height))?.e
+      var probes: [(e: NSAccessibilityElement, pid: NSNumber)] = []
+      for y in [0.3, 0.6, 0.85] {
+        if let hit = other(CGPoint(x: screen.midX, y: screen.minY + y * screen.height), nil), !probes.contains(where: { $0.pid == hit.pid }) {
+          probes.append((hit.e, hit.pid))
+        }
       }
-      if let probe {
+      var found: [(a: [String: Any], id: NSObject?)] = []
+      for probe in probes {
         // Its own parent, where the device names one, is the page's or the sheet's area; else the screen.
-        let parent = (probe.accessibilityParent() as? NSAccessibilityElement).map { frame(attributes($0, token)) } ?? .zero
-        let area = parent.width > 0 && parent.height > 0 ? parent : screen
-        var found: [(a: [String: Any], id: NSObject?)] = []
-        for x in [0.2, 0.5, 0.8] {
+        let parent = (probe.e.accessibilityParent() as? NSAccessibilityElement).map { frame(attributes($0, token)) } ?? .zero
+        let held = parent.intersection(screen)
+        let area = held.width > 0 && held.height > 0 ? held : screen
+        for x in [0.12, 0.5, 0.9] {
           var y = area.minY + 2
-          while y < area.maxY, asked < 90 {
-            guard let hit = other(CGPoint(x: area.minX + x * area.width, y: y)) else {
-              y += 24
+          while y < area.maxY, asked < 80 {
+            let at = CGPoint(x: area.minX + x * area.width, y: y)
+            // The nearest element, where it's at or below the point; one above is passed already.
+            guard let hit = other(at, probe.pid), frame(hit.a).maxY > at.y else {
+              y += 30
               continue
             }
             let role = hit.a["AXRole"] as? String
@@ -235,6 +239,8 @@ final class Elements: NSObject {
             y = max(y + 8, frame(hit.a).maxY + 2)
           }
         }
+      }
+      do {
         let order = { (a: [String: Any]) -> (CGFloat, CGFloat) in (frame(a).minY, frame(a).minX) }
         for (a, _) in found.sorted(by: { order($0.a) < order($1.a) }) {
           var item = item(a)
